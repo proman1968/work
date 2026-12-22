@@ -221,12 +221,15 @@ ODA({ is: 'microchat-browser',
                 const prev = this.shell.browserState || {};
                 // SPA-переход уже произошёл внутри iframe: обновляем адрес/заголовок,
                 // но сохраняем proxyUrl — смена src перезагрузила бы страницу.
-                this.shell.browserState = {
-                    ...prev,
-                    url: d.url,
-                    ...(d.title ? { title: d.title } : {}),
-                    ...(prev.proxyUrl ? { proxyUrl: prev.proxyUrl } : {}),
-                };
+                // Состояние без proxyUrl не сохраняем: иначе адресная строка есть, а вьюпорт пуст.
+                if (prev.proxyUrl) {
+                    this.shell.browserState = {
+                        ...prev,
+                        url: d.url,
+                        ...(d.title ? { title: d.title } : {}),
+                        proxyUrl: prev.proxyUrl,
+                    };
+                }
             }
         }
         if (d.type === 'work:browser-ready' || d.type === 'work:browser-nav') {

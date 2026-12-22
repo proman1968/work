@@ -163,6 +163,11 @@ function userDir(uid, sub = '#system') {
     return path.join(root(), 'USERS', String(uid), '$user', sub, 'connections');
 }
 
+/** Каталог личного #system пользователя (без привязки к подключениям). */
+export function userSystemDir(uid, sub = '#system') {
+    return path.dirname(userDir(uid, sub));
+}
+
 function file(uid, name, sub = '#system') {
     if (!NAME.test(String(name || '')))
         throw new Error('имя подключения: латиница, цифры, . _ - (например google)');

@@ -1,5 +1,7 @@
 ---
 name: visual
+actionLabel: Готовлю визуал
+doneLabel: Подготовил визуал
 description: Визуальный редактор Контент-фабрики: готовит обложки, иллюстрации (через generate_image) и схемы для постов и видео без визуального шума.
 tools: [ls, read, find, generate_image, write, edit]
 maxTurns: 15

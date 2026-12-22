@@ -38,6 +38,7 @@ import { runPreTool, runAppend, runNotify } from './hooks.js';
 import { costOf, recordUsage, budgetExceeded } from './cost.js';
 import { collectActiveGroups, filterLazyTools, createToolsEnableTool } from './tools/tool-groups.js';
 import { IMAGE_MAX, IMAGE_EXT_HINT, prepareAttachmentMedia } from './media.js';
+import * as USER_SECRETS from './user-secrets.js';
 
 /** 9.5: самопроверка перед завершением — открытые пункты плана (todo_write). */
 export const SELF_CHECK_NUDGE = '[Самопроверка] Перед завершением: в плане задачи остались незакрытые пункты';
@@ -227,6 +228,9 @@ function recordRetryAttempt(host, it, reason) {
 
 async function runLoopCore(opts) {
     const { llm, items, host } = opts;
+    const secretUid = String(opts.ctx?.session?.uid || opts.session?.uid || '');
+    if (secretUid)
+        await USER_SECRETS.loadVault(secretUid).catch(() => {});
     const maxTurns = opts.maxTurns ?? MAX_TURNS;
     const lazy = Boolean(opts.lazyTools && !opts.depth);
     const readTracker = opts.readTracker || { exactCounts: new Map(), tableReadCounts: new Map(), calcUsed: false };
@@ -358,6 +362,7 @@ async function runLoopCore(opts) {
                     halogenKeep,
                     halogenFrom,
                     priority: opts.depth > 0 ? 'subagent' : 'interactive',
+                    secretUid: String(opts.ctx?.session?.uid || ''),
                 });
             }
             catch (streamErr) {
@@ -842,7 +847,7 @@ export function detectStreamDegeneration(text) {
 }
 
 /** Один ход модели: стрим текста/рассуждения, ретраи до первого токена. */
-async function streamTurn({ llm, host, it, messages, schemas, effort, halogenKeep, halogenFrom, priority = 'interactive' }) {
+async function streamTurn({ llm, host, it, messages, schemas, effort, halogenKeep, halogenFrom, priority = 'interactive', secretUid: turnSecretUid = '' }) {
     const t0 = Date.now();
     for (let attempt = 0; ; attempt++) {
         let calls = [];
@@ -857,10 +862,12 @@ async function streamTurn({ llm, host, it, messages, schemas, effort, halogenKee
         };
         if (host.signal && combinedSignal === turnController.signal)
             host.signal.addEventListener('abort', onHostAbort, { once: true });
+        const secretUid = String(turnSecretUid || '');
         const splitter = createThinkSplitter(
             token => {
                 it.content += token;
-                host.emit?.({ type: 'delta', item: it.id, field: 'content', token });
+                const safeToken = secretUid ? USER_SECRETS.scrubTextSync(secretUid, token) : token;
+                host.emit?.({ type: 'delta', item: it.id, field: 'content', token: safeToken });
                 if (!degenerated) {
                     const cleaned = detectStreamDegeneration(it.content);
                     if (cleaned !== null) {
@@ -872,7 +879,8 @@ async function streamTurn({ llm, host, it, messages, schemas, effort, halogenKee
             },
             token => {
                 it.reasoning = (it.reasoning || '') + token;
-                host.emit?.({ type: 'delta', item: it.id, field: 'reasoning', token });
+                const safeToken = secretUid ? USER_SECRETS.scrubTextSync(secretUid, token) : token;
+                host.emit?.({ type: 'delta', item: it.id, field: 'reasoning', token: safeToken });
             }
         );
         try {
@@ -936,6 +944,12 @@ async function streamTurn({ llm, host, it, messages, schemas, effort, halogenKee
             if (!degenerated && finish && !finish.done && !finish.reason && !calls.length && !it.content && !it.reasoning)
                 throw new Error('поток ответа оборвался');
             it.content = stripThink(it.content).replace(/^\s+/, '').replace(/\s+$/, '');
+            const scrubUid = String(turnSecretUid || '');
+            if (scrubUid) {
+                it.content = USER_SECRETS.scrubTextSync(scrubUid, it.content);
+                if (it.reasoning)
+                    it.reasoning = USER_SECRETS.scrubTextSync(scrubUid, it.reasoning);
+            }
             it.durationMs = Date.now() - t0;
             return calls;
         }
@@ -1098,6 +1112,9 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
         taskBreaker: opts.taskBreaker,
         runLoop,
     };
+    const secretUid = String(ctx.session?.uid || ctx.session?.principal?.id || '');
+    if (secretUid && entry.args && typeof entry.args === 'object')
+        USER_SECRETS.scrubObjectSync(secretUid, entry.args);
     // внешнее содержимое после последней реплики человека (и от родителя субагента) → действия наружу только с подтверждением
     const tainted = taintSources(opts.items, opts.taintedFrom);
     ctx.tainted = tainted.length ? tainted : null;
@@ -1255,6 +1272,14 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
                     entry.approvalLabel = scope.label;
                 if (scope.buttonLabel)
                     entry.alwaysLabel = scope.buttonLabel;
+                if (scope.persistent)
+                    entry.persistScope = {
+                        key: scope.key,
+                        kind: scope.kind || 'tool',
+                        resource: scope.resource || '',
+                        label: scope.label || scope.key,
+                        buttonLabel: scope.buttonLabel || 'Разрешить всегда для меня',
+                    };
             }
         }
         if (decision.hideArgs)
@@ -1274,12 +1299,14 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
             approvalScope: entry.approvalScope,
             approvalLabel: entry.approvalLabel,
             alwaysLabel: entry.alwaysLabel,
+            persistScope: entry.persistScope || null,
         }) || {};
         throwIfStopped(host.signal);
         delete entry.reason;
         const scopeKey = entry.approvalScope || entry.name;
         delete entry.approvalLabel;
         delete entry.alwaysLabel;
+        delete entry.persistScope;
         if (res.accept && res.always && !entry.noAlways)
             host.allowed?.add?.(scopeKey);
         if (!res.accept) {
@@ -1332,7 +1359,7 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
         throwIfStopped(host.signal);
         if (value && typeof value === 'object' && !Array.isArray(value) && value.error && Object.keys(value).length <= 3) {
             entry.status = 'error';
-            entry.error = String(value.error);
+            entry.error = secretUid ? USER_SECRETS.scrubTextSync(secretUid, String(value.error)) : String(value.error);
             if (tracker && readExactKey)
                 tracker.exactCounts.set(readExactKey, readPrevCount);
         }
@@ -1356,7 +1383,7 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
                     }
                 }
             }
-            entry.result = clip(resStr, RESULT_MAX);
+            entry.result = USER_SECRETS.scrubTextSync(secretUid, clip(resStr, RESULT_MAX));
             const rich = value && typeof value === 'object' && !Array.isArray(value) ? value.images : null;
             if (Array.isArray(rich) && rich.length)
                 entry.images = normalizeShots(rich);
@@ -1373,7 +1400,7 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
             throw new StopError();
         }
         entry.status = 'error';
-        entry.error = String(e?.message || e);
+        entry.error = secretUid ? USER_SECRETS.scrubTextSync(secretUid, String(e?.message || e)) : String(e?.message || e);
     }
     // инструмент мог пометить вызов сам (ctx.entry.untrusted = true, например read письма .eml)
     if (entry.untrusted && !entry.nonce)

@@ -18,7 +18,8 @@ export function segmentsOf(items, streams = {}, nested = false) {
         const s = streams[it.id];
         const text = liveText(it.content, s?.content).trim();
         const reasoning = liveText(it.reasoning, s?.reasoning).trim();
-        const tools = it.tools || [];
+        // tools_enable — внутренняя механика подключения групп инструментов, в видимой ленте не показываем
+        const tools = (it.tools || []).filter(t => t && t.name !== 'tools_enable');
         for (const t of tools) {
             if (t.status === 'ok' && t.path && (t.snapshot || ['write', 'append', 'edit', 'write_table', 'generate_image', 'create_office_file', 'export_pdf', 'export_presentation', 'render_doc', 'save_skill'].includes(t.name)))
                 artifacts.set(t.path, t.snapshot || null);
@@ -27,8 +28,16 @@ export function segmentsOf(items, streams = {}, nested = false) {
             group = null;
             out.push({ kind: 'assistant', id: it.id, item: it, artifacts: new Map(artifacts) });
         }
-        if (!tools.length && (text || !reasoning))
+        if (!tools.length) {
+            if (!text && reasoning) {
+                out.push({
+                    kind: 'steps',
+                    id: 'g:' + it.id,
+                    entries: [{ kind: 'think', id: it.id + ':r', item: it }],
+                });
+            }
             return;
+        }
         if (!group) {
             group = { kind: 'steps', id: 'g:' + it.id, entries: [] };
             out.push(group);

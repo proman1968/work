@@ -5,7 +5,7 @@
  *   browser_open     — открыть http/https страницу в правой панели «Браузер» (или серверный DOM-fallback в фоне);
  *   browser_snapshot — текстовый снимок страницы с пронумерованными элементами [ref];
  *   browser_click    — клик по элементу [ref] (с разовым одобрением домена на задачу);
- *   browser_type     — ввод обычного текста в поле [ref] (пароли запрещены — используйте browser_handoff);
+ *   browser_type     — ввод текста или сохранённого секрета secret:<id>#<field> в поле [ref] (пароль вводит сервер, без раскрытия модели);
  *   browser_select   — выбор значения в списке <select> [ref];
  *   browser_nav      — навигация назад / вперёд / обновить;
  *   browser_handoff  — передать управление человеку в правой панели (логин, 2FA, капча, подтверждение).
@@ -18,6 +18,7 @@
  */
 import { askScoped } from '../system.js';
 import { urlCarriesData } from '../taint.js';
+import * as USER_SECRETS from '../user-secrets.js';
 import {
     assertPublicPageUrl,
     pageHost,
@@ -48,10 +49,13 @@ function pageScope(_args, ctx) {
     const host = currentHost(ctx);
     return {
         key: host ? 'browser:page:' + host : 'browser:page',
+        kind: 'scope',
+        resource: host || '',
         label: host
-            ? 'клики и ввод на сайте «' + host + '» в этой задаче'
-            : 'клики и ввод в открытом браузере в этой задаче',
-        buttonLabel: 'Разрешить подобные',
+            ? 'клики и ввод на сайте «' + host + '»'
+            : 'клики и ввод в открытом браузере',
+        buttonLabel: 'Разрешить всегда для меня',
+        persistent: true,
     };
 }
 
@@ -157,12 +161,12 @@ export const browserTools = [
         name: 'browser_type',
         risk: 'write',
         untrusted: true,
-        description: 'Ввести обычный текст в поле [ref]. Пароли, коды и токены вводить ЗАПРЕЩЕНО — используй browser_handoff.',
+        description: 'Ввести текст в поле [ref]. Для сохранённого секрета (пароль, токен) передай ссылку secret:<id>#<field> — значение подставит сервер (в том числе в поле пароля), в модель и ленту оно не попадёт. Открытых паролей не присылай; если секрет не сохранён — browser_handoff.',
         parameters: {
             type: 'object',
             properties: {
                 ref: { type: 'integer', description: 'Номер поля [ref] из снимка' },
-                text: { type: 'string', description: 'Текст для ввода (НЕ пароль!)' },
+                text: { type: 'string', description: 'Текст для ввода или ссылка на сохранённый секрет secret:<id>#<field>' },
                 submit: { type: 'boolean', description: 'Нажать Enter / отправить форму после ввода' },
                 reason: { type: 'string', description: 'Зачем вводим текст' },
             },
@@ -171,10 +175,28 @@ export const browserTools = [
         permission: askScoped(args => (args?.reason ? args.reason + ' — ' : '') + 'ввод текста в поле [' + args?.ref + '] в браузере'),
         approvalScope: pageScope,
         async run(args, ctx) {
+            const rawText = String(args?.text ?? '');
+            const ref = USER_SECRETS.parseSecretRef(rawText.trim());
+            let textToType = rawText;
+            let secretFill = false;
+            if (ref) {
+                const uid = uidOf(ctx);
+                const host = currentHost(ctx);
+                const resolved = await USER_SECRETS.resolveSecret(uid, ref, { host });
+                if (!resolved)
+                    throw new Error('сохранённый секрет не найден: secret:' + ref.id + '#' + ref.field);
+                if (resolved.error)
+                    throw new Error(resolved.error);
+                textToType = resolved.value;
+                secretFill = true;
+                if (host)
+                    await USER_SECRETS.bindSecretDomain(uid, ref.id, host).catch(() => {});
+            }
             const rpc = await dispatchBrowserRpc(ctx, 'type', {
                 ref: Number(args?.ref),
-                text: String(args?.text ?? ''),
+                text: textToType,
                 submit: Boolean(args?.submit),
+                secretFill,
             }, { timeoutMs: 8000 });
             if (!rpc.handledByUi)
                 throw new Error('Живой браузер в правой панели сейчас не открыт (откройте задачу целиком или попросите пользователя через browser_handoff)');

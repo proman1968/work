@@ -302,7 +302,7 @@ export default {
         }
         if (s === 'running') {
             if (t)
-                return toolMeta(t.name).label + ' ' + toolTarget(t);
+                return toolMeta(t.name, t).label + ' ' + toolTarget(t);
             if (this.streamField === 'content' && this.streamText)
                 return 'пишет ответ';
             if (this.streamField === 'reasoning' && this.streamText) {

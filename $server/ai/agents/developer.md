@@ -1,5 +1,7 @@
 ---
 name: developer
+actionLabel: Меняю код
+doneLabel: Изменил код
 description: Разработчик кода — поиск, правки, git, проверки, диагностика. Две арены: код сервера WORK (where:"work" — только администратору) и проект пользователя в песочнице (where:"sandbox"); виден, когда доступна хотя бы одна. Поручай «найди в коде…», «правки в файлах…», «закоммить», «прогони тесты», «проверь типы».
 tools: [ls, read, find, grep, glob, dev_graph, apply_patch, edit, write, git_*, run_checks, lsp_*]
 requires: [system, sandbox]

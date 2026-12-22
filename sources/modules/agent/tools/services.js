@@ -14,6 +14,7 @@ import { callAs } from './work.js';
 import { askScoped } from '../system.js';
 import { loadAgent, loadMcpConfig } from '../resources.js';
 import { evaluateModuleStatusSync, reportModuleConnect, clearModuleConnectState } from '../../../server/class/module-status.js';
+import { decodeHttpBuffer } from '../../../host/charset.js';
 
 const REGISTRY_TTL = 60_000;
 const MCP_TOOLS_TTL = 10 * 60_000;
@@ -329,7 +330,7 @@ async function plainFetch(url, signal) {
     if (res.status < 200 || res.status >= 300)
         throw formatFetchHttpError(res.status, res.headers);
     const type = String(res.headers['content-type'] || '');
-    const text = res.body.toString('utf-8');
+    const text = decodeHttpBuffer(res.body, type, { html: /html/i.test(type) }).text;
     if (!/html/i.test(type))
         return { isHtml: false, finalUrl: res.url || url, text };
     const cleanText = text

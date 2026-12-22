@@ -39,6 +39,44 @@ globalThis.WORK_LAN ??= () => import('../modules/lan/connectors.js');
 globalThis.WORK_AGENT_TRIGGERS ??= process.env.WORK_TRIGGERS === '0' ? null
     : (file, params) => import('../modules/agent/triggers.js').then(m => m.onSave(file, params)).catch(e => console.warn('[trigger]', e.message));
 
+/**
+ * Подготовка файлов данных перед записью (сейчас — .task): перехват секретов из сообщения
+ * в личный #system пользователя и безопасные name/title без логинов и паролей.
+ */
+globalThis.WORK_DATA_SAVE_PREPARE ??= async ({ ext, body, params, uid }) => {
+    if (ext !== 'task' || !body || typeof body !== 'object')
+        return;
+    const US = await import('../modules/agent/user-secrets.js');
+    const owner = String(params?.session?.uid || uid || '');
+    const raw = String(body.prompt ?? '') || String((body.items || []).find(i => i?.type === 'user' && i.content)?.content ?? '');
+    if (!raw)
+        return;
+    let prep;
+    try {
+        prep = await US.prepareMessage(owner, raw);
+    }
+    catch {
+        prep = { text: raw, name: US.deriveSafeTaskName(raw, []), records: [] };
+    }
+    if (prep.text && prep.text !== raw) {
+        if (body.prompt != null)
+            body.prompt = prep.text;
+        for (const it of body.items || []) {
+            if (it?.type === 'user' && typeof it.content === 'string')
+                it.content = prep.text;
+        }
+    }
+    const credRe = /(?:парол[ья]?|password|passwd|pwd|логин|login|secret:)/i;
+    const looksCred = credRe.test(raw) || US.containsSecretRef(raw) || credRe.test(String(body.name || '')) || credRe.test(String(body.title || ''));
+    if (looksCred) {
+        const safeName = prep.name && prep.name !== 'Задача' ? prep.name : US.deriveSafeTaskName(prep.text || raw, prep.records || []);
+        if (!body.name || credRe.test(String(body.name)) || String(body.name).includes(raw) || raw.length <= 80)
+            body.name = safeName;
+        if (!body.title || credRe.test(String(body.title)) || String(body.title).includes(raw))
+            body.title = safeName;
+    }
+};
+
 /** Прототип HTTP/WS-сессии (`$server.sessions[ssid]` / `params.session`). */
 const sessionProto = {
     /** Отправить JSON только в сокеты этой сессии. */
@@ -395,6 +433,66 @@ export class $server extends $class {
         const { broadcastUserSettings } = await import('../host/websocket.js');
         broadcastUserSettings(uItem.id, nextSettings);
         return nextSettings;
+    }
+
+    /** UID владельца настроек: себе — всегда, чужой — только BOSS. */
+    async _resolveSettingsUid(params = {}) {
+        const callerUid = $class.resolveUid(params);
+        if (!callerUid)
+            throw new Error('Требуется вход');
+        const requested = String(params.uid || params.post?.uid || '').trim();
+        if (!requested || requested === callerUid)
+            return callerUid;
+        const roles = await this.roles(params).catch(() => []);
+        if (!roles.includes('BOSS'))
+            throw new Error('Доступ запрещён');
+        return requested;
+    }
+
+    /** Подготовка реплики пользователя: перехват секретов в #system ЛК и безопасное имя задачи. */
+    async agent_task_prepare(params = {}) {
+        const post = params.post && typeof params.post === 'object' && !Array.isArray(params.post) ? params.post : {};
+        const text = String(params.text ?? post.text ?? params.prompt ?? post.prompt ?? '');
+        const uid = $class.resolveUid(params) || '';
+        const US = await import('../modules/agent/user-secrets.js');
+        if (!uid) {
+            const name = US.deriveSafeTaskName(text, []);
+            return { ok: true, text, name, title: name, records: [] };
+        }
+        const prepared = await US.prepareMessage(uid, text);
+        return { ok: true, text: prepared.text, name: prepared.name, title: prepared.title, records: prepared.records };
+    }
+
+    /** Сохранённые секреты пользователя (метаданные без значений). */
+    async user_secrets_list(params = {}) {
+        const uid = await this._resolveSettingsUid(params);
+        const US = await import('../modules/agent/user-secrets.js');
+        return { uid, secrets: await US.listSecrets(uid) };
+    }
+
+    async user_secrets_delete(params = {}) {
+        const uid = await this._resolveSettingsUid(params);
+        const id = String(params.id ?? params.post?.id ?? '').trim();
+        if (!id)
+            return { ok: false, error: 'не указан id секрета' };
+        const US = await import('../modules/agent/user-secrets.js');
+        return US.deleteSecret(uid, id);
+    }
+
+    /** Долгоиграющие разрешения пользователя (личные, для ИИ-агента). */
+    async user_permissions_list(params = {}) {
+        const uid = await this._resolveSettingsUid(params);
+        const UP = await import('../modules/agent/user-permissions.js');
+        return { uid, grants: await UP.list(uid) };
+    }
+
+    async user_permissions_delete(params = {}) {
+        const uid = await this._resolveSettingsUid(params);
+        const key = String(params.key ?? params.post?.key ?? '').trim();
+        if (!key)
+            return { ok: false, error: 'не указан ключ разрешения' };
+        const UP = await import('../modules/agent/user-permissions.js');
+        return UP.remove(uid, key);
     }
 
     get pageHTML() {

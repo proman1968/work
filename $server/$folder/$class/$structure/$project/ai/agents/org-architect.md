@@ -1,5 +1,7 @@
 ---
 name: org-architect
+actionLabel: Проектирую структуру
+doneLabel: Спроектировал структуру
 description: Архитектор оргструктуры и доступа WORK — проекты ($project), роли ($role) с иконками, единое назначение (#security.USER), журнал временных замещений (#system/delegations.json) и сужаемые права (LINKS). Поручай для «создай отдел/роль/должность», «разверни оргструктуру», «настрой права роли».
 tools: [ls, read, find, access, assign, inspect_class_tree, create_class, update_class, move_class, delete_class, call, write, edit, append]
 call: [items, info, roles]

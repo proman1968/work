@@ -32,6 +32,8 @@ import { resolveTargetPlace, checkTargetMoveAccess } from './scope.js';
 import * as LOGS from '../../server/logs.js';
 import * as CHAT from '../../server/chat-threads.js';
 import * as REFS from '../../server/access/refs.js';
+import * as USER_SECRETS from './user-secrets.js';
+import * as USER_PERMISSIONS from './user-permissions.js';
 
 const RUNS = new Map();
 const MODES = ['auto', 'ask', 'plan'];
@@ -193,6 +195,58 @@ export async function getBody(file) {
     return s.body;
 }
 
+/** Ленивая миграция старой задачи при открытии: перехватить секреты из реплик в #system и убрать их из name/title. */
+export async function sanitizeTaskOnOpen(file, session = null) {
+    const s = stateOf(file);
+    const body = await getBody(file);
+    const uid = String(session?.uid || s.uid || '');
+    if (!uid)
+        return body;
+    const quick = /(?:парол[ья]?|password|passwd|pwd|токен|token|api[\s_-]?key|secret|bearer|логин|login|gh[pousr]_|sk-|eyJ[A-Za-z0-9_-]{10,}\.)/i;
+    const hasSecretHint = [body.title, body.name, body.prompt, ...(body.items || []).filter(i => i?.type === 'user').map(i => i?.content)]
+        .some(v => typeof v === 'string' && quick.test(v));
+    if (!hasSecretHint)
+        return body;
+    if (s._secretsUid !== uid) {
+        s._secretsUid = uid;
+        s.uid = uid;
+        await USER_SECRETS.loadVault(uid).catch(() => {});
+    }
+    let changed = false;
+    for (const it of body.items || []) {
+        if (it?.type === 'user' && typeof it.content === 'string') {
+            const prep = await USER_SECRETS.prepareMessage(uid, it.content).catch(() => null);
+            if (prep?.text && prep.text !== it.content) {
+                it.content = prep.text;
+                changed = true;
+            }
+        }
+    }
+    if (typeof body.prompt === 'string' && body.prompt) {
+        const prep = await USER_SECRETS.prepareMessage(uid, body.prompt).catch(() => null);
+        if (prep?.text && prep.text !== body.prompt) {
+            body.prompt = prep.text;
+            changed = true;
+        }
+    }
+    const credRe = /(?:парол[ья]?|password|passwd|pwd|логин|login|secret:)/i;
+    if (credRe.test(String(body.title || '')) || credRe.test(String(body.name || ''))) {
+        const rawUser = (body.items || []).find(i => i?.type === 'user' && i.content)?.content || body.prompt || '';
+        const safe = USER_SECRETS.deriveSafeTaskName(rawUser, []);
+        if (safe && (body.title !== safe || (body.name && body.name !== safe))) {
+            body.title = safe;
+            if (body.name)
+                body.name = safe;
+            changed = true;
+        }
+    }
+    if (changed) {
+        s.body = body;
+        await save(s, session);
+    }
+    return body;
+}
+
 /** Атомарная запись (tmp + rename), с коалесцированием частых сохранений.
  *  На Windows при занятом целевом файле пишем напрямую без unlink, чтобы файл ни на мс не исчезал с диска. */
 async function save(s, session) {
@@ -208,6 +262,15 @@ async function save(s, session) {
             if (s.running && !s.body?.waiting && s.body?.timing?.startedAt > 0)
                 checkpointActiveSegment(s.body);
             s.body.updated = Date.now();
+            const uid = session?.uid || s.uid || '';
+            if (uid) {
+                if (s._secretsUid !== uid) {
+                    s._secretsUid = uid;
+                    s.uid = uid;
+                    await USER_SECRETS.loadVault(uid);
+                }
+                USER_SECRETS.scrubObjectSync(uid, s.body);
+            }
             const text = JSON.stringify(s.body, null, 2);
             const dir = s.file.real_dir || s.file.dir;
             if (!dir || !fs.existsSync(path.dirname(dir))) {
@@ -978,6 +1041,7 @@ function applyOffline(body, reply, requestedCall = '') {
         delete entry.approvalScope;
         delete entry.approvalLabel;
         delete entry.alwaysLabel;
+        delete entry.persistScope;
     }
     else {
         entry.status = 'denied';
@@ -985,6 +1049,7 @@ function applyOffline(body, reply, requestedCall = '') {
         delete entry.approvalScope;
         delete entry.approvalLabel;
         delete entry.alwaysLabel;
+        delete entry.persistScope;
         if (reply.content)
             entry.answer = String(reply.content);
     }
@@ -1004,7 +1069,16 @@ export async function prompt(file, params = {}) {
     const s = stateOf(file);
     const session = params.session;
     const body = await getBody(file);
-    const text = String(params.prompt ?? params.post?.prompt ?? params.text ?? '').trim();
+    const uid = String(params.session?.uid || params.session?.principal?.id || params.uid || file?.$owner?.id || '');
+    const rawText = String(params.prompt ?? params.post?.prompt ?? params.text ?? '').trim();
+    const prepared = uid
+        ? await USER_SECRETS.prepareMessage(uid, rawText).catch(e => { log.debug('task.secrets', e); return { text: rawText, name: USER_SECRETS.deriveSafeTaskName(rawText, []), title: '' }; })
+        : { text: rawText, name: USER_SECRETS.deriveSafeTaskName(rawText, []), title: '' };
+    if (uid) {
+        s.uid = uid;
+        s._secretsUid = uid;
+    }
+    const text = String(prepared.text || '').trim();
     const attachments = normAttachments(params.attachments ?? params.post?.attachments ?? params.includes ?? params.post?.includes);
     // F32: реплика из расписания (сессия с scheduled: true) не отвечает за человека:
     // ждущий вопрос/подтверждение продолжает ждать ЕГО ответа, текст встаёт в очередь
@@ -1107,15 +1181,28 @@ export async function prompt(file, params = {}) {
         if (!body.title || isConversationalFillerTitle(body.title)) {
             const fallbackTitle = attachments.map(a => a?.name || String(a?.path || '').split('/').pop()).filter(Boolean).join(', ');
             const firstUser = (Array.isArray(body.items) ? body.items : []).find(i => i?.type === 'user' && i.content && !isConversationalFillerTitle(i.content))?.content;
-            const seedText = (!isConversationalFillerTitle(text) ? text : '') || firstUser || text || fallbackTitle;
-            const rawSlice = (String(seedText || '').split('\n')[0] || fallbackTitle).slice(0, 80);
+            const safeSeed = String(prepared.name || '').trim();
+            const seedText = (safeSeed && safeSeed !== 'Задача' ? safeSeed : '') || (!isConversationalFillerTitle(text) ? text : '') || firstUser || text || fallbackTitle;
+            const rawSlice = (String(safeSeed && safeSeed !== 'Задача' ? safeSeed : (String(seedText || '').split('\n')[0] || fallbackTitle))).slice(0, 80);
             if (rawSlice && !isConversationalFillerTitle(rawSlice))
                 body.title = rawSlice;
             else if (!body.title)
                 body.title = rawSlice;
             body.titleRefined = false;
             if (!manual && !process.env.NODE_TEST_CONTEXT && seedText)
-                scheduleAutoTaskTitle(s, session, file, seedText, body.title);
+                scheduleAutoTaskTitle(s, session, file, USER_SECRETS.scrubTextSync(uid, seedText), body.title);
+        }
+        if (body.name) {
+            const safeName = uid ? USER_SECRETS.scrubTextSync(uid, body.name) : body.name;
+            if (USER_SECRETS.containsSecretRef(safeName) || /парол|password/i.test(safeName))
+                body.name = prepared.name && prepared.name !== 'Задача' ? prepared.name : body.name;
+            else body.name = safeName;
+        }
+        if (body.title && uid) {
+            const safeTitle = USER_SECRETS.scrubTextSync(uid, body.title);
+            if (USER_SECRETS.containsSecretRef(safeTitle) || /парол|password|логин|login/i.test(safeTitle))
+                body.title = prepared.name && prepared.name !== 'Задача' ? prepared.name : cleanTaskTitle(safeTitle.replace(/^(?:логин|login|e-?mail|почта|парол[ья]?|password)\b[^]*$/i, '').trim() || 'Задача');
+            else body.title = safeTitle;
         }
     }
     if (params.location && typeof params.location === 'object')
@@ -1511,9 +1598,18 @@ export async function approve(file, params = {}) {
     const reply = {
         accept: p.accept === true || p.accept === 'true',
         always: p.always === true || p.always === 'true',
+        persist: p.persist === true || p.persist === 'true',
         content: p.content,
         values: p.values && typeof p.values === 'object' ? p.values : undefined,
     };
+    // «Разрешить всегда для меня»: сохраняем долгоиграющее разрешение в личном кабинете пользователя
+    if (reply.accept && reply.persist) {
+        const entry = call ? findCall(body.items, call)?.entry : null;
+        const scope = entry?.persistScope;
+        const uid = String(p.session?.uid || s.uid || '');
+        if (scope && uid && !entry?.noAlways)
+            await USER_PERMISSIONS.add(uid, scope).catch(e => log.debug('permissions.add', e));
+    }
     if (body.waiting?.kind === 'move' && (!requestedCall || requestedCall === body.waiting.call) && reply.accept) {
         const moved = await performTaskMove({ file, s, body, session: p.session, waiting: body.waiting });
         if (call && s.waiters.has(call)) {
@@ -2023,13 +2119,25 @@ async function notifyTaskTitleChanged(s, session, file, title) {
 
 /** Установить заголовок задачи (вызывается агентом через `set_task_title` или вручную). */
 export async function setTaskTitle(file, rawTitle, session, { byAgent = true, manual = false } = {}) {
-    const title = cleanTaskTitle(rawTitle);
+    const s = stateOf(file);
+    const body = await getBody(file);
+    const uid = String(session?.uid || s.uid || '');
+    let safeRaw = String(rawTitle ?? '');
+    if (uid) {
+        if (s._secretsUid !== uid) {
+            s._secretsUid = uid;
+            s.uid = uid;
+            await USER_SECRETS.loadVault(uid).catch(() => {});
+        }
+        safeRaw = USER_SECRETS.scrubTextSync(uid, safeRaw);
+    }
+    if (USER_SECRETS.containsSecretRef(safeRaw) || new RegExp('^(?:логин|login|e-?mail|почта|парол[ья]?|password|токен|token)\\b', 'i').test(safeRaw.trim()))
+        safeRaw = USER_SECRETS.deriveSafeTaskName(safeRaw, []);
+    const title = cleanTaskTitle(safeRaw);
     if (title.length < 2)
         return { ok: false, error: 'Слишком короткое название задачи' };
     if (byAgent && !manual && isConversationalFillerTitle(title))
         return { ok: false, error: 'Заголовок не должен быть разговорной фразой' };
-    const s = stateOf(file);
-    const body = await getBody(file);
     body.title = title;
     if (byAgent) {
         body.titleByAgent = true;
@@ -2148,7 +2256,9 @@ function scheduleAutoTaskTitle(s, session, file, text, expectedPrevTitle) {
             if (!s?.body || s.body.titleManual || s.body.titleByAgent)
                 return;
             const env = await createEnv({ place, session });
-            const title = await generateAutoTaskTitle(env, text, { taskModel: s.body.model });
+            const rawTitle = await generateAutoTaskTitle(env, text, { taskModel: s.body.model });
+            const uid = String(session?.uid || s.uid || '');
+            const title = uid ? USER_SECRETS.scrubTextSync(uid, rawTitle) : rawTitle;
             if (!title || isConversationalFillerTitle(title) || !s?.body || s.body.title !== expectedPrevTitle || s.body.titleByAgent || s.body.titleManual)
                 return;
             s.body.title = title;
@@ -2183,7 +2293,9 @@ function scheduleRefineTaskTitle(s, session, file) {
             if (!s?.body || s.body.titleManual || s.body.titleByAgent || s.body.titleRefined || s.body.titleTurnChanged)
                 return;
             const env = await createEnv({ place, session });
-            const title = await generateAutoTaskTitle(env, summaryInput, { taskModel: s.body.model });
+            const rawTitle = await generateAutoTaskTitle(env, summaryInput, { taskModel: s.body.model });
+            const uid = String(session?.uid || s.uid || '');
+            const title = uid ? USER_SECRETS.scrubTextSync(uid, rawTitle) : rawTitle;
             if (!title || isConversationalFillerTitle(title) || !s?.body || s.body.titleManual || s.body.titleByAgent || s.body.titleRefined || s.body.titleTurnChanged)
                 return;
             s.body.titleRefined = true;

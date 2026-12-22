@@ -599,12 +599,10 @@ ODA({is: 'chat-item',
                         <item-node class="att-node" ~for="attachmentFiles" :$item="$for.item.item" :label="$for.item.name" :icon="$for.item.icon" @tap.stop="openAttachment($for.item, $event)" @contextmenu.prevent.stop="openAttachmentMenu($for.item, $event)"></item-node>
                     </div>
                 </div>
-                <work-collapsible class="bubble-collapsible" ~if="logContent" :max-height="120">
-                    <div class="bubble-body-line">
-                        <oda-markdown-viewer ~if="isAgentSender" class="bubble-md" vertical :value="agentMarkdown" @md-link="_onAgentMdLink($event)"></oda-markdown-viewer>
-                        <div ~if="!isAgentSender" class="bubble-text">{{logContent}}</div>
-                    </div>
-                </work-collapsible>
+                <div class="bubble-body-line" ~if="logContent">
+                    <oda-markdown-viewer ~if="isAgentSender" class="bubble-md" vertical :value="agentMarkdown" @md-link="_onAgentMdLink($event)"></oda-markdown-viewer>
+                    <div ~if="!isAgentSender" class="bubble-text">{{logContent}}</div>
+                </div>
                 <div class="approval-box" ~if="log?.chatMessage?.kind === 'approval'" horizontal style="align-items: center; gap: 8px; padding: 4px 0 2px;">
                     <span ~if="approvalStatus === 'approved'" style="font-size: 12px; font-weight: 700; color: #059669;">✓ Утверждено</span>
                     <span ~if="approvalStatus === 'rejected'" style="font-size: 12px; font-weight: 700; color: #dc2626;">✕ Отклонено</span>
@@ -668,10 +666,8 @@ ODA({is: 'chat-item',
                 <div class="preview" ~is="previewTag" flex :$item="$file" :log="log" :log-content="logContent" style="user-select: text;" @expand-card.stop="expanded = true"></div>
             </work-collapsible>
             <div class="preview" ~if="!compact && !expanded && !missingTargetPath && !$file && !hasTargetFilePath && logContent" flex style="padding: 6px 12px; user-select: text;">
-                <work-collapsible class="card-text-collapsible" :max-height="120">
-                    <oda-markdown-viewer ~if="isAgentSender" class="bubble-md" vertical :value="agentMarkdown" @md-link="_onAgentMdLink($event)"></oda-markdown-viewer>
-                    <div ~if="!isAgentSender" style="white-space: pre-wrap;">{{logContent}}</div>
-                </work-collapsible>
+                <oda-markdown-viewer ~if="isAgentSender" class="bubble-md" vertical :value="agentMarkdown" @md-link="_onAgentMdLink($event)"></oda-markdown-viewer>
+                <div ~if="!isAgentSender" style="white-space: pre-wrap;">{{logContent}}</div>
             </div>
             <div class="approval-box" ~if="!compact && !expanded && log?.chatMessage?.kind === 'approval'" horizontal style="align-items: center; gap: 8px; padding: 4px 12px 8px;">
                 <span ~if="approvalStatus === 'approved'" style="font-size: 12px; font-weight: 700; color: #059669;">✓ Утверждено</span>
@@ -1541,7 +1537,11 @@ ODA({is: 'chat-item',
     },
     log: null,
     get logContent() {
-        return this.log?.content ?? '';
+        const raw = String(this.log?.content ?? '');
+        if (!/secret:[a-z0-9._-]+#[a-z0-9_-]+/i.test(raw))
+            return raw;
+        const labels = { password: 'Пароль', token: 'Токен', api_key: 'API-' + 'ключ', client_secret: 'Секрет клиента', access_token: 'Токен доступа', secret: 'Секрет', private_key: 'Ключ', cookie: 'Cookie', passphrase: 'Парольная фраза' };
+        return raw.replace(/secret:[a-z0-9._-]+#([a-z0-9_-]+)/gi, (_m, field) => '🔒 ' + (labels[String(field).toLowerCase()] || 'Секрет') + ' скрыт в #system');
     },
     get agentMarkdown() {
         return this.isAgentSender ? linkifyWork(this.logContent) : '';

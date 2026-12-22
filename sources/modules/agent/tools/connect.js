@@ -8,9 +8,11 @@
  */
 import { log } from '../log.js';
 import * as C from '../connections.js';
+import * as USER_SECRETS from '../user-secrets.js';
 import { clip } from '../util.js';
 import { urlCarriesData } from '../taint.js';
 import { guardedRequest } from '../../../host/net-guard.js';
+import { decodeHttpBuffer } from '../../../host/charset.js';
 import { assertPublicPageUrl as assertPageUrl } from '../../web-proxy/index.js';
 
 const READ = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -35,18 +37,26 @@ export const connectTools = [
             },
         },
         async run(args, ctx) {
-            const list = await C.list(uidOf(ctx));
+            const uid = uidOf(ctx);
+            const list = await C.list(uid);
             const connectedText = list.length
                 ? list.map(c => '- ' + c.name + ' — ' + c.label + (c.base_url ? ', API ' + c.base_url : '') + (c.scopes?.length ? ', доступ: ' + c.scopes.join(' ') : '') + (c.expires ? ', токен до ' + c.expires + (c.refreshable ? ' (обновляется)' : '') : '')).join('\n')
                 : 'Подключений нет. Для действий в сервисе попроси подключение: connect_service.';
+            let secretsText = '';
+            try {
+                const saved = await USER_SECRETS.describeSecrets(uid);
+                if (saved)
+                    secretsText = '\n\nСохранённые секреты пользователя (в #system, значения модели не видны; подставляй ссылку secret:<id>#<field> в browser_type или http_request):\n' + saved;
+            }
+            catch { /* секреты недоступны — не ломаем список подключений */ }
             if (!args?.catalog && !args?.category)
-                return connectedText;
+                return connectedText + secretsText;
             const cat = C.catalog(args.category);
             const catLines = cat.map(p => '- ' + p.provider + ' (' + p.label + ') [' + p.categories.join(', ') + '] — вход: ' + p.auth
                 + (p.base_url ? ', API: ' + p.base_url : '')
                 + (p.scopes.length ? ', доступы: ' + p.scopes.join(', ') : '')
                 + (p.docs ? ', док: ' + p.docs : ''));
-            return 'Подключено:\n' + connectedText + '\n\nКаталог готовых подключений' + (args.category ? ' (' + args.category + ')' : '') + ':\n' + (catLines.join('\n') || 'пусто');
+            return 'Подключено:\n' + connectedText + secretsText + '\n\nКаталог готовых подключений' + (args.category ? ' (' + args.category + ')' : '') + ':\n' + (catLines.join('\n') || 'пусто');
         },
     },
     {
@@ -106,7 +116,7 @@ export const connectTools = [
         risk: 'danger',
         untrusted: true,
         outbound: args => !READ.has(String(args?.method || 'GET').toUpperCase()) || urlCarriesData(args),
-        description: 'Запрос к API внешнего сервиса. connection — подключённый аккаунт (авторизация подставится сама), url — полный или путь от base_url подключения. Пример Google Calendar: POST /calendar/v3/calendars/primary/events. Любое изменение (не GET) пользователь подтверждает явно — опиши в reason, что именно сделаешь. GET с данными в адресе (длинные или текстовые параметры) — тоже с подтверждения.',
+        description: 'Запрос к API внешнего сервиса. connection — подключённый аккаунт (авторизация подставится сама), url — полный или путь от base_url подключения. В заголовках/query/body можно передавать ссылки secret:<id>#<field> — значение подставит сервер, не раскрывая модели. Пример Google Calendar: POST /calendar/v3/calendars/primary/events. Любое изменение (не GET) пользователь подтверждает явно — опиши в reason, что именно сделаешь; GET с данными в адресе на том же сайте задачи проходит без повтора.',
         parameters: {
             type: 'object',
             properties: {
@@ -131,20 +141,18 @@ export const connectTools = [
             return { verdict: 'ask', noAlways: true, reason: (args?.reason ? args.reason + ' — ' : '') + 'действие во внешнем сервисе: ' + m + ' ' + (args?.url || '') };
         },
         async run(args, ctx) {
+            const uid = uidOf(ctx);
             const method = String(args.method || 'GET').toUpperCase();
             let headers = { Accept: 'application/json, text/plain, */*', 'User-Agent': 'ODANT-WORK/1.0' };
             let base = '';
             // заголовки подключения (авторизация, свой заголовок токена) не должны уходить на чужой домен при редиректе
             let sensitiveHeaders = [];
             if (args.connection) {
-                const a = await C.authHeaders(uidOf(ctx), String(args.connection));
+                const a = await C.authHeaders(uid, String(args.connection));
                 headers = { ...headers, ...a.headers };
                 sensitiveHeaders = Object.keys(a.headers || {});
                 base = a.base_url || '';
             }
-            for (const [k, v] of Object.entries(args.headers || {}))
-                if (!/^authorization$/i.test(k))
-                    headers[k] = String(v);
             let href = String(args.url || '');
             if (!/^https?:\/\//i.test(href)) {
                 if (!base)
@@ -159,14 +167,55 @@ export const connectTools = [
                         + '; для другого адреса вызывай http_request без connection');
             }
             const url = C.assertPublicUrl(href);
-            for (const [k, v] of Object.entries(args.query || {}))
-                url.searchParams.set(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
+            const host = url.hostname;
+            // Ссылки secret:<id>#<field> раскрывает сервер: значение не возвращается модели и в лог
+            const substitute = async (raw) => {
+                const s = String(raw ?? '');
+                if (!USER_SECRETS.containsSecretRef(s))
+                    return s;
+                const re = /secret:[a-z0-9._-]+#[a-z0-9_-]+/gi;
+                let out = '';
+                let last = 0;
+                let m;
+                while ((m = re.exec(s))) {
+                    out += s.slice(last, m.index);
+                    const ref = USER_SECRETS.parseSecretRef(m[0]);
+                    const resolved = await USER_SECRETS.resolveSecret(uid, ref, { host });
+                    if (!resolved)
+                        throw new Error('сохранённый секрет не найден: ' + m[0]);
+                    if (resolved.error)
+                        throw new Error(resolved.error);
+                    if (ref && resolved.secret && !resolved.secret.domain)
+                        await USER_SECRETS.bindSecretDomain(uid, ref.id, host).catch(() => {});
+                    out += resolved.value;
+                    last = m.index + m[0].length;
+                }
+                out += s.slice(last);
+                return out;
+            };
+            for (const [k, v] of Object.entries(args.headers || {})) {
+                const raw = String(v);
+                if (/^authorization$/i.test(k) && !USER_SECRETS.containsSecretRef(raw))
+                    continue;
+                headers[k] = await substitute(raw);
+            }
+            for (const [k, v] of Object.entries(args.query || {})) {
+                const val = typeof v === 'object' ? JSON.stringify(v) : String(v);
+                url.searchParams.set(k, await substitute(val));
+            }
             let body;
             if (args.body != null && !READ.has(method)) {
                 if (typeof args.body === 'string')
-                    body = args.body;
+                    body = await substitute(args.body);
                 else {
-                    body = JSON.stringify(args.body);
+                    const deepSub = async (v) => {
+                        if (typeof v === 'string') return substitute(v);
+                        if (Array.isArray(v)) return Promise.all(v.map(deepSub));
+                        if (v && typeof v === 'object')
+                            return Object.fromEntries(await Promise.all(Object.entries(v).map(async ([k, val]) => [k, await deepSub(val)])));
+                        return v;
+                    };
+                    body = JSON.stringify(await deepSub(args.body));
                     headers['Content-Type'] ??= 'application/json; charset=utf-8';
                 }
             }
@@ -178,7 +227,8 @@ export const connectTools = [
                 maxRedirects: 5, maxBytes: 5 * 1024 * 1024, timeoutMs: 30000,
                 signal: ctx.signal ? AbortSignal.any([ctx.signal, AbortSignal.timeout(60000)]) : AbortSignal.timeout(60000),
             });
-            const text = res.body.toString('utf-8');
+            const decoded = decodeHttpBuffer(res.body, String(res.headers?.['content-type'] || ''));
+            const text = decoded.text;
             let data = text;
             try {
                 data = JSON.parse(text);

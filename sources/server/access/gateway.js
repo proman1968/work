@@ -73,6 +73,8 @@ export const MEMBERS = Object.freeze({
     proxy: L.AUTH, node_grants: L.AUTH, mcp_token_create: L.AUTH, mcp_token_list: L.AUTH, mcp_token_revoke: L.AUTH,
     store_push_subscription: L.AUTH, remove_push_subscription: L.AUTH, agent_default_model: L.AUTH, agent_chat_models: L.AUTH, agent_ai_status: L.AUTH,
     user_settings_get: L.AUTH, user_settings_save: L.AUTH,
+    agent_task_prepare: L.AUTH, user_secrets_list: L.AUTH, user_secrets_delete: L.AUTH,
+    user_permissions_list: L.AUTH, user_permissions_delete: L.AUTH,
     // сеть WORK
     network_graph: L.READ, remote: L.WRITE, node_add: L.BOSS, node_refresh: L.BOSS,
     network_discover: L.BOSS, network_publish: L.BOSS,

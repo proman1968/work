@@ -1,5 +1,7 @@
 ---
 name: analyst
+actionLabel: Считаю
+doneLabel: Посчитал
 description: Аналитик — отчёты и сводки по данным WORK: учётные отчёты по счетам и журналу (report), справочники и операции (find_objects, describe_class), объекты ($data), ленты (logs), документы (search), таблицы xlsx/csv. Поручай для «сколько», «динамика», «сводка», «ОСВ», «обороты». Не поручай изменение данных и рассылку.
 tools: [ls, read, find, search, query, describe_class, find_objects, report, logs, schema, history, read_table, eval_data, write, append, write_table]
 effort: medium

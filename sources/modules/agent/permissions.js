@@ -13,9 +13,84 @@
  * ctx.tainted — источники внешнего содержимого в ходе (taint.js): инструмент с `outbound` (действие наружу)
  * тогда всегда спрашивает человека, не предлагая «разрешить всегда».
  */
-import { isOutbound } from './taint.js';
+import { isOutbound, urlCarriesData } from './taint.js';
 import { isReadOnlyAction, checkSafeAutoFixAction, inspectCallAction } from './tools/work/common.js';
 import { isRootUser } from './system.js';
+import * as USER_PERMISSIONS from './user-permissions.js';
+
+function uidOfCtx(ctx) {
+    return String(ctx?.session?.uid || ctx?.session?.principal?.id || '');
+}
+
+function hostOfRawUrl(raw) {
+    try {
+        const u = new URL(String(raw || '').trim());
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+        return u.hostname.toLowerCase().replace(/^www\./, '');
+    }
+    catch {
+        return '';
+    }
+}
+
+/** Хост внешнего запроса инструмента (если адрес абсолютный). */
+export function toolHost(tool, args) {
+    const a = args || {};
+    if (tool?.name === 'browser_open' || tool?.name === 'web_fetch' || tool?.name === 'http_request' || tool?.name === 'a2a_call')
+        return hostOfRawUrl(a.url);
+    if (a.url) return hostOfRawUrl(a.url);
+    return '';
+}
+
+function isSameSite(host, seen) {
+    for (const h of seen || []) {
+        if (USER_PERMISSIONS.sameSiteHost(h, host))
+            return true;
+    }
+    return false;
+}
+
+/** Домены, с которыми задача уже работала (инструменты в ленте + ссылки из реплик пользователя). */
+export function visitedDomains(items) {
+    const out = new Set();
+    const walk = list => {
+        for (const it of list || []) {
+            if (!it) continue;
+            if (it.type === 'user' && it.content) {
+                const re = /https?:\/\/[^\s<>"'`)\]]+/gi;
+                let m;
+                while ((m = re.exec(String(it.content)))) {
+                    const h = hostOfRawUrl(m[0]);
+                    if (h) out.add(h);
+                }
+            }
+            if (it.type === 'assistant') {
+                for (const t of it.tools || []) {
+                    for (const raw of [t?.args?.url, t?.url, t?.browserUrl]) {
+                        const h = hostOfRawUrl(raw);
+                        if (h) out.add(h);
+                    }
+                    if (Array.isArray(t?.items))
+                        walk(t.items);
+                }
+            }
+        }
+    };
+    walk(items);
+    return out;
+}
+
+/** Читающее/навигационное действие наружу (его можно разрешить для уже знакомого сайта). */
+function isReadLikeOutbound(tool, args) {
+    if (!tool) return false;
+    if (tool.name === 'web_fetch' || tool.name === 'browser_open' || tool.name === 'browser_snapshot')
+        return true;
+    if (tool.name === 'http_request' || tool.name === 'a2a_call') {
+        const m = String(args?.method || (tool.name === 'a2a_call' ? (args?.action === 'discover' ? 'GET' : 'POST') : 'GET')).toUpperCase();
+        return m === 'GET' || m === 'HEAD' || m === 'OPTIONS';
+    }
+    return false;
+}
 
 /** Зоны самоизменения системы: правки только с подтверждением. */
 export const PROTECTED_PREFIXES = ['/$server', '/sources', '/oda', '/PLUGINS', '/MODELS', '/NODES', '/torus'];
@@ -202,8 +277,11 @@ export function resolveApprovalScope(tool, args, ctx) {
     const title = tool.label || tool.name;
     return {
         key: tool.name,
-        label: 'все вызовы «' + title + '» в этой задаче',
+        kind: 'tool',
+        resource: tool.name,
+        label: 'все вызовы «' + title + '»',
         buttonLabel: 'Больше не спрашивать в этой задаче',
+        persistent: true,
     };
 }
 
@@ -215,6 +293,29 @@ function allowedMatches(host, toolName, scope) {
     if (scope?.key && host.allowed.has(scope.key))
         return true;
     return false;
+}
+
+async function persistentMatches(uid, toolName, scope, targetHost) {
+    if (!uid)
+        return null;
+    return USER_PERMISSIONS.matchingGrant(uid, {
+        toolName: toolName === 'call' ? '' : toolName,
+        scopeKey: scope?.key || '',
+        host: targetHost || '',
+    });
+}
+
+function domainScopeFor(host, reason = '') {
+    const h = String(host || '').toLowerCase().replace(/^www\./, '');
+    return {
+        key: USER_PERMISSIONS.domainGrantKey(h),
+        kind: 'domain',
+        resource: h,
+        label: 'доступ к сайту «' + h + '»',
+        buttonLabel: 'Разрешить всегда для этого сайта',
+        persistent: true,
+        ...(reason ? { reason } : {}),
+    };
 }
 
 /**
@@ -311,13 +412,44 @@ export async function decide(tool, args, ctx) {
             reason: 'автономный аудит: без подтверждения разрешены только чтение, безопасный autoFix и escalate — остальные предложения вынеси в отчёт',
         };
     }
-    // в контексте внешнее содержимое (taint.js): действия «наружу» — только с подтверждением, даже в auto и без «разрешить всегда»
+    const uid = uidOfCtx(ctx);
+    const targetHost = toolHost(tool, args);
+    // Тот же сайт, с которым задача уже работала (или разрешённый пользователем), читаем без повторного вопроса
+    if (targetHost && isReadLikeOutbound(tool, args)) {
+        const seen = visitedDomains(ctx.items);
+        if (isSameSite(targetHost, seen) || Boolean(uid && await USER_PERMISSIONS.hasDomain(uid, targetHost)))
+            return { verdict: 'allow', autoAllowed: true, scopeKey: USER_PERMISSIONS.domainGrantKey(targetHost), scopeLabel: 'доступ к сайту «' + targetHost.replace(/^www\./, '') + '»' };
+    }
+    // в контексте внешнее содержимое (taint.js): действия «наружу» — только с подтверждением, даже в auto;
+    // но тот же сайт, с которым задача уже работает (или разрешённый пользователем), читаем без повторного вопросa
     if (ctx.tainted?.length && outboundAction) {
         let own = null;
         if (!tool.planSafe && typeof tool.permission === 'function') {
             own = await tool.permission(args, ctx);
             if (own?.verdict === 'deny')
                 return own;
+        }
+        if (targetHost && isReadLikeOutbound(tool, args)) {
+            const seen = visitedDomains(ctx.items);
+            const sameDomain = isSameSite(targetHost, seen) || Boolean(uid && await USER_PERMISSIONS.hasDomain(uid, targetHost));
+            if (sameDomain) {
+                return {
+                    verdict: 'allow',
+                    autoAllowed: true,
+                    scopeKey: USER_PERMISSIONS.domainGrantKey(targetHost),
+                    scopeLabel: 'доступ к сайту «' + targetHost.replace(/^www\./, '') + '»',
+                };
+            }
+            if (uid) {
+                const scope = domainScopeFor(targetHost);
+                return {
+                    verdict: 'ask', risk: 'outbound', scope, noAlways: false,
+                    ...(own?.hideArgs ? { hideArgs: true } : {}),
+                    reason: 'в контексте есть внешнее содержимое (' + ctx.tainted.join(', ') + '), '
+                        + 'переход на сайт ' + targetHost + ' — подтвердите доступ'
+                        + (own?.reason ? ': ' + own.reason : ''),
+                };
+            }
         }
         return {
             verdict: 'ask', noAlways: true, risk: 'outbound',
@@ -371,7 +503,7 @@ export async function decide(tool, args, ctx) {
                 if (!withRisk.noAlways) {
                     if (scope?.noAlways)
                         return { ...withRisk, noAlways: true };
-                    if (allowedMatches(host, tool.name, scope))
+                    if (allowedMatches(host, tool.name, scope) || await persistentMatches(uid, tool.name, scope, targetHost))
                         return { verdict: 'allow', autoAllowed: true, scopeKey: scope?.key || tool.name, scopeLabel: scope?.label || '' };
                     return { ...withRisk, ...(scope?.key ? { scope } : {}) };
                 }
@@ -382,7 +514,7 @@ export async function decide(tool, args, ctx) {
     }
     if (tool.risk === 'danger')
         return { verdict: 'ask', noAlways: true, risk: 'danger', reason: 'необратимое или внешнее действие' };
-    if (allowedMatches(host, tool.name, scope))
+    if (allowedMatches(host, tool.name, scope) || await persistentMatches(uid, tool.name, scope, targetHost))
         return { verdict: 'allow', autoAllowed: true, scopeKey: scope?.key || tool.name, scopeLabel: scope?.label || '' };
     if (mode === 'ask')
         return { verdict: 'ask', risk: 'write', reason: 'режим «Спрашивать»', ...(scope?.noAlways ? { noAlways: true } : { scope }) };

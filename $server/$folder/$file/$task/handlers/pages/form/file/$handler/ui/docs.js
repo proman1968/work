@@ -221,7 +221,7 @@ export function computerUse(items) {
                     out.used = true;
                     if (/^computer_/.test(t.name) && t.args?.name)
                         out.name = String(t.args.name).trim() || 'main';
-                    out.commands.push({ label: toolMeta(t.name).label, target: toolTarget(t), status: t.status, time: it.time });
+                    out.commands.push({ label: toolMeta(t.name, t).label, target: toolTarget(t), status: t.status, time: it.time });
                     for (const s of t.images || [])
                         if (s?.url)
                             out.screens.push({ url: s.url, label: s.label || 'экран', time: it.time });
@@ -262,7 +262,7 @@ export function stableDocs(prev, list) {
 export function formatToolStreamActivity(t) {
     if (!t?.name)
         return 'Готовлю вызов инструмента…';
-    const label = toolMeta(t.name)?.label || t.name;
+    const label = toolMeta(t.name, { status: 'running' })?.label || t.name;
     const target = String(t.target || '').trim();
     const chars = Number(t.chars) || 0;
     const size = chars >= 1024 ? ` (${(chars / 1024).toFixed(1)} КБ)` : (chars > 0 ? ` (${chars} симв.)` : '');
@@ -283,7 +283,7 @@ export function activityOf({ status, items, streams, nowMs, lastDeltaMs } = {}) 
         return null;
     const tool = last?.tools?.find(t => t?.status === 'running' || t?.status === 'pending');
     if (tool)
-        return { kind: 'tool', text: 'Выполняю: ' + (toolMeta(tool.name)?.label || tool.name) + '…' };
+        return { kind: 'tool', text: 'Выполняю: ' + (toolMeta(tool.name, tool)?.label || tool.name) + '…' };
     const now = Number(nowMs) || Date.now();
     const elapsed = Math.max(0, Math.round((now - (Number(lastDeltaMs) || now)) / 1000));
     const ago = elapsed > 5 ? ' ' + elapsed + ' с' : '';

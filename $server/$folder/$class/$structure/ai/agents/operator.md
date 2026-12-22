@@ -1,5 +1,7 @@
 ---
 name: operator
+actionLabel: Управляю компьютером
+doneLabel: Управил компьютером
 description: Работа на персональном компьютере пользователя (песочница Docker): команды, файлы, экран, браузер. Для поручений «сделай на компьютере», установки ПО, сборки, сайтов без API. Виден только когда Docker доступен.
 requires: sandbox
 tools: [computer_*, browser_*, sandbox_*, read, write, find]

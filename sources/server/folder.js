@@ -2665,6 +2665,12 @@ export class $folder extends $item{
         }
         if (actor && actor !== globalThis.WORK && !actor.uid)
             params.session = { uid, $user: actor.$user || actor };
+        if (typeof globalThis.WORK_DATA_SAVE_PREPARE === 'function') {
+            try {
+                await globalThis.WORK_DATA_SAVE_PREPARE({ ext: parsed.ext, body, params, uid: params.session?.uid || uid });
+            }
+            catch (e) { console.warn('[data-save-prepare]', e?.message || e); }
+        }
         params.dateTime = new Date(time);
         const stamp = typeof params.dateTime.toISOTimezoneString === 'function'
             ? params.dateTime.toISOTimezoneString()

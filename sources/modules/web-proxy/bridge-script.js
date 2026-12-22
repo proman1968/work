@@ -232,12 +232,13 @@ export function buildBridgeScript({ token, targetUrl, bridgeSecret }) {
         var type = (node.getAttribute('type') || '').toLowerCase();
         var lbl = labelOf(node);
         if (tag === 'input') {
-          var isPwd = type === 'password';
+          var isPwd = type === 'password' || node.hasAttribute('data-work-secret');
           var val = isPwd ? '***' : cleanText(node.value || '').slice(0, 80);
           var ph = cleanText(node.getAttribute('placeholder') || '');
           pushLine('[' + idx + '] input(' + (type || 'text') + ')' + (ph ? ' "' + ph + '"' : '') + (val ? ' value="' + val + '"' : ''));
         } else if (tag === 'textarea') {
-          var tval = cleanText(node.value || '').slice(0, 80);
+          var isSecretTa = node.hasAttribute('data-work-secret');
+          var tval = isSecretTa ? '***' : cleanText(node.value || '').slice(0, 80);
           var tph = cleanText(node.getAttribute('placeholder') || '');
           pushLine('[' + idx + '] textarea' + (tph ? ' "' + tph + '"' : '') + (tval ? ' value="' + tval + '"' : ''));
         } else if (tag === 'select') {
@@ -327,12 +328,15 @@ export function buildBridgeScript({ token, targetUrl, bridgeSecret }) {
         if (!inp) return reply(false, 'поле [' + d.ref + '] не найдено — обновите снимок через browser_snapshot');
         var t = (inp.getAttribute('type') || '').toLowerCase();
         var ac = (inp.getAttribute('autocomplete') || '').toLowerCase();
-        if (t === 'password' || /(password|one-time-code)/.test(ac))
-          return reply(false, 'поле [' + d.ref + '] предназначено для пароля/кода — передайте управление человеку через browser_handoff');
+        if (!d.secretFill && (t === 'password' || /(password|one-time-code)/.test(ac)))
+          return reply(false, 'поле [' + d.ref + '] предназначено для пароля/кода — используйте сохранённый секрет secret:<id>#<field> или передайте управление человеку через browser_handoff');
         try { inp.scrollIntoView({ block: 'center', behavior: 'instant' }); } catch (e) {}
         flashEl(inp);
         try { inp.focus(); } catch (e) {}
         setNativeValue(inp, String(d.text || ''));
+        if (d.secretFill) {
+          try { inp.setAttribute('data-work-secret', '1'); } catch (e) {}
+        }
         inp.dispatchEvent(new Event('input', { bubbles: true }));
         inp.dispatchEvent(new Event('change', { bubbles: true }));
         if (d.submit) {

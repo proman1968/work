@@ -51,8 +51,6 @@ const HOVER = /*css*/`
     .meta oda-button { padding: 2px; border-radius: var(--radius-s); }
 `;
 
-const EXPANDED_USER_PROMPTS = new Set();
-
 ODA({ is: 'microchat-user',
     imports: 'oda//button, oda//icon',
     template: /*html*/`
@@ -66,37 +64,19 @@ ODA({ is: 'microchat-user',
                 user-select: text;
                 position: relative;
             }
-            .bubble[collapsible]:not([expanded]) {
-                cursor: pointer;
-                padding-bottom: 6px;
-            }
             .bubble-text {
                 white-space: pre-wrap;
                 word-break: break-word;
             }
-            .bubble[collapsible]:not([expanded]) .bubble-text {
-                max-height: calc(1.45em * 4.5);
-                overflow: hidden;
-                -webkit-mask-image: linear-gradient(to bottom, #000 50%, rgba(0, 0, 0, 0.08) 100%);
-                mask-image: linear-gradient(to bottom, #000 50%, rgba(0, 0, 0, 0.08) 100%);
-            }
-            .expand-bar {
+            .secret-chip {
                 @apply --horizontal;
-                align-items: center;
-                justify-content: center;
-                gap: 4px;
-                margin-top: 4px;
-                padding-top: 2px;
-                font-size: 11px;
-                font-weight: 600;
+                display: inline-flex; align-items: center; gap: 4px;
+                padding: 1px 8px; border-radius: 999px;
+                background: var(--content-background);
+                border: 1px solid var(--accent-color);
                 color: var(--accent-color);
-                cursor: pointer;
-                user-select: none;
-                opacity: .85;
-            }
-            .expand-bar:hover {
-                opacity: 1;
-                text-decoration: underline;
+                font-size: 12px; font-weight: 600;
+                vertical-align: baseline;
             }
             .bubble[queued] { opacity: .6; border: 1px dashed var(--accent-color); }
             .queued { @apply --horizontal; @apply --muted; align-items: center; gap: 4px; font-size: x-small; margin-top: 4px; }
@@ -105,12 +85,8 @@ ODA({ is: 'microchat-user',
             .att span { @apply --chip; cursor: pointer; }
             ${HOVER}
         </style>
-        <div class="bubble" ~if="text" :queued="data?.queued" :collapsible="isLong" :expanded="expanded" @tap="onBubbleTap($event)">
-            <div class="bubble-text">{{text}}</div>
-            <div class="expand-bar" ~if="isLong" @tap.stop="toggleExpand">
-                <span>{{expanded ? 'Свернуть' : 'Показать полностью'}}</span>
-                <oda-icon :icon="expanded ? 'carbon:chevron-up' : 'carbon:chevron-down'" :icon-size="13"></oda-icon>
-            </div>
+        <div class="bubble" ~if="text" :queued="data?.queued">
+            <div class="bubble-text"><span ~for="parts"><span ~if="$for.item.secret" class="secret-chip" :title="$for.item.hint"><oda-icon icon="carbon:locked" :icon-size="12"></oda-icon>{{$for.item.label}}</span><span ~if="!$for.item.secret">{{$for.item.text}}</span></span></div>
         </div>
         <div class="queued" ~if="data?.queued">
             <oda-icon icon="carbon:time" :icon-size="12"></oda-icon><span>в очереди — агент прочтёт после текущего шага</span>
@@ -131,43 +107,26 @@ ODA({ is: 'microchat-user',
     data: null,
     group: null,
     nested: false,
-    _expandedRev: 0,
     get text() { return String(this.data?.content || ''); },
-    get _expandKey() {
-        return String(this.data?.id || '') + '|' + this.text.slice(0, 120);
-    },
-    get isLong() {
-        const t = this.text;
-        if (!t)
-            return false;
-        if (t.length > 260)
-            return true;
-        return t.split('\n').length > 4;
-    },
-    get expanded() {
-        void this._expandedRev;
-        return EXPANDED_USER_PROMPTS.has(this._expandKey) || EXPANDED_USER_PROMPTS.has(this.text.slice(0, 120));
-    },
-    toggleExpand() {
-        const k1 = this._expandKey;
-        const k2 = this.text.slice(0, 120);
-        if (this.expanded) {
-            EXPANDED_USER_PROMPTS.delete(k1);
-            EXPANDED_USER_PROMPTS.delete(k2);
+    /** Обычный текст сообщения; ссылки secret:<id>#<field> показаны чипом «… скрыт в #system». */
+    get parts() {
+        const raw = this.text;
+        const labels = { password: 'Пароль', token: 'Токен', api_key: 'API-' + 'ключ', client_secret: 'Секрет клиента', access_token: 'Токен доступа', secret: 'Секрет', private_key: 'Ключ', cookie: 'Cookie', passphrase: 'Парольная фраза' };
+        const out = [];
+        const re = /secret:[a-z0-9._-]+#([a-z0-9_-]+)/gi;
+        let last = 0;
+        let m;
+        while ((m = re.exec(raw))) {
+            if (m.index > last)
+                out.push({ text: raw.slice(last, m.index) });
+            const f = String(m[1] || '').toLowerCase();
+            const label = (labels[f] || 'Секрет') + ' скрыт в #system';
+            out.push({ secret: true, label, hint: 'Значение зашифровано в #system пользователя и не показывается в чате' });
+            last = m.index + m[0].length;
         }
-        else {
-            EXPANDED_USER_PROMPTS.add(k1);
-            EXPANDED_USER_PROMPTS.add(k2);
-        }
-        this._expandedRev++;
-    },
-    onBubbleTap() {
-        if (!this.isLong || this.expanded)
-            return;
-        const sel = typeof window !== 'undefined' ? window.getSelection?.()?.toString?.() : '';
-        if (sel && sel.trim().length > 0)
-            return;
-        this.toggleExpand();
+        if (last < raw.length)
+            out.push({ text: raw.slice(last) });
+        return out.length ? out : [{ text: raw }];
     },
     get time() { return fmtTime(this.data?.time); },
     get busy() { return this.$pdp?.status === 'running'; },
@@ -287,7 +246,7 @@ ODA({ is: 'microchat-steps',
     },
     get errors() { return this.tools.filter(t => t.status === 'error').length; },
     get duration() { return fmtDuration(this.tools.reduce((s, t) => s + (Number(t.durationMs) || 0), 0)); },
-    get icons() { return [...new Set(this.tools.map(t => toolMeta(t.name).icon))].slice(0, 6); },
+    get icons() { return [...new Set(this.tools.map(t => toolMeta(t.name, t).icon))].slice(0, 6); },
     get summary() {
         const n = this.tools.length;
         const w = n % 10 === 1 && n % 100 !== 11 ? 'действие' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'действия' : 'действий');
@@ -437,8 +396,12 @@ ODA({ is: 'microchat-tool',
                 <input type="checkbox" :checked="rememberInTask" :disabled="replyBusy" @change="rememberInTask = $event.target.checked">
                 <span>Больше не спрашивать в этой задаче{{alwaysScopeText ? ' (' + alwaysScopeText + ')' : ''}}</span>
             </label>
+            <label class="always-chk" ~if="data?.persistScope">
+                <input type="checkbox" :checked="rememberForever" :disabled="replyBusy" @change="rememberForever = $event.target.checked">
+                <span>Разрешить всегда для меня{{data.persistScope.label ? ' (' + data.persistScope.label + ')' : ''}} — сохранится в личных разрешениях</span>
+            </label>
             <div class="btns">
-                <oda-button hide-icon accent-invert label="Разрешить" :disabled="replyBusy" @tap="approve(true, rememberInTask)"></oda-button>
+                <oda-button hide-icon accent-invert label="Разрешить" :disabled="replyBusy" @tap="approve(true, rememberInTask, rememberForever)"></oda-button>
                 <oda-button hide-icon class="ghost danger" label="Отклонить" :disabled="replyBusy" @tap="approve(false, false)"></oda-button>
                 <oda-button hide-icon class="ghost help-btn" label="?" :disabled="explainLoading" title="Кратко объяснить действие и последствия с помощью ИИ" @tap="toggleExplain()"></oda-button>
             </div>
@@ -545,7 +508,7 @@ ODA({ is: 'microchat-tool',
     comment: '',
     picked: [],
     values: {},
-    get meta() { return toolMeta(this.data?.name); },
+    get meta() { return toolMeta(this.data?.name, this.data); },
     get target() { return toolTarget(this.data); },
     get approvalInfo() {
         const info = approvalDetailsOf(this.data);
@@ -749,6 +712,7 @@ ODA({ is: 'microchat-tool',
     explainError: '',
     explainLocal: '',
     rememberInTask: false,
+    rememberForever: false,
     replyBusy: false,
     get explainText() {
         return this.explainLocal || this.data?.explanation || '';
@@ -811,12 +775,12 @@ ODA({ is: 'microchat-tool',
             this.replyBusy = false;
         }
     },
-    async approve(accept, always) {
+    async approve(accept, always, persist = false) {
         if (this.replyBusy)
             return;
         this.replyBusy = true;
         try {
-            await findShell(this)?.reply(this.data.id, { accept, always: !!always, content: String(this.comment || '').trim() || undefined });
+            await findShell(this)?.reply(this.data.id, { accept, always: !!always, persist: !!persist, content: String(this.comment || '').trim() || undefined });
         }
         finally {
             this.replyBusy = false;

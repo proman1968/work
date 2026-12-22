@@ -11,6 +11,7 @@ import { parseHTML } from 'linkedom';
 import { guardedRequest, resolvePublicUrl } from '../../host/net-guard.js';
 import { buildBridgeScript } from './bridge-script.js';
 import { log } from '../agent/log.js';
+import { decodeHttpBuffer, encodeInCharset, charsetFromContentType } from '../../host/charset.js';
 
 const MAX_PROXY_BYTES = 15 * 1024 * 1024;
 const PROXY_TIMEOUT_MS = 25_000;
@@ -104,6 +105,7 @@ export function ensureProxySession({ uid = 'anon', taskPath = '/' } = {}) {
         bridgeSecret,
         lastUrl: '',
         lastTitle: '',
+        charset: 'utf-8',
         createdAt: Date.now(),
     };
     PROXY_BY_TOKEN.set(token, sess);
@@ -336,6 +338,9 @@ export function rewriteHtmlForProxy(html, { token, targetUrl, bridgeSecret }) {
     // Срезаем meta CSP/X-Frame-Options и integrity/nonce
     s = s.replace(/<meta\b[^>]*http-equiv\s*=\s*["']?(?:content-security-policy|x-frame-options)["']?[^>]*>/gi, '');
     s = s.replace(/\s+(?:integrity|nonce)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+    // Страница перекодируется в UTF-8: убираем старую мету кодировки, чтобы браузер не переключился обратно
+    s = s.replace(/<meta\b(?![^>]*http-equiv)[^>]*\bcharset\s*=\s*["']?[^"'>\s]+["']?[^>]*>/gi, '<meta charset="utf-8">');
+    s = s.replace(/(<meta\b[^>]*http-equiv\s*=\s*["']?content-type["']?[^>]*content\s*=\s*["'][^"']*charset\s*=\s*)[a-z0-9._-]+/gi, '$1utf-8');
 
     // Переписываем атрибуты href, src, action, poster
     s = s.replace(/\b(href|src|action|poster)\s*=\s*("([^"]*)"|'([^']*)')/gi, (all, attrName, _q, dq, sq) => {
@@ -436,8 +441,15 @@ export async function handleWebProxyHttp(request, response, readBody, opts = {})
     try {
         const method = String(request.method || 'GET').toUpperCase();
         let reqBody;
-        if (method !== 'GET' && method !== 'HEAD' && typeof readBody === 'function')
+        const reqCt = String(request.headers['content-type'] || '');
+        // Браузер отправляет форму в UTF-8 (страница уже отдана с charset=utf-8),
+        // а сайт может ждать свою исходную кодировку (например windows-1251) — перекодируем обратно.
+        if (method !== 'GET' && method !== 'HEAD' && typeof readBody === 'function') {
             reqBody = await readBody(request, MAX_PROXY_BYTES);
+            const targetCharset = sess.charset || 'utf-8';
+            if (reqBody && /application\/x-www-form-urlencoded/i.test(reqCt) && targetCharset !== 'utf-8' && Buffer.isBuffer(reqBody))
+                reqBody = encodeInCharset(reqBody.toString('utf-8'), targetCharset);
+        }
         const fwdHeaders = {};
         if (request.headers['content-type'])
             fwdHeaders['content-type'] = request.headers['content-type'];
@@ -468,7 +480,9 @@ export async function handleWebProxyHttp(request, response, readBody, opts = {})
         let payload = res.body;
         if (/text\/html|application\/xhtml\+xml/i.test(ct)) {
             sess.lastUrl = finalUrl;
-            const html = res.body.toString('utf-8');
+            const decoded = decodeHttpBuffer(res.body, ct, { html: true });
+            const html = decoded.text;
+            sess.charset = decoded.charset || 'utf-8';
             const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
             const title = titleMatch ? titleMatch[1].replace(/\s+/g, ' ').trim() : '';
             if (title)
@@ -492,8 +506,20 @@ export async function handleWebProxyHttp(request, response, readBody, opts = {})
             outHeaders['content-type'] = 'text/html; charset=utf-8';
         }
         else if (/text\/css/i.test(ct)) {
-            const rewrittenCss = rewriteCssUrls(res.body.toString('utf-8'), sess.token, finalUrl);
+            const cssCharset = charsetFromContentType(ct) || sess.charset || 'utf-8';
+            const decodedCss = decodeHttpBuffer(res.body, `text/css; charset=${cssCharset}`, { html: false }).text;
+            const rewrittenCss = rewriteCssUrls(decodedCss, sess.token, finalUrl);
             payload = Buffer.from(rewrittenCss, 'utf-8');
+            outHeaders['content-type'] = 'text/css; charset=utf-8';
+        }
+        else if (/text\/(?:javascript|plain)|application\/(?:javascript|x-javascript|ecmascript)/i.test(ct)) {
+            const headerCharset = charsetFromContentType(ct);
+            const cs = headerCharset || sess.charset || 'utf-8';
+            if (cs !== 'utf-8') {
+                const decoded = decodeHttpBuffer(res.body, `text/plain; charset=${cs}`, { html: false }).text;
+                payload = Buffer.from(decoded, 'utf-8');
+                outHeaders['content-type'] = String(ct).replace(/charset\s*=\s*["']?[a-z0-9._-]+/i, 'charset=utf-8') + (/charset\s*=/i.test(ct) ? '' : '; charset=utf-8');
+            }
         }
 
         response.writeHead(res.status || 200, outHeaders);
@@ -572,7 +598,8 @@ export async function fetchDomFallback(uid, targetUrl, opts = {}) {
     const res = await proxyFetchWithJar(uid, targetUrl, { netOpts: opts.netOpts, signal: opts.signal });
     const finalUrl = res.finalUrl || targetUrl;
     const ct = String(res.headers['content-type'] || '');
-    const raw = res.body.toString('utf-8');
+    const decoded = decodeHttpBuffer(res.body, ct, { html: /html/i.test(ct) });
+    const raw = decoded.text;
     if (!/html/i.test(ct)) {
         return {
             title: pageHost(finalUrl),

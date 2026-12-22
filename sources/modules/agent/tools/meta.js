@@ -341,6 +341,12 @@ export const metaTools = [
             }
             const entry = ctx.entry;
             entry.agent = name;
+            const actionLabel = String(def.meta?.actionLabel || '').trim();
+            const doneLabel = String(def.meta?.doneLabel || '').trim() || actionLabel;
+            if (actionLabel)
+                entry.agentActionLabel = actionLabel;
+            if (doneLabel)
+                entry.agentDoneLabel = doneLabel;
             const effort = ['off', 'low', 'medium', 'high', 'xhigh'].includes(String(args.effort || ''))
                 ? String(args.effort)
                 : (def.meta.effort ? String(def.meta.effort) : undefined);

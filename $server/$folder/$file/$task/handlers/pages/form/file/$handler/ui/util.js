@@ -11,112 +11,154 @@ export const {
     linkifyWork, parseWorkLinkHref, enhanceWorkLinks, resolveWorkLabel, cachedWorkLabel,
 } = workLinks;
 
+/** Подписи инструментов от первого лица: active — в работе, done — после завершения. */
 export const TOOL_META = {
-    ls: { label: 'Обзор', icon: 'carbon:folder' },
-    read: { label: 'Чтение', icon: 'carbon:document' },
-    find: { label: 'Поиск', icon: 'carbon:search' },
-    write: { label: 'Запись', icon: 'carbon:document-add' },
-    append: { label: 'Дополнение', icon: 'carbon:document-add' },
-    edit: { label: 'Правка', icon: 'carbon:edit' },
-    create_class: { label: 'Новый класс', icon: 'carbon:tree-view-alt' },
-    update_class: { label: 'Схема класса', icon: 'carbon:settings-adjust' },
-    inspect_class_tree: { label: 'Аудит структуры', icon: 'carbon:flow-modeler' },
-    move_class: { label: 'Перенос класса', icon: 'carbon:move' },
-    delete_class: { label: 'Удаление класса', icon: 'carbon:trash-can' },
-    schema: { label: 'Методы', icon: 'carbon:api' },
-    call: { label: 'Вызов', icon: 'carbon:function' },
-    logs: { label: 'Журнал', icon: 'carbon:catalog' },
-    history: { label: 'История', icon: 'carbon:recently-viewed' },
-    restore: { label: 'Откат', icon: 'carbon:reset' },
-    delete: { label: 'Удаление', icon: 'carbon:trash-can' },
-    web_search: { label: 'Поиск в сети', icon: 'carbon:earth' },
-    web_fetch: { label: 'Страница', icon: 'carbon:link' },
-    todo_write: { label: 'План', icon: 'carbon:list-checked' },
-    set_task_title: { label: 'Название задачи', icon: 'carbon:tag' },
-    ask_user: { label: 'Вопрос', icon: 'carbon:help' },
-    move_task: { label: 'Перенос задачи', icon: 'carbon:move' },
-    task: { label: 'Субагент', icon: 'carbon:bot' },
-    agent_start: { label: 'Продолжимый агент', icon: 'carbon:bot' },
-    agent_status: { label: 'Статус агента', icon: 'carbon:task' },
-    agent_message: { label: 'Сообщение агенту', icon: 'carbon:chat' },
-    agent_stop: { label: 'Остановить агента', icon: 'carbon:stop-filled' },
-    skill: { label: 'Навык', icon: 'carbon:skill-level' },
-    save_skill: { label: 'Новый навык', icon: 'carbon:save' },
-    generate_image: { label: 'Изображение', icon: 'carbon:image' },
-    connections: { label: 'Подключения', icon: 'carbon:connect' },
-    connect_service: { label: 'Подключение', icon: 'carbon:connect' },
-    disconnect_service: { label: 'Отключение', icon: 'carbon:connect' },
-    http_request: { label: 'Запрос API', icon: 'carbon:http' },
-    computer_status: { label: 'Компьютер', icon: 'carbon:screen' },
-    computer_network: { label: 'Интернет песочницы', icon: 'carbon:network' },
-    computer_destroy: { label: 'Сброс песочницы', icon: 'carbon:trash-can' },
-    computer_screenshot: { label: 'Скриншот', icon: 'carbon:image' },
-    computer_action: { label: 'Действие на экране', icon: 'carbon:cursor-1' },
-    computer_handoff: { label: 'Помощь человека', icon: 'carbon:help' },
-    sandbox_exec: { label: 'Команда', icon: 'carbon:terminal' },
-    sandbox_read: { label: 'Файл из песочницы', icon: 'carbon:document' },
-    sandbox_write: { label: 'Файл в песочницу', icon: 'carbon:document-add' },
-    sandbox_ls: { label: 'Папка песочницы', icon: 'carbon:folder' },
-    sandbox_import: { label: 'В песочницу', icon: 'carbon:upload' },
-    sandbox_export: { label: 'Из песочницы', icon: 'carbon:download' },
-    search: { label: 'Смысловой поиск', icon: 'carbon:search-advanced' },
-    query: { label: 'Выборка объектов', icon: 'carbon:data-table' },
-    access: { label: 'Права', icon: 'carbon:user-access' },
-    assign: { label: 'Назначение роли', icon: 'carbon:user-role' },
-    escalate: { label: 'Запрос доступа', icon: 'carbon:request-quote' },
-    send: { label: 'Сообщение в ленту', icon: 'carbon:send-alt' },
-    write_table: { label: 'Таблица', icon: 'carbon:table' },
-    read_table: { label: 'Чтение таблицы', icon: 'carbon:table' },
-    import_objects: { label: 'Импорт объектов', icon: 'carbon:data-base' },
-    render_doc: { label: 'Документ по шаблону', icon: 'carbon:document-export' },
-    export_pdf: { label: 'PDF', icon: 'carbon:document-pdf' },
-    memory: { label: 'Память', icon: 'carbon:notebook' },
-    publish: { label: 'Результат в ленту', icon: 'carbon:share' },
-    schedule: { label: 'Расписание', icon: 'carbon:alarm' },
-    browser_open: { label: 'Открыть сайт', icon: 'carbon:application-web' },
-    browser_snapshot: { label: 'Снимок страницы', icon: 'carbon:image' },
-    browser_click: { label: 'Клик на странице', icon: 'carbon:cursor-1' },
-    browser_type: { label: 'Ввод на странице', icon: 'carbon:text-creation' },
-    browser_select: { label: 'Выбор на странице', icon: 'carbon:list-boxes' },
-    browser_nav: { label: 'Навигация', icon: 'carbon:arrow-left' },
-    browser_handoff: { label: 'Помощь в браузере', icon: 'carbon:help' },
-    os_info: { label: 'Состояние сервера', icon: 'carbon:server' },
-    os_processes: { label: 'Процессы', icon: 'carbon:task-tools' },
-    os_services: { label: 'Службы', icon: 'carbon:settings' },
-    os_service: { label: 'Управление службой', icon: 'carbon:settings' },
-    os_kill: { label: 'Завершить процесс', icon: 'carbon:stop-outline' },
-    os_ls: { label: 'Папка сервера', icon: 'carbon:folder' },
-    os_stat: { label: 'Сведения о файле ОС', icon: 'carbon:document' },
-    os_read: { label: 'Файл сервера', icon: 'carbon:document' },
-    os_find: { label: 'Поиск на сервере', icon: 'carbon:search' },
-    os_write: { label: 'Запись на сервере', icon: 'carbon:document-add' },
-    os_edit: { label: 'Правка на сервере', icon: 'carbon:edit' },
-    os_mkdir: { label: 'Папка на сервере', icon: 'carbon:folder-add' },
-    os_copy: { label: 'Копирование на сервере', icon: 'carbon:copy' },
-    os_move: { label: 'Перенос на сервере', icon: 'carbon:move' },
-    os_delete: { label: 'Удаление на сервере', icon: 'carbon:trash-can' },
-    os_import: { label: 'Файл сервера → WORK', icon: 'carbon:upload' },
-    os_export: { label: 'Файл WORK → сервер', icon: 'carbon:download' },
-    shell: { label: 'Команда сервера', icon: 'carbon:terminal' },
-    install_package: { label: 'Установка пакета', icon: 'carbon:package' },
-    net_info: { label: 'Сеть сервера', icon: 'carbon:network-3' },
-    net_discover: { label: 'Поиск устройств', icon: 'carbon:search' },
-    net_scan: { label: 'Сканирование сети', icon: 'carbon:radar' },
-    net_probe: { label: 'Проверка устройства', icon: 'carbon:radar' },
-    net_http: { label: 'Запрос к устройству', icon: 'carbon:http' },
-    net_candidates: { label: 'Найденные устройства', icon: 'carbon:devices' },
-    net_register: { label: 'Регистрация устройства', icon: 'carbon:add-alt' },
+    ls: { active: 'Смотрю содержимое', done: 'Посмотрел содержимое', icon: 'carbon:folder' },
+    read: { active: 'Читаю', done: 'Прочитал', icon: 'carbon:document' },
+    find: { active: 'Ищу', done: 'Нашёл', icon: 'carbon:search' },
+    write: { active: 'Записываю', done: 'Записал', icon: 'carbon:document-add' },
+    append: { active: 'Дописываю', done: 'Дописал', icon: 'carbon:document-add' },
+    edit: { active: 'Правлю', done: 'Поправил', icon: 'carbon:edit' },
+    create_class: { active: 'Создаю класс', done: 'Создал класс', icon: 'carbon:tree-view-alt' },
+    update_class: { active: 'Меняю схему класса', done: 'Изменил схему класса', icon: 'carbon:settings-adjust' },
+    inspect_class_tree: { active: 'Проверяю структуру', done: 'Проверил структуру', icon: 'carbon:flow-modeler' },
+    move_class: { active: 'Переношу класс', done: 'Перенёс класс', icon: 'carbon:move' },
+    delete_class: { active: 'Удаляю класс', done: 'Удалил класс', icon: 'carbon:trash-can' },
+    schema: { active: 'Смотрю методы', done: 'Посмотрел методы', icon: 'carbon:api' },
+    call: { active: 'Вызываю метод', done: 'Вызвал метод', icon: 'carbon:function' },
+    logs: { active: 'Смотрю журнал', done: 'Посмотрел журнал', icon: 'carbon:catalog' },
+    history: { active: 'Смотрю историю', done: 'Посмотрел историю', icon: 'carbon:recently-viewed' },
+    restore: { active: 'Откатываю', done: 'Откатил', icon: 'carbon:reset' },
+    delete: { active: 'Удаляю', done: 'Удалил', icon: 'carbon:trash-can' },
+    web_search: { active: 'Ищу в сети', done: 'Поискал в сети', icon: 'carbon:earth' },
+    web_fetch: { active: 'Открываю страницу', done: 'Открыл страницу', approval: 'Открыть страницу', icon: 'carbon:link' },
+    todo_write: { active: 'Обновляю план', done: 'Обновил план', icon: 'carbon:list-checked' },
+    set_task_title: { active: 'Задаю название задачи', done: 'Задал название задачи', icon: 'carbon:tag' },
+    ask_user: { active: 'Спрашиваю вас', done: 'Спросил вас', approval: 'Задать вопрос', icon: 'carbon:help' },
+    move_task: { active: 'Переношу задачу', done: 'Перенёс задачу', icon: 'carbon:move' },
+    task: { active: 'Поручаю субагенту', done: 'Поручил субагенту', icon: 'carbon:bot' },
+    ask_agent: { active: 'Спрашиваю эксперта', done: 'Спросил эксперта', icon: 'carbon:bot' },
+    agent_start: { active: 'Запускаю агента', done: 'Запустил агента', icon: 'carbon:bot' },
+    agent_status: { active: 'Проверяю агента', done: 'Проверил агента', icon: 'carbon:task' },
+    agent_message: { active: 'Пишу агенту', done: 'Написал агенту', icon: 'carbon:chat' },
+    agent_stop: { active: 'Останавливаю агента', done: 'Остановил агента', icon: 'carbon:stop-filled' },
+    skill: { active: 'Загружаю навык', done: 'Загрузил навык', icon: 'carbon:skill-level' },
+    save_skill: { active: 'Сохраняю навык', done: 'Сохранил навык', icon: 'carbon:save' },
+    install_skill: { active: 'Устанавливаю навык', done: 'Установил навык', icon: 'carbon:download' },
+    generate_image: { active: 'Рисую изображение', done: 'Нарисовал изображение', icon: 'carbon:image' },
+    transcribe_audio: { active: 'Расшифровываю аудио', done: 'Расшифровал аудио', icon: 'carbon:microphone' },
+    connections: { active: 'Проверяю подключения', done: 'Проверил подключения', icon: 'carbon:connect' },
+    connect_service: { active: 'Подключаю сервис', done: 'Подключил сервис', approval: 'Подключить сервис', icon: 'carbon:connect' },
+    disconnect_service: { active: 'Отключаю сервис', done: 'Отключил сервис', approval: 'Отключить сервис', icon: 'carbon:connect' },
+    http_request: { active: 'Запрашиваю API', done: 'Запросил API', approval: 'Запрос к API', icon: 'carbon:http' },
+    computer_status: { active: 'Проверяю компьютер', done: 'Проверил компьютер', icon: 'carbon:screen' },
+    computer_network: { active: 'Проверяю интернет песочницы', done: 'Проверил интернет песочницы', icon: 'carbon:network' },
+    computer_destroy: { active: 'Сбрасываю песочницу', done: 'Сбросил песочницу', icon: 'carbon:trash-can' },
+    computer_screenshot: { active: 'Смотрю экран', done: 'Посмотрел экран', icon: 'carbon:image' },
+    computer_action: { active: 'Действую на экране', done: 'Сделал действие на экране', icon: 'carbon:cursor-1' },
+    computer_handoff: { active: 'Жду помощи на экране', done: 'Получил помощь на экране', icon: 'carbon:help' },
+    sandbox_exec: { active: 'Выполняю команду', done: 'Выполнил команду', icon: 'carbon:terminal' },
+    sandbox_read: { active: 'Читаю файл песочницы', done: 'Прочитал файл песочницы', icon: 'carbon:document' },
+    sandbox_write: { active: 'Записываю файл в песочницу', done: 'Записал файл в песочницу', icon: 'carbon:document-add' },
+    sandbox_ls: { active: 'Смотрю папку песочницы', done: 'Посмотрел папку песочницы', icon: 'carbon:folder' },
+    sandbox_import: { active: 'Переношу в песочницу', done: 'Перенёс в песочницу', icon: 'carbon:upload' },
+    sandbox_export: { active: 'Переношу из песочницы', done: 'Перенёс из песочницы', icon: 'carbon:download' },
+    search: { active: 'Ищу по смыслу', done: 'Поискал по смыслу', icon: 'carbon:search-advanced' },
+    query: { active: 'Делаю выборку', done: 'Сделал выборку', icon: 'carbon:data-table' },
+    access: { active: 'Проверяю права', done: 'Проверил права', icon: 'carbon:user-access' },
+    assign: { active: 'Назначаю роль', done: 'Назначил роль', icon: 'carbon:user-role' },
+    escalate: { active: 'Эскалирую вопрос', done: 'Эскалировал вопрос', icon: 'carbon:request-quote' },
+    send: { active: 'Отправляю сообщение', done: 'Отправил сообщение', approval: 'Отправить сообщение', icon: 'carbon:send-alt' },
+    write_table: { active: 'Записываю таблицу', done: 'Записал таблицу', icon: 'carbon:table' },
+    read_table: { active: 'Читаю таблицу', done: 'Прочитал таблицу', icon: 'carbon:table' },
+    import_objects: { active: 'Импортирую объекты', done: 'Импортировал объекты', icon: 'carbon:data-base' },
+    render_doc: { active: 'Формирую документ', done: 'Сформировал документ', icon: 'carbon:document-export' },
+    export_pdf: { active: 'Формирую PDF', done: 'Сформировал PDF', icon: 'carbon:document-pdf' },
+    memory: { active: 'Работаю с памятью', done: 'Поработал с памятью', icon: 'carbon:notebook' },
+    publish: { active: 'Публикую результат', done: 'Опубликовал результат', icon: 'carbon:share' },
+    schedule: { active: 'Работаю с расписанием', done: 'Поработал с расписанием', icon: 'carbon:alarm' },
+    browser_open: { active: 'Открываю сайт', done: 'Открыл сайт', approval: 'Открыть сайт', icon: 'carbon:application-web' },
+    browser_snapshot: { active: 'Смотрю страницу', done: 'Посмотрел страницу', approval: 'Снимок страницы', icon: 'carbon:image' },
+    browser_click: { active: 'Кликаю на странице', done: 'Кликнул на странице', approval: 'Клик на странице', icon: 'carbon:cursor-1' },
+    browser_type: { active: 'Ввожу текст', done: 'Ввёл текст', approval: 'Ввод текста на странице', icon: 'carbon:text-creation' },
+    browser_select: { active: 'Выбираю на странице', done: 'Выбрал на странице', approval: 'Выбор на странице', icon: 'carbon:list-boxes' },
+    browser_nav: { active: 'Перехожу по странице', done: 'Перешёл по странице', approval: 'Переход по странице', icon: 'carbon:arrow-left' },
+    browser_handoff: { active: 'Жду вашей помощи в браузере', done: 'Получил помощь в браузере', approval: 'Передать управление в браузере', icon: 'carbon:help' },
+    tools_enable: { active: 'Подключаю инструменты', done: 'Подключил инструменты', icon: 'carbon:settings-adjust' },
+    panel: { active: 'Показываю панель', done: 'Показал панель', icon: 'carbon:panel-expansion' },
+    budget: { active: 'Считаю бюджет', done: 'Посчитал бюджет', icon: 'carbon:calculator' },
+    plugin: { active: 'Работаю с плагином', done: 'Поработал с плагином', icon: 'carbon:package' },
+    grep: { active: 'Ищу в файлах', done: 'Нашёл в файлах', icon: 'carbon:search' },
+    glob: { active: 'Ищу файлы', done: 'Нашёл файлы', icon: 'carbon:search' },
+    os_info: { active: 'Проверяю состояние сервера', done: 'Проверил состояние сервера', icon: 'carbon:server' },
+    os_processes: { active: 'Смотрю процессы', done: 'Посмотрел процессы', icon: 'carbon:task-tools' },
+    os_services: { active: 'Смотрю службы', done: 'Посмотрел службы', icon: 'carbon:settings' },
+    os_service: { active: 'Управляю службой', done: 'Управил службой', icon: 'carbon:settings' },
+    os_kill: { active: 'Завершаю процесс', done: 'Завершил процесс', icon: 'carbon:stop-outline' },
+    os_ls: { active: 'Смотрю папку сервера', done: 'Посмотрел папку сервера', icon: 'carbon:folder' },
+    os_stat: { active: 'Проверяю файл сервера', done: 'Проверил файл сервера', icon: 'carbon:document' },
+    os_read: { active: 'Читаю файл сервера', done: 'Прочитал файл сервера', icon: 'carbon:document' },
+    os_find: { active: 'Ищу на сервере', done: 'Поискал на сервере', icon: 'carbon:search' },
+    os_write: { active: 'Записываю на сервере', done: 'Записал на сервере', icon: 'carbon:document-add' },
+    os_edit: { active: 'Правлю на сервере', done: 'Поправил на сервере', icon: 'carbon:edit' },
+    os_mkdir: { active: 'Создаю папку на сервере', done: 'Создал папку на сервере', icon: 'carbon:folder-add' },
+    os_copy: { active: 'Копирую на сервере', done: 'Скопировал на сервере', icon: 'carbon:copy' },
+    os_move: { active: 'Переношу на сервере', done: 'Перенёс на сервере', icon: 'carbon:move' },
+    os_delete: { active: 'Удаляю на сервере', done: 'Удалил на сервере', icon: 'carbon:trash-can' },
+    os_import: { active: 'Переношу файл сервера в WORK', done: 'Перенёс файл сервера в WORK', icon: 'carbon:upload' },
+    os_export: { active: 'Переношу файл WORK на сервер', done: 'Перенёс файл WORK на сервер', icon: 'carbon:download' },
+    shell: { active: 'Выполняю команду сервера', done: 'Выполнил команду сервера', icon: 'carbon:terminal' },
+    install_package: { active: 'Устанавливаю пакет', done: 'Установил пакет', icon: 'carbon:package' },
+    net_info: { active: 'Проверяю сеть сервера', done: 'Проверил сеть сервера', icon: 'carbon:network-3' },
+    net_discover: { active: 'Ищу устройства в сети', done: 'Поискал устройства в сети', icon: 'carbon:search' },
+    net_scan: { active: 'Сканирую сеть', done: 'Просканировал сеть', icon: 'carbon:radar' },
+    net_probe: { active: 'Проверяю устройство', done: 'Проверил устройство', icon: 'carbon:radar' },
+    net_http: { active: 'Отправляю запрос устройству', done: 'Отправил запрос устройству', icon: 'carbon:http' },
+    net_candidates: { active: 'Смотрю найденные устройства', done: 'Посмотрел найденные устройства', icon: 'carbon:devices' },
+    net_register: { active: 'Регистрирую устройство', done: 'Зарегистрировал устройство', icon: 'carbon:add-alt' },
 };
 
-export function toolMeta(name) {
+const ACTIVE_TOOL_STATUSES = new Set(['pending', 'running', 'approval', 'waiting']);
+
+function cleanToolWords(raw) {
+    return String(raw || '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Подпись и иконка инструмента. С переданным data (запись вызова) выбирает
+ * настоящее время для активного вызова и прошедшее — для завершённого;
+ * для субагента (task) берёт декларативные actionLabel/doneLabel из ai/agents/*.md.
+ */
+export function toolMeta(name, data = null) {
     const n = String(name || '');
-    if (TOOL_META[n])
-        return TOOL_META[n];
-    if (n.startsWith('mcp_'))
-        return { label: 'MCP · ' + n.slice(4).replace(/_/g, ' '), icon: 'carbon:plug' };
-    if (n.startsWith('svc_'))
-        return { label: n.slice(4).replace(/_/g, ' '), icon: 'carbon:cloud-service-management' };
-    return { label: n, icon: 'carbon:api' };
+    const active = data ? ACTIVE_TOOL_STATUSES.has(data.status) : false;
+    if (n === 'task') {
+        const activeLabel = String(data?.agentActionLabel || '').trim() || 'Поручаю субагенту';
+        const doneLabel = String(data?.agentDoneLabel || '').trim() || 'Поручил субагенту';
+        return { label: data ? (active ? activeLabel : doneLabel) : activeLabel, active: activeLabel, done: doneLabel, icon: 'carbon:bot' };
+    }
+    const m = TOOL_META[n];
+    if (m) {
+        const activeLabel = m.active || m.label || n;
+        const doneLabel = m.done || m.label || activeLabel;
+        return { label: data ? (active ? activeLabel : doneLabel) : activeLabel, active: activeLabel, done: doneLabel, approval: m.approval || '', icon: m.icon || 'carbon:api' };
+    }
+    if (n.startsWith('mcp_')) {
+        const suffix = cleanToolWords(n.slice(4));
+        const activeLabel = 'Работаю с MCP' + (suffix ? ': ' + suffix : '');
+        const doneLabel = 'Поработал с MCP' + (suffix ? ': ' + suffix : '');
+        return { label: data ? (active ? activeLabel : doneLabel) : activeLabel, active: activeLabel, done: doneLabel, icon: 'carbon:plug' };
+    }
+    if (n.startsWith('svc_')) {
+        const suffix = cleanToolWords(n.slice(4));
+        const activeLabel = 'Обращаюсь к сервису' + (suffix ? ': ' + suffix : '');
+        const doneLabel = 'Обратился к сервису' + (suffix ? ': ' + suffix : '');
+        return { label: data ? (active ? activeLabel : doneLabel) : activeLabel, active: activeLabel, done: doneLabel, icon: 'carbon:cloud-service-management' };
+    }
+    const generic = cleanToolWords(n) || 'действие';
+    const activeLabel = 'Выполняю действие';
+    const doneLabel = 'Выполнил действие';
+    return { label: data ? (active ? activeLabel : doneLabel) : activeLabel, active: activeLabel, done: doneLabel, icon: 'carbon:api', title: generic };
 }
 
 const SECRET_KEY_RE = /(api[-_]?key|token|password|passwd|secret|authorization|cookie|credential|private[-_]?key)/i;
@@ -144,8 +186,8 @@ export function maskSensitiveValue(value, depth = 0) {
 
 function maskTextSecrets(text) {
     return String(text ?? '')
-        .replace(/\b(Bearer)\s+[A-Za-z0-9._~+/-]+=*/gi, '$1 ••••••')
-        .replace(/\b(password|passwd|token|secret|api[-_]?key)\b(\s*[:=]\s*)([^\s,;]+)/gi, '$1$2••••••');
+        .replace(/\b(Bearer)\s+(?!secret:)[A-Za-z0-9._~+/-]+=*/gi, '$1 ••••••')
+        .replace(/\b(password|passwd|token|secret|api[-_]?key)\b(\s*[:=]\s*)(?!(?:secret:)?[a-z0-9._-]+#)([^\s,;]+)/gi, '$1$2••••••');
 }
 
 /** Короткая однострочная сводка значения для карточки подтверждения. */
@@ -212,7 +254,7 @@ export function approvalDetailsOf(t) {
     const meta = toolMeta(name);
     const purpose = String(data.purpose || a.purpose || '').trim();
     const reason = String(data.reason || '').trim();
-    let action = meta.label;
+    let action = meta.approval || meta.active || meta.label;
     let target = toolTarget(data);
     const summary = [];
     const hidden = Boolean(data.hideArgs);
@@ -343,7 +385,7 @@ export function toolTarget(t) {
     if (t?.name === 'call')
         return (a.path || '') + ' → ' + (a.method || '');
     if (t?.name === 'task')
-        return (a.agent ? a.agent + ': ' : '') + (a.description || a.prompt || '');
+        return a.description || a.prompt || '';
     if (t?.name === 'http_request')
         return String(a.method || 'GET').toUpperCase() + ' ' + (a.connection ? a.connection + ': ' : '') + String(a.url || '');
     if (t?.name === 'connect_service')

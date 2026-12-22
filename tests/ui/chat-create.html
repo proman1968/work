@@ -935,9 +935,9 @@ await test('мессенджер: даты всегда открыты, точе
         assert(bubbleRect.width > 950, 'входящее md-сообщение растянулось шире прежних 640px/78%: ' + Math.round(bubbleRect.width));
         assert(attRect.width <= 240, 'вложение-документ .md показано компактным чипом (max-width: 240px): ' + Math.round(attRect.width));
         eq(getComputedStyle(widePeer.$('.bubble-files')).flexWrap, 'wrap', 'список файлов пузыря переносится по строкам (flex-wrap: wrap)');
-        const bubbleCol = await waitFor(() => widePeer.$('.bubble work-collapsible'), 'длинное сообщение в пузыре обёрнуто work-collapsible');
-        await waitFor(() => bubbleCol.overflowing && bubbleCol.$('.more-btn'), 'длинный текст пузыря свёрнут с кнопкой «Показать больше…»');
-        eq(getComputedStyle(bubbleCol.$('.viewport')).maxHeight, '120px', 'тело пузыря ограничено 120px');
+        assert(!widePeer.$('.bubble work-collapsible'), 'обычный текст пузыря не оборачивается work-collapsible (нет компактного режима)');
+        assert(!widePeer.$('.bubble .more-btn'), 'у обычного текста пузыря нет кнопки «Показать больше…»');
+        assert(widePeer.$('.bubble-md').getBoundingClientRect().height > 200, 'длинный текст пузыря показан целиком');
         assert(Math.abs(leftGap - 38) <= 2, 'левый отступ слота иконки = 38px: ' + leftGap);
         assert(rightGap >= 36 && rightGap <= 42, 'правый отступ входящего сообщения равен ширине слота иконки (~38px): ' + rightGap);
         eq(actionsStyle.flexDirection, 'column', 'меню ответа вертикальное');

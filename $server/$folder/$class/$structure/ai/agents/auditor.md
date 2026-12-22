@@ -1,5 +1,7 @@
 ---
 name: auditor
+actionLabel: Проверяю доступы
+doneLabel: Проверил доступы
 description: Аудитор доступа и безопасности — кто что видит и может менять, лишние и устаревшие назначения USER/замещения/LINKS, журнал безопасности (отказы, входы), узлы сети со сменившимся ключом. Только проверка, итог — отчёт с рекомендациями. Не поручай исправление прав — это делает владелец узла.
 tools: [ls, read, find, access, logs, query, describe_class, find_objects, report, schema, call, write]
 call: [members, workplaces, declared_roles, security_log, network_graph, info, roles]

@@ -1,5 +1,7 @@
 ---
 name: editor
+actionLabel: Редактирую текст
+doneLabel: Отредактировал текст
 description: Редактор-сценарист Контент-фабрики: превращает сырьё, расшифровки и факты работы в черновики постов, сценариев Shorts (с хуком и титрами) и лонгридов под выбранный канал и рубрику.
 tools: [ls, read, find, query, describe_class, find_objects, call, write, edit, append]
 maxTurns: 30

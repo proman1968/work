@@ -93,6 +93,27 @@ export default {
           flex-shrink: 0;
           cursor: pointer;
         }
+        .list {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+        }
+        .item {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          padding: 10px 12px;
+          border-radius: 10px;
+          border: 1px solid var(--subtle-border, var(--border-color, rgba(128, 128, 128, 0.22)));
+          background: var(--content-background, #ffffff);
+        }
+        .item-main {
+          display: flex;
+          flex-direction: column;
+          gap: 3px;
+          min-width: 0;
+        }
         .status {
           font-size: 13px;
           font-weight: 500;
@@ -129,6 +150,36 @@ export default {
           </label>
         </div>
 
+        <div class="card">
+          <div class="card-title">Сохранённые секреты (#system)</div>
+          <div class="field-hint">Пароли и токены, перехваченные из переписки, хранятся зашифрованными в личном кабинете. Значения не показываются; агент использует их по ссылке secret:…</div>
+          <div class="list" ~if="secrets.length">
+            <div class="item" ~for="secrets">
+              <div class="item-main">
+                <div class="field-label">{{$for.item.label || $for.item.service || $for.item.id}}</div>
+                <div class="field-hint">{{secretMeta($for.item)}}</div>
+              </div>
+              <oda-button icon="carbon:trash-can" :icon-size="16" title="Удалить секрет" @tap="deleteSecret($for.item.id)"></oda-button>
+            </div>
+          </div>
+          <div class="field-hint" ~if="!secrets.length">Сохранённых секретов нет.</div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Личные разрешения агента</div>
+          <div class="field-hint">Сайты и действия, которые агент может выполнять без повторного подтверждения.</div>
+          <div class="list" ~if="permissions.length">
+            <div class="item" ~for="permissions">
+              <div class="item-main">
+                <div class="field-label">{{$for.item.label || $for.item.key}}</div>
+                <div class="field-hint">{{$for.item.resource || $for.item.key}}</div>
+              </div>
+              <oda-button icon="carbon:trash-can" :icon-size="16" title="Отозвать разрешение" @tap="deletePermission($for.item.key)"></oda-button>
+            </div>
+          </div>
+          <div class="field-hint" ~if="!permissions.length">Дополнительных разрешений нет.</div>
+        </div>
+
         <div class="status" ~if="statusText" :error="!!statusError">{{statusText}}</div>
       </div>
     `,
@@ -142,8 +193,18 @@ export default {
     systemDefaultModel: '',
     settingModel: '',
     settingChatSound: true,
+    secrets: [],
+    permissions: [],
     statusText: '',
     statusError: false,
+    secretMeta(s) {
+      const parts = [];
+      if (s?.domain) parts.push('Сайт: ' + s.domain);
+      if (s?.login) parts.push('Логин: ' + s.login);
+      const fields = Array.isArray(s?.fields) ? s.fields.map(f => f?.label || f?.field).filter(Boolean) : [];
+      if (fields.length) parts.push('Поля: ' + fields.join(', '));
+      return parts.join(' · ') || 'Секрет';
+    },
     get headerDescription() {
       return `${this.targetTitle} · Индивидуальные параметры интерфейса и работы ИИ-ассистента.`;
     },
@@ -189,11 +250,14 @@ export default {
       if (!WORK?.uid || typeof WORK?.fetch !== 'function')
         return;
       const uid = this.targetUid;
+      const uidParams = uid && uid !== WORK.uid ? { uid } : {};
       try {
-        const [settings, models, defPath] = await Promise.all([
+        const [settings, models, defPath, secretsRes, permsRes] = await Promise.all([
           WORK.fetch('/', 'user_settings_get', uid ? { uid } : {}),
           WORK.fetch('/', 'agent_chat_models').catch(() => []),
           WORK.fetch('/', 'agent_default_model', { nodePath: this.$item?.path || '/' }).catch(() => ''),
+          WORK.fetch('/', 'user_secrets_list', uidParams).catch(() => null),
+          WORK.fetch('/', 'user_permissions_list', uidParams).catch(() => null),
         ]);
         if (Array.isArray(models))
           this.chatModels = models;
@@ -204,6 +268,8 @@ export default {
           if (this.isSelf)
             WORK._applyUserSettings?.(settings, { broadcast: false });
         }
+        this.secrets = Array.isArray(secretsRes?.secrets) ? secretsRes.secrets : (Array.isArray(secretsRes) ? secretsRes : []);
+        this.permissions = Array.isArray(permsRes?.grants) ? permsRes.grants : (Array.isArray(permsRes) ? permsRes : []);
         this._syncSelectDom();
       }
       catch (e) {
@@ -256,6 +322,42 @@ export default {
       const checked = Boolean(e?.target?.checked);
       this.settingChatSound = checked;
       this._savePatch({ chatSound: checked });
+    },
+    async deleteSecret(id) {
+      if (!id) return;
+      try {
+        const payload = { id, ...(!this.isSelf && this.targetUid ? { uid: this.targetUid } : {}) };
+        const res = await WORK.fetch('/', 'user_secrets_delete', {}, payload);
+        if (res && res.ok === false)
+          throw new Error(res.error || 'Не удалось удалить секрет');
+        this.secrets = (this.secrets || []).filter(s => s.id !== id);
+        this.statusError = false;
+        this.statusText = 'Секрет удалён';
+        clearTimeout(this._stTimer);
+        this._stTimer = setTimeout(() => { this.statusText = ''; }, 2000);
+      }
+      catch (e) {
+        this.statusError = true;
+        this.statusText = e?.message || 'Не удалось удалить секрет';
+      }
+    },
+    async deletePermission(key) {
+      if (!key) return;
+      try {
+        const payload = { key, ...(!this.isSelf && this.targetUid ? { uid: this.targetUid } : {}) };
+        const res = await WORK.fetch('/', 'user_permissions_delete', {}, payload);
+        if (res && res.ok === false)
+          throw new Error(res.error || 'Не удалось отозвать разрешение');
+        this.permissions = (this.permissions || []).filter(g => g.key !== key);
+        this.statusError = false;
+        this.statusText = 'Разрешение отозвано';
+        clearTimeout(this._stTimer);
+        this._stTimer = setTimeout(() => { this.statusText = ''; }, 2000);
+      }
+      catch (e) {
+        this.statusError = true;
+        this.statusText = e?.message || 'Не удалось отозвать разрешение';
+      }
     },
   }
 };

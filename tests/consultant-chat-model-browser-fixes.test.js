@@ -189,7 +189,7 @@ describe('Регрессии grill-me: модели, Консультант, б�
         assert.ok(/else if \(!samePdpPropValue\(target, p, value\)\)/.test(odaSrc), 'set-ловушка использует сравнение URL');
         const browserSrc = read('$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/browser.js');
         assert.ok(browserSrc.includes('work:browser-nav'), 'browser.js обрабатывает SPA-навигацию');
-        assert.ok(browserSrc.includes('prev.proxyUrl ? { proxyUrl: prev.proxyUrl } : {}'), 'proxyUrl сохраняется при обновлении URL');
+        assert.ok(browserSrc.includes('if (prev.proxyUrl)') && browserSrc.includes('proxyUrl: prev.proxyUrl'), 'proxyUrl сохраняется при обновлении URL и не пускает состояние без proxyUrl');
         assert.ok(read('$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/docs.js').includes('HTML-вызовы web_fetch не считаются браузером'));
     });
 });

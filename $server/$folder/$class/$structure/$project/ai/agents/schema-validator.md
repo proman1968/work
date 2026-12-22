@@ -1,5 +1,7 @@
 ---
 name: schema-validator
+actionLabel: Проверяю схему
+doneLabel: Проверил схему
 description: Аудитор целостности структуры и миграций (строго readonly) — проверяет вложенность типов, наследование (~, ancestor, types), битые ссылки Link/Struct/POSTINGS/SOURCE/LINKS, влияние правок на work.db и готовит безопасный план миграции. Поручай перед перестройкой и после изменений модели.
 tools: readonly
 effort: medium

@@ -1275,7 +1275,8 @@ export class VoiceController extends EventTarget {
                         const kind = t.name === 'connect_service' ? 'connect' : 'approval';
                         const callKey = 'call:' + t.id;
                         if (!this.spoken.has(callKey)) {
-                            const aText = attentionText({ ...t, label: toolMeta(t.name).label, target: toolTarget(t) }, kind);
+                            const tm = toolMeta(t.name, t);
+                            const aText = attentionText({ ...t, label: tm.approval || tm.active || tm.label, target: toolTarget(t) }, kind);
                             if (this.state === 'hearing') {
                                 this.spoken.add(callKey);
                                 this.aiBargeIn(aText);

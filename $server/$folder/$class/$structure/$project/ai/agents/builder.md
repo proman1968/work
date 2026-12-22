@@ -1,5 +1,7 @@
 ---
 name: builder
+actionLabel: Проектирую данные
+doneLabel: Спроектировал данные
 description: Архитектор модели данных, учёта и форм WORK — классы $catalog, $struct, $virtual, $account, $register, $operation; METADATA.FIELDS, STATIC, OVERLAY, POSTINGS, 12-колоночный LAYOUT, миксины types и readme. Поручай для проектирования и изменения справочников, счетов, операций, полей и раскладки карточек (оргструктуру и роли ведёт org-architect).
 tools: [ls, read, find, schema, describe_class, inspect_class_tree, find_objects, report, create_class, update_class, move_class, delete_class, write, edit, append]
 effort: medium

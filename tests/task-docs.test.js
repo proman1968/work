@@ -4,6 +4,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { collectDocs, taskFiles, computerUse, browserUse, realPathOfSnapshot, activityOf } from '../$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/docs.js';
+import { toolMeta } from '../$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/util.js';
+import { segmentsOf } from '../$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/segments.js';
 
 const snap = (path, day, ts, uid = 'U1') => {
     const parts = path.split('/');
@@ -119,7 +121,7 @@ describe('computerUse: вкладка «Монитор» нужна и посл�
         assert.equal(onlySandbox.name, 'main');
         const named = computerUse([turn(1, [tool('computer_status', { args: { name: 'work' } })]), turn(2, [tool('computer_destroy', { args: { name: 'work' } })])]);
         assert.equal(named.name, 'work');
-        assert.equal(named.commands.at(-1).label, 'Сброс песочницы');
+        assert.equal(named.commands.at(-1).label, 'Сбросил песочницу');
     });
 
     it('скриншоты и команды собираются из ленты, включая субагентов', () => {
@@ -170,6 +172,36 @@ describe('activityOf: живой статус при генерации аргу
             },
         });
         assert.equal(res?.kind, 'tool_stream');
-        assert.match(res?.text || '', /Запись.*\/\$server\/сапёр\.html.*2\.0 КБ/);
+        assert.match(res?.text || '', /Записываю.*\/\$server\/сапёр\.html.*2\.0 КБ/);
+    });
+});
+
+describe('подписи действий от первого лица, субагенты и скрытие tools_enable', () => {
+    it('toolMeta: настоящее время в работе, прошедшее после завершения', () => {
+        assert.equal(toolMeta('browser_open', { status: 'running' }).label, 'Открываю сайт');
+        assert.equal(toolMeta('browser_open', { status: 'ok' }).label, 'Открыл сайт');
+        assert.equal(toolMeta('write', { status: 'pending' }).label, 'Записываю');
+        assert.equal(toolMeta('write', { status: 'ok' }).label, 'Записал');
+        assert.equal(toolMeta('tools_enable', { status: 'ok' }).label, 'Подключил инструменты');
+    });
+
+    it('toolMeta(task): подпись субагента из его метаданных (actionLabel/doneLabel), без английского id', () => {
+        const running = { name: 'task', status: 'running', args: { agent: 'web', description: 'Найти закон' }, agentActionLabel: 'Смотрю сайт', agentDoneLabel: 'Посмотрел сайт' };
+        const done = { ...running, status: 'ok' };
+        assert.equal(toolMeta('task', running).label, 'Смотрю сайт');
+        assert.equal(toolMeta('task', done).label, 'Посмотрел сайт');
+        assert.equal(toolMeta('unknown_tool_x', { status: 'ok' }).label, 'Выполнил действие');
+    });
+
+    it('segmentsOf: tools_enable не попадает в видимую ленту; содержательные вызовы остаются', () => {
+        const items = [{ id: 'a1', type: 'assistant', time: 1, content: '', tools: [
+            { id: 't1', name: 'tools_enable', status: 'ok', args: { groups: ['connect'] } },
+            { id: 't2', name: 'browser_open', status: 'ok', args: { url: 'https://example.com' } },
+        ] }];
+        const segs = segmentsOf(items);
+        const tools = segs.flatMap(s => s.entries || []).map(e => e.tool.name);
+        assert.deepEqual(tools, ['browser_open']);
+        const onlyHidden = segmentsOf([{ id: 'a2', type: 'assistant', time: 2, content: '', tools: [{ id: 't3', name: 'tools_enable', status: 'ok' }] }]);
+        assert.equal(onlyHidden.length, 0, 'пустая группа из одного tools_enable не выводится');
     });
 });

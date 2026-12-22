@@ -42,6 +42,11 @@ function chatDebug(...a) {
 }
 
 const CLASSIFIER_MODEL_RE = /(классификатор|classifier|rerank|0\.6b)/i;
+/** Быстрая клиентская эвристика: есть ли в реплике явный секрет (пароль/токен/ключ). */
+const SECRET_HINT_RE = /(?:парол[ья]?|password|passwd|pwd|токен|token|api[\s_-]?key|secret|bearer|-----BEGIN|gh[pousr]_|sk-[A-Za-z0-9_-]{16,}|eyJ[A-Za-z0-9_-]{10,}\.)/i;
+function looksLikeSecretText(text) {
+  return SECRET_HINT_RE.test(String(text || ''));
+}
 
 /** Первый лист $ai с chat. Неязыковые модели (image/audio/embedding/asr/tts) отсекаются; основная LLM приоритетнее классификаторов. */
 async function firstChatLeaf(node) {
@@ -1842,17 +1847,27 @@ ODA({
         const clientNonce = `tmp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
         const promptTime = Date.now();
         this.clear();
-        if (text || list.length) {
+        let optimisticText = text;
+        if (looksLikeSecretText(text)) {
+          try {
+            const prep = await globalThis.WORK?.fetch?.('/', 'agent_task_prepare', {}, { text });
+            if (prep?.ok && typeof prep.text === 'string')
+              optimisticText = prep.text;
+          } catch {/* старый сервер/офлайн */}
+        }
+        if (optimisticText !== text)
+          draft.value = optimisticText;
+        if (optimisticText || list.length) {
           ribbon?.addOptimisticMessage?.({
             clientNonce,
             sender: WORK.uid,
-            content: text,
+            content: optimisticText,
             attachments: list.map(f => ({ path: '', name: f.name })),
             created: promptTime,
           });
         }
         await this._createTask({
-          text,
+          text: optimisticText,
           files: list,
           draft,
           clientNonce,
@@ -2058,7 +2073,20 @@ ODA({
     clearTimeout(this._awaitTimer);
     const item = this.$pdp.$item;
     try {
-      const rawName = String(text || '').trim() || (files || []).map(f => f?.name).filter(Boolean).join(', ');
+      // Сервер перехватывает секреты из реплики в #system ЛК и возвращает безопасный текст/имя задачи
+      let prepared = null;
+      if (looksLikeSecretText(text)) {
+        try {
+          prepared = await globalThis.WORK?.fetch?.('/', 'agent_task_prepare', {}, { text: String(text || '') });
+        } catch {/* старый сервер/офлайн — работаем как раньше */}
+      }
+      if (prepared?.ok && typeof prepared.text === 'string' && prepared.text !== text) {
+        const nextText = prepared.text;
+        if (this.optimistic && this.optimistic.content === text)
+          this.optimistic = { ...this.optimistic, content: nextText };
+        text = nextText;
+      }
+      const rawName = String(prepared?.name || '').trim() || String(text || '').trim() || (files || []).map(f => f?.name).filter(Boolean).join(', ');
       const name = String(rawName).replace(/[<>:"/\\|?*\n\r]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90) || 'task';
       const useVoice = voice || !!this.voiceOn;
       let tz = '';

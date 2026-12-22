@@ -161,6 +161,7 @@ export default {
         this.browserState = null;
         this.browserHandoff = null;
         this._browserOpenedFor = '';
+        this._browserRestoreFor = '';
         this._pendingBrowserCmds = [];
         this.computerState = 'missing';
         this.computerChecked = false;
@@ -649,13 +650,17 @@ export default {
     },
     _openBrowserOnce() {
       const taskKey = this.$item?.path || this.$item?.id || '_';
-      if (this._browserOpenedFor === taskKey) return;
-      this._browserOpenedFor = taskKey;
+      if (this._browserOpenedFor !== taskKey) {
+        this._browserOpenedFor = taskKey;
+        this.dockOpen = true;
+        this.dockTab = 'browser';
+        return;
+      }
       if (!this.dockOpen) {
         this.dockOpen = true;
         this.dockTab = 'browser';
       }
-      else if (this.dockTab === 'context') {
+      else if (this.dockTab !== 'browser' && this.dockTab === 'context') {
         this.dockTab = 'browser';
       }
     },
@@ -665,10 +670,14 @@ export default {
         const res = await this.$item.fetch('browser_state', url ? { url } : {});
         if (res && typeof res === 'object') {
           const nextUrl = url || res.url || this.browserState?.url || '';
+          const proxyUrl = res.proxyUrl || (res.token && nextUrl
+            ? `/_web/${encodeURIComponent(res.token)}/?u=${encodeURIComponent(nextUrl)}`
+            : (this.browserState?.proxyUrl || ''));
           this.browserState = {
             ...(this.browserState || {}),
             ...res,
             ...(nextUrl ? { url: nextUrl } : {}),
+            ...(proxyUrl ? { proxyUrl } : {}),
           };
           return this.browserState;
         }
@@ -695,8 +704,8 @@ export default {
         this.openBrowserUrl(url);
         return;
       }
-      if (!this.browserState?.url && this._bu?.url)
-        this.ensureBrowserSession(this._bu.url);
+      if (!this.browserState?.proxyUrl && this._bu?.url)
+        this.ensureBrowserSession(this.browserState?.url || this._bu.url);
       this.dockOpen = true;
       this.dockTab = 'browser';
       this._syncFormHeader?.();
@@ -710,8 +719,8 @@ export default {
       if (nav.openDockTab) {
         this.dockOpen = true;
         this.selectTab(nav.openDockTab);
-        if (nav.openDockTab === 'browser' && !this.browserState?.url && this._bu?.url)
-          await this.ensureBrowserSession(this._bu.url);
+        if (nav.openDockTab === 'browser' && !this.browserState?.proxyUrl && this._bu?.url)
+          await this.ensureBrowserSession(this.browserState?.url || this._bu.url);
       }
     },
     _startPcPoll() {
@@ -745,8 +754,8 @@ export default {
         this.browserHandoff = { reason: d.reason || 'нужно ваше вмешательство в браузере', url: d.url || '' };
         this.dockOpen = true;
         this.dockTab = 'browser';
-        if (!this.browserState?.url && d.url)
-          this.ensureBrowserSession(d.url);
+        if (!this.browserState?.proxyUrl && (d.url || this.browserState?.url))
+          this.ensureBrowserSession(d.url || this.browserState?.url);
         return;
       }
       if (d.field === 'browser_cmd') {
@@ -860,8 +869,13 @@ export default {
                 if (!prevComputerUsed && this.status === 'running') this._openMonitorOnce();
                 this._checkComputer();
               }
-              if (this.hasBrowser && !this.browserState?.url && this._bu?.url) {
-                this.ensureBrowserSession(this._bu.url);
+              if (this.hasBrowser && !this.browserState?.proxyUrl) {
+                const restoreUrl = this.browserState?.url || this._bu?.url || '';
+                const restoreKey = String(this.$item?.path || '') + '|' + restoreUrl;
+                if (restoreUrl && this._browserRestoreFor !== restoreKey) {
+                  this._browserRestoreFor = restoreKey;
+                  this.ensureBrowserSession(restoreUrl);
+                }
                 if (this.status === 'running') this._openBrowserOnce();
               }
               if (this.status === 'waiting' && data.waiting?.call) {
@@ -870,6 +884,11 @@ export default {
                   this.browserHandoff = { callId: wCall.id, reason: wCall.args?.reason || 'нужно ваше вмешательство в браузере' };
                   this.dockOpen = true;
                   this.dockTab = 'browser';
+                  const handoffUrl = this.browserState?.url || wCall.url || this._bu?.url || '';
+                  if (handoffUrl && !this.browserState?.proxyUrl) {
+                    this._browserRestoreFor = String(this.$item?.path || '') + '|' + handoffUrl;
+                    this.ensureBrowserSession(handoffUrl);
+                  }
                 }
               } else if (this.browserHandoff) {
                 this.browserHandoff = null;
@@ -1116,8 +1135,8 @@ export default {
       const tab = ['context', 'browser', 'monitor', 'results', 'files'].includes(key) ? key : 'context';
       this.dockTab = tab;
       if (this.dockOpen) this.freshDocs = 0;
-      if (tab === 'browser' && !this.browserState?.url && this._bu?.url)
-        this.ensureBrowserSession(this._bu.url);
+      if (tab === 'browser' && !this.browserState?.proxyUrl && this._bu?.url)
+        this.ensureBrowserSession(this.browserState?.url || this._bu.url);
       this._syncFormHeader();
     },
     /** Открыть указанную вкладку в правой панели доков (повторный клик по активной закрывает док). */
@@ -1128,8 +1147,8 @@ export default {
         return;
       }
       this.dockTab = tab;
-      if (tab === 'browser' && !this.browserState?.url && this._bu?.url)
-        this.ensureBrowserSession(this._bu.url);
+      if (tab === 'browser' && !this.browserState?.proxyUrl && this._bu?.url)
+        this.ensureBrowserSession(this.browserState?.url || this._bu.url);
       this.toggleDock(true);
     },
     /**

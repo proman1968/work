@@ -192,7 +192,7 @@ export default {
     /** { running, body, serverNow } — тело не на верхнем уровне: клиентский WORK.__bind принял бы {type:'task'} за элемент дерева и склеил ответы разных задач. */
     async state(params = {}) {
         const core = await WORK_AGENT();
-        const body = await core.getBody(this);
+        const body = await core.sanitizeTaskOnOpen?.(this, params.session).catch(() => null) || await core.getBody(this);
         return { running: core.isRunning(this), body, serverNow: Date.now() };
     },
     async review_options(params = {}) {

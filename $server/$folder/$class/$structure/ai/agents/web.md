@@ -1,5 +1,7 @@
 ---
 name: web
+actionLabel: Смотрю сайт
+doneLabel: Посмотрел сайт
 description: Исследование в интернете — найти и прочитать публичные источники, свести факты со ссылками. Не поручай то, что есть в дереве WORK (для этого explore) и вход на защищённые порталы под аккаунтом/капчей (для этого встроенный браузер с browser_handoff).
 tools: [web_search, web_fetch]
 requiresPlugins: [search]
