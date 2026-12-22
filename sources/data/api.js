@@ -330,6 +330,10 @@ function ownObject(db, cls, id, vis) {
  * реестра (на них ссылаются его поля): видимый в самом реестре или участник видимого состава.
  */
 async function visibleObject(db, cls, id, vis, p) {
+    const schema = classSchema(db, cls.cid);
+    const isVirtual = Boolean(schema?.source?.registry);
+    if (!isVirtual)
+        return objectIn(db, cls, id, descendants(db, cls.cid), vis);
     const registry = linkCids(db, cls.cid);
     if (!registry)
         return objectIn(db, cls, id, descendants(db, cls.cid), vis);
@@ -424,15 +428,41 @@ async function fullAccess(item, p, requiredLevel = 'read') {
  * и поддерево, grants — права (null — всё, [] — ничего) }.
  * Для write/create/delete — только ссылки с достаточным уровнем RWCD.
  */
+/** Права на конкретные объекты, открытые владельцем через object_shares (read/write, с учётом срока to). */
+function sharedObjectGrants(db, cls, uid, req = 'read') {
+    if (!uid)
+        return [];
+    const cids = descendants(db, cls.cid);
+    if (!cids.length)
+        return [];
+    const today = new Date().toISOString().slice(0, 10);
+    const access = req === 'write' ? ['write'] : ['read', 'write'];
+    const marks = cids.map(() => '?').join(',');
+    const accMarks = access.map(() => '?').join(',');
+    try {
+        const rows = db.prepare(
+            `SELECT s.oid FROM object_shares s JOIN objects o ON o.id = s.oid
+             WHERE s.uid = ? AND s.access IN (${accMarks}) AND (s.expires IS NULL OR s.expires = '' OR s.expires >= ?)
+               AND o.cid IN (${marks})`
+        ).all(uid, ...access, today, ...cids);
+        return rows.length ? [{ oids: rows.map(r => r.oid) }] : [];
+    }
+    catch {
+        return [];
+    }
+}
+
 async function scopeOf(item, p, db, cls, requiredLevel = 'read') {
     const req = typeof requiredLevel === 'boolean' ? (requiredLevel ? 'write' : 'read') : (requiredLevel || 'read');
     const full = await fullAccess(item, p, req);
     const uid = item.constructor.resolveUid?.(p);
     const links = await (await linksModule()).scopeLinks(item, p, req).catch(() => []);
+    const baseGrants = full ? null : scopeGrants(db, cls, links, { uid, minAccess: req });
+    const shared = baseGrants === null ? [] : sharedObjectGrants(db, cls, uid, req);
     return {
         full,
         links,
-        grants: full ? null : scopeGrants(db, cls, links, { uid, minAccess: req }),
+        grants: baseGrants === null ? null : [...baseGrants, ...shared],
         // назначать/передавать owner может только BOSS/админ или роль с явным scope 'all'
         canAssignOwner: full || hasExplicitAllScope(db, cls, links, req),
     };
@@ -916,6 +946,47 @@ export const DATA_METHODS = Object.freeze({
 
     /** Восстановить удалённый (уровень D): { id }. */
     db_restore: { level: 'write', fn: method('delete', ({ db, cls, p, uid, vis }) => restoreObject(db, { id: ownObject(db, cls, p.id, vis), author: uid })) },
+
+    /**
+     * Поделиться конкретным объектом с другим пользователем: { id, uid, access?: 'read'|'write', to?: 'ГГГГ-ММ-ДД' }.
+     * Доступно владельцу объекта (`owner`), BOSS/админу или роли с явным `scope: 'all'`.
+     */
+    db_share: { level: 'write', fn: method('write', ({ db, cls, p, uid, vis, scope }) => {
+        const oid = ownObject(db, cls, p.id, vis);
+        const row = db.prepare('SELECT owner FROM objects WHERE id = ?').get(oid);
+        const target = String(p.uid || p.user || '').trim();
+        if (!target)
+            throw new DataError('db_share: укажите пользователя (uid)');
+        if (!scope.full && !scope.canAssignOwner && row?.owner !== uid)
+            throw new DataError('Доступ запрещён: поделиться объектом может только его владелец или BOSS');
+        const access = String(p.access || 'read').trim().toLowerCase() === 'write' ? 'write' : 'read';
+        const to = /^\d{4}-\d{2}-\d{2}$/.test(String(p.to || '').trim()) ? String(p.to).trim() : null;
+        const now = Date.now();
+        db.prepare(`INSERT INTO object_shares (oid, uid, access, by, created, expires) VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(oid, uid) DO UPDATE SET access = excluded.access, by = excluded.by, created = excluded.created, expires = excluded.expires`)
+            .run(oid, target, access, uid || null, now, to);
+        return { ok: true, oid, uid: target, access, to };
+    }) },
+
+    /** Отозвать точечный доступ к объекту: { id, uid }. */
+    db_unshare: { level: 'write', fn: method('write', ({ db, cls, p, uid, vis, scope }) => {
+        const oid = ownObject(db, cls, p.id, vis);
+        const row = db.prepare('SELECT owner FROM objects WHERE id = ?').get(oid);
+        const target = String(p.uid || p.user || '').trim();
+        if (!target)
+            throw new DataError('db_unshare: укажите пользователя (uid)');
+        if (!scope.full && !scope.canAssignOwner && row?.owner !== uid)
+            throw new DataError('Доступ запрещён: отозвать доступ может только владелец объекта или BOSS');
+        db.prepare('DELETE FROM object_shares WHERE oid = ? AND uid = ?').run(oid, target);
+        return { ok: true, oid, uid: target };
+    }) },
+
+    /** Список точечных доступов к объекту: { id }. */
+    db_shares: { level: 'read', fn: method('read', ({ db, cls, p, vis }) => {
+        const oid = ownObject(db, cls, p.id, vis);
+        const rows = db.prepare('SELECT oid, uid, access, by, created, expires AS to FROM object_shares WHERE oid = ? ORDER BY created').all(oid);
+        return { items: rows };
+    }) },
 
     /** Выборка объектов класса (с потомками): параметры queryObjects; `names` — названия объектов по ссылкам. */
     db_query: { level: 'read', fn: method('read', ({ db, cls, p, vis }) => {

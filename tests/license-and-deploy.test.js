@@ -1551,6 +1551,7 @@ describe('ПАК WORK: спецификация, лицензирование, �
         const {
             BASE_TEMPLATE_PRESETS,
             buildBasePassportClassJs,
+            buildTemplateDepartments,
             scaffoldBaseOrganizationSync,
             seedBaseTemplateDemoData,
         } = await import('../sources/server/class/base-template.js');
@@ -1564,7 +1565,7 @@ describe('ПАК WORK: спецификация, лицензирование, �
         const orgsTestRoot = path.join(tmpDir, 'base-template-root');
         fs.mkdirSync(path.join(orgsTestRoot, 'PROJECTS', '$domain'), { recursive: true });
         fs.writeFileSync(path.join(orgsTestRoot, 'PROJECTS', '$domain', 'class.js'), 'export default { label: "Организации" };\n');
-        // Копируем эталонные плагины Register и Geo
+        // Копируем эталонные плагины Accounting и Geo
         fs.cpSync(path.resolve('PLUGINS'), path.join(orgsTestRoot, 'PLUGINS'), { recursive: true, filter: p => !/[\\/](#runtime|#weights|#datasets|#cache|#tmp|#secret)([\\/]|$)/.test(p) });
 
         // 1) Режим «empty» (1. Пустая)
@@ -1577,7 +1578,8 @@ describe('ПАК WORK: спецификация, лицензирование, �
             modulesRoot: path.join(orgsTestRoot, 'PLUGINS'),
             preset: 'empty',
         });
-        assert.ok(fs.existsSync(path.join(emptyDir, 'PLUGINS', '$domain', 'class.js')));
+        assert.ok(!fs.existsSync(path.join(emptyDir, 'PLUGINS')), 'В проекте нет промежуточного контейнера PLUGINS');
+        assert.ok(!fs.existsSync(path.join(emptyDir, 'Accounting')), 'В пустой организации нет подключённых плагинов');
         assert.ok(!fs.existsSync(path.join(emptyDir, 'accounting')), 'В пустой организации нет предустановленных подразделений');
 
         // 2) Режим «standard» (2. С типовой конфигурацией)
@@ -1590,11 +1592,12 @@ describe('ПАК WORK: спецификация, лицензирование, �
             modulesRoot: path.join(orgsTestRoot, 'PLUGINS'),
             preset: 'standard',
         });
-        for (const deptId of ['administration', 'accounting', 'sales', 'purchasing', 'warehouse', 'production', 'logistics', 'hr']) {
+        for (const deptId of ['administration', 'finance', 'sales', 'purchasing', 'warehouse', 'production', 'logistics', 'hr']) {
             assert.ok(fs.existsSync(path.join(stdDir, deptId, '$role', 'class.js')), `Создано подразделение ${deptId}`);
         }
-        assert.ok(fs.existsSync(path.join(stdDir, 'PLUGINS', 'Register', 'REGISTER', '01', '$account', 'class.js')), 'Развёрнут полный план счетов (01..99)');
-        assert.ok(fs.existsSync(path.join(stdDir, 'PLUGINS', 'Register', 'REGISTER', '50', '$account', 'class.js')), 'Развёрнут счёт 50 Касса');
+        assert.ok(fs.existsSync(path.join(stdDir, 'Accounting', '$plugin', 'class.js')), 'Копия плагина установлена напрямую в проект');
+        assert.ok(fs.existsSync(path.join(stdDir, 'REGISTER', '01', '$account', 'class.js')), 'Рабочий класс счёта 01 спроецирован в корень проекта');
+        assert.ok(fs.existsSync(path.join(stdDir, 'REGISTER', '50', '$account', 'class.js')), 'Рабочий класс счёта 50 Касса спроецирован в корень проекта');
 
         // 3) Режим «demo» (3. С демоданными — «Моё предприятие»)
         const demoId = 'Моё предприятие';
@@ -1615,24 +1618,23 @@ describe('ПАК WORK: спецификация, лицензирование, �
         const db = await openDataDb(dbFile);
         try {
             await refreshClasses(db, orgsTestRoot);
-            // Проверим, что все ссылки LINKS во всех 8 подразделениях ведут на реально существующие классы
-            for (const deptId of ['administration', 'accounting', 'sales', 'purchasing', 'warehouse', 'production', 'logistics', 'hr']) {
-                const cls = getClass(db, `/PROJECTS/${demoId}/${deptId}`);
-                assert.ok(cls, `Класс подразделения ${deptId} загружен в БД`);
-                const checkLinks = (roles) => {
-                    for (const r of roles || []) {
-                        assert.deepEqual(r.USERS, []);
-                        for (const l of r.LINKS || []) {
-                            assert.ok(getClass(db, l.id), `Ссылка ${l.id} в ${deptId}/${r.id} указывает на существующий класс`);
-                        }
-                        checkLinks(r.ROLES);
-                    }
+            // Проверим, что все ссылки LINKS ролей ведут на реально существующие рабочие классы проекта
+            for (const dept of buildTemplateDepartments(demoId)) {
+                const checkRole = (role, at) => {
+                    for (const l of role?.LINKS || [])
+                        assert.ok(getClass(db, l.id), `Ссылка ${l.id} в ${at} указывает на существующий рабочий класс`);
+                    for (const child of role?.ROLES || [])
+                        checkRole(child, `${at}/${child.id}`);
                 };
-                checkLinks(cls.own?.['#security']?.ROLES);
+                checkRole(dept.data?.['#security']?.ROLES?.[0], dept.id);
             }
-            const items = queryObjects(db, { cid: `/PROJECTS/${demoId}/PLUGINS/Register/CATALOGS/Номенклатура` });
+            for (const deptId of ['administration', 'finance', 'sales', 'purchasing', 'warehouse', 'production', 'logistics', 'hr']) {
+                const cls = getClass(db, `/PROJECTS/${demoId}/${deptId}`);
+                assert.ok(cls, `Роль ${deptId} загружена в БД`);
+            }
+            const items = queryObjects(db, { cid: `/PROJECTS/${demoId}/CATALOGS/Номенклатура` });
             assert.ok(items.total >= 4, 'Справочник Номенклатура заполнен демо-объектами');
-            const tb = trialBalance(db, { prefix: `/PROJECTS/${demoId}/PLUGINS/Register/REGISTER` });
+            const tb = trialBalance(db, { prefix: `/PROJECTS/${demoId}/REGISTER` });
             assert.ok(tb.rows.length >= 10, 'Оборотно-сальдовая ведомость «Моего предприятия» содержит проводки по счетам');
         }
         finally {

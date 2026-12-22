@@ -1171,7 +1171,7 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
                 entry.status = 'denied';
                 entry.policyDenied = true;
                 entry.error = (scopeHit.denyReason || scopeHit.reason)
-                    + (canEscalate ? ' Используй escalate, чтобы запросить права у руководителя (USER корня WORK).' : '');
+                    + (canEscalate ? ' Используй escalate, чтобы запросить права у руководителя (BOSS корня WORK).' : '');
                 await host.save();
                 await noteAudit(tool, entry, ctx, 'deny', 'scope_access', { reason: clip(entry.error, 300) });
                 return;

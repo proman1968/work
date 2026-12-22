@@ -562,7 +562,7 @@ await test('Проводник: порядок вкладок [контекст,
                 items: [
                     { path: '/PROJECTS', id: 'PROJECTS', label: 'Организации', type: '$domain', rootSection: true, flattenInTree: true, hasItems: true },
                     { path: '/PLUGINS', id: 'PLUGINS', label: 'Плагины', type: '$domain', rootSection: true, hasItems: true, items: [
-                        { path: '/PLUGINS/Register', id: 'Register', label: 'Учёт', type: '$plugin', category: 'Учёт и процессы', hasItems: false, mainTreeChildren: [], items: [] },
+                        { path: '/PLUGINS/Accounting', id: 'Accounting', label: 'Учёт', type: '$plugin', category: 'Учёт и процессы', hasItems: false, mainTreeChildren: [], items: [] },
                     ] },
                     { path: '/MODULES', id: 'MODULES', label: 'MODULES', type: '$domain', hiddenInTree: true, hasItems: true, items: [] },
                     { path: '/MODELS', id: 'MODELS', label: 'Модели', type: '$domain', rootSection: true, hasItems: true, items: [
@@ -602,7 +602,7 @@ await test('Проводник: порядок вкладок [контекст,
         await new Promise(r => setTimeout(r, 200));
         const orgChildIds = collectNodes(orgNode).map(n => n.$item?.id).filter(Boolean);
         assert(orgChildIds.includes('buhgalteria') && orgChildIds.includes('hr'), 'под $project видны дочерние $department (получено: ' + orgChildIds.join(', ') + ')');
-        const modTreeNode = afterNodes.find(n => n.$item?.id === 'Register');
+        const modTreeNode = afterNodes.find(n => n.$item?.id === 'Accounting');
         if (modTreeNode)
             eq(Boolean(modTreeNode.expanderIcon), false, 'у модуля в главном дереве нет стрелки раскрытия');
     }

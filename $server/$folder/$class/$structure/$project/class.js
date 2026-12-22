@@ -92,46 +92,14 @@ export default {
     },
 
     /**
-     * Диагностика проекта: проверяет включённые проектные плагины в статусе «красный»
-     * и битые динамические ссылки ролей (`#security.USER` → несуществующий узел).
+     * Диагностика проекта: проверяет включённые проектные плагины в статусе «красный».
      */
     async diagnose() {
         const nodePath = this.path || '/';
         if (this.DATA?.disabled === true)
             return { ok: true, path: nodePath, findings: [] };
         const findings = [];
-        const walkRoles = async (parent, depth = 0) => {
-            if (depth > 6)
-                return;
-            const kids = (await Promise.resolve(parent?.children).catch(() => [])) || [];
-            for (const kid of kids) {
-                if (!kid)
-                    continue;
-                await Promise.resolve(kid.init).catch(() => {});
-                if (kid.DATA?.disabled === true)
-                    continue;
-                if (kid.DATA?.isRole === true) {
-                    const rawUser = kid.DATA?.['#security']?.USER;
-                    const ref = typeof rawUser === 'string' ? rawUser.trim() : '';
-                    if (ref.startsWith('/')) {
-                        const target = await globalThis.WORK?.get_item?.(ref).catch(() => null);
-                        if (!target || (Array.isArray(target) && !target.length)) {
-                            const label = String(kid.DATA?.label || kid.label || kid.id);
-                            findings.push({
-                                code: 'broken_role_link_' + String(kid.id || 'role').toLowerCase().replace(/[^a-z0-9_]+/g, '_'),
-                                kind: 'defect',
-                                severity: 'normal',
-                                path: kid.path || nodePath,
-                                message: `У роли «${label}» назначена ссылка на несуществующий узел «${ref}».`,
-                            });
-                        }
-                    }
-                    await walkRoles(kid, depth + 1);
-                }
-            }
-        };
         try {
-            await walkRoles(this, 0);
             const kids = (await Promise.resolve(this.children).catch(() => [])) || [];
             const directPlugins = [];
             for (const c of kids) {

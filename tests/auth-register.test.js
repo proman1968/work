@@ -118,7 +118,7 @@ describe('регистрация: первый пользователь', () => 
         assert.ok(fs.existsSync(path.join(tmp, 'USERS', first.uid, '$user', 'icon.png')), 'иконка записана');
         // первый пользователь назначен ответственным (USER) корневого WORK (#security создан с нуля)
         const data = await WORK.DATA;
-        assert.equal(data['#security']?.USER, first.uid, 'USER корневого WORK равен первому пользователю');
+        assert.equal(data['#security']?.BOSS, first.uid, 'BOSS корневого WORK равен первому пользователю');
     });
 
     it('второй пользователь без имени — метка из адреса; в роли его не назначают', async () => {
@@ -127,7 +127,7 @@ describe('регистрация: первый пользователь', () => 
         const u = await (await WORK.$users).get_item('//' + second.uid);
         assert.equal(u.DATA.label, EMAIL2, 'пустые имя/фамилия — метка из email');
         const data = await WORK.DATA;
-        assert.notEqual(data['#security']?.USER, second.uid, 'второй не назначается ответственным');
+        assert.notEqual(data['#security']?.BOSS, second.uid, 'второй не назначается ответственным');
     });
 });
 

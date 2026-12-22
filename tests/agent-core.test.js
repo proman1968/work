@@ -843,15 +843,15 @@ describe('голосовой режим: модели речи на сервер
 
     it('checkInterim: проактивное перебивание со стороны ИИ при несуществующем счёте и подхват на заминке', async () => {
         const { voice } = await import('../sources/modules/agent/index.js');
-        write('PLUGINS/Register/REGISTER/62/$account/class.js', `export default { label: '62 Расчёты с покупателями' }`);
+        write('PLUGINS/Accounting/REGISTER/62/$account/class.js', `export default { label: '62 Расчёты с покупателями' }`);
         const { markClassesDirty } = await import('../sources/data/api.js');
         markClassesDirty();
-        const fact = await voice.checkInterim({ path: '/PLUGINS/Register' }, { text: 'Посмотри обороты по счёту 99', pauseMs: 100 });
+        const fact = await voice.checkInterim({ path: '/PLUGINS/Accounting' }, { text: 'Посмотри обороты по счёту 99', pauseMs: 100 });
         assert.equal(fact.interject, true);
         assert.equal(fact.kind, 'fact_check');
         assert.match(fact.text, /счёта 99 в плане счетов нет/);
 
-        const hes = await voice.checkInterim({ path: '/PLUGINS/Register' }, { text: 'Открой мне ведомость по… эээ…', pauseMs: 420 });
+        const hes = await voice.checkInterim({ path: '/PLUGINS/Accounting' }, { text: 'Открой мне ведомость по… эээ…', pauseMs: 420 });
         assert.equal(hes.interject, true);
         assert.equal(hes.kind, 'hesitation');
         assert.equal(hes.submitEarly, true);
@@ -1463,7 +1463,8 @@ describe('порядок внешних инструментов (svc_*) в ок
 
 describe('откат ленты с файлами (undo.js)', () => {
     const disk = rel => path.join(tmp, rel);
-    const read = rel => fs.readFileSync(disk(rel), 'utf-8');
+    const read = rel => fs.readFileSync(disk(rel), 'utf-8')
+        .replace(/\n*<!-- work-doc-signature:start -->[\s\S]*?<!-- work-doc-signature:end -->\n*/g, '');
     const exists = rel => fs.existsSync(disk(rel));
     /** Файл создан в обход инструментов: сбрасываем кэш папки дерева, иначе агент его «не увидит». */
     const seed = async (rel, content) => { write(rel, content); (await WORK.get_item('/BOX/doc'))?.reset?.(); };
@@ -2258,9 +2259,9 @@ describe('branch: изолированные ветки (9.4)', () => {
             assert.match(merged, /НЕ удалены.*gone\.md/, 'удалённый тронут без allow_delete: ' + merged);
             assert.equal(entry.undoList?.length, 3, 'записи отката не на каждый файл: ' + entry.undoList?.length);
             // оригинал принял изменения ветки; gone.md не тронут
-            assert.equal(fsSyncRead(orig + '/a.md'), 'изменено в ветке\n');
-            assert.equal(fsSyncRead(orig + '/new.md'), 'новый в ветке\n');
-            assert.equal(fsSyncRead(orig + '/b.md'), 'конфликтная правка ветки\n');
+            assert.equal(fsSyncRead(orig + '/a.md'), 'изменено в ветке');
+            assert.equal(fsSyncRead(orig + '/new.md'), 'новый в ветке');
+            assert.equal(fsSyncRead(orig + '/b.md'), 'конфликтная правка ветки');
             assert.ok(fs.existsSync(path.join(tmp, orig, 'gone.md')), 'gone.md удалён без allow_delete');
             // merge С allow_delete: удаление — только через ядро (нужны права ADMIN) → без прав файл остаётся
             const merged2 = await b.run({ action: 'merge', path: branchPath, allow_delete: true }, { ...userCtx(), entry: {} });
@@ -2271,7 +2272,7 @@ describe('branch: изолированные ветки (9.4)', () => {
             // drop: владелец убирает ветку; оригинал цел
             const dropped = await b.run({ action: 'drop', path: branchPath }, userCtx());
             assert.match(dropped, /ветка .* удалена/);
-            assert.equal(fsSyncRead(orig + '/a.md'), 'изменено в ветке\n', 'drop тронул оригинал');
+            assert.equal(fsSyncRead(orig + '/a.md'), 'изменено в ветке', 'drop тронул оригинал');
         }
         finally {
             try { await fsp.rm(path.join(tmp, 'BOX', '$class', 'WORKER'), { recursive: true, force: true }); } catch { }
@@ -2294,7 +2295,8 @@ function fsSyncWrite(rel, content) {
     fs.writeFileSync(p, content, 'utf-8');
 }
 function fsSyncRead(rel) {
-    return fs.readFileSync(path.join(tmp, rel), 'utf-8');
+    return fs.readFileSync(path.join(tmp, rel), 'utf-8')
+        .replace(/\n*<!-- work-doc-signature:start -->[\s\S]*?<!-- work-doc-signature:end -->\n*/g, '');
 }
 
 

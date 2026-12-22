@@ -16,7 +16,7 @@ import { pathToFileURL } from 'node:url';
 import { tx } from './db.js';
 import { structureSubtypesSync } from '../server/class/scaffold.js';
 
-/** Типы прикладных классов данных. */
+/** Типы классов данных и структур (справочники, операции, счета, системные структуры полей). */
 export const DATA_TYPES = Object.freeze(['$catalog', '$virtual', '$struct', '$operation', '$account', '$register']);
 
 /** Типы классов орг-структуры (подразделения), проектов, доменов и модулей. */

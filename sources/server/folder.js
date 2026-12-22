@@ -12,7 +12,7 @@ import { assertNotMemory } from './memory-mark.js';
 import { markClassesDirty, classObjectCount } from '../data/api.js';
 import { isModuleType } from './class/module-status.js';
 import { roleMetaNameSync, readOwnAncestorSync, readMetaClassPropsSync, resetScaffoldCaches } from './class/scaffold.js';
-import { activePluginsStateFor, isInsidePlugin, isPluginItem, isPluginTypeName, isPluginLayersTarget, isProjectNode, isRoleNode, isServerNode, isUserNode, pluginFoldersForLevel, pluginLayersVersion, resetPluginLayersCache } from './class/plugin-layers.js';
+import { activePluginsStateFor, effectivePluginDisabled, isInsidePlugin, isPluginItem, isPluginTypeName, isPluginLayersTarget, isProjectNode, isRoleNode, isServerNode, isUserNode, pluginFoldersForLevel, pluginLayersVersion, resetPluginLayersCache } from './class/plugin-layers.js';
 import {
     nextClassVersion,
     inspectTopLevelVersion,
@@ -1476,7 +1476,15 @@ export class $folder extends $item{
                     folders.push(...await pluginFoldersForLevel(this, par, steps, { collectOwnBranch, activeEntries }));
             }
 
-            // 3. Примеси types (из цепочки ancestor и самого узла)
+            // 3. Продолжаемый оригинал ancestor (от дальнего к ближнему: его собственная ветка $folder + meta_folder)
+            for (const anc of selfAncChain) {
+                folders.push(...await collectOwnBranch(anc, steps));
+                if (anc.meta_folder && anc.meta_folder !== this.meta_folder)
+                    folders.push(anc.meta_folder);
+            }
+
+            // 4. Примеси types (из цепочки ancestor и самого узла; сильнее родительского ancestor).
+            //    Слой отключённого плагина-источника (disabled: true) не подмешивается.
             const baseLayerDirs = new Set(folders.filter(Boolean).map(f => f.real_dir));
             const typeRefs = [];
             const addRefs = (arr) => {
@@ -1495,6 +1503,13 @@ export class $folder extends $item{
                 collectRefsFromNode(anc);
             collectRefsFromNode(this);
 
+            const findPluginOwner = (node) => {
+                for (let cur = node; cur && cur instanceof FS.$class; cur = cur.$parent) {
+                    if (isPluginItem(cur))
+                        return cur;
+                }
+                return null;
+            };
             for (const rawRef of typeRefs) {
                 if (rawRef === this.path || !globalThis.WORK)
                     continue;
@@ -1503,6 +1518,9 @@ export class $folder extends $item{
                     if (Array.isArray(mixinCls))
                         mixinCls = mixinCls.at(-1);
                     if (mixinCls instanceof FS.$class && mixinCls.meta_folder && mixinCls.meta_folder !== this.meta_folder) {
+                        const ownerPlugin = findPluginOwner(mixinCls);
+                        if (ownerPlugin && await effectivePluginDisabled(ownerPlugin))
+                            continue;
                         const mixLayers = await mixinCls._tilde_layers({ _visited: new Set(visited) });
                         for (const ml of mixLayers) {
                             if (ml && !baseLayerDirs.has(ml.real_dir))
@@ -1511,13 +1529,6 @@ export class $folder extends $item{
                     }
                 }
                 catch { /* нет миксина */ }
-            }
-
-            // 4. Продолжаемый оригинал ancestor (от дальнего к ближнему: его собственная ветка $folder + meta_folder)
-            for (const anc of selfAncChain) {
-                folders.push(...await collectOwnBranch(anc, steps));
-                if (anc.meta_folder && anc.meta_folder !== this.meta_folder)
-                    folders.push(anc.meta_folder);
             }
 
             // Для вложенных $handler — цепочка одноимённых хендлеров в предках типа (включая их ancestor)
@@ -2530,6 +2541,23 @@ export class $folder extends $item{
             && params.filename === 'class.js'
             && typeof params.post === 'string';
         let dataToWrite = params.post;
+        // Задача (.task) запоминает создателя: участник USERS роли видит только свои задачи,
+        // а BOSS роли и вышестоящие BOSS видят все (канон п. 4.1).
+        if (/\.task$/i.test(String(params.filename || '')) && dataToWrite && !fs.existsSync(path)) {
+            try {
+                const raw = Buffer.isBuffer(dataToWrite) ? dataToWrite.toString('utf-8') : String(dataToWrite);
+                const body = JSON.parse(raw);
+                if (body && typeof body === 'object' && body.type === 'task' && !body.author) {
+                    const uid = FS.$class.resolveUid(params) || String(params?.session?.uid || params?.sender || '').trim();
+                    if (uid) {
+                        body.author = uid;
+                        body.authorUid = uid;
+                        dataToWrite = JSON.stringify(body, null, 2);
+                    }
+                }
+            }
+            catch { /* не JSON — обычный файл */ }
+        }
         if (directClassJsSave) {
             const verInfo = inspectTopLevelVersion(dataToWrite);
             if (verInfo) {

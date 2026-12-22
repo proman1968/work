@@ -32,7 +32,7 @@ function write(rel, content) {
 const copy = rel => {
     const src = rel === 'DATA/$domain/class.js'
         ? 'PLUGINS/$domain/class.js'
-        : rel.startsWith('DATA/') ? 'PLUGINS/Register/' + rel.slice(5) : rel;
+        : rel.startsWith('DATA/') ? 'PLUGINS/Accounting/' + rel.slice(5) : rel;
     write(rel, fs.readFileSync(path.join(ROOT, src), 'utf-8'));
 };
 const cls = (rel, type, body) => write(`${rel}/${type}/class.js`, `export default ${body}`);
@@ -58,7 +58,7 @@ before(async () => {
         '$server/$folder/$class/$data/$operation/class.js',
         '$server/$folder/$class/$data/$register/class.js',
         '$server/$folder/$class/$data/$register/$account/class.js',
-        '$server/$folder/$class/$data/$struct/class.js',
+        '$server/$folder/$class/$struct/class.js',
     ])
         copy(rel);
     for (const [uid, label] of [[ADMIN, 'Админ'], [USER1, 'Продавец'], [NOBODY, 'Чужой']])
@@ -191,7 +191,7 @@ describe('методы учётного ядра у классов', () => {
             }) };
             return h;
         };
-        const REG = 'PLUGINS/Register/REGISTER/$register';
+        const REG = 'PLUGINS/Accounting/REGISTER/$register';
         const j = await form(`${REG}/handlers/pages/form/journal/$handler/class.js`, '/DATA/REGISTER');
         await j.reload();
         assert.equal(j.error, '');
@@ -222,7 +222,7 @@ describe('методы учётного ядра у классов', () => {
 
         // форма состава регистрирует окно правки (ODA) при импорте — в node достаточно заглушки
         globalThis.ODA ??= def => def;
-        const v = await form('PLUGINS/Register/CATALOGS/$catalog/$folder/$class/$data/$catalog/$virtual/handlers/pages/form/virtual/$handler/class.js', '/DATA/CATALOGS/CLIENTS');
+        const v = await form('PLUGINS/Accounting/CATALOGS/$catalog/$folder/$class/$data/$catalog/$virtual/handlers/pages/form/virtual/$handler/class.js', '/DATA/CATALOGS/CLIENTS');
         await v.loadSlots();
         await v.reload();
         assert.equal(v.error, '');

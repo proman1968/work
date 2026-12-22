@@ -24,7 +24,7 @@ function write(rel, content) {
 }
 
 function copy(rel) {
-    const src = rel.startsWith('DATA/') ? 'PLUGINS/Register/' + rel.slice(5) : rel;
+    const src = rel.startsWith('DATA/') ? 'PLUGINS/Accounting/' + rel.slice(5) : rel;
     write(rel, fs.readFileSync(path.join(ROOT, src), 'utf-8'));
 }
 

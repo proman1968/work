@@ -9,8 +9,9 @@
  *  - плагин активен, пока `disabled !== true`; копия ниже с `ancestor` на оригинал
  *    перекрывает его состояние (может включить выключенный в `/PLUGINS` или выключить
  *    включённый сверху);
- *  - на `$role` (и её потомках) действуют только плагины, делегированные через эффективный
- *    `#security.LINKS` (доступ ≠ `none`), либо явно помеченные `allowAllUsers: true`;
+ *  - плагины включаются только на уровне `/PLUGINS` и `$project`; все дочерние `$role`
+ *    наследуют активные плагины своего проекта автоматически, а `LINKS` роли
+ *    разграничивают доступ к рабочим классам;
  *  - внутри самого плагина (и его ветвей) соседние плагины не подмешиваются — защита от циклов.
  *
  * Кэширование:
@@ -791,7 +792,6 @@ export async function activePluginsStateFor(node) {
         return { sig: '', entries: [] };
     ensureCacheScope();
     const levels = collectStructureLevels(node, root);
-    const role = nearestRole(node);
     const snapshots = [];
     const sigParts = [];
     for (const levelNode of levels) {
@@ -803,14 +803,8 @@ export async function activePluginsStateFor(node) {
             sigParts.push(`${item.pluginPath}:${props.sig}:${props.ancestor || ''}`);
         }
     }
-    if (role) {
-        sigParts.push('role:' + roleFilesSig(role));
-        const roles = roleChainRoles(role);
-        for (const r of roles)
-            sigParts.push('roleChain:' + roleFilesSig(r));
-    }
     const sig = sigParts.join('|');
-    const cacheKey = levels.map(l => levelCacheKey(l)).join('||') + '::' + (role ? (normPath(role.path) || roleMetaDir(role)) : '');
+    const cacheKey = levels.map(l => levelCacheKey(l)).join('||');
     const hit = _activePluginsCache.get(cacheKey);
     if (hit && hit.sig === sig)
         return hit.state;
@@ -849,19 +843,6 @@ export async function activePluginsStateFor(node) {
         || (orderOf(a.plugin) - orderOf(b.plugin))
         || a.id.localeCompare(b.id, 'ru'));
 
-    if (role) {
-        const linksChain = await roleLinksChainFromDisk(role);
-        const filtered = [];
-        for (const entry of entries) {
-            if (ownFlag(entry.plugin, 'allowAllUsers') === true) {
-                filtered.push(entry);
-                continue;
-            }
-            if (await isPluginDelegatedToRole(entry, linksChain))
-                filtered.push(entry);
-        }
-        entries = filtered;
-    }
     const state = { sig, entries };
     _activePluginsCache.set(cacheKey, { sig, state });
     return state;

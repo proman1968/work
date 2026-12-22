@@ -2,7 +2,8 @@
  * Наследование слоёв активных плагинов (`$plugin/$folder/...`) в `~` точки:
  *  - `/PLUGINS` монтируется к `$server/$folder` и наследуется вниз, пока не выключен;
  *  - плагины проекта действуют в `$project` и ниже, копия с `ancestor` перекрывает `disabled` оригинала;
- *  - на `$role` действуют только плагины, делегированные через `#security.LINKS` или `allowAllUsers: true`;
+ *  - плагины включаются только на уровне `/PLUGINS` и `$project`, а все дочерние `$role`
+ *    наследуют активные плагины своего проекта автоматически (LINKS роли — только на классы);
  *  - проект сильнее своих плагинов, одноимённые контейнеры плагинов сливаются, `pluginPath` и группа `plugins`;
  *  - новые подтипы плагинов попадают в `allowed_child_types`/`type_chain`; `getPlugin(id)` находит активный плагин;
  *  - `ai/` из `$plugin/$folder/.../ai` наследуется через `~`.
@@ -62,7 +63,7 @@ before(async () => {
     prev = process.cwd();
     delete process.env.WORK_DEV;
     tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-plugin-inheritance-'));
-    write('$server/class.js', `export default { label: 'WORK', '#security': { BOSS: ['${ADMIN}'] } }`);
+    write('$server/class.js', `export default { label: 'WORK', '#security': { BOSS: '${ADMIN}' } }`);
     for (const p of ['$server/$folder', '$server/$folder/$class', '$server/$folder/$file'])
         write(p + '/class.js', 'export default {}');
     write('$server/$folder/$class/$structure/class.js', 'export default { isStructure: true }');
@@ -113,11 +114,11 @@ before(async () => {
         `export default { label: 'CopySleep', ancestor: '/PLUGINS/SleepP', disabled: false }`);
     write('PROJECTS/P/RoleOwn/$role/class.js', `export default {
         label: 'RoleOwn',
-        '#security': { USER: '${U1}', LINKS: [{ id: '/PROJECTS/P/OwnP', access: 'write' }] },
+        '#security': { USERS: ['${U1}'], LINKS: [{ id: '/PROJECTS/P/OwnP', access: 'write' }] },
     }`);
     write('PROJECTS/P/RoleEmpty/$role/class.js', `export default {
         label: 'RoleEmpty',
-        '#security': { USER: '${U1}', LINKS: [] },
+        '#security': { USERS: ['${U1}'], LINKS: [] },
     }`);
     write('PROJECTS/P/RoleSub/$role/class.js', `export default { label: 'RoleSub', '#security': { LINKS: [] } }`);
     write('PROJECTS/P/RoleOwn/RoleSub/$role/class.js', `export default { label: 'RoleSub' }`);
@@ -163,23 +164,24 @@ describe('слои активных плагинов', () => {
         assert.ok(shared.items.some(x => x.id === 'own-sub'), 'субформа OwnP попала в общий контейнер');
     });
 
-    it('роль: только делегированные LINKS или allowAllUsers плагины', async () => {
+    it('роль автоматически наследует все активные плагины проекта (независимо от LINKS)', async () => {
         const roleOwn = await WORK.get_item('/PROJECTS/P/RoleOwn');
         const ownNodes = collectNodes(await roleOwn.handlers({ path: '//form', role: 'BOSS', ...as(ADMIN) }));
-        assert.ok(ownNodes.some(n => n.id === 'own-form'), 'роль видит делегированный OwnP');
+        assert.ok(ownNodes.some(n => n.id === 'own-form'), 'роль видит OwnP проекта');
         assert.ok(ownNodes.some(n => n.id === 'public-form'), 'роль видит allowAllUsers PublicP');
-        assert.ok(!ownNodes.some(n => n.id === 'active-form'), 'неделегированный ActiveP скрыт от роли');
-        assert.ok(!ownNodes.some(n => n.id === 'sleep-form'), 'неделегированный SleepP (копия проекта) скрыт от роли');
+        assert.ok(ownNodes.some(n => n.id === 'active-form'), 'роль наследует активный плагин /PLUGINS/ActiveP');
+        assert.ok(ownNodes.some(n => n.id === 'sleep-form'), 'роль наследует копию CopySleep проекта');
+        assert.ok(ownNodes.some(n => n.id === 'shared-admin'), 'общий контейнер shared-admin от плагинов проекта виден роли');
 
         const roleEmpty = await WORK.get_item('/PROJECTS/P/RoleEmpty');
         const emptyNodes = collectNodes(await roleEmpty.handlers({ path: '//form', role: 'BOSS', ...as(ADMIN) }));
-        assert.ok(!emptyNodes.some(n => n.id === 'own-form'), 'роль без LINKS не видит плагинов проекта');
-        assert.ok(emptyNodes.some(n => n.id === 'public-form'), 'allowAllUsers плагин виден даже без LINKS');
-        assert.ok(!emptyNodes.some(n => n.id === 'active-form'), 'ActiveP без allowAllUsers скрыт');
-        assert.ok(!emptyNodes.some(n => n.id === 'shared-admin'), 'пустой контейнер admin от плагинов не выводится');
+        assert.ok(emptyNodes.some(n => n.id === 'own-form'), 'роль без LINKS тоже наследует плагины проекта');
+        assert.ok(emptyNodes.some(n => n.id === 'public-form'), 'allowAllUsers плагин виден');
+        assert.ok(emptyNodes.some(n => n.id === 'active-form'), 'ActiveP виден роли автоматически');
+        assert.ok(emptyNodes.some(n => n.id === 'shared-admin'), 'контейнер admin от плагинов виден роли');
     });
 
-    it('getPlugin(id): находит активный экземпляр плагина с учётом перекрытия копией', async () => {
+    it('getPlugin(id): находит активный экземпляр плагина с учётом перекрытия копией (проект и роль)', async () => {
         const project = await WORK.get_item('/PROJECTS/P');
         const own = await project.getPlugin('OwnP');
         assert.equal(own?.path, '/PROJECTS/P/OwnP');
@@ -188,7 +190,7 @@ describe('слои активных плагинов', () => {
         const sleep = await project.getPlugin('SleepP');
         assert.equal(sleep?.path, '/PROJECTS/P/CopySleep', 'копия перекрывает оригинал (канонический ключ)');
         const roleEmpty = await WORK.get_item('/PROJECTS/P/RoleEmpty');
-        assert.equal(await roleEmpty.getPlugin('OwnP'), null, 'роль без LINKS не получает плагин проекта');
+        assert.equal((await roleEmpty.getPlugin('OwnP'))?.path, '/PROJECTS/P/OwnP', 'роль наследует активные плагины проекта');
         const roleOwn = await WORK.get_item('/PROJECTS/P/RoleOwn');
         assert.equal((await roleOwn.getPlugin('OwnP'))?.path, '/PROJECTS/P/OwnP');
     });
@@ -280,19 +282,18 @@ describe('слои активных плагинов', () => {
             assert.ok(findNode(await WORK.handlers({ path: '//form', role: 'BOSS', ...p }), 'active-form'),
                 'возврат disabled: false с диска снова включает формы плагина');
 
-            // 2. Внешняя правка LINKS роли
+            // 2. Внешняя правка LINKS роли не скрывает плагины: роли наследуют их от проекта автоматически
             const roleOwn = await WORK.get_item('/PROJECTS/P/RoleOwn');
             assert.ok(findNode(await roleOwn.handlers({ path: '//form', role: 'BOSS', ...p }), 'own-form'));
             write('PROJECTS/P/RoleOwn/$role/class.js', `export default {
                 label: 'RoleOwn',
-                '#security': { USER: '${U1}', LINKS: [] },
+                '#security': { USERS: ['${U1}'], LINKS: [] },
             }`);
             const roleTree = await roleOwn.handlers({ path: '//form', role: 'BOSS', ...p });
-            assert.ok(!findNode(roleTree, 'own-form'), 'снятый с диска LINKS скрывает плагин проекта у роли');
-            assert.ok(findNode(roleTree, 'public-form'), 'allowAllUsers-плагин остаётся видимым');
+            assert.ok(findNode(roleTree, 'own-form'), 'LINKS роли не отключает наследование плагинов проекта');
+            assert.ok(findNode(roleTree, 'public-form'), 'PublicP остаётся видимым');
             fs.writeFileSync(roleFile, roleOrig, 'utf-8');
-            assert.ok(findNode(await roleOwn.handlers({ path: '//form', role: 'BOSS', ...p }), 'own-form'),
-                'возвращённый LINKS снова открывает плагин роли');
+            assert.ok(findNode(await roleOwn.handlers({ path: '//form', role: 'BOSS', ...p }), 'own-form'));
 
             // 3. Новый плагин, появившийся на диске после инициализации WORK
             write('PLUGINS/RuntimeP/$plugin/class.js', `export default { label: 'RuntimeP', order: 15 }`);

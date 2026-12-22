@@ -30,7 +30,7 @@
  */
 import { tx, getSetting, setSetting } from './db.js';
 import { getClass, descendants, classesOfType, classesGeneration } from './classes.js';
-import { classSchema, checkSchema, analyticSlots, classBasePath, resolveInBase } from './schema.js';
+import { classSchema, checkSchema, analyticSlots, classBasePath, resolveInBase, resolveWorkingRefInBase } from './schema.js';
 import { compile, toNumber, round, ExprError } from './expr.js';
 import { readObject, writeVersion, validateBody, linkCids, mergeBody } from './objects.js';
 import { DataError } from './errors.js';
@@ -325,7 +325,7 @@ function computeEntries(db, schema, op, { excludeIds = null } = {}) {
         norm: (...a) => normValue(db, a[0], a[1], op.time, { exclude: op.id, ...(a.length >= 3 ? { fallback: a[2] } : {}) }),
         coef: (item, unit) => unitCoef(db, item, unit, op.time),
         unit_cost: (account, item, storage, batch, ...rest) => unitCost(db, {
-            account: basePath ? resolveInBase(db, basePath, account) : account,
+            account: basePath ? resolveWorkingRefInBase(db, basePath, account) : account,
             item, storage, batch, at: op.time, exclude: op.id, excludeIds, ...(rest.length ? { fallback: rest[0] } : {}),
         }),
     };

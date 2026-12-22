@@ -18,6 +18,10 @@ import { getItem, callAs, writeBinary, absPath, markUntrustedByPaths } from './w
 import { run } from '../system.js';
 import { assertZipSafe } from '../../../server/zip-guard.js';
 import { buildPresentationBuffer, buildSpreadsheetBuffer, buildDocumentBuffer, spreadsheetToData, extractOfficeOrPdfTextAsync } from '../../office/index.js';
+import {
+    buildDocSignature, withPdfSignature, addSlideSignature, docxSignatureParagraph,
+    signDocumentText, templateDisablesSignature,
+} from '../doc-signature.js';
 
 const IMPORT_MAX = 1000;
 const PDF_SOURCE_MAX = 5 * 1024 * 1024;
@@ -131,7 +135,7 @@ export async function renderPdf(htmlFile, pdfFile, { browser, timeoutMs = PDF_RE
             headlessFlag, '--disable-gpu', '--no-first-run', '--no-default-browser-check',
             '--disable-extensions', '--disable-background-networking', '--disable-sync', '--no-sandbox',
             '--user-data-dir=' + profile,
-            '--print-to-pdf=' + pdfFile, '--print-to-pdf-no-header',
+            '--print-to-pdf=' + pdfFile, '--print-to-pdf-no-header', '--no-pdf-header-footer',
             '--proxy-server=http://127.0.0.1:9', '--host-resolver-rules=MAP * ~NOTFOUND',
             url,
         ], { timeout: timeoutMs, signal });
@@ -561,7 +565,7 @@ function fillDocxTables(xml, data) {
  * сначала склеиваем метку, убирая теги внутри неё, затем подставляем с XML-экранированием,
  * а также заполняем пустые правые ячейки таблиц, совпадающие с ключами data.
  */
-export function fillDocx(buf, data, missing = new Set()) {
+export function fillDocx(buf, data, missing = new Set(), signature = '') {
     assertZipSafe(buf); // docx — zip: лимиты распаковки до adm-zip (F16)
     const zip = new AdmZip(buf);
     const parts = zip.getEntries().filter(e => /^word\/(document|header\d*|footer\d*)\.xml$/.test(e.entryName));
@@ -576,11 +580,22 @@ export function fillDocx(buf, data, missing = new Set()) {
         xml = fillDocxTables(xml, data);
         zip.updateFile(e.entryName, Buffer.from(xml, 'utf-8'));
     }
+    const sig = String(signature || '').trim();
+    if (sig) {
+        let meta = {};
+        try {
+            const entry = zip.getEntry('word/work-doc.json');
+            if (entry)
+                meta = JSON.parse(entry.getData().toString('utf-8')) || {};
+        }
+        catch { meta = {}; }
+        zip.addFile('word/work-doc.json', Buffer.from(JSON.stringify({ ...meta, signature: sig }), 'utf-8'));
+    }
     return zip.toBuffer();
 }
 
 /** Преобразовать извлечённый текст двоичного .doc-бланка в заполненный .docx через таблицу/абзацы. */
-async function fillBinaryDocToDocx(docBuf, data) {
+async function fillBinaryDocToDocx(docBuf, data, signature = '') {
     const raw = await extractOfficeOrPdfTextAsync(docBuf, 'doc');
     const flat = new Map();
     for (const [k, v] of Object.entries(data || {})) {
@@ -617,7 +632,7 @@ async function fillBinaryDocToDocx(docBuf, data) {
     }
     flushRows();
     const html = blocksHtml.join('\n') || '<p></p>';
-    return buildDocumentBuffer({ html });
+    return buildDocumentBuffer({ html, signature });
 }
 
 /** Отформатировать окно строк read_table с точным учётом бюджета символов. */
@@ -843,17 +858,22 @@ export const docTools = [
                 }
             }
             const missing = new Set();
+            const signature = await buildDocSignature(ctx);
             let out;
             let convertedNote = '';
             if (ext === 'docx')
-                out = fillDocx(await callAs(tpl, 'load', { encoding: null }, ctx), data, missing);
+                out = fillDocx(await callAs(tpl, 'load', { encoding: null }, ctx), data, missing, signature);
             else if (ext === 'doc' && outExt === 'docx') {
-                out = await fillBinaryDocToDocx(await callAs(tpl, 'load', { encoding: null }, ctx), data);
+                out = await fillBinaryDocToDocx(await callAs(tpl, 'load', { encoding: null }, ctx), data, signature);
                 convertedNote = ' (шаблон .doc конвертирован в .docx)';
             }
             else if (['md', 'txt', 'html', 'htm'].includes(ext)) {
                 const text = String(await callAs(tpl, 'load', { encoding: 'utf-8' }, ctx));
-                out = Buffer.from(fillText(text, data, ext.startsWith('htm') ? escHtml : undefined, missing), 'utf-8');
+                let filled = fillText(text, data, ext.startsWith('htm') ? escHtml : undefined, missing);
+                // Готовые строгие бланки .md/.html не ломаем видимой подписью, если шаблон её запрещает (work-signature: false).
+                if ((ext === 'md' || ext === 'html' || ext === 'htm') && !templateDisablesSignature(text))
+                    filled = signDocumentText(filled, signature, args.path);
+                out = Buffer.from(filled, 'utf-8');
             }
             else
                 throw new Error('render_doc: шаблоны docx, doc (→ docx), md, html, txt');
@@ -889,11 +909,13 @@ export const docTools = [
             if (html.length > PDF_SOURCE_MAX)
                 throw new Error('export_pdf: источник больше 5 МБ — упрости документ');
             sandboxHtml(html); // явные file: ссылки — отказ до рендера (гарантия — CSP в renderPdf)
+            const signature = await buildDocSignature(ctx);
+            const signedHtml = withPdfSignature(html, signature);
             const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-pdf-'));
             try {
                 const htmlFile = path.join(dir, 'doc.html');
                 const pdfFile = path.join(dir, 'doc.pdf');
-                await fsp.writeFile(htmlFile, html, 'utf-8');
+                await fsp.writeFile(htmlFile, signedHtml, 'utf-8');
                 const buf = await renderPdf(htmlFile, pdfFile, { signal: ctx?.signal });
                 const real = await writeBinary(args.path, buf, ctx);
                 if (ctx.entry)
@@ -966,17 +988,18 @@ export const docTools = [
             }
             const dateStr = args.title ? new Date().toLocaleDateString('ru-RU') : undefined;
             const totalSlidesCount = slides.length + (args.title ? 1 : 0);
+            const signature = await buildDocSignature(ctx);
 
             if (outExt === 'pptx') {
-                const pptxData = slidesToPptxData(slides, { title: args.title, date: dateStr });
-                const pptxBuf = buildPresentationBuffer(pptxData);
+                const pptxData = addSlideSignature(slidesToPptxData(slides, { title: args.title, date: dateStr }), signature);
+                const pptxBuf = buildPresentationBuffer({ ...pptxData, signature });
                 const real = await writeBinary(args.path, pptxBuf, ctx);
                 if (ctx.entry)
                     ctx.entry.path = real;
                 return savedNote(absPath(args.path, ctx), real) + ': ' + totalSlidesCount + ' слайдов, PPTX ' + (pptxBuf.length / 1024).toFixed(1) + ' КБ';
             }
 
-            const html = slidesHtml(slides, { title: args.title, date: dateStr });
+            const html = withPdfSignature(slidesHtml(slides, { title: args.title, date: dateStr }), signature);
             const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-slides-'));
             try {
                 const htmlFile = path.join(dir, 'deck.html');
@@ -989,7 +1012,8 @@ export const docTools = [
                 let pptxNote = '';
                 try {
                     const pptxPath = String(args.path).replace(/\.pdf$/i, '.pptx');
-                    const pptxBuf = buildPresentationBuffer(slidesToPptxData(slides, { title: args.title, date: dateStr }));
+                    const pptxData = addSlideSignature(slidesToPptxData(slides, { title: args.title, date: dateStr }), signature);
+                    const pptxBuf = buildPresentationBuffer({ ...pptxData, signature });
                     const realPptx = await writeBinary(pptxPath, pptxBuf, ctx);
                     pptxNote = '; также сохранена редактируемая копия ' + realPptx;
                 }
@@ -998,7 +1022,8 @@ export const docTools = [
             }
             catch (pdfErr) {
                 const pptxPath = String(args.path).replace(/\.pdf$/i, '.pptx');
-                const pptxBuf = buildPresentationBuffer(slidesToPptxData(slides, { title: args.title, date: dateStr }));
+                const pptxData = addSlideSignature(slidesToPptxData(slides, { title: args.title, date: dateStr }), signature);
+                const pptxBuf = buildPresentationBuffer({ ...pptxData, signature });
                 const realPptx = await writeBinary(pptxPath, pptxBuf, ctx);
                 if (ctx.entry)
                     ctx.entry.path = realPptx;
@@ -1027,6 +1052,7 @@ export const docTools = [
         },
         async run(args, ctx) {
             const ext = String(args.path || '').split('.').pop().toLowerCase();
+            const signature = await buildDocSignature(ctx);
             if (ext === 'pptx') {
                 let rawSlides = args.slides;
                 if (typeof rawSlides === 'string' && rawSlides.trim().startsWith('[')) {
@@ -1035,8 +1061,8 @@ export const docTools = [
                 const norm = (Array.isArray(rawSlides) ? rawSlides : []).map(slideOfArg).filter(Boolean);
                 if (!norm.length && !args.title)
                     throw new Error('create_office_file (.pptx): укажите slides или title');
-                const pptxData = slidesToPptxData(norm, { title: args.title, date: args.title ? new Date().toLocaleDateString('ru-RU') : undefined });
-                const buf = buildPresentationBuffer(pptxData);
+                const pptxData = addSlideSignature(slidesToPptxData(norm, { title: args.title, date: args.title ? new Date().toLocaleDateString('ru-RU') : undefined }), signature);
+                const buf = buildPresentationBuffer({ ...pptxData, signature });
                 const real = await writeBinary(args.path, buf, ctx);
                 if (ctx.entry)
                     ctx.entry.path = real;
@@ -1044,7 +1070,7 @@ export const docTools = [
             }
             if (ext === 'docx') {
                 const bodyHtml = String(args.html || (args.title ? `<h1>${escHtml(args.title)}</h1><p></p>` : '<p></p>'));
-                const buf = buildDocumentBuffer({ html: bodyHtml });
+                const buf = buildDocumentBuffer({ html: bodyHtml + docxSignatureParagraph(signature), signature });
                 const real = await writeBinary(args.path, buf, ctx);
                 if (ctx.entry)
                     ctx.entry.path = real;
@@ -1081,7 +1107,7 @@ export const docTools = [
                         cells,
                     };
                 });
-                const buf = buildSpreadsheetBuffer({ sheets: converted }, ext);
+                const buf = buildSpreadsheetBuffer({ sheets: converted, ...(ext === 'xlsx' ? { signature } : {}) }, ext);
                 const real = await writeBinary(args.path, buf, ctx);
                 if (ctx.entry)
                     ctx.entry.path = real;

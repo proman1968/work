@@ -96,40 +96,40 @@ before(async () => {
     write(`USERS/${USER1}/$user/class.js`, `export default { label: 'Исполнитель' }`);
 
     cls('MODULES', '$domain', `{ label: 'Модули' }`);
-    cls('PLUGINS/Register', '$module', `{ label: 'Учёт' }`);
-    cls('PLUGINS/Register/CATALOGS', '$catalog', `{ label: 'Справочники' }`);
-    cls('PLUGINS/Register/CATALOGS/ITEMS', '$catalog', `{ label: 'Номенклатура', METADATA: { FIELDS: [{ id: 'name', label: 'Наименование', type: 'String', required: true }] } }`);
-    cls('PLUGINS/Register/REGISTER', '$register', `{ label: 'Счета' }`);
-    cls('MODULES/Register/REGISTER/41', '$account', `{ label: 'Товары', METADATA: { FIELDS: [{ id: 'item', label: 'Товар', type: 'Link', catalog: '/PLUGINS/Register/CATALOGS/ITEMS', analytic: true, required: true }] } }`);
+    cls('PLUGINS/Accounting', '$module', `{ label: 'Учёт' }`);
+    cls('PLUGINS/Accounting/CATALOGS', '$catalog', `{ label: 'Справочники' }`);
+    cls('PLUGINS/Accounting/CATALOGS/ITEMS', '$catalog', `{ label: 'Номенклатура', METADATA: { FIELDS: [{ id: 'name', label: 'Наименование', type: 'String', required: true }] } }`);
+    cls('PLUGINS/Accounting/REGISTER', '$register', `{ label: 'Счета' }`);
+    cls('MODULES/Register/REGISTER/41', '$account', `{ label: 'Товары', METADATA: { FIELDS: [{ id: 'item', label: 'Товар', type: 'Link', catalog: '/PLUGINS/Accounting/CATALOGS/ITEMS', analytic: true, required: true }] } }`);
     cls('MODULES/Register/REGISTER/60', '$account', `{ label: 'Поставщики' }`);
     cls('MODULES/Register/OPERATIONS', '$operation', `{ label: 'Операции' }`);
     cls('MODULES/Register/OPERATIONS/BUY', '$operation', `{ label: 'Поступление', METADATA: {
         FIELDS: [
-            { id: 'item', label: 'Товар', type: 'Link', catalog: '/PLUGINS/Register/CATALOGS/ITEMS', required: true },
+            { id: 'item', label: 'Товар', type: 'Link', catalog: '/PLUGINS/Accounting/CATALOGS/ITEMS', required: true },
             { id: 'sum', label: 'Сумма', type: 'Money', required: true },
         ],
-        POSTINGS: [{ id: 'main', amount: 'sum', debit: { account: '/PLUGINS/Register/REGISTER/41', analytics: { item: 'item' } }, credit: { account: '/PLUGINS/Register/REGISTER/60' } }],
+        POSTINGS: [{ id: 'main', amount: 'sum', debit: { account: '/PLUGINS/Accounting/REGISTER/41', analytics: { item: 'item' } }, credit: { account: '/PLUGINS/Accounting/REGISTER/60' } }],
     } }`);
 
     cls('PROJECTS', '$domain', `{ label: 'Организации' }`);
     cls('PROJECTS/OrgA', '$project', `{ label: 'ООО Альфа', '#security': { BOSS: ['${ADMIN}'] } }`);
     cls('PROJECTS/OrgA/MODULES', '$domain', `{ label: 'Модули' }`);
-    cls('PROJECTS/OrgA/MODULES/Register', '$module', `{ label: 'Учёт Альфа', ancestor: '/PLUGINS/Register' }`);
-    cls('PROJECTS/OrgA/MODULES/Register/CATALOGS', '$catalog', `{ label: 'Справочники', ancestor: '/PLUGINS/Register/CATALOGS' }`);
+    cls('PROJECTS/OrgA/MODULES/Register', '$module', `{ label: 'Учёт Альфа', ancestor: '/PLUGINS/Accounting' }`);
+    cls('PROJECTS/OrgA/MODULES/Register/CATALOGS', '$catalog', `{ label: 'Справочники', ancestor: '/PLUGINS/Accounting/CATALOGS' }`);
     cls('PROJECTS/OrgA/MODULES/Register/CATALOGS/ITEMS', '$catalog', `{
         label: 'Товары Альфа',
-        ancestor: '/PLUGINS/Register/CATALOGS/ITEMS',
+        ancestor: '/PLUGINS/Accounting/CATALOGS/ITEMS',
         async customPing() { return 'pong'; },
         METADATA: {
             FIELDS: [{ id: 'sku', label: 'Артикул', type: 'String' }],
             LAYOUT: [{ id: 'name', span: 6 }, { id: 'sku', span: 4 }],
         },
     }`);
-    cls('PROJECTS/OrgA/MODULES/Register/REGISTER', '$register', `{ label: 'Счета', ancestor: '/PLUGINS/Register/REGISTER' }`);
-    cls('PROJECTS/OrgA/MODULES/Register/REGISTER/41', '$account', `{ label: 'Товары', ancestor: '/PLUGINS/Register/REGISTER/41', METADATA: { FIELDS: [{ id: 'item', label: 'Товар', type: 'Link', catalog: '/PROJECTS/OrgA/MODULES/Register/CATALOGS/ITEMS', analytic: true, required: true }] } }`);
-    cls('PROJECTS/OrgA/MODULES/Register/REGISTER/60', '$account', `{ label: 'Поставщики', ancestor: '/PLUGINS/Register/REGISTER/60' }`);
-    cls('PROJECTS/OrgA/MODULES/Register/OPERATIONS', '$operation', `{ label: 'Операции', ancestor: '/PLUGINS/Register/OPERATIONS' }`);
-    cls('PROJECTS/OrgA/MODULES/Register/OPERATIONS/BUY', '$operation', `{ label: 'Поступление', ancestor: '/PLUGINS/Register/OPERATIONS/BUY', METADATA: {
+    cls('PROJECTS/OrgA/MODULES/Register/REGISTER', '$register', `{ label: 'Счета', ancestor: '/PLUGINS/Accounting/REGISTER' }`);
+    cls('PROJECTS/OrgA/MODULES/Register/REGISTER/41', '$account', `{ label: 'Товары', ancestor: '/PLUGINS/Accounting/REGISTER/41', METADATA: { FIELDS: [{ id: 'item', label: 'Товар', type: 'Link', catalog: '/PROJECTS/OrgA/MODULES/Register/CATALOGS/ITEMS', analytic: true, required: true }] } }`);
+    cls('PROJECTS/OrgA/MODULES/Register/REGISTER/60', '$account', `{ label: 'Поставщики', ancestor: '/PLUGINS/Accounting/REGISTER/60' }`);
+    cls('PROJECTS/OrgA/MODULES/Register/OPERATIONS', '$operation', `{ label: 'Операции', ancestor: '/PLUGINS/Accounting/OPERATIONS' }`);
+    cls('PROJECTS/OrgA/MODULES/Register/OPERATIONS/BUY', '$operation', `{ label: 'Поступление', ancestor: '/PLUGINS/Accounting/OPERATIONS/BUY', METADATA: {
         FIELDS: [
             { id: 'item', label: 'Товар', type: 'Link', catalog: '/PROJECTS/OrgA/MODULES/Register/CATALOGS/ITEMS', required: true },
             { id: 'sum', label: 'Сумма', type: 'Money', required: true },
@@ -140,7 +140,7 @@ before(async () => {
         label: 'Отдел продаж',
         icon: 'icons:shopping-cart',
         '#security': {
-            USER: '${USER1}',
+            USERS: ['${USER1}'],
             LINKS: [{ id: '/PROJECTS/OrgA/MODULES/Register/CATALOGS/ITEMS', access: 'write' }],
         },
     }`);
@@ -218,12 +218,12 @@ describe('update_class: декларативные правки и защита 
             /системные классы \/\$server/
         );
         await assert.rejects(
-            () => byName.update_class.run({ path: '/PLUGINS/Register/CATALOGS/ITEMS', label: 'Global' }, orgCtx),
+            () => byName.update_class.run({ path: '/PLUGINS/Accounting/CATALOGS/ITEMS', label: 'Global' }, orgCtx),
             /из контекста организации .*запрещено менять общий шаблон/
         );
         // На уровне /MODULES permission явно спрашивает подтверждение
         const rootCtx = adminCtx('/');
-        const perm = await byName.update_class.permission({ path: '/PLUGINS/Register/CATALOGS/ITEMS' }, rootCtx);
+        const perm = await byName.update_class.permission({ path: '/PLUGINS/Accounting/CATALOGS/ITEMS' }, rootCtx);
         assert.equal(perm?.verdict, 'ask');
     });
 
@@ -279,6 +279,12 @@ describe('inspect_class_tree: 5-уровневый аудит и simulate', () =
 describe('move_class и delete_class: целостный перенос, защита данных и ролей', () => {
     it('move_class проверяет ALLOWED_CHILD_TYPES, переносит класс, обновляет ссылки и work.db', async () => {
         const orgCtx = adminCtx('/PROJECTS/OrgA');
+        // Создание соседнего узла с именем, совпадающим без учёта регистра, запрещено
+        const catCls = await WORK.get_item('/PROJECTS/OrgA/MODULES/Register/CATALOGS');
+        await assert.rejects(
+            () => catCls.create({ id: 'items', type: '$catalog', label: 'Дубль', session: { uid: ADMIN, principal: { kind: 'user', id: ADMIN } } }),
+            /уникальны без учёта регистра/
+        );
         // Попытка перенести $catalog внутрь $structure должна упасть по ALLOWED_CHILD_TYPES
         await assert.rejects(
             () => byName.move_class.run({
@@ -318,6 +324,12 @@ describe('move_class и delete_class: целостный перенос, защ�
         const buyDesc = await accountingByName.describe_class.run({ path: '/PROJECTS/OrgA/MODULES/Register/OPERATIONS/BUY' }, orgCtx);
         assert.equal(buyDesc.schema.fields.find(f => f.id === 'item').target, '/PROJECTS/OrgA/MODULES/Register/CATALOGS/GOODS');
         assert.deepEqual(buyDesc.errors, []);
+
+        // Коллизия имён без учёта регистра: перенос в «goods» при существующем GOODS запрещён
+        await assert.rejects(
+            () => byName.move_class.run({ path: '/PROJECTS/OrgA/MODULES/Register/CATALOGS/WITH_IMPORT', new_id: 'goods' }, orgCtx),
+            /уникальны без учёта регистра/
+        );
 
         // В роли USER перенос запрещён
         await assert.rejects(

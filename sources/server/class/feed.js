@@ -264,7 +264,7 @@ export const classFeedMethods = {
                 canConfigureModels = rootRoles.includes('BOSS') && !isRootDelegate;
             }
             if (!canConfigureModels && globalThis.WORK) {
-                const ownerUid = String(globalThis.WORK.DATA?.['#security']?.USER || '').trim();
+                const ownerUid = String(WORKPLACES.normalizeStructureBoss(globalThis.WORK.DATA?.['#security'], { isRole: false }) || '').trim();
                 if (ownerUid) {
                     const ownerItem = await globalThis.WORK.get_$user?.(ownerUid).catch?.(() => null);
                     modelsOwnerLabel = String(ownerItem?.DATA?.label || ownerItem?.label || ownerUid).trim();
@@ -303,7 +303,7 @@ export const classFeedMethods = {
         return (await findFirstAvailableChatModel()) || '';
     },
 
-    /** Запустить автономный аудит узла прямо сейчас (BOSS или USER роли). */
+    /** Запустить автономный аудит узла прямо сейчас (BOSS или USERS роли). */
     async agent_audit_run(params = {}) {
         await this.init;
         const roles = await this.roles(params).catch(() => []);

@@ -41,7 +41,7 @@ const SERVER_AI = path.join(ROOT, '$server/ai');
 const PROJECT_AI = path.join(ROOT, '$server/$folder/$class/$structure/$project/ai');
 const DATA_AI = path.join(ROOT, '$server/$folder/$class/$data/ai');
 const PLACE_SKILL_DIRS = [
-    path.join(ROOT, 'PLUGINS/Register/REGISTER/$register/ai/skills'),
+    path.join(ROOT, 'PLUGINS/Accounting/REGISTER/$register/ai/skills'),
     path.join(ROOT, 'PLUGINS/Telegram/$plugin/ai/skills'),
     path.join(ROOT, 'PLUGINS/content-factory/$plugin/ai/skills'),
     path.join(ROOT, 'PROJECTS/work_hub/licensing/$plugin/ai/skills'),

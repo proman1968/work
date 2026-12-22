@@ -83,7 +83,7 @@ before(async () => {
     ] } }`);
     // справочник учётного ядра — цель import_objects
     write('DATA/$domain/class.js', fs.readFileSync(path.join(ROOT, 'MODULES/$domain/class.js'), 'utf-8'));
-    write('DATA/CATALOGS/$catalog/$folder/$class/$data/$catalog/class.js', fs.readFileSync(path.join(ROOT, 'PLUGINS/Register/CATALOGS/$catalog/$folder/$class/$data/$catalog/class.js'), 'utf-8'));
+    write('DATA/CATALOGS/$catalog/$folder/$class/$data/$catalog/class.js', fs.readFileSync(path.join(ROOT, 'PLUGINS/Accounting/CATALOGS/$catalog/$folder/$class/$data/$catalog/class.js'), 'utf-8'));
     write('DATA/CATALOGS/$catalog/class.js', `export default { label: 'Справочники', ROLES: { WORKER: { label: 'Сотрудник' } }, '#security': { WORKER: ['${IVAN}', '${PETR}'] } }`);
     write('DATA/CATALOGS/GOODS/$catalog/class.js', `export default { label: 'Товары', ROLES: { WORKER: { label: 'Сотрудник' } }, '#security': { WORKER: ['${IVAN}', '${PETR}'] }, METADATA: { FIELDS: [
         { id: 'name', required: true }, { id: 'code', label: 'Код', required: true },

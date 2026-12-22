@@ -21,7 +21,7 @@ import {
 } from './class/version.js';
 import { $folder, resetMergeCaches } from './folder.js';
 import { assertClassId } from './assert-class-id.js';
-import { safeNodeName } from './safe-node-name.js';
+import { safeNodeName, findCaseInsensitiveSibling } from './safe-node-name.js';
 import * as POLICY from './access/policy.js';
 import * as LINKS from './access/links.js';
 import * as WORKPLACES from './access/workplaces.js';
@@ -42,6 +42,7 @@ import { SUPPORT_METHODS } from '../modules/support/index.js';
 import { NODE_FEDERATION_METHODS } from '../modules/nodes/outbox.js';
 import { NOTIFY_METHODS, resolveBotForPoint, sanitizeBotForUi } from '../modules/notify/index.js';
 import { INVITE_METHODS } from './access/invites.js';
+import { projectPluginDataClassesSync, importProjectedSeeds } from './class/plugin-project.js';
 import { DATA_TYPES } from '../data/classes.js';
 import {
     looksLikeFileId,
@@ -182,7 +183,7 @@ export class $class extends $folder {
     static sourceUrl = import.meta.url;
     static safeNodeName = safeNodeName;
 
-    /** Встроенная роль (прикладные роли объявляются в `#security.ROLES` или `ROLES` class.js, см. declared_roles). */
+    /** Встроенная роль (прикладные роли — узлы дерева `$role`, см. declared_roles). */
     static ROLES = { BOSS: 'BOSS' };
 
     static POLICY = POLICY;
@@ -258,9 +259,10 @@ export class $class extends $folder {
                     BOSS: this._roleIds($class.ROLES.BOSS, declared).filter(id => !WORKPLACES.isPseudoUser(id)),
                 };
                 if (this.DATA?.isRole === true) {
-                    const u = WORKPLACES.normalizeRoleUser(this.DATA?.['#security']);
-                    if (u && !WORKPLACES.isPseudoUser(u))
-                        out.USER = [u];
+                    const users = WORKPLACES.normalizeStructureUsers(this.DATA?.['#security'], { isRole: true })
+                        .filter(id => !WORKPLACES.isPseudoUser(id));
+                    if (users.length)
+                        out.USER = users;
                 }
                 for (const role of Object.keys(declared)) {
                     if (role === $class.ROLES.BOSS)
@@ -667,26 +669,30 @@ export class $class extends $folder {
     /** Сохранить составной class.js: открытую часть в метапапку (`self`/`inherit`), закрытую (`#security` и `isSecret`-поля) в `#system/`. */
     async save(params = {}) {
         const { post } = params;
-        const incoming = await this.constructor.importScript('export default ' + post);
-        if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming))
-            throw new Error('Некорректный формат данных class.js');
         await this.init;
         let allowViaRole = false;
+        let isOwnRoleBoss = false;
         if (this.DATA?.isRole === true) {
             const isParentMgr = await this.isParentRoleManager(params).catch(() => false);
-            const isDirect = !isParentMgr && await this.isDirectRoleUser(params).catch(() => false);
-            if (isParentMgr) {
+            isOwnRoleBoss = !isParentMgr && await this.isOwnRoleBoss(params).catch(() => false);
+            if (isParentMgr || isOwnRoleBoss)
                 allowViaRole = true;
-            }
-            else if (isDirect) {
-                // Сам USER роли может менять базовые свойства (label, icon, color), но не #security
-                if (incoming && typeof incoming === 'object' && '#security' in incoming)
-                    throw new Error('Доступ запрещён');
-                allowViaRole = true;
-            }
         }
         if (!allowViaRole)
             await this.assertAccess(params, $class.ACCESS_LEVEL.BOSS);
+
+        const incoming = await this.constructor.importScript('export default ' + post);
+        if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming))
+            throw new Error('Некорректный формат данных class.js');
+        if (incoming['#security'] && typeof incoming['#security'] === 'object') {
+            if (Object.prototype.hasOwnProperty.call(incoming['#security'], 'USER'))
+                throw new Error('Поле #security.USER упразднено: используйте BOSS и USERS');
+            if (Object.prototype.hasOwnProperty.call(incoming['#security'], 'DELEGATE'))
+                throw new Error('Поле #security.DELEGATE упразднено: используйте #system/delegations.json');
+        }
+        // Собственный BOSS роли меняет свойства роли, но не #security (для BOSS/USERS/LINKS есть security_update)
+        if (isOwnRoleBoss && '#security' in incoming)
+            throw new Error('Доступ запрещён');
 
         const curData = (await this.import?.().catch(() => null)) || this.DATA || {};
         this.constructor.validateMetadataExpressionsForSave(incoming?.METADATA, curData?.METADATA);
@@ -869,6 +875,13 @@ export class $class extends $folder {
                     if (obj && typeof obj === 'object') {
                         obj.rolePath ??= this.path;
                         obj.contextPath ??= this.path;
+                        if (obj.type === 'task' && !obj.author) {
+                            const authorUid = params?.session?.uid || params?.sender || this.constructor.resolveUid(params) || '';
+                            if (authorUid) {
+                                obj.author = authorUid;
+                                obj.authorUid = authorUid;
+                            }
+                        }
                         nextPost = JSON.stringify(obj, null, 2);
                     }
                 }
@@ -1428,6 +1441,11 @@ export class $class extends $folder {
             throw new Error(`create: внутри ${this.path || '/'} (${parentType}) нельзя создать тип ${type}; допустимы: ${allowed.join(', ') || 'нет'}`);
         if (type === '$class')
             assertClassId(id);
+        // Имена соседних узлов уникальны без учёта регистра (важно для Windows-совместимости).
+        const siblingDir = this.real_dir || this.realDir || '';
+        const clash = findCaseInsensitiveSibling(siblingDir, id);
+        if (clash)
+            throw new Error(`create: узел с именем «${id}» уже существует («${clash}»): имена соседних узлов уникальны без учёта регистра`);
 
         const inProject = this.path === '/PROJECTS' || String(this.path || '').startsWith('/PROJECTS/');
         const modsRootAbs = path.resolve(globalThis.WORK?.real_dir || process.cwd(), 'PLUGINS');
@@ -1546,6 +1564,29 @@ export class $class extends $folder {
             const targetDir = path.join(this.real_dir, id);
             if (isModuleType(type) && srcModDir && fs.existsSync(srcModDir)) {
                 scaffoldModuleTreeSync(srcModDir, targetDir, srcModAnc);
+                let projectNode = this;
+                for (let cur = this; cur; cur = cur.$parent) {
+                    if (cur.DATA?.isProject === true) {
+                        projectNode = cur;
+                        break;
+                    }
+                }
+                const projPath = String(projectNode?.path || '').replace(/\/+$/, '');
+                const pluginDir = targetDir;
+                if (projPath && fs.existsSync(pluginDir)) {
+                    const projected = projectPluginDataClassesSync({
+                        projectDir: projectNode.real_dir,
+                        projectPath: projPath,
+                        pluginId: id,
+                        pluginDir,
+                        rootDir: globalThis.WORK?.real_dir || process.cwd(),
+                    });
+                    await importProjectedSeeds({
+                        projectPath: projPath,
+                        classes: projected.classes,
+                        sessionUid: this.constructor.resolveUid(p) || '',
+                    }).catch(() => 0);
+                }
                 const createdItem = await this._get_next_item(id, ctor);
                 createdItem?.reset?.();
                 this.reset();
@@ -1553,6 +1594,7 @@ export class $class extends $folder {
             else if (type === '$project') {
                 // Пустой проект: создаём только метапапку $project; выбранные плагины ставим напрямую в <Проект>/<id>
                 const allSys = scanModulesDirSync(modsRootAbs);
+                const projectPath = (String(this.path || '').replace(/\/+$/, '') === '/' ? '' : String(this.path || '').replace(/\/+$/, '')) + '/' + id;
                 for (const modSpec of parseModuleList(p.modules, [])) {
                     const entry = allSys.find(m => m.relPath === modSpec || m.id === modSpec);
                     if (!entry)
@@ -1567,6 +1609,18 @@ export class $class extends $folder {
                         fs.writeFileSync(modDstClass, extractStubClassJsSync(modSrcClass, '', true, entry.workPath), 'utf-8');
                     }
                     scaffoldModuleTreeSync(entry.absDir, modDst, entry.workPath);
+                    const projected = projectPluginDataClassesSync({
+                        projectDir: targetDir,
+                        projectPath,
+                        pluginId: entry.id,
+                        pluginDir: modDst,
+                        rootDir: globalThis.WORK?.real_dir || process.cwd(),
+                    });
+                    await importProjectedSeeds({
+                        projectPath,
+                        classes: projected.classes,
+                        sessionUid: this.constructor.resolveUid(p) || '',
+                    }).catch(() => 0);
                 }
                 const createdItem = await this._get_next_item(id, ctor);
                 createdItem?.reset?.();
@@ -1576,7 +1630,7 @@ export class $class extends $folder {
         if (p.post == null && explicitUser) {
             const createdItem = await this._get_next_item(id, ctor).catch(() => null);
             if (createdItem && typeof createdItem._saveSystemClassPatch === 'function') {
-                await createdItem._saveSystemClassPatch({ '#security': { USER: explicitUser } }, p).catch(() => {});
+                await createdItem._saveSystemClassPatch({ '#security': { BOSS: explicitUser } }, p).catch(() => {});
                 createdItem.reset?.();
             }
         }
@@ -1589,7 +1643,7 @@ export class $class extends $folder {
                     ? parentOwner.uid
                     : (this.constructor.resolveUid(p) || '');
                 if (fallbackUid && typeof createdItem._saveSystemClassPatch === 'function') {
-                    await createdItem._saveSystemClassPatch({ '#security': { USER: fallbackUid } }, p).catch(() => {});
+                    await createdItem._saveSystemClassPatch({ '#security': { BOSS: fallbackUid } }, p).catch(() => {});
                     createdItem.reset?.();
                 }
             }
@@ -1643,6 +1697,12 @@ export class $class extends $folder {
                 const parsed = await this.constructor.importScript(script);
                 if (parsed && typeof parsed === 'object' && '#security' in parsed) {
                     sysSecurity = parsed['#security'];
+                    if (sysSecurity && typeof sysSecurity === 'object') {
+                        if (Object.prototype.hasOwnProperty.call(sysSecurity, 'USER'))
+                            throw new Error('Поле #security.USER упразднено: используйте BOSS и USERS');
+                        if (Object.prototype.hasOwnProperty.call(sysSecurity, 'DELEGATE'))
+                            throw new Error('Поле #security.DELEGATE упразднено: используйте #system/delegations.json');
+                    }
                     const clean = { ...parsed };
                     delete clean['#security'];
                     openPost = 'export default ' + this.constructor.toScript(clean);

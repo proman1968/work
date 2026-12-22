@@ -1086,7 +1086,8 @@ export async function ensureSelfUnlimitedLicense(rootItem, licensingItem) {
         try {
             const userMetaName = '$' + 'user';
             const usersRel = String(rootItem?.DATA?.users || 'USERS').replace(/^\/+/, '');
-            const uid = String(rootItem?.DATA?.['#security']?.USER || '').trim();
+            const { normalizeStructureBoss } = await import('../../server/access/workplaces.js');
+            const uid = String(normalizeStructureBoss(rootItem?.DATA?.['#security'], { isRole: false }) || '').trim();
             const uf = uid ? path.join(rootDir, usersRel, uid, userMetaName, 'class.js') : '';
             if (uf && fs.existsSync(uf)) {
                 const txt = fs.readFileSync(uf, 'utf-8');

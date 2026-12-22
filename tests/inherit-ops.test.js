@@ -26,7 +26,7 @@ function write(rel, content) {
 }
 
 function copy(rel) {
-    const srcRel = rel.replace(/^DATA\//, 'PLUGINS/Register/');
+    const srcRel = rel.replace(/^DATA\//, 'PLUGINS/Accounting/');
     write(rel, fs.readFileSync(path.join(ROOT, srcRel), 'utf-8'));
 }
 
@@ -123,7 +123,7 @@ describe('дерево операций', () => {
         assert.ok(text.includes(`id: 'mid'`) || text.includes(`id: "mid"`), 'схема уровня опубликована');
     });
 
-    it('канонический порядок слоёв ~: корень метапапки — только себе, $folder — вниз, ancestor/types без вычисления пути', async () => {
+    it('канонический порядок слоёв ~: корень метапапки — только себе, $folder — вниз, ancestor < types < self', async () => {
         for (const rel of [
             '$server/$folder/$class/$structure/class.js',
             '$server/$folder/$class/$structure/$project/class.js',
@@ -157,7 +157,7 @@ describe('дерево операций', () => {
         assert.equal(copyItem.DATA.ancBranchTag, 'from_anc_branch');
         assert.equal(copyItem.DATA.order, '2_org', 'организация перекрывает $server');
         assert.equal(copyItem.DATA.mixOrder, '3_mixin', 'примесь types перекрывает ветку $folder организации');
-        assert.equal(copyItem.DATA.ancOrder, '4_anc', 'ancestor перекрывает примесь types');
+        assert.equal(copyItem.DATA.ancOrder, '3_mixin', 'примесь types перекрывает ancestor (канон: ancestor < types)');
         assert.equal(copyItem.DATA.selfOrder, '5_self', 'собственный слой перекрывает ancestor');
 
         // Корень метапапки не передаётся дочернему узлу по дереву (только ветка $folder)

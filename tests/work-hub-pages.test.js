@@ -120,9 +120,9 @@ test('WORK HUB pages: меню pages — только landing; cabinet/showcase/
 
     const rolePages = {
         'Директор Хаба': { has: ['landing'], not: ['showcase', 'cabinet', 'catalog'] },
-        'Модератор Маркетплейса': { has: [], not: ['landing', 'showcase', 'cabinet', 'catalog'] },
-        'Биллинг и Лицензии': { has: [], not: ['landing', 'showcase', 'cabinet', 'catalog'] },
-        'Поддержка и Партнёры': { has: [], not: ['landing', 'showcase', 'cabinet', 'catalog'] },
+        'Модератор Маркетплейса': { has: ['landing'], not: ['showcase', 'cabinet', 'catalog'] },
+        'Биллинг и Лицензии': { has: ['landing'], not: ['showcase', 'cabinet', 'catalog'] },
+        'Поддержка и Партнёры': { has: ['landing'], not: ['showcase', 'cabinet', 'catalog'] },
     };
     for (const [roleId, { has, not }] of Object.entries(rolePages)) {
         const role = await WORK.get_item(`/PROJECTS/work_hub/${roleId}`);
@@ -307,14 +307,14 @@ test('WORK HUB: «Админка» и «Личный кабинет» собир
         assert.ok(adminSubs.includes(sub), `в «Админке» проекта нет субформы ${sub}: ${adminSubs.join(', ')}`);
     assert.ok(!findNode(formTree, 'cabinet'), 'на проекте WORK HUB нет клиентского «Личного кабинета»');
 
-    // Роль «Биллинг и Лицензии» видит только делегированные ей плагины (billing + licensing)
+    // Роль проекта автоматически наследует все активные плагины проекта (плагины не в LINKS ролей)
     const billingRole = await WORK.get_item('/PROJECTS/work_hub/Биллинг и Лицензии');
     const billingForm = await billingRole.handlers({ path: '//form', role: 'BOSS' });
     const billingAdmin = findNode(billingForm, 'admin');
-    assert.ok(billingAdmin, 'у роли с LINKS есть «Админка»');
+    assert.ok(billingAdmin, 'у роли есть «Админка»');
     const billingSubs = (billingAdmin.items || []).map(i => i.id);
-    assert.ok(billingSubs.includes('billing-desk') && billingSubs.includes('support-desk'), `делегированные субформы billing/licensing: ${billingSubs.join(', ')}`);
-    assert.ok(!billingSubs.includes('nodes-desk') && !billingSubs.includes('marketplace-hub'), 'неделегированные субформы скрыты от роли');
+    for (const sub of ['billing-desk', 'support-desk', 'nodes-desk', 'marketplace-hub'])
+        assert.ok(billingSubs.includes(sub), `роль наследует субформу плагина проекта ${sub}: ${billingSubs.join(', ')}`);
     assert.ok(!findNode(billingForm, 'cabinet'), 'клиентский кабинет не виден рабочей роли');
 
     // Клиентская роль: allowAllUsers, portalRole и «Личный кабинет» из трёх профильных плагинов по LINKS

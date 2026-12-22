@@ -1963,11 +1963,20 @@ export async function installBaseModule(storage, params = {}) {
         throw new Error('Укажите корректный идентификатор плагина');
     const selfPath = String(storage?.path || '/').replace(/\/+$/, '') || '/';
     const baseMatch = /^(\/PROJECTS\/[^/]+)/.exec(selfPath);
-    if (!baseMatch)
+    let baseItem = storage?.DATA?.isProject === true ? storage : null;
+    if (!baseItem) {
+        for (let cur = storage?.$parent; cur; cur = cur.$parent) {
+            if (cur.DATA?.isProject === true) {
+                baseItem = cur;
+                break;
+            }
+        }
+    }
+    if (!baseItem && baseMatch)
+        baseItem = await globalThis.WORK.get_item(baseMatch[1]).catch(() => null);
+    const basePath = String(baseItem?.path || '').replace(/\/+$/, '');
+    if (!baseItem || !basePath)
         throw new Error('Подключение плагинов выполняется в контексте проекта');
-    const baseItem = await globalThis.WORK.get_item(baseMatch[1]).catch(() => null);
-    if (!baseItem)
-        throw new Error('Не найден корневой объект проекта');
     const { scanModulesDirSync } = await import('../../server/class/module-status.js');
     const modsRootAbs = path.resolve(globalThis.WORK?.real_dir || process.cwd(), 'PLUGINS');
     const allSys = scanModulesDirSync(modsRootAbs);
@@ -1976,10 +1985,25 @@ export async function installBaseModule(storage, params = {}) {
         throw new Error(`Эталонный плагин «${rawSpec}» не найден в /PLUGINS`);
 
     const { extractStubClassJsSync, scaffoldModuleTreeSync } = await import('../../server/class/scaffold.js');
-    const targetWorkPath = `${baseMatch[1]}/${entry.id}`;
+    const { projectPluginDataClassesSync, importProjectedSeeds } = await import('../../server/class/plugin-project.js');
+    const targetWorkPath = `${basePath}/${entry.id}`;
     const exists = await globalThis.WORK.get_item(targetWorkPath).catch(() => null);
-    if (exists)
+    if (exists) {
+        const projected = projectPluginDataClassesSync({
+            projectDir: baseItem.real_dir,
+            projectPath: basePath,
+            pluginId: entry.id,
+            pluginDir: exists.real_dir || path.join(baseItem.real_dir, entry.id),
+            rootDir: globalThis.WORK?.real_dir || process.cwd(),
+        });
+        await importProjectedSeeds({
+            projectPath: basePath,
+            classes: projected.classes,
+            sessionUid: baseItem.constructor?.resolveUid?.(params) || '',
+        }).catch(() => 0);
+        baseItem.reset?.();
         return { ok: true, alreadyInstalled: true, path: exists.path };
+    }
 
     const srcCls = path.join(entry.metaDir, 'class.js');
     const dstDir = path.join(baseItem.real_dir, entry.id);
@@ -1987,11 +2011,23 @@ export async function installBaseModule(storage, params = {}) {
     fs.mkdirSync(path.dirname(dstCls), { recursive: true });
     fs.writeFileSync(dstCls, extractStubClassJsSync(srcCls, '', true, entry.workPath), 'utf-8');
     scaffoldModuleTreeSync(entry.absDir, dstDir, entry.workPath);
+    const projected = projectPluginDataClassesSync({
+        projectDir: baseItem.real_dir,
+        projectPath: basePath,
+        pluginId: entry.id,
+        pluginDir: dstDir,
+        rootDir: globalThis.WORK?.real_dir || process.cwd(),
+    });
+    await importProjectedSeeds({
+        projectPath: basePath,
+        classes: projected.classes,
+        sessionUid: baseItem.constructor?.resolveUid?.(params) || '',
+    }).catch(() => 0);
     baseItem.reset?.();
 
     await recordBossSettingTask(storage, params, {
         title: `Подключён плагин «${entry.id}»`,
-        summary: `В ${baseMatch[1]} подключён плагин ${entry.workPath} в ${targetWorkPath}.`,
+        summary: `В ${basePath} подключён плагин ${entry.workPath} в ${targetWorkPath}.`,
     });
     return { ok: true, path: targetWorkPath };
 }
@@ -2038,6 +2074,19 @@ export async function listNodeTasks(storage, params = {}) {
     await assertRoleOrBoss(storage, params);
     const { resolveTaskHost, taskMatchesRole } = await import('./session.js');
     const { host: taskHost, rolePath } = await resolveTaskHost(storage);
+    const isRoleNode = storage?.DATA?.isRole === true;
+    const viewerUid = storage.constructor?.resolveUid?.(params) || params?.session?.uid || '';
+    const viewerRoles = await storage.roles?.(params).catch(() => []) || [];
+    const viewerIsBoss = !isRoleNode || viewerRoles.includes('BOSS');
+    const taskVisibleToViewer = (parsed) => {
+        if (viewerIsBoss)
+            return true;
+        const author = String(parsed?.author || parsed?.authorUid || parsed?.createdBy || '').trim();
+        if (author)
+            return author === viewerUid;
+        const participants = Array.isArray(parsed?.participants) ? parsed.participants.map(String) : [];
+        return participants.includes(viewerUid);
+    };
     const out = [];
     const seen = new Set();
     const scanTaskDir = async (metaFolder, filterRolePath = '') => {
@@ -2057,21 +2106,27 @@ export async function listNodeTasks(storage, params = {}) {
             for (const e of entries) {
                 const full = path.join(dir, e.name);
                 if (e.isDirectory()) {
+                    if (e.name[0] === '.' || e.name === 'history' || e.name === 'logs')
+                        continue;
                     await walk(full, [...relParts, e.name]);
                     continue;
                 }
                 if (!e.name.endsWith('.task'))
                     continue;
-                const workPath = basePath ? `${basePath}/task/${[...relParts, e.name].join('/')}` : full;
-                if (seen.has(workPath))
+                const relKey = [...relParts, e.name].join('/');
+                const workPath = basePath ? `${basePath}/task/${relKey}` : full;
+                if (seen.has(workPath) || seen.has('taskrel:' + relKey))
                     continue;
                 seen.add(workPath);
+                seen.add('taskrel:' + relKey);
                 try {
                     const raw = await fs.promises.readFile(full, 'utf-8');
                     const parsed = JSON.parse(raw);
                     if (!parsed || parsed.source === 'boss-setting' || parsed.channel)
                         continue;
                     if (filterRolePath && !taskMatchesRole(parsed, filterRolePath))
+                        continue;
+                    if (!taskVisibleToViewer(parsed))
                         continue;
                     const firstUser = Array.isArray(parsed.items) ? parsed.items.find(i => i?.type === 'user' && i.content) : null;
                     const prompt = String(firstUser?.content || parsed.prompt || parsed.name || '').trim();
@@ -2100,6 +2155,13 @@ export async function listNodeTasks(storage, params = {}) {
         for (const f of items) {
             if (!(f instanceof FS.$file) || !String(f.id || '').endsWith('.task') || seen.has(f.path))
                 continue;
+            const fRel = (() => {
+                const p = String(f.path || '');
+                const i = p.indexOf('/task/');
+                return i >= 0 ? p.slice(i + 6) : '';
+            })();
+            if (fRel && seen.has('taskrel:' + fRel))
+                continue;
             seen.add(f.path);
             try {
                 const raw = await f.load({ encoding: 'utf-8' }).catch(() => '');
@@ -2107,6 +2169,8 @@ export async function listNodeTasks(storage, params = {}) {
                 if (!parsed || parsed.source === 'boss-setting')
                     continue;
                 if (filterRolePath && !taskMatchesRole(parsed, filterRolePath))
+                    continue;
+                if (!taskVisibleToViewer(parsed))
                     continue;
                 const firstUser = Array.isArray(parsed.items) ? parsed.items.find(i => i?.type === 'user' && i.content) : null;
                 const prompt = String(firstUser?.content || parsed.prompt || parsed.name || '').trim();
@@ -2191,11 +2255,11 @@ async function notifySecurityChanges(storage, changes, params = {}) {
         let title = '';
         let paragraphs = [];
         if (ch.roleKind === 'BOSS' && ch.action === 'assigned') {
-            subject = `Назначение ответственным (USER): ${nodeLabel}`;
-            title = `Вы назначены ответственным за «${nodeLabel}»`;
+            subject = `Назначение руководителем точки (BOSS): ${nodeLabel}`;
+            title = `Вы назначены руководителем точки «${nodeLabel}»`;
             paragraphs = [
                 `Узел: ${nodeLabel} (${nodePath})`,
-                'Вам предоставлен полный доступ владельца к этому узлу, его базе данных, модулям, секретам и дочерней структуре ролей.',
+                'Вам предоставлен полный доступ руководителя (BOSS) к этому узлу, его базе данных, модулям, секретам и дочерней структуре ролей.',
             ];
         }
         else if (ch.roleKind === 'BOSS' && ch.action === 'removed') {
@@ -2203,7 +2267,7 @@ async function notifySecurityChanges(storage, changes, params = {}) {
             title = `Вы сняты с управления «${nodeLabel}»`;
             paragraphs = [
                 `Узел: ${nodeLabel} (${nodePath})`,
-                'Ваши прямые права ответственного (USER) на данном узле изменены администратором.',
+                'Ваши прямые права руководителя (BOSS) на данном узле изменены администратором.',
             ];
         }
         else if (ch.roleKind === 'USER' && ch.action === 'assigned') {
@@ -2284,27 +2348,33 @@ async function notifySecurityChanges(storage, changes, params = {}) {
 
 /**
  * Сохранить `#security` структуры (`$server`, `$project`, `$role`):
- *  - на `$role`: `USER` (0..1: `$user`, допустимая `$structure`, `USERS`/`GUESTS`, `/NODES/...` или `null`) и `LINKS`
- *    (требует владельца проекта или `USER` строго вышестоящей `$role`);
- *  - на `$project` (включая подпроекты): `USER` (1 человек `$user` или `null` — наследуется от родителя);
- *  - на корне `$server`: `USER` строго 1 человек `$user`, без сброса в пусто; заместитель менять `USER` не может.
+ *  - на `$role`: `BOSS` (0..1 конкретный `$user`) и `USERS` (список пользователей/псевдо-субъектов) и `LINKS`;
+ *    собственный BOSS роли меняет только `USERS` своей роли, а `BOSS`/`LINKS` — вышестоящий BOSS;
+ *  - на `$project` (включая подпроекты): `BOSS` (0..1 конкретный `$user` или `null` — наследуется от родителя);
+ *  - на корне `$server`: `BOSS` строго 1 конкретный `$user` (замена), заместитель менять `BOSS` не может.
+ * Прежние поля `USER`/`DELEGATE` не поддерживаются: их переносит миграция дерева (`tree-migration.js`).
  */
 export async function saveNodeSecurity(storage, params = {}) {
     await storage.init;
     const isRole = storage?.DATA?.isRole === true;
     const isStruct = typeof storage?._isStructNodeSync === 'function' ? storage._isStructNodeSync() : Boolean(storage?.DATA?.isStructure || storage?.DATA?.isProject || storage?.DATA?.isServer);
-    if (typeof storage?.canManageUser === 'function') {
-        const canManage = await storage.canManageUser(params).catch(() => false);
-        if (!canManage)
-            throw new Error(ACCESS_DENIED);
+    let canManage = typeof storage?.canManageUser === 'function'
+        ? await storage.canManageUser(params).catch(() => false)
+        : false;
+    let canManageUsersOnly = false;
+    if (!canManage && isRole) {
+        canManageUsersOnly = await storage.isOwnRoleBoss?.(params).catch(() => false);
+        if (!canManageUsersOnly)
+            canManage = await storage.isParentRoleManager?.(params).catch(() => false);
     }
-    else if (isRole) {
-        const mgr = await storage.isParentRoleManager?.(params).catch(() => false);
-        if (!mgr)
+    if (!canManage && !canManageUsersOnly) {
+        if (!isRole && typeof storage?.canManageUser !== 'function') {
+            await assertBoss(storage, params);
+            canManage = true;
+        }
+        else {
             throw new Error(ACCESS_DENIED);
-    }
-    else {
-        await assertBoss(storage, params);
+        }
     }
     const post = (typeof params.post === 'string' ? JSON.parse(params.post) : params.post) || params;
     const rawSec = post.security && typeof post.security === 'object' ? post.security : post;
@@ -2313,95 +2383,96 @@ export async function saveNodeSecurity(storage, params = {}) {
         ? await storage.import({ reset: true }).catch(() => storage.DATA)
         : storage.DATA;
     const curSec = WORKPLACES.normalizeSecurity(freshData?.['#security']);
-    const curUser = WORKPLACES.normalizeStructureUser(freshData?.['#security'], { isRole });
+    const curBoss = WORKPLACES.normalizeStructureBoss(freshData?.['#security'], { isRole });
+    const curUsers = WORKPLACES.normalizeStructureUsers(freshData?.['#security'], { isRole: true });
+    const curLinks = curSec.links;
+    const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj || {}, key);
+    if (hasOwn(rawSec, 'USER'))
+        throw new Error('Поле #security.USER упразднено: используйте BOSS и USERS');
+    if (hasOwn(rawSec, 'DELEGATE'))
+        throw new Error('Поле #security.DELEGATE упразднено: используйте #system/delegations.json');
     let nextSec;
     let summaryText;
     const statusChanges = [];
     if (isRole) {
-        const hasUserField = Object.prototype.hasOwnProperty.call(rawSec, 'USER');
-        const hasLinksField = Object.prototype.hasOwnProperty.call(rawSec, 'LINKS');
-        const userVal = hasUserField ? WORKPLACES.normalizeRoleUserValue(rawSec.USER) : curUser;
-        if (hasUserField && userVal && WORKPLACES.isNodeSubject(userVal)) {
-            const selfPath = WORKPLACES.normNodePath(storage.path || '/');
-            const targetPath = WORKPLACES.normNodePath(userVal);
-            if (targetPath === selfPath || targetPath.startsWith(selfPath + '/'))
-                throw new Error('Нельзя назначить саму роль или её дочернюю структуру');
-            let targetItem = await globalThis.WORK?.get_item?.(targetPath).catch(() => null);
-            if (Array.isArray(targetItem))
-                targetItem = targetItem.at(-1);
-            if (!targetItem || !(targetItem instanceof FS.$class))
-                throw new Error(`Структура ${targetPath} не найдена`);
-            await targetItem.init?.catch?.(() => {});
-            let topProjPath = '';
-            for (let cur = storage; cur instanceof FS.$class; cur = cur.$parent) {
-                await cur.init?.catch?.(() => {});
-                if (cur.DATA?.isProject === true)
-                    topProjPath = WORKPLACES.normNodePath(cur.path || '');
-            }
-            const allowedScope = targetPath === '/'
-                || selfPath === targetPath
-                || selfPath.startsWith(targetPath + '/')
-                || (topProjPath && (targetPath === topProjPath || targetPath.startsWith(topProjPath + '/')));
-            if (!allowedScope)
-                throw new Error('Нельзя ссылаться на структуру из другого проекта');
-            // Проверка отсутствия циклов по цепочке ссылок
-            const visited = new Set([selfPath]);
-            let probe = targetItem;
-            while (probe instanceof FS.$class) {
-                const pp = WORKPLACES.normNodePath(probe.path || '/');
-                if (visited.has(pp))
-                    throw new Error('Обнаружена циклическая ссылка между структурами');
-                visited.add(pp);
-                await probe.init?.catch?.(() => {});
-                const nextU = WORKPLACES.normalizeStructureUser(probe.DATA?.['#security'], { isRole: probe.DATA?.isRole === true });
-                if (!nextU || !WORKPLACES.isNodeSubject(nextU))
-                    break;
-                let nextItem = await globalThis.WORK?.get_item?.(WORKPLACES.normNodePath(nextU)).catch(() => null);
-                if (Array.isArray(nextItem))
-                    nextItem = nextItem.at(-1);
-                probe = nextItem;
+        const hasBossField = hasOwn(rawSec, 'BOSS');
+        const hasUsersField = hasOwn(rawSec, 'USERS');
+        const hasLinksField = hasOwn(rawSec, 'LINKS');
+        if (canManageUsersOnly && (hasBossField || hasLinksField))
+            throw new Error('Доступ запрещён: BOSS и LINKS роли меняет вышестоящий BOSS');
+        const bossVal = hasBossField ? WORKPLACES.normalizeRoleUserValue(rawSec.BOSS) : curBoss;
+        if (hasBossField && bossVal && (WORKPLACES.isPseudoUser(bossVal) || WORKPLACES.isNodeSubject(bossVal) || WORKPLACES.isRemoteSubject(bossVal)))
+            throw new Error('Для BOSS роли назначается только конкретный пользователь');
+        const usersVal = hasUsersField ? WORKPLACES.normalizeStructureUsers({ USERS: rawSec.USERS }, { isRole: true }) : curUsers;
+        if (hasUsersField && Array.isArray(rawSec.USERS)) {
+            for (const rawU of rawSec.USERS) {
+                const u = WORKPLACES.normalizeRoleUserValue(rawU);
+                if (!u)
+                    continue;
+                if (WORKPLACES.isNodeSubject(u) || WORKPLACES.isRemoteSubject(u))
+                    throw new Error('В USERS роли назначаются только пользователи (uid)');
             }
         }
-        const links = hasLinksField ? WORKPLACES.normalizeLinks(rawSec.LINKS) : curSec.links;
+        const links = hasLinksField ? WORKPLACES.normalizeLinks(rawSec.LINKS) : curLinks;
         nextSec = {};
-        if (userVal)
-            nextSec.USER = userVal;
-        if (links.length)
-            nextSec.LINKS = links;
-        if (hasUserField && userVal !== curUser) {
-            if (curUser && !WORKPLACES.isPseudoUser(curUser) && !WORKPLACES.isNodeSubject(curUser))
-                statusChanges.push({ uid: curUser, action: 'removed', roleKind: 'USER' });
-            if (userVal && !WORKPLACES.isPseudoUser(userVal) && !WORKPLACES.isNodeSubject(userVal))
-                statusChanges.push({ uid: userVal, action: 'assigned', roleKind: 'USER' });
+        if (canManageUsersOnly) {
+            if (curBoss)
+                nextSec.BOSS = curBoss;
+            if (usersVal.length)
+                nextSec.USERS = usersVal;
+            if (curLinks.length)
+                nextSec.LINKS = curLinks;
+        }
+        else {
+            if (bossVal)
+                nextSec.BOSS = bossVal;
+            if (usersVal.length)
+                nextSec.USERS = usersVal;
+            if (links.length)
+                nextSec.LINKS = links;
+        }
+        if (!canManageUsersOnly && bossVal !== curBoss) {
+            if (curBoss && !WORKPLACES.isPseudoUser(curBoss) && !WORKPLACES.isNodeSubject(curBoss))
+                statusChanges.push({ uid: curBoss, action: 'removed', roleKind: 'BOSS' });
+            if (bossVal && !WORKPLACES.isPseudoUser(bossVal) && !WORKPLACES.isNodeSubject(bossVal))
+                statusChanges.push({ uid: bossVal, action: 'assigned', roleKind: 'BOSS' });
+        }
+        if (usersVal.join('\n') !== curUsers.join('\n')) {
+            for (const uid of curUsers) {
+                if (!usersVal.includes(uid) && !WORKPLACES.isPseudoUser(uid))
+                    statusChanges.push({ uid, action: 'removed', roleKind: 'USER' });
+            }
+            for (const uid of usersVal) {
+                if (!curUsers.includes(uid) && !WORKPLACES.isPseudoUser(uid))
+                    statusChanges.push({ uid, action: 'assigned', roleKind: 'USER' });
+            }
         }
         summaryText = String(post.summary || '').trim()
-            || `Обновлён доступ роли ${storage.path || '/'}: USER=${userVal || 'наследуется'}, ссылок=${links.length}.`;
+            || `Обновлён доступ роли ${storage.path || '/'}: BOSS=${bossVal || 'наследуется'}, USERS=${usersVal.length}, ссылок=${links.length}.`;
     }
     else {
-        const hasUserField = Object.prototype.hasOwnProperty.call(rawSec, 'USER');
-        const rawIncoming = hasUserField
-            ? rawSec.USER
-            : (Object.prototype.hasOwnProperty.call(rawSec, 'BOSS') ? rawSec.BOSS : curUser);
+        const hasBossField = hasOwn(rawSec, 'BOSS');
+        const rawIncoming = hasBossField ? rawSec.BOSS : curBoss;
         const userVal = WORKPLACES.normalizeRoleUserValue(rawIncoming);
         const isRootServer = isStruct && WORKPLACES.normNodePath(storage.path || '/') === '/' && storage?.DATA?.isServer === true;
         if (isStruct && !userVal && isRootServer)
             throw new Error('Для корня сервера необходимо назначить конкретного пользователя');
-        if (isStruct && userVal && (WORKPLACES.isPseudoUser(userVal) || WORKPLACES.isNodeSubject(userVal) || WORKPLACES.isRemoteSubject(userVal)))
+        if (hasBossField && isStruct && userVal && (WORKPLACES.isPseudoUser(userVal) || WORKPLACES.isNodeSubject(userVal) || WORKPLACES.isRemoteSubject(userVal)))
             throw new Error('Для проекта и сервера необходимо назначить конкретного пользователя');
-        if (curUser && userVal !== curUser && !WORKPLACES.isPseudoUser(curUser))
-            statusChanges.push({ uid: curUser, action: 'removed', roleKind: 'BOSS' });
-        if (userVal && userVal !== curUser && !WORKPLACES.isPseudoUser(userVal))
+        if (curBoss && userVal !== curBoss && !WORKPLACES.isPseudoUser(curBoss))
+            statusChanges.push({ uid: curBoss, action: 'removed', roleKind: 'BOSS' });
+        if (userVal && userVal !== curBoss && !WORKPLACES.isPseudoUser(userVal))
             statusChanges.push({ uid: userVal, action: 'assigned', roleKind: 'BOSS' });
         nextSec = {};
         if (userVal)
-            nextSec.USER = userVal;
-        if (Array.isArray(rawSec.LINKS) || curSec.links.length) {
-            const links = Array.isArray(rawSec.LINKS) ? WORKPLACES.normalizeLinks(rawSec.LINKS) : curSec.links;
+            nextSec.BOSS = userVal;
+        if (Array.isArray(rawSec.LINKS) || curLinks.length) {
+            const links = Array.isArray(rawSec.LINKS) ? WORKPLACES.normalizeLinks(rawSec.LINKS) : curLinks;
             if (links.length)
                 nextSec.LINKS = links;
         }
         summaryText = String(post.summary || '').trim()
-            || `Обновлён ответственный (USER) в ${storage.path || '/'}: ${userVal || 'наследуется от родителя'}.`;
+            || `Обновлён ответственный (BOSS) в ${storage.path || '/'}: ${userVal || 'наследуется от родителя'}.`;
     }
     await saveOwnClassFields(storage, params, { '#security': nextSec });
     try {
@@ -2428,7 +2499,7 @@ export async function saveNodeSecurity(storage, params = {}) {
  *  - отозвать запись (`revoke: <id>`);
  *  - отозвать все (`clear: true`).
  * Каждое назначение — отдельная запись: активные, запланированные и история хранятся независимо.
- * Уведомления: заместителю — всегда, реальному `USER` точки — если действие выполнил вышестоящий.
+ * Уведомления: заместителю — всегда, реальному `BOSS` точки — если действие выполнил вышестоящий.
  */
 export async function saveNodeDelegate(storage, params = {}) {
     await storage.init;
@@ -2566,7 +2637,7 @@ export async function saveNodeDelegate(storage, params = {}) {
         summary: summaryText,
     });
 
-    // Уведомления в личный кабинет: заместителю — всегда; реальному USER точки — если действие выполнил вышестоящий.
+    // Уведомления в личный кабинет: заместителю — всегда; реальному BOSS точки — если действие выполнил вышестоящий.
     const targets = [];
     const delegatedUsers = created?.user
         ? [created.user]

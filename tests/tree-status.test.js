@@ -79,12 +79,12 @@ describe('статусы дерева и плоский контейнер пр�
     });
 
     it('статус роли считает дочерние роли и доступные через LINKS плагины/классы', async () => {
-        const role = await srv.get_item('/PROJECTS/Маслоторг/accounting');
-        assert.ok(role, 'роль Маслоторг/accounting загружена');
+        const role = await srv.get_item('/PROJECTS/Маслоторг/finance');
+        assert.ok(role, 'роль Маслоторг/finance загружена');
         const info = await role.info({ deep: 1, tree: 'main' });
         const parts = String(info.treeSubtitle || '').split(' · ').filter(Boolean);
-        assert.deepEqual(parts.slice(0, 2), ['2 роли', '1 плагин']);
-        assert.match(parts[2] || '', /^\d+ (класс|класса|классов)$/, 'классы посчитаны: ' + info.treeSubtitle);
+        assert.deepEqual(parts.slice(0, 1), ['2 роли']);
+        assert.ok(parts.some(p => /^\d+ (класс|класса|классов)$/.test(p)), 'рабочие классы проекта посчитаны: ' + info.treeSubtitle);
     });
 
     it('корневое создание проекта проксируется в /PROJECTS', async () => {

@@ -35,7 +35,7 @@ const copy = rel => {
         write(rel, `export default { label: 'Данные' }`);
         return;
     }
-    const src = rel.startsWith('DATA/') ? 'PLUGINS/Register/' + rel.slice(5) : rel;
+    const src = rel.startsWith('DATA/') ? 'PLUGINS/Accounting/' + rel.slice(5) : rel;
     write(rel, fs.readFileSync(path.join(ROOT, src), 'utf-8'));
 };
 const cls = (rel, type, body) => write(`${rel}/${type}/class.js`, `export default ${body}`);
@@ -62,9 +62,9 @@ before(async () => {
     copy('DATA/$domain/class.js');
     copy('DATA/CATALOGS/$catalog/$folder/$class/$data/$catalog/class.js');
     cls('BASE/ORG', '$structure', `{ label: 'Орг' }`);
-    cls('BASE/ORG/u1', '$role', `{ label: 'U1', '#security': { USER: '${U1}', LINKS: ${LINKS_USER} } }`);
-    cls('BASE/ORG/u2', '$role', `{ label: 'U2', '#security': { USER: '${U2}', LINKS: ${LINKS_USER} } }`);
-    cls('BASE/ORG/allview', '$role', `{ label: 'Полный обзор', '#security': { USER: '${M1}', LINKS: [{ id: '${NOTES}', access: 'delete', scope: 'all' }] } }`);
+    cls('BASE/ORG/u1', '$role', `{ label: 'U1', '#security': { USERS: ['${U1}'], LINKS: ${LINKS_USER} } }`);
+    cls('BASE/ORG/u2', '$role', `{ label: 'U2', '#security': { USERS: ['${U2}'], LINKS: ${LINKS_USER} } }`);
+    cls('BASE/ORG/allview', '$role', `{ label: 'Полный обзор', '#security': { USERS: ['${M1}'], LINKS: [{ id: '${NOTES}', access: 'delete', scope: 'all' }] } }`);
     cls('DATA/CATALOGS', '$catalog', `{ label: 'Справочники' }`);
     cls('DATA/CATALOGS/SUBJECTS', '$catalog', `{ label: 'Субъекты', METADATA: { FIELDS: [{ id: 'name', required: true }] } }`);
     cls('DATA/CATALOGS/NOTES', '$catalog', `{ label: 'Заметки', byOwner: true, METADATA: { FIELDS: [{ id: 'name', required: true }] } }`);

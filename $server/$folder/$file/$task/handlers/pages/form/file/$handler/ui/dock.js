@@ -7,7 +7,7 @@
  *   microchat-doc     — просмотр дока: html/pdf — страница, картинка, markdown, текст; копировать/сохранить/открыть.
  * Состояние (docs, dockOpen, dockTab, stats) — у шелла (file.js); компоненты читают его через shell.
  */
-import { extOf, fileItemOf, fileUrl, copyText, findShell, fmtTime, fmtTimerClock, fmtWorkDuration, cleanWorkFilePath, linkifyWork, workHref } from './util.js';
+import { extOf, fileUrl, copyText, findShell, fmtTime, fmtTimerClock, fmtWorkDuration, cleanWorkFilePath, linkifyWork, workHref } from './util.js';
 import { fmtNum, fmtDate, itemWorkDuration } from './docs.js';
 import './browser.js';
 import '/$server/$folder/lib/chat-item/chat-item.js';
@@ -673,37 +673,41 @@ ODA({ is: 'microchat-files',
     template: /*html*/`
         <style>
             :host { @apply --vertical; overflow: hidden; min-width: 0; }
-            .list { overflow-y: auto; flex: 1; min-height: 0; padding: 8px 12px 16px; }
-            .head { @apply --muted; font-size: x-small; text-transform: uppercase; letter-spacing: .05em; padding: 4px 2px 6px; }
-            .grid { @apply --vertical; gap: 8px; }
-            .tile { @apply --vertical; gap: 3px; cursor: pointer; padding: 2px; min-width: 0; flex-shrink: 0; }
-            .tile:hover { background: var(--accent-soft); }
-            .tile:focus-visible { @apply --focus-ring; }
-            .tile chat-item { pointer-events: none; width: 100%; }
-            .meta { @apply --horizontal; @apply --muted; align-items: center; gap: 4px; font-size: x-small; padding: 0 4px 2px; }
-            .meta .pub { color: var(--accent-color); font-weight: 600; }
+            .list { overflow-y: auto; flex: 1; min-height: 0; padding: 6px 8px 12px; display: flex; flex-direction: column; gap: 1px; }
+            .head { @apply --muted; font-size: x-small; text-transform: uppercase; letter-spacing: .05em; padding: 4px 4px 6px; }
+            .file-row { @apply --horizontal; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 6px; cursor: pointer; min-width: 0; min-height: 26px; box-sizing: border-box; flex-shrink: 0; }
+            .file-row:hover { background: var(--accent-soft); }
+            .file-row:focus-visible { @apply --focus-ring; }
+            .file-row oda-icon { flex: none; opacity: .72; }
+            .file-row .name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: small; }
+            .file-row .meta { @apply --muted; flex: 0 0 auto; font-size: x-small; white-space: nowrap; font-variant-numeric: tabular-nums; }
             .empty { @apply --muted; text-align: center; padding: 40px 20px; }
         </style>
         <div class="list">
             <div class="empty" ~if="!items.length">Файлов пока нет</div>
             <div class="head" ~if="items.length">Файлы задачи · {{items.length}}</div>
-            <div class="grid">
-                <div class="tile" ~for="items" tabindex="0" role="button" :title="'Открыть ' + ($for.item.real || $for.item.title)" @tap="open($for.item)" @keydown="tileKey($event, $for.item)">
-                    <chat-item visible history compact :$file="itemOf($for.item)"></chat-item>
-                    <div class="meta">
-                        <oda-icon :icon="$for.item.source === 'user' ? 'carbon:user' : 'carbon:bot'" :icon-size="12"></oda-icon>
-                        <span>{{$for.item.source === 'user' ? 'вы' : 'агент'}} · {{fmtTime($for.item.time)}}</span>
-                        <span class="pub" ~if="$for.item.published">· в ленте</span>
-                    </div>
-                </div>
+            <div class="file-row" ~for="items" tabindex="0" role="button" :title="rowTitle($for.item)" @tap="open($for.item)" @keydown="tileKey($event, $for.item)">
+                <oda-icon :icon="$for.item.icon || 'carbon:document'" :icon-size="16"></oda-icon>
+                <span class="name">{{$for.item.title || $for.item.real || $for.item.path}}</span>
+                <span class="meta">{{fmtMeta($for.item)}}</span>
             </div>
         </div>
     `,
-    fmtTime,
     get shell() { return findShell(this); },
     get items() { return this.shell?.files || []; },
-    /** Карточка файла — тот же chat-item, что в ленте чата (превью, иконка, имя). Обещание кэшируется, иначе плитка перезагружалась бы на каждой перерисовке. */
-    itemOf(f) { return fileItemOf(f.real || f.path); },
+    /** Однострочная подпись справа: кто создал, дата и признак публикации в ленте. */
+    fmtMeta(f) {
+        const who = f?.source === 'user' ? 'вы' : 'агент';
+        const t = fmtTime(f?.time);
+        return [who, t].filter(Boolean).join(' · ') + (f?.published ? ' · в ленте' : '');
+    },
+    rowTitle(f) {
+        const name = String(f?.title || '').trim();
+        const path = String(f?.real || f?.path || '').trim();
+        if (name && path && path !== name)
+            return name + '\n' + path;
+        return path || name;
+    },
     open(f) { this.shell?.openWorkPath(f.real || f.path, f.path); },
     tileKey(e, f) {
         if (e.key === 'Enter' || e.key === ' ') {

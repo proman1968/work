@@ -35,12 +35,11 @@ before(async () => {
     copy('$server/$folder/$file/$call/triggers/on_save/$trigger/class.js');
     for (const u of ['u_root', 'u_boss', 'u_role', 'u_child', 'u_self', 'u_other'])
         write(`USERS/${u}/$user/class.js`, `export default { label: '${u}' }`);
-    write('PROJ/$project/class.js', `export default { label: 'Проект', '#security': { USER: ['u_boss'] } }`);
-    write('PROJ/R1/$role/class.js', `export default { label: 'Роль 1', '#security': { USER: ['u_role'] } }`);
-    write('PROJ/R1/R2/$role/class.js', `export default { label: 'Роль 2', '#security': { USER: ['u_child'] } }`);
-    write('PROJ/R1/R4/$role/class.js', `export default { label: 'Роль 4 (наследует USER выше)' }`);
-    write('PROJ/R3/$role/class.js', `export default { label: 'Роль 3 (USER = $structure)', '#security': { USER: ['/PROJ2'] } }`);
-    write('PROJ2/$project/class.js', `export default { label: 'Проект 2', '#security': { USER: ['u_other'] } }`);
+    write('PROJ/$project/class.js', `export default { label: 'Проект', '#security': { BOSS: 'u_boss' } }`);
+    write('PROJ/R1/$role/class.js', `export default { label: 'Роль 1', '#security': { BOSS: 'u_role' } }`);
+    write('PROJ/R1/R2/$role/class.js', `export default { label: 'Роль 2', '#security': { BOSS: 'u_child' } }`);
+    write('PROJ/R1/R4/$role/class.js', `export default { label: 'Роль 4 (наследует BOSS выше)' }`);
+    write('PROJ/R3/$role/class.js', `export default { label: 'Роль 3 (USERS)', '#security': { USERS: ['u_other'] } }`);
     process.chdir(tmp);
     globalThis.WORK = new $server();
 });
@@ -60,14 +59,14 @@ describe('звонки: получатели точки, сигналинг и �
         const role1 = await WORK.get_item('/PROJ/R1');
         const role2 = await WORK.get_item('/PROJ/R1/R2');
         assert.ok(proj && role1 && role2, 'точки проекта и ролей найдены');
-        assert.deepEqual(await ids(proj, 'u_self'), ['u_boss', 'u_child', 'u_other', 'u_role', 'u_root'], 'проект: все назначенные вниз (в т. ч. через $structure) + корневой руководитель');
-        assert.deepEqual(await ids(role1, 'u_role'), ['u_boss', 'u_child'], 'роль: подчинённая роль + вышестоящий USER проекта (себя нет)');
-        assert.deepEqual(await ids(role2, 'u_child'), ['u_role'], 'вложенная роль: назначенные вниз (себя нет) + ближайший вышестоящий руководитель');
+        assert.deepEqual(await ids(proj, 'u_self'), ['u_boss', 'u_child', 'u_other', 'u_role', 'u_root'], 'проект: все назначенные вниз (BOSS и USERS) + корневой руководитель');
+        assert.deepEqual(await ids(role1, 'u_role'), ['u_boss', 'u_child'], 'роль: подчинённая роль + вышестоящий BOSS проекта (себя нет)');
+        assert.deepEqual(await ids(role2, 'u_child'), ['u_role'], 'вложенная роль: назначенные вниз (себя нет) + ближайший вышестоящий BOSS');
         const role3 = await WORK.get_item('/PROJ/R3');
         const role4 = await WORK.get_item('/PROJ/R1/R4');
-        assert.ok(role3 && role4, 'роли со ссылкой на $structure и наследованием найдены');
-        assert.deepEqual(await ids(role3, 'u_self'), ['u_boss', 'u_other'], '$role с USER = $structure: эффективный владелец структуры + ближайший руководитель');
-        assert.deepEqual(await ids(role4, 'u_self'), ['u_role'], '$role без своего USER наследует вышестоящую роль');
+        assert.ok(role3 && role4, 'роль с USERS и роль с наследованием найдены');
+        assert.deepEqual(await ids(role3, 'u_self'), ['u_boss', 'u_other'], '$role с USERS: участники USERS + ближайший вышестоящий BOSS');
+        assert.deepEqual(await ids(role4, 'u_self'), ['u_role'], '$role без своего BOSS наследует вышестоящий BOSS');
     });
 
     it('call_signal: сигнал звонка пишется от имени инициатора, тип и JSON проверяются', async () => {

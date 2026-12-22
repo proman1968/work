@@ -123,7 +123,7 @@ test('3. Чистый начальный дистрибутив: ни один �
     assert.equal(isExcludedFromDistro('PROJECTS/work_hub/marketplace/$plugin/class.js', { rootDir: repoRoot }), true);
     assert.equal(isExcludedFromDistro('PROJECTS/work_hub/licensing/$plugin/class.js', { rootDir: repoRoot }), true);
     assert.equal(isExcludedFromDistro('PLUGINS/DuckDuckGo/$plugin/class.js', { rootDir: repoRoot }), true);
-    assert.equal(isExcludedFromDistro('PLUGINS/Register/$plugin/class.js', { rootDir: repoRoot }), true);
+    assert.equal(isExcludedFromDistro('PLUGINS/Accounting/$plugin/class.js', { rootDir: repoRoot }), true);
     assert.equal(isExcludedFromPackageManifest('PLUGINS/1C/$plugin/class.js', repoRoot), true);
     assert.equal(isExcludedFromPackageManifest('PROJECTS/work_hub/licensing/$plugin/class.js', repoRoot), true);
     assert.equal(isExcludedFromPackageManifest('PLUGINS/DuckDuckGo/$plugin/class.js', repoRoot), true);

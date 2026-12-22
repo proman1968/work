@@ -240,7 +240,7 @@ function isStructNode(node) {
 }
 
 /**
- * Разрешить фактических ответственных (`#security.USER` с поддержкой ссылки на структуру + `bosses` + активные замещения)
+ * Разрешить фактических ответственных (`#security.BOSS` + активные замещения)
  * для узла-структуры, исключая самого инициатора `callerUid`.
  */
 async function resolveStructureOwners(node, callerUid, visited = new Set()) {
@@ -297,7 +297,7 @@ async function resolveStructureOwners(node, callerUid, visited = new Set()) {
 
 /**
  * Найти ближайшую структуру-владельца вверх по иерархии для `targetPath`,
- * исключая самого инициатора `callerUid` (единая модель `#security.USER` + активные замещения журнала).
+ * исключая самого инициатора `callerUid` (модель `#security.BOSS` + активные замещения журнала).
  * Целевой узел для `.task` и запуска агента всегда является структурой (инвариант 6).
  */
 export async function resolveEscalationTarget(targetPath, callerUid) {

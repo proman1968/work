@@ -47,8 +47,8 @@ await test('нижние вкладки: группы workspaceGroup, стеки
         { url: u('/PROJECTS/Org/notes.txt'), short: '/PROJECTS/Org/notes.txt', label: 'Заметки', type: '$file', ...stack('file:txt', 'Файлы .txt', 'files-color:s-txt'), ...files, pinned: false },
         { url: u('/PROJECTS/Org/role1'), short: '/PROJECTS/Org/role1', label: 'Роль 1', typeKey: '$role', ...stack('type:$role', 'Роли', 'odant:structure'), ...structure, pinned: false },
         { url: u('/PROJECTS/Org/plug1'), short: '/PROJECTS/Org/plug1', label: 'Плагин 1', typeKey: '$plugin', ...stack('type:$plugin', 'Плагины', 'odant:module'), ...plugins, pinned: false },
-        { url: u('/PROJECTS/Org/acc1'), short: '/PROJECTS/Org/acc1', label: '51 Расчётный счёт', typeKey: '$account', ...stack('data:/PROJECTS/Org/Register', 'Журнал проводок', 'lineawesome:journal-whills-solid'), ...data, pinned: false },
-        { url: u('/PROJECTS/Org/acc2'), short: '/PROJECTS/Org/acc2', label: '60 Расчёты с поставщиками', typeKey: '$account', ...stack('data:/PROJECTS/Org/Register', 'Журнал проводок', 'lineawesome:journal-whills-solid'), ...data, pinned: false },
+        { url: u('/PROJECTS/Org/acc1'), short: '/PROJECTS/Org/acc1', label: '51 Расчётный счёт', typeKey: '$account', ...stack('data:/PROJECTS/Org/Accounting', 'Журнал проводок', 'lineawesome:journal-whills-solid'), ...data, pinned: false },
+        { url: u('/PROJECTS/Org/acc2'), short: '/PROJECTS/Org/acc2', label: '60 Расчёты с поставщиками', typeKey: '$account', ...stack('data:/PROJECTS/Org/Accounting', 'Журнал проводок', 'lineawesome:journal-whills-solid'), ...data, pinned: false },
     ];
     exp.focusedPage = u('/PROJECTS/Org/f2.jpg');
     exp.visibleMode = 'main';
@@ -72,7 +72,7 @@ await test('нижние вкладки: группы workspaceGroup, стеки
     eq(projStack.count, 2, 'счётчик стека проектов');
     eq(projStack.stackLabel, 'Проекты', 'подпись стека проектов');
     eq(projStack.group, 'structure', 'стек относится к группе Структура');
-    const dataStack = items.find(it => it.kind === 'stack' && it.stackKey === 'data:/PROJECTS/Org/Register');
+    const dataStack = items.find(it => it.kind === 'stack' && it.stackKey === 'data:/PROJECTS/Org/Accounting');
     assert(dataStack, 'счета одного корневого класса собираются в стек');
     eq(dataStack.count, 2, 'счётчик стека данных');
     eq(dataStack.stackLabel, 'Журнал проводок', 'подпись стека — корневой класс данных');
@@ -169,8 +169,8 @@ await test('нижние вкладки: группы Chrome-стиля, сте�
         proj('p2', 'Проект 2'),
         proj('p3', 'Проект 3'),
         { url: u('/PROJECTS/Org/role1'), short: '/PROJECTS/Org/role1', label: 'Роль 1', title: 'Роль 1', icon: 'odant:structure', typeKey: '$role', ...st('type:$role', 'Роли', 'odant:structure'), ...structure, pinned: false },
-        { url: u('/PROJECTS/Org/acc1'), short: '/PROJECTS/Org/acc1', label: '51 Расчётный счёт', title: '51 Расчётный счёт', icon: 'carbon:wallet', typeKey: '$account', ...st('data:/PROJECTS/Org/Register', 'Журнал проводок', 'lineawesome:journal-whills-solid'), ...data, pinned: false },
-        { url: u('/PROJECTS/Org/acc2'), short: '/PROJECTS/Org/acc2', label: '60 Расчёты с поставщиками', title: '60 Расчёты с поставщиками', icon: 'carbon:wallet', typeKey: '$account', ...st('data:/PROJECTS/Org/Register', 'Журнал проводок', 'lineawesome:journal-whills-solid'), ...data, pinned: false },
+        { url: u('/PROJECTS/Org/acc1'), short: '/PROJECTS/Org/acc1', label: '51 Расчётный счёт', title: '51 Расчётный счёт', icon: 'carbon:wallet', typeKey: '$account', ...st('data:/PROJECTS/Org/Accounting', 'Журнал проводок', 'lineawesome:journal-whills-solid'), ...data, pinned: false },
+        { url: u('/PROJECTS/Org/acc2'), short: '/PROJECTS/Org/acc2', label: '60 Расчёты с поставщиками', title: '60 Расчёты с поставщиками', icon: 'carbon:wallet', typeKey: '$account', ...st('data:/PROJECTS/Org/Accounting', 'Журнал проводок', 'lineawesome:journal-whills-solid'), ...data, pinned: false },
         { url: u('/PROJECTS/Org/doc1'), short: '/PROJECTS/Org/doc1', label: 'Документ 1', title: 'Документ 1', icon: 'files-color:s-md', typeKey: '$md', ...st('file:md', 'Файлы .md', 'files-color:s-md'), ...files, pinned: false },
         { url: u('/PROJECTS/Org/doc2'), short: '/PROJECTS/Org/doc2', label: 'Документ 2', title: 'Документ 2', icon: 'files-color:s-md', typeKey: '$md', ...st('file:md', 'Файлы .md', 'files-color:s-md'), ...files, pinned: false },
         { url: u('/PROJECTS/Org/img.png'), short: '/PROJECTS/Org/img.png', label: 'Фото PNG', title: 'Фото PNG', icon: 'files-color:s-png', typeKey: '$image', ...st('file:png', 'Файлы .png', 'files-color:s-png'), ...files, pinned: false },
@@ -434,7 +434,7 @@ await test('нижние вкладки: группы Chrome-стиля, сте�
 await test('work-form: домик — корневая форма, первая вкладка после него — дочерний класс', async () => {
     const wfProto = customElements.get('work-form')?.prototype || formMod.default?.component;
     const wf = document.createElement('work-form');
-    const root = { id: 'Операции', type: '$data', path: '/PROJECTS/Org/PLUGINS/Register/OPERATIONS', short: '/PROJECTS/Org/PLUGINS/Register/OPERATIONS', DATA: { label: 'Операции' } };
+    const root = { id: 'Операции', type: '$data', path: '/PROJECTS/Org/PLUGINS/Accounting/OPERATIONS', short: '/PROJECTS/Org/PLUGINS/Accounting/OPERATIONS', DATA: { label: 'Операции' } };
     const child = { id: 'Инвентаризация', type: '$operation', path: root.path + '/Инвентаризация', short: root.path + '/Инвентаризация', DATA: { label: 'Инвентаризация' } };
     wf._rootItem = root;
     wf.activeItem = root;

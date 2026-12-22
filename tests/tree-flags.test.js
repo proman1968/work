@@ -25,7 +25,7 @@ function write(rel, content) {
 before(async () => {
     prev = process.cwd();
     tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-flags-'));
-    write('$server/class.js', `export default { label: 'WORK', '#security': { USER: '${ADMIN}' } }`);
+    write('$server/class.js', `export default { label: 'WORK', '#security': { BOSS: '${ADMIN}' } }`);
     for (const p of ['$server/$folder', '$server/$folder/$class', '$server/$folder/$file'])
         write(p + '/class.js', 'export default {}');
     for (const uid of [ADMIN, BOSS, USER1, USER2])
@@ -33,10 +33,10 @@ before(async () => {
     write('$server/$folder/$class/$structure/class.js', `export default { isStructure: true }`);
     write('$server/$folder/$class/$structure/$project/class.js', `export default { isProject: true }`);
     write('$server/$folder/$class/$structure/$role/class.js', `export default { isRole: true }`);
-    write('WITH_PROJ/$project/class.js', `export default { label: 'Проект', '#security': { USER: '${BOSS}' } }`);
-    write('WITH/$role/class.js', `export default { label: 'С описанием', '#security': { USER: '${USER1}' } }`);
+    write('WITH_PROJ/$project/class.js', `export default { label: 'Проект', '#security': { BOSS: '${BOSS}' } }`);
+    write('WITH/$role/class.js', `export default { label: 'С описанием', '#security': { USERS: ['${USER1}'] } }`);
     write('WITH/$role/readme.md', '# описание');
-    write('GUEST_ROLE/$role/class.js', `export default { label: 'Гостевая', '#security': { USER: 'GUESTS' } }`);
+    write('GUEST_ROLE/$role/class.js', `export default { label: 'Гостевая', '#security': { USERS: ['GUESTS'] } }`);
     write('WITHOUT/$class/class.js', `export default { label: 'Без описания' }`);
     write('PLAIN/doc/readme.MD', '# в папке');
     write('PLAIN/empty/note.txt', 'x');

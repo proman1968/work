@@ -2,9 +2,12 @@
  * Делегирование и права доступа структур ($structure, $project, $server, $role).
  *
  * Формат `#security` на любом `$structure`:
- *  - `{ USER: 'uid' | '/ПУТЬ_СТРУКТУРЫ' | 'USERS' | 'GUESTS' | null, LINKS?: [...] }`
- *  - на `$server` и `$project`: `USER` — ровно 1 человек (`$user`), только замена;
- *  - на `$role`: `USER` — человек, другая `$structure` (динамическая ссылка), `USERS`/`GUESTS`, `/NODES/...` или `null` (наследование вверх);
+ *  - `{ BOSS?: 'uid' | null, USERS?: ['uid', ...], LINKS?: [...] }`
+ *  - `BOSS` — 0 или 1 `$user` (руководитель точки: полностью управляет точкой и дочерними,
+ *    кроме её удаления и смены самого BOSS; на `$server` — строго 1);
+ *  - `USERS` — список 0..N `$user` только на `$role` (исполнители, работают по `LINKS` роли);
+ *    для открытых/портальных ролей допускается `allowAllUsers: true`, а также псевдо-субъекты
+ *    `USERS` (все вошедшие) / `GUESTS` (включая анонимных) в списке;
  *  - `LINKS`: `[{ id: '/ПУТЬ', access: 'none'|'read'|'write'|'create'|'delete', scope?: 'own'|'place'|'unit'|'all' }]`.
  *
  * 4-уровневая накопительная модель доступа RWCD (+ явный запрет `none`):
@@ -20,10 +23,9 @@
  * дочерней `$role` равно минимуму (пересечению) её права и эффективных прав всех родительских `$role`.
  * Между несколькими `$role`, на которые назначен один пользователь, права объединяются по максимуму.
  *
- * Псевдо-субъекты в `USER`:
+ * Псевдо-субъекты в `USERS`:
  *  - 'USERS'  — все вошедшие пользователи сервера;
- *  - 'GUESTS' — все посетители (включая неавторизованных);
- *  - путь структурного узла ('/PROJECTS/...') или удалённого субъекта ('/NODES/...').
+ *  - 'GUESTS' — все посетители (включая неавторизованных).
  *
  * Чистые функции поверх объекта `#security` (без ввода-вывода).
  */
@@ -203,7 +205,7 @@ export function matchesUserList(list, subject) {
     return list.includes(uid);
 }
 
-/** Сопоставление субъекта с одиночным значением `#security.USER`. */
+/** Сопоставление субъекта с одиночным значением назначения (`BOSS`). */
 export function matchesUser(userVal, subject) {
     const u = normalizeRoleUserValue(userVal);
     return u ? matchesUserList([u], subject) : false;
@@ -222,28 +224,51 @@ export function normalizeRoleUserValue(raw) {
     return null;
 }
 
-/** Извлечь единственного назначенного субъекта из `#security` структуры (`USER`, с авточтением прежнего `BOSS` при отсутствии `USER`). */
-export function normalizeRoleUser(security) {
+/** Единственный BOSS структуры (`#security.BOSS`). */
+export function normalizeStructureBoss(security, { isRole = false } = {}) {
     if (!security || typeof security !== 'object')
         return null;
-    const u = normalizeRoleUserValue(security.USER);
-    if (u)
-        return u;
     return normalizeRoleUserValue(security.BOSS);
 }
 
-/** Извлечь назначенного субъекта структуры с учётом типа узла (на не-`$role` прежний `BOSS` имеет приоритет над старым `USER` до пересохранения). */
-export function normalizeStructureUser(security, { isRole = false } = {}) {
+/** Исполнители роли (`#security.USERS`): массив uid/псевдо-субъектов. */
+export function normalizeStructureUsers(security, { isRole = true } = {}) {
     if (!security || typeof security !== 'object')
-        return null;
-    if (isRole)
-        return normalizeRoleUserValue(security.USER);
-    if (Array.isArray(security.BOSS) && security.BOSS.length) {
-        const b = normalizeRoleUserValue(security.BOSS);
-        if (b)
-            return b;
+        return [];
+    const raw = security.USERS;
+    const list = [];
+    const add = (v) => {
+        const s = normalizeRoleUserValue(v);
+        if (s && !list.includes(s))
+            list.push(s);
+    };
+    if (Array.isArray(raw)) {
+        for (const v of raw)
+            add(v);
     }
-    return normalizeRoleUserValue(security.USER);
+    else if (raw !== undefined && raw !== null) {
+        add(raw);
+    }
+    return list;
+}
+
+/** Извлечь единственного назначенного субъекта (BOSS) из `#security` структуры. */
+export function normalizeRoleUser(security) {
+    return normalizeStructureBoss(security, { isRole: false });
+}
+
+/** Извлечь назначенного BOSS/ответственного структуры (совместимый синоним). */
+export function normalizeStructureUser(security, { isRole = false } = {}) {
+    return normalizeStructureBoss(security, { isRole });
+}
+
+/** Есть ли у роли/структуры назначение BOSS или USERS. */
+export function hasStructureAssignments(security, { isRole = false } = {}) {
+    if (!security || typeof security !== 'object')
+        return false;
+    if (normalizeStructureBoss(security, { isRole }))
+        return true;
+    return isRole && normalizeStructureUsers(security, { isRole: true }).length > 0;
 }
 
 function normalizeDateOnly(raw) {
@@ -363,16 +388,20 @@ export function delegateRecordsOfNode(node, now = new Date()) {
     });
 }
 
-/** Есть ли у структуры прямо назначенный пользователь. */
+/** Есть ли у структуры прямо назначенный пользователь (BOSS или USERS). */
 export function hasRoleUser(security) {
-    return normalizeRoleUser(security) !== null;
+    return hasStructureAssignments(security, { isRole: true }) || normalizeStructureBoss(security, { isRole: false }) !== null;
 }
 
-/** Открыта ли точка для неавторизованных гостей (USER === 'GUESTS'). */
+/** Открыта ли точка для неавторизованных гостей (GUESTS в BOSS/USERS). */
 export function isOpenToGuests(security) {
     if (!security || typeof security !== 'object')
         return false;
-    return matchesUser(security.USER, null);
+    const boss = normalizeStructureBoss(security, { isRole: false });
+    if (boss && matchesUser(boss, null))
+        return true;
+    const users = normalizeStructureUsers(security, { isRole: true });
+    return users.some(v => matchesUser(v, null));
 }
 
 /** Видимость данных по ссылке: свои объекты, своей роли, ветки ролей, все. */
@@ -399,14 +428,16 @@ export function normalizeLinks(rawLinks) {
     return out;
 }
 
-/** Нормализовать всю секцию `#security` узла: `{ boss, user, links }`. */
+/** Нормализовать всю секцию `#security` узла: `{ boss, users, user, links }`. */
 export function normalizeSecurity(security) {
-    const boss = Array.isArray(security?.BOSS)
+    const bossList = Array.isArray(security?.BOSS)
         ? security.BOSS.filter(v => typeof v === 'string' && v.trim()).map(v => v.trim())
-        : [];
-    const user = normalizeRoleUser(security);
+        : (typeof security?.BOSS === 'string' && security.BOSS.trim() ? [security.BOSS.trim()] : []);
+    const boss = normalizeStructureBoss(security, { isRole: false });
+    const users = normalizeStructureUsers(security, { isRole: true });
+    const user = boss;
     const links = normalizeLinks(security?.LINKS);
-    return { boss, user, links };
+    return { boss: bossList.length ? bossList : (boss ? [boss] : []), users, user, links };
 }
 
 /**

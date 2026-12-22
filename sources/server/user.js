@@ -215,8 +215,7 @@ export class $user extends $class {
             ? (params.disabled === true || params.disabled === 'true' || params.disabled === 1 || params.disabled === '1')
             : (params.enabled === false || params.enabled === 'false' || params.enabled === 0 || params.enabled === '0');
         const rootSec = globalThis.WORK?.DATA?.['#security'] || {};
-        const rootBossRaw = rootSec.USER ?? rootSec.BOSS;
-        const rootBossUid = Array.isArray(rootBossRaw) ? String(rootBossRaw[0] || '') : String(rootBossRaw || '');
+        const rootBossUid = String((await import('./access/workplaces.js')).normalizeStructureBoss(rootSec, { isRole: false }) || '');
         if (nextDisabled && rootBossUid && this.id === rootBossUid)
             throw new Error('Нельзя отключить корневого руководителя WORK');
         if (nextDisabled && params?.session?.uid && params.session.uid === this.id)

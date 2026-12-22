@@ -166,7 +166,16 @@ export function scopeGrants(db, cls, links, { uid, write = false, minAccess = nu
 
 /** Права без веток (чтение реестра через виртуальный справочник, проводки объекта). */
 export function withoutBranches(grants) {
-    return grants && grants.map(({ cids, excludeCids, ...rows }) => rows);
+    if (!grants)
+        return grants;
+    const out = [];
+    for (const g of grants) {
+        const { cids, excludeCids, oids, ...rows } = g;
+        if (!Object.keys(rows).length && !cids && !excludeCids)
+            continue;
+        out.push(rows);
+    }
+    return out;
 }
 
 /**
@@ -177,7 +186,10 @@ export function entryGrants(grants, family, objectCid) {
     if (grants == null)
         return null;
     const out = [];
-    for (const { cids, excludeCids, ...rows } of grants) {
+    for (const g of grants) {
+        const { cids, excludeCids, oids, ...rows } = g;
+        if (!Object.keys(rows).length && !cids && !excludeCids)
+            continue;
         if (excludeCids?.length) {
             if (family === 'account')
                 out.push({ ...(cids ? { accounts: cids } : {}), excludeAccounts: excludeCids, ...rows });
@@ -246,6 +258,7 @@ export function objectCond(grants, alias = 'o') {
     return anyOf(grants, g => [
         ...(g.cids ? [inList(`${alias}.cid`, g.cids)] : []),
         ...(g.excludeCids?.length ? [notInList(`${alias}.cid`, g.excludeCids)] : []),
+        ...(g.oids?.length ? [inList(`${alias}.id`, g.oids)] : []),
         ...rowParts(g, alias, false),
     ]);
 }

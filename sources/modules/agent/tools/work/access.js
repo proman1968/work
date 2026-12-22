@@ -66,12 +66,12 @@ export const assign = {
         risk: 'write',
         outbound: true, // смена прав доступа после чтения внешнего содержимого — только с подтверждением (taint.js)
         target: args => absPath(String(args?.path || '') + '/class.js', null),
-        description: 'Назначить/снять USER (ответственного на корне, проекте или роли) и делегированные LINKS на узле роли. Требует прав владельца или вышестоящего USER роли.',
+        description: 'Назначить/снять BOSS (руководителя корня/проекта/роли) и USERS (исполнителей роли) и делегированные LINKS на узле роли. Требует прав вышестоящего BOSS; собственный BOSS роли может менять только USERS своей роли.',
         parameters: {
             type: 'object',
             properties: {
                 path: { type: 'string', description: 'WORK-путь узла структуры (проекта, роли или корня)' },
-                role: { type: 'string', description: 'USER (или объявленная роль класса)' },
+                role: { type: 'string', description: 'BOSS или USERS (или объявленная роль класса)' },
                 links: { type: 'array', items: { type: 'object' }, description: '[{ id, access: "none"|"read"|"write"|"create"|"delete", scope? }] (для роли)' },
                 add: { type: 'array', items: { type: 'string' }, description: 'Кого назначить (uid, ФИО, USERS, GUESTS)' },
                 remove: { type: 'array', items: { type: 'string' }, description: 'Кого снять' },
@@ -98,26 +98,45 @@ export const assign = {
             };
             const isRoleNode = cls.DATA?.isRole === true;
             if (isRoleNode) {
-                const canManage = await cls.isParentRoleManager?.({ session: ctx?.session }).catch(() => false);
-                if (!canManage)
+                const { saveNodeSecurity } = await import('../../node-rules.js');
+                const WORKPLACES = await import('../../../../server/access/workplaces.js');
+                const canParent = await cls.isParentRoleManager?.({ session: ctx?.session }).catch(() => false);
+                const canOwnBoss = await cls.isOwnRoleBoss?.({ session: ctx?.session }).catch(() => false);
+                if (!canParent && !canOwnBoss)
                     throw new Error('Доступ запрещён: управлять назначением и правами роли может только BOSS проекта или вышестоящий пользователь роли');
-                const own = await cls.meta_file;
-                const text = own ? await own.load({ encoding: 'utf-8', session: ctx?.session }) : '';
-                const data = text ? (await FS.$class.importScript(String(text))) || {} : {};
-                const copy = { ...data };
-                const sec = { ...(copy['#security'] || {}) };
-                delete sec.ROLES;
-                delete sec.BOSS;
                 const add = await ids(args.add), remove = new Set(await ids(args.remove));
-                if (add.length)
-                    sec.USER = add[0];
-                else if (remove.size && sec.USER && remove.has(sec.USER))
-                    delete sec.USER;
+                const roleKey = String(args.role || '').trim().toUpperCase();
+                const isBossTarget = roleKey === 'BOSS';
+                if (!canParent && (isBossTarget || (Array.isArray(args.links) && args.links.length)))
+                    throw new Error('Доступ запрещён: менять BOSS и LINKS роли может только вышестоящий BOSS');
+                const secNow = WORKPLACES.normalizeSecurity(cls.DATA?.['#security']);
+                const patch = {};
+                if (isBossTarget) {
+                    if (!add.length && !remove.size)
+                        throw new Error('assign: нужен add или remove');
+                    const bossAdd = add[0] || null;
+                    if (bossAdd && WORKPLACES.isNodeSubject(bossAdd))
+                        throw new Error('Для BOSS роли назначается только конкретный пользователь');
+                    const curBoss = secNow.boss[0] || null;
+                    if (remove.size && (!curBoss || remove.has(curBoss)) && !bossAdd)
+                        throw new Error('assign: укажите нового BOSS в add');
+                    if (bossAdd)
+                        patch.BOSS = bossAdd;
+                    else if (remove.size)
+                        patch.BOSS = null;
+                }
+                else {
+                    if (!add.length && !remove.size)
+                        throw new Error('assign: нужен add или remove');
+                    const users = new Set(secNow.users.filter(u => !remove.has(u)));
+                    for (const u of add)
+                        users.add(u);
+                    patch.USERS = [...users];
+                }
                 if (Array.isArray(args.links)) {
-                    const { normalizeLink } = await import('../../../../server/access/workplaces.js');
-                    const curLinks = Array.isArray(sec.LINKS) ? [...sec.LINKS] : [];
+                    const curLinks = [...secNow.links];
                     for (const l of args.links) {
-                        const cleanLink = normalizeLink(l);
+                        const cleanLink = WORKPLACES.normalizeLink(l);
                         if (!cleanLink)
                             continue;
                         const idx = curLinks.findIndex(x => x?.id === cleanLink.id);
@@ -126,21 +145,22 @@ export const assign = {
                         else
                             curLinks.push(cleanLink);
                     }
-                    sec.LINKS = curLinks;
+                    patch.LINKS = curLinks;
                 }
-                copy['#security'] = sec;
-                await cls.save({
-                    post: FS.$class.toScript(copy),
+                const res = await saveNodeSecurity(cls, {
                     session: ctx?.session,
+                    post: { security: patch },
                 });
                 cls.meta_folder?.reset?.();
                 cls.reset();
-                return 'роль ' + cls.path + ': USER=' + (sec.USER || 'вакантна')
-                    + (Array.isArray(sec.LINKS) ? ', ссылок=' + sec.LINKS.length : '');
+                const secAfter = res?.security || patch;
+                return 'роль ' + cls.path + ': BOSS=' + (secAfter.BOSS || 'наследуется')
+                    + ', USERS=' + ((secAfter.USERS || []).join(', ') || 'никого')
+                    + (Array.isArray(secAfter.LINKS) ? ', ссылок=' + secAfter.LINKS.length : '');
             }
 
             const isStructNode = typeof cls._isStructNodeSync === 'function' && cls._isStructNodeSync();
-            if (isStructNode && (!args.role || String(args.role).trim().toUpperCase() === 'BOSS' || String(args.role).trim().toUpperCase() === 'USER')) {
+            if (isStructNode && (!args.role || String(args.role).trim().toUpperCase() === 'BOSS')) {
                 const canManage = typeof cls.canManageUser === 'function'
                     ? await cls.canManageUser({ session: ctx?.session }).catch(() => false)
                     : false;
@@ -152,14 +172,14 @@ export const assign = {
                     throw new Error('assign: нужен add или remove');
                 const isRootServer = String(cls.path || '/').replace(/\/+$/, '') === '' && cls.DATA?.isServer === true;
                 if (remove.size && !add.length && isRootServer)
-                    throw new Error('Для корня сервера нельзя снять USER без замены — передайте нового в add');
+                    throw new Error('Для корня сервера нельзя снять BOSS без замены — передайте нового в add');
                 const nextUid = add[0] || null;
                 const { saveNodeSecurity } = await import('../../node-rules.js');
                 await saveNodeSecurity(cls, {
                     session: ctx?.session,
-                    post: { security: { USER: nextUid } },
+                    post: { security: { BOSS: nextUid } },
                 });
-                return 'USER в ' + cls.path + ': ' + (nextUid || 'наследуется от родителя');
+                return 'BOSS в ' + cls.path + ': ' + (nextUid || 'наследуется от родителя');
             }
             const declared = await cls.declared_roles;
             const roleKey = String(args.role || 'BOSS').trim().toUpperCase();

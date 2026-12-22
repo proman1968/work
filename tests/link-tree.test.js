@@ -49,7 +49,7 @@ before(async () => {
         } }`);
     write('BASE/direction/sales/$role/class.js', `export default { label: 'Продажи',
         '#security': {
-            USER: '${USER1}',
+            USERS: ['${USER1}'],
             LINKS: [
                 { id: '/DATA/OPERATIONS/Финансы/Платежи/Поставщик', access: 'create' },
                 { id: '/DATA/OPERATIONS/Финансы/Платежи/Покупатель', access: 'write' },

@@ -47,7 +47,7 @@ before(async () => {
     write('PROJECTS/Org/sales/$role/class.js', `export default {
         label: 'Продажи',
         '#security': {
-            USER: '${USER2}',
+            BOSS: '${USER2}',
             LINKS: [
                 { id: '/DATA/OPERATIONS', access: 'create' },
                 { id: '/DATA/REGISTER/62', access: 'read' },
@@ -58,7 +58,7 @@ before(async () => {
     write('PROJECTS/Org/sales/seller/$role/class.js', `export default {
         label: 'Продавец',
         '#security': {
-            USER: '${USER1}',
+            USERS: ['${USER1}'],
             LINKS: [
                 { id: '/DATA/OPERATIONS', access: 'create' },
                 { id: '/OTHER', access: 'read' },
@@ -85,7 +85,7 @@ after(async () => {
     try { await fsp.rm(tmp, { recursive: true, force: true }); } catch { /* windows */ }
 });
 
-describe('роли ($role): делегирование #security (USER + LINKS)', () => {
+describe('роли ($role): делегирование #security (USERS + LINKS)', () => {
     it('data_access: сужение сверху вниз, изоляция невыбранных ссылок, BOSS/ADMIN', async () => {
         const ops = await WORK.get_item('/DATA/OPERATIONS');
         const acc = await WORK.get_item('/DATA/REGISTER/62');
@@ -102,7 +102,7 @@ describe('роли ($role): делегирование #security (USER + LINKS)'
     it('назначение USER на $role даёт роль USER, а role_access_info отдаёт дерево родителя', async () => {
         const seller = await WORK.get_item('/PROJECTS/Org/sales/seller');
         assert.deepEqual(await seller.roles(as(USER1)), ['USER']);
-        assert.deepEqual(await seller.roles(as(USER2)), ['USER'], 'руководитель старшей роли управляет дочерней');
+        assert.deepEqual(await seller.roles(as(USER2)), ['BOSS'], 'BOSS старшей роли управляет дочерней');
         assert.deepEqual(await seller.roles(as(BOSS)), ['BOSS']);
         assert.deepEqual(await seller.roles(as(NOBODY)), []);
 
@@ -126,22 +126,22 @@ describe('роли ($role): делегирование #security (USER + LINKS)'
         const other = await WORK.get_item('/OTHER');
         const sales = await WORK.get_item('/PROJECTS/Org/sales');
         await sales.save({
-            post: `{ label: 'Продажи', '#security': { USER: '${USER2}', LINKS: [{ id: '/DATA/OPERATIONS', access: 'create' }, { id: '/DATA/REGISTER/62', access: 'read' }, { id: '/OTHER', access: 'write' }] } }`,
+            post: `{ label: 'Продажи', '#security': { BOSS: '${USER2}', LINKS: [{ id: '/DATA/OPERATIONS', access: 'create' }, { id: '/DATA/REGISTER/62', access: 'read' }, { id: '/OTHER', access: 'write' }] } }`,
             ...as(ADMIN),
         });
         await seller.save({
-            post: `{ label: 'Продавец', '#security': { USER: '${USER1}', LINKS: [{ id: '/DATA/OPERATIONS', access: 'create' }, { id: '/OTHER', access: 'write' }] } }`,
+            post: `{ label: 'Продавец', '#security': { USERS: ['${USER1}'], LINKS: [{ id: '/DATA/OPERATIONS', access: 'create' }, { id: '/OTHER', access: 'write' }] } }`,
             ...as(ADMIN),
         });
         LINKS.reset();
         assert.equal(await other.data_access(as(USER1)), 'write');
     });
 
-    it('псевдо-субъекты USERS и GUESTS в #security.USER роли', async () => {
+    it('псевдо-субъекты USERS и GUESTS в #security.USERS роли', async () => {
         write('PROJECTS/Org/public_role/$role/class.js', `export default {
             label: 'Публичная роль',
             '#security': {
-                USER: 'GUESTS',
+                USERS: ['GUESTS'],
                 LINKS: [{ id: '/DATA/REGISTER/62', access: 'read' }],
             },
         }`);
@@ -158,10 +158,10 @@ describe('роли ($role): делегирование #security (USER + LINKS)'
         for (const u of [rUid, wUid, cUid, dUid])
             write(`USERS/${u}/$user/class.js`, `export default { label: '${u}' }`);
         write('DATA/ITEMS/$catalog/class.js', `export default { label: 'Товары', ${FIELDS} }`);
-        write('PROJECTS/Org/r_role/$role/class.js', `export default { label: 'R', '#security': { USER: '${rUid}', LINKS: [{ id: '/DATA/ITEMS', access: 'read' }] } }`);
-        write('PROJECTS/Org/w_role/$role/class.js', `export default { label: 'W', '#security': { USER: '${wUid}', LINKS: [{ id: '/DATA/ITEMS', access: 'write' }] } }`);
-        write('PROJECTS/Org/c_role/$role/class.js', `export default { label: 'C', '#security': { USER: '${cUid}', LINKS: [{ id: '/DATA/ITEMS', access: 'create' }] } }`);
-        write('PROJECTS/Org/d_role/$role/class.js', `export default { label: 'D', '#security': { USER: '${dUid}', LINKS: [{ id: '/DATA/ITEMS', access: 'delete' }] } }`);
+        write('PROJECTS/Org/r_role/$role/class.js', `export default { label: 'R', '#security': { USERS: ['${rUid}'], LINKS: [{ id: '/DATA/ITEMS', access: 'read' }] } }`);
+        write('PROJECTS/Org/w_role/$role/class.js', `export default { label: 'W', '#security': { USERS: ['${wUid}'], LINKS: [{ id: '/DATA/ITEMS', access: 'write' }] } }`);
+        write('PROJECTS/Org/c_role/$role/class.js', `export default { label: 'C', '#security': { USERS: ['${cUid}'], LINKS: [{ id: '/DATA/ITEMS', access: 'create' }] } }`);
+        write('PROJECTS/Org/d_role/$role/class.js', `export default { label: 'D', '#security': { USERS: ['${dUid}'], LINKS: [{ id: '/DATA/ITEMS', access: 'delete' }] } }`);
         (await WORK.get_item('/PROJECTS/Org'))?.reset?.();
         (await WORK.get_item('/DATA'))?.reset?.();
         LINKS.reset();

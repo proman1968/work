@@ -464,7 +464,7 @@ await test('Визард Создать: «Наследованием / из р�
                         {
                             type: '$plugin', label: 'Плагин', icon: 'odant:module', container: 'PLUGINS',
                             candidates: [
-                                { id: 'Register', path: '/PLUGINS/Register', label: 'Учётный регистр', _type: '$plugin', _container: 'PLUGINS' },
+                                { id: 'Accounting', path: '/PLUGINS/Accounting', label: 'Учётный регистр', _type: '$plugin', _container: 'PLUGINS' },
                             ],
                         },
                         {
@@ -500,7 +500,7 @@ await test('Визард Создать: «Наследованием / из р�
         await dlg.submit();
         eq(created.length, 2, 'пакетно создано 2 элемента разных типов');
         eq(created[0].type, '$plugin', 'первый создан как $plugin');
-        eq(created[0].ancestor, '/PLUGINS/Register', 'указан ancestor плагина');
+        eq(created[0].ancestor, '/PLUGINS/Accounting', 'указан ancestor плагина');
         eq(created[1].type, '$data', 'второй создан как $data');
         eq(created[1].ancestor, '/PLUGINS/CRM/Clients', 'указан ancestor класса данных');
 

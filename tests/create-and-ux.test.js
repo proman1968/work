@@ -47,7 +47,7 @@ function makeTmpWork() {
         '$server/$folder/$class/$data/class.js',
         '$server/$folder/$class/$data/$catalog/class.js',
         '$server/$folder/$class/$data/$catalog/$virtual/class.js',
-        '$server/$folder/$class/$data/$struct/class.js',
+        '$server/$folder/$class/$struct/class.js',
         '$server/$folder/$class/$data/$operation/class.js',
         '$server/$folder/$class/$data/$register/class.js',
         '$server/$folder/$class/$data/$register/$account/class.js',

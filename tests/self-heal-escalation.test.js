@@ -55,7 +55,7 @@ describe('Самоисправление, diagnose(), AUTO_FIX и авто-эс�
         root = path.join(tmp, 'work');
 
         // Корень с владельцем ROOT_UID
-        writeMk(path.join(root, '$server/class.js'), `export default { users: '/USERS', '#security': { USER: '${ROOT_UID}' } }`);
+        writeMk(path.join(root, '$server/class.js'), `export default { users: '/USERS', '#security': { BOSS: '${ROOT_UID}' } }`);
 
         // Базовые типы из реального типизатора
         for (const rel of [
@@ -104,7 +104,7 @@ describe('Самоисправление, diagnose(), AUTO_FIX и авто-эс�
                 label: 'Проект Альфа',
                 isProject: true,
                 db: true,
-                '#security': { USER: '${PROJ_BOSS}', DELEGATE: { user: '${DELEG_UID}' } },
+                '#security': { BOSS: '${PROJ_BOSS}' },
                 ACCESS: { diagnose: 'read', sync_cache: 'admin', write_fix: 'write', risky_op: 'admin' },
                 AUTO_FIX: { sync_cache: true, write_fix: true },
                 async sync_cache() { return { ok: true, synced: true }; },
@@ -127,12 +127,12 @@ describe('Самоисправление, diagnose(), AUTO_FIX и авто-эс�
             }`
         );
         writeMk(path.join(root, 'PROJECTS/Alpha/Sales/$role/class.js'), `export default { label: 'Продажи', isRole: true }`);
-        writeMk(path.join(root, 'PROJECTS/Alpha/Ops/$role/class.js'), `export default { label: 'Операции', isRole: true, '#security': { USER: '${ROLE_HEAD}' } }`);
+        writeMk(path.join(root, 'PROJECTS/Alpha/Ops/$role/class.js'), `export default { label: 'Операции', isRole: true, '#security': { BOSS: '${ROLE_HEAD}' } }`);
         writeMk(path.join(root, 'PROJECTS/Alpha/Ops/SubOps/$role/class.js'), `export default { label: 'Подотдел', isRole: true }`);
-        writeMk(path.join(root, 'PROJECTS/Alpha/PublicRole/$role/class.js'), `export default { label: 'Общий отдел', isRole: true, '#security': { USER: 'USERS' } }`);
-        writeMk(path.join(root, 'PROJECTS/Alpha/LinkedRole/$role/class.js'), `export default { label: 'Смежный отдел', isRole: true, '#security': { USER: '/PROJECTS/Alpha/Ops' } }`);
-        writeMk(path.join(root, 'PROJECTS/Beta/$project/class.js'), `export default { label: 'Проект Бета', isProject: true, db: true, '#security': { USER: '${PROJ_BOSS}' } }`);
-        writeMk(path.join(root, 'PROJECTS/Beta/BrokenLinkRole/$role/class.js'), `export default { label: 'Битая ссылка', isRole: true, '#security': { USER: '/PROJECTS/Beta/NonExistent' } }`);
+        writeMk(path.join(root, 'PROJECTS/Alpha/PublicRole/$role/class.js'), `export default { label: 'Общий отдел', isRole: true, '#security': { USERS: ['USERS'] } }`);
+        writeMk(path.join(root, 'PROJECTS/Alpha/BossRole/$role/class.js'), `export default { label: 'Ответственный отдел', isRole: true, '#security': { BOSS: '${ROLE_HEAD}' } }`);
+        writeMk(path.join(root, 'PROJECTS/Beta/$project/class.js'), `export default { label: 'Проект Бета', isProject: true, db: true, '#security': { BOSS: '${PROJ_BOSS}' } }`);
+        writeMk(path.join(root, 'PROJECTS/Alpha/$project/#system/delegations.json'), JSON.stringify([{ id: 'legacy-deleg', user: DELEG_UID, by: PROJ_BOSS, createdAt: 1 }], null, 2));
         writeMk(path.join(root, 'PROJECTS/Beta/PLUGINS/$domain/class.js'), `export default { label: 'Плагины проекта', modulesContainer: true }`);
         writeMk(path.join(root, 'PROJECTS/Beta/PLUGINS/BadProjPlug/$plugin/class.js'), `export default { label: 'Битый проектный плагин', isPlugin: true, baseUrl: 'https://proj.example.test' }`);
         writeMk(path.join(root, 'PLUGINS/$domain/class.js'), `export default { label: 'Плагины', modulesContainer: true }`);
@@ -530,10 +530,10 @@ describe('Самоисправление, diagnose(), AUTO_FIX и авто-эс�
         assert.equal(vAuditOut.verdict, 'deny');
     });
 
-    it('Регрессия канона: маршрутизация на $role с USER, отказ от .task на не-структуре и восстановление после очистки indexDb / удаления .task', async () => {
+    it('Регрессия канона: маршрутизация на $role с BOSS, отказ от .task на не-структуре и восстановление после очистки indexDb / удаления .task', async () => {
         setEscalationRunner(async () => ({ status: 'done', autoResolved: false, content: 'План на согласование.' }));
 
-        // 1. Подчинённая вакантная роль /PROJECTS/Alpha/Ops/SubOps → эскалация идёт к USER родительской роли Ops (ROLE_HEAD)
+        // 1. Подчинённая вакантная роль /PROJECTS/Alpha/Ops/SubOps → эскалация идёт к BOSS родительской роли Ops (ROLE_HEAD)
         const rRole = await tool('escalate').run({
             path: '/PROJECTS/Alpha/Ops/SubOps',
             kind: 'anomaly',
@@ -595,7 +595,7 @@ describe('Самоисправление, diagnose(), AUTO_FIX и авто-эс�
         assert.doesNotMatch(rDel2, /наблюдатели|watchers/i, 'после удаления .task должна создаться новая задача, а не вечный дубль');
     });
 
-    it('Регрессия №2: $plugin.diagnose() (red-статус), блокировка web_fetch в escalationGuard, extractAutoFixSuccess и псевдо-субъекты/ссылки в $role', async () => {
+    it('Регрессия №2: $plugin.diagnose() (red-статус), блокировка web_fetch в escalationGuard, extractAutoFixSuccess и псевдо-субъекты USERS / BOSS в $role', async () => {
         // 1. $plugin.diagnose() реально ловит red-статус и молчит на disabled: true
         const redPlug = await globalThis.WORK.get_item('/PLUGINS/RedPlugin');
         await redPlug.init;
@@ -645,7 +645,7 @@ describe('Самоисправление, diagnose(), AUTO_FIX и авто-эс�
         }];
         assert.equal(await extractAutoFixSuccess(realAutoFixItems, '/MODELS/odant/QwenEmpty'), true);
 
-        // 4. $role с псевдо-субъектом USER:'USERS' пропускается (подъём к PROJ_BOSS), а динамическая ссылка '/PROJECTS/Alpha/Ops' разрешается в ROLE_HEAD
+        // 4. $role с псевдо-субъектом USERS:'USERS' пропускается (подъём к PROJ_BOSS), а прямой BOSS роли ведёт к ROLE_HEAD
         setEscalationRunner(async () => ({ status: 'done', autoResolved: false, content: 'ok' }));
         const rPseudo = await tool('escalate').run({
             path: '/PROJECTS/Alpha/PublicRole',
@@ -657,13 +657,13 @@ describe('Самоисправление, diagnose(), AUTO_FIX и авто-эс�
         assert.doesNotMatch(rPseudo, /\bUSERS\b/);
         await idleEscalations();
 
-        const rLinked = await tool('escalate').run({
-            path: '/PROJECTS/Alpha/LinkedRole',
+        const rBoss = await tool('escalate').run({
+            path: '/PROJECTS/Alpha/BossRole',
             kind: 'anomaly',
-            code: 'linked_check',
-            reason: 'Проверка динамической ссылки роли.',
-        }, mkCtx(EMP1_UID, '/PROJECTS/Alpha/LinkedRole'));
-        assert.match(rLinked, new RegExp(ROLE_HEAD));
+            code: 'boss_check',
+            reason: 'Проверка прямого BOSS роли.',
+        }, mkCtx(EMP1_UID, '/PROJECTS/Alpha/BossRole'));
+        assert.match(rBoss, new RegExp(ROLE_HEAD));
         await idleEscalations();
     });
 
@@ -691,13 +691,12 @@ describe('Самоисправление, diagnose(), AUTO_FIX и авто-эс�
         await idleEscalations();
         assert.match(rSecond, /наблюдатели|watchers/i, 'должен восстановить открытую .task с диска и дедуплицировать');
 
-        // 2. $project.diagnose() находит битую ссылку роли и красный проектный плагин
+        // 2. $project.diagnose() находит красный проектный плагин
         const beta = await globalThis.WORK.get_item('/PROJECTS/Beta');
         await beta.init;
         reportModuleConnect('/PROJECTS/Beta/PLUGINS/BadProjPlug', false, 'ECONNREFUSED');
         const diagBeta = await beta.diagnose();
         const codes = diagBeta.findings.map(f => f.code);
-        assert.ok(codes.some(c => c.startsWith('broken_role_link_')), 'должна найтись битая ссылка роли: ' + JSON.stringify(codes));
         assert.ok(codes.some(c => c.startsWith('project_plugin_error_')), 'должен найтись красный проектный плагин: ' + JSON.stringify(codes));
 
         // 3. listNodeRules и saveNodeProactivity читают и сохраняют proactivity.escalation

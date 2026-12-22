@@ -201,7 +201,7 @@ describe('Исправления моделей, провайдеров и пл�
             w('PROJECTS/OldProj/$project/class.js', `export default { label: 'Старый' }\n`);
             w('PROJECTS/OldProj/PLUGINS/$domain/class.js', `export default { label: 'Плагины' }\n`);
             w('PROJECTS/OldProj/PLUGINS/1C/$plugin/class.js', `export default { label: '1С', ancestor: '/PLUGINS/1C' }\n`);
-            w('PROJECTS/OldProj/PLUGINS/Register/OPERATIONS/Sale/$operation/class.js', `export default { label: 'Продажа', target: '/PROJECTS/OldProj/PLUGINS/Register/CATALOGS/Clients' }\n`);
+            w('PROJECTS/OldProj/PLUGINS/Accounting/OPERATIONS/Sale/$operation/class.js', `export default { label: 'Продажа', target: '/PROJECTS/OldProj/PLUGINS/Accounting/CATALOGS/Clients' }\n`);
             w('PROJECTS/OldProj/SubProj/$project/class.js', `export default { label: 'Подпроект' }\n`);
             w('PROJECTS/OldProj/SubProj/MODULES/Geo/$module/class.js', `export default { label: 'Гео' }\n`);
 
@@ -213,15 +213,88 @@ describe('Исправления моделей, провайдеров и пл�
             assert.equal(fs.existsSync(path.join(migRoot, 'PROJECTS/OldProj/SubProj/MODULES')), false);
             assert.equal(fs.existsSync(path.join(migRoot, 'PROJECTS/OldProj/SubProj/Geo/$plugin/class.js')), true);
 
-            const saleTxt = fs.readFileSync(path.join(migRoot, 'PROJECTS/OldProj/Register/OPERATIONS/Sale/$operation/class.js'), 'utf-8');
-            assert.ok(saleTxt.includes('/PROJECTS/OldProj/Register/CATALOGS/Clients'));
+            const saleTxt = fs.readFileSync(path.join(migRoot, 'PROJECTS/OldProj/Accounting/OPERATIONS/Sale/$operation/class.js'), 'utf-8');
+            assert.ok(saleTxt.includes('/PROJECTS/OldProj/Accounting/CATALOGS/Clients'));
 
             const localTxt = fs.readFileSync(path.join(migRoot, 'MODELS/Local/$provider/class.js'), 'utf-8');
             assert.equal(/^\s*disabled\s*:/m.test(localTxt), false, 'верхнеуровневый disabled удалён');
             assert.equal(/enabled:\s*false/.test(localTxt), true, 'enabled: false внутри METADATA.STATIC сохранён');
 
-            assert.equal(rewriteWorkPaths('/PROJECTS/Demo/PLUGINS/Register/CATALOGS/A'), '/PROJECTS/Demo/Register/CATALOGS/A');
-            assert.equal(rewriteWorkPaths('/PLUGINS/Register'), '/PLUGINS/Register');
+            assert.equal(rewriteWorkPaths('/PROJECTS/Demo/PLUGINS/Accounting/CATALOGS/A'), '/PROJECTS/Demo/Accounting/CATALOGS/A');
+            assert.equal(rewriteWorkPaths('/PLUGINS/Accounting'), '/PLUGINS/Accounting');
+        }
+        finally {
+            await fsp.rm(migRoot, { recursive: true, force: true }).catch(() => {});
+        }
+    });
+
+    it('6.1. migrateTreeSync переименовывает уже плоские копии Register -> Accounting в /PLUGINS и проектах (включая подпроекты)', async () => {
+        const migRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-mig-flat-reg-'));
+        try {
+            const w = (rel, txt) => {
+                const f = path.join(migRoot, rel);
+                fs.mkdirSync(path.dirname(f), { recursive: true });
+                fs.writeFileSync(f, txt, 'utf-8');
+            };
+            w('PLUGINS/Register/$plugin/class.js', `export default { label: 'Учёт', isPlugin: true }`);
+            w('PROJECTS/FlatProj/$project/class.js', `export default { label: 'Проект', isProject: true }`);
+            w('PROJECTS/FlatProj/Register/$plugin/class.js', `export default { label: 'Учёт', ancestor: '/PLUGINS/Register' }`);
+            w('PROJECTS/FlatProj/Register/CATALOGS/Товары/$catalog/class.js', `export default { label: 'Товары', ancestor: '/PLUGINS/Register/CATALOGS/Товары' }`);
+            w('PROJECTS/FlatProj/SubProj/$project/class.js', `export default { label: 'Подпроект', isProject: true }`);
+            w('PROJECTS/FlatProj/SubProj/Register/$plugin/class.js', `export default { label: 'Учёт', ancestor: '/PLUGINS/Register' }`);
+
+            assert.equal(needsTreeMigration(migRoot), true, 'плоские копии Register требуют миграции');
+            const rep = migrateTreeSync(migRoot);
+            assert.ok(rep.movedModules.length >= 3);
+            assert.equal(fs.existsSync(path.join(migRoot, 'PLUGINS/Accounting/$plugin/class.js')), true);
+            assert.equal(fs.existsSync(path.join(migRoot, 'PLUGINS/Register')), false);
+            assert.equal(fs.existsSync(path.join(migRoot, 'PROJECTS/FlatProj/Accounting/$plugin/class.js')), true);
+            assert.equal(fs.existsSync(path.join(migRoot, 'PROJECTS/FlatProj/Register')), false);
+            assert.equal(fs.existsSync(path.join(migRoot, 'PROJECTS/FlatProj/SubProj/Accounting/$plugin/class.js')), true);
+            assert.equal(fs.existsSync(path.join(migRoot, 'PROJECTS/FlatProj/SubProj/Register')), false);
+            const catTxt = fs.readFileSync(path.join(migRoot, 'PROJECTS/FlatProj/Accounting/CATALOGS/Товары/$catalog/class.js'), 'utf-8');
+            assert.match(catTxt, /\/PLUGINS\/Accounting\/CATALOGS\/Товары/);
+            assert.equal(needsTreeMigration(migRoot), false, 'после миграции повторная не требуется');
+        }
+        finally {
+            await fsp.rm(migRoot, { recursive: true, force: true }).catch(() => {});
+        }
+    });
+
+    it('6.2. migrateTreeSync переносит legacy #security.USER/DELEGATE в BOSS/USERS и #system/delegations.json', async () => {
+        const migRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-mig-sec-'));
+        try {
+            const w = (rel, txt) => {
+                const f = path.join(migRoot, rel);
+                fs.mkdirSync(path.dirname(f), { recursive: true });
+                fs.writeFileSync(f, txt, 'utf-8');
+            };
+            w('$server/class.js', `export default { label: 'WORK', '#security': { USER: 'BOSS1' } }`);
+            w('PROJECTS/Org/$project/class.js', `export default { label: 'Орг', '#security': { USER: 'P1', DELEGATE: { user: 'D1', from: '2026-01-01', to: '2026-12-31' } } }`);
+            w('PROJECTS/Org/sales/$role/#system/class.js', `export default { '#security': { USER: 'U1', LINKS: [{ id: '/PROJECTS/Org/CATALOGS', access: 'read' }] } }`);
+            w('PROJECTS/Org/boss/$role/class.js', `export default { label: 'BOSS роль', '#security': { BOSS: ['U2'] } }`);
+
+            assert.equal(needsTreeMigration(migRoot), true);
+            const rep = migrateTreeSync(migRoot);
+            assert.ok(rep.migratedSecurity >= 4, 'миграция #security выполнена для всех узлов');
+            const serverTxt = fs.readFileSync(path.join(migRoot, '$server/class.js'), 'utf-8');
+            assert.match(serverTxt, /BOSS:\s*"BOSS1"/);
+            assert.doesNotMatch(serverTxt, /\bUSER\b/);
+            const projTxt = fs.readFileSync(path.join(migRoot, 'PROJECTS/Org/$project/class.js'), 'utf-8');
+            assert.match(projTxt, /BOSS:\s*"P1"/);
+            assert.doesNotMatch(projTxt, /\bUSER\b|\bDELEGATE\b/);
+            const delegFile = path.join(migRoot, 'PROJECTS/Org/$project/#system/delegations.json');
+            assert.equal(fs.existsSync(delegFile), true);
+            const deleg = JSON.parse(fs.readFileSync(delegFile, 'utf-8'));
+            assert.equal(deleg[0].user, 'D1');
+            assert.equal(deleg[0].from, '2026-01-01');
+            const roleTxt = fs.readFileSync(path.join(migRoot, 'PROJECTS/Org/sales/$role/#system/class.js'), 'utf-8');
+            assert.match(roleTxt, /USERS:\s*\[\s*"U1"\s*\]/);
+            assert.doesNotMatch(roleTxt, /\bUSER\b/);
+            assert.match(roleTxt, /LINKS/);
+            const bossTxt = fs.readFileSync(path.join(migRoot, 'PROJECTS/Org/boss/$role/class.js'), 'utf-8');
+            assert.match(bossTxt, /BOSS:\s*"U2"/);
+            assert.equal(needsTreeMigration(migRoot), false, 'после миграции повторная не требуется');
         }
         finally {
             await fsp.rm(migRoot, { recursive: true, force: true }).catch(() => {});

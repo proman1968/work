@@ -23,8 +23,7 @@ export default {
     },
     async assignUser(user) {
         const security = await this.getSecurity();
-        delete security.BOSS;
-        security.USER = user.id;
+        security.BOSS = user.id;
         await this.saveSecurity(security);
     }
 }

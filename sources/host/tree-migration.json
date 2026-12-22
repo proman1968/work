@@ -1,4 +1,7 @@
 {
+  "pluginRenames": {
+    "Register": "Accounting"
+  },
   "moduleGroupMap": {
     "DuckDuckGo": "Поиск",
     "SearXNG": "Поиск",
@@ -54,6 +57,7 @@
     "structure": "$structure",
     "organization": "$organization",
     "project": "$project",
+    "role": "$role",
     "module": "$module",
     "plugin": "$plugin",
     "provider": "$provider",

@@ -14,10 +14,10 @@ globalThis.WORK = {};
 await import('../$server/$folder/lib/class-picker/class-picker.js');
 const objectsMeta = (await import('../$server/$folder/$class/$data/handlers/pages/form/objects/$handler/class.js')).default;
 const objects = objectsMeta.component;
-const postings = (await import('../PLUGINS/Register/REGISTER/$register/$folder/$class/$data/$register/$account/handlers/pages/form/postings/$handler/class.js')).default.component;
-const journal = (await import('../PLUGINS/Register/REGISTER/$register/handlers/pages/form/journal/$handler/class.js')).default.component;
-const sheet = (await import('../PLUGINS/Register/REGISTER/$register/handlers/pages/form/sheet/$handler/class.js')).default.component;
-const virtual = (await import('../PLUGINS/Register/CATALOGS/$catalog/$folder/$class/$data/$catalog/$virtual/handlers/pages/form/virtual/$handler/class.js')).default.component;
+const postings = (await import('../PLUGINS/Accounting/REGISTER/$register/$folder/$class/$data/$register/$account/handlers/pages/form/postings/$handler/class.js')).default.component;
+const journal = (await import('../PLUGINS/Accounting/REGISTER/$register/handlers/pages/form/journal/$handler/class.js')).default.component;
+const sheet = (await import('../PLUGINS/Accounting/REGISTER/$register/handlers/pages/form/sheet/$handler/class.js')).default.component;
+const virtual = (await import('../PLUGINS/Accounting/CATALOGS/$catalog/$folder/$class/$data/$catalog/$virtual/handlers/pages/form/virtual/$handler/class.js')).default.component;
 await import('../oda/components/inputs/link/link.js');
 
 function host(proto, calls, extra = {}) {
@@ -270,7 +270,7 @@ describe('форма объектов', () => {
         assert.equal(await objectsMeta.allowUse(ctx([], { family: 'catalog', type: '$registry', fields: [{ id: 'name' }] })), true);
         assert.equal(await objectsMeta.allowUse(ctx([], { family: 'catalog', type: '$catalog', leaf: true, fields: [] })), true, 'лист справочника без реквизитов');
         assert.equal(await objectsMeta.allowUse(ctx([], { family: 'other', type: '$data', leaf: false, fields: [] })), true, 'класс данных $data');
-        const virtObjectsOverride = (await import('../PLUGINS/Register/CATALOGS/$catalog/$folder/$class/$data/$catalog/$virtual/handlers/pages/form/objects/$handler/class.js')).default;
+        const virtObjectsOverride = (await import('../PLUGINS/Accounting/CATALOGS/$catalog/$folder/$class/$data/$catalog/$virtual/handlers/pages/form/objects/$handler/class.js')).default;
         assert.equal(virtObjectsOverride.enabled, false, 'виртуальный справочник отключает objects через enabled: false — у него своя форма virtual');
         assert.equal(await objectsMeta.allowUse(ctx([], { family: 'account', type: '$account', fields: [] })), false);
         assert.equal(await objectsMeta.allowUse({ METADATA: { FIELDS: [] }, db_schema: async () => { throw new Error('нет доступа'); } }), true, 'при сбое db_schema вид не скрывается молча (fail-open)');
@@ -990,7 +990,7 @@ describe('ОСВ (form/sheet)', () => {
     });
 
     it('название представления «Обороты», блокировка нижних сервисов (нет выбора / нет проводок / нет аналитик) и dblclick в Анализ или Обороты', async () => {
-        const sheetMeta = (await import('../PLUGINS/Register/REGISTER/$register/handlers/pages/form/sheet/$handler/class.js')).default;
+        const sheetMeta = (await import('../PLUGINS/Accounting/REGISTER/$register/handlers/pages/form/sheet/$handler/class.js')).default;
         assert.equal(sheetMeta.label, 'Обороты');
 
         const opened = [];
@@ -1165,16 +1165,16 @@ describe('архитектура представлений формы (VIEW п�
         assert.ok(sheet.template.includes('class="grid-body"'), 'прокручиваемое тело таблицы отдельно от прижатого футера');
         assert.ok(!sheet.template.includes('class="bar"'), 'между пакетировщиком и таблицей нет лишней панели инпутов');
         assert.ok(!sheet.template.includes('class="footer-nav"'), 'закостыленные кнопки внизу Ведомости убраны');
-        assert.equal(sheet.rowLabel({ account: '/PLUGINS/Register/REGISTER/19', label: '19 НДС по приобретённым ценностям' }), '19 НДС по приобретённым ценностям');
-        assert.equal(sheet.rowLabel({ account: '/PLUGINS/Register/REGISTER/68/01', label: '68.01 НДФЛ' }), '68.01 НДФЛ');
-        assert.equal(sheet.rowLabel({ account: '/PLUGINS/Register/REGISTER/Технический', label: 'Технический (корреспондент)' }), 'Технический (корреспондент)');
+        assert.equal(sheet.rowLabel({ account: '/PLUGINS/Accounting/REGISTER/19', label: '19 НДС по приобретённым ценностям' }), '19 НДС по приобретённым ценностям');
+        assert.equal(sheet.rowLabel({ account: '/PLUGINS/Accounting/REGISTER/68/01', label: '68.01 НДФЛ' }), '68.01 НДФЛ');
+        assert.equal(sheet.rowLabel({ account: '/PLUGINS/Accounting/REGISTER/Технический', label: 'Технический (корреспондент)' }), 'Технический (корреспондент)');
     });
 
     it('пакетировщик oda-packets в отчётах строится только по реально существующим периодам (res.range) и сбрасывает устаревший внедиапазонный период', async () => {
         const calls = [];
         const h = host(sheet, calls, {
             fetch: (m) => (m === 'db_sheet' ? {
-                rows: [{ account: '/PLUGINS/Register/REGISTER/51', label: '51 Расчётные счета', level: 0, leaf: true, opening: { debit: 0, credit: 0 }, turnover: { debit: 100, credit: 0 }, closing: { debit: 100, credit: 0 } }],
+                rows: [{ account: '/PLUGINS/Accounting/REGISTER/51', label: '51 Расчётные счета', level: 0, leaf: true, opening: { debit: 0, credit: 0 }, turnover: { debit: 100, credit: 0 }, closing: { debit: 100, credit: 0 } }],
                 total: { opening: { debit: 0, credit: 0 }, turnover: { debit: 100, credit: 0 }, closing: { debit: 100, credit: 0 } },
                 range: { start: '2026-02-01', end: '2026-10-05', days: ['2026-02-01', '2026-05-20', '2026-10-05'] },
                 names: {},
@@ -1297,9 +1297,9 @@ describe('архитектура представлений формы (VIEW п�
     });
 
     it('$handler Счетов (turnovers, analysis, postings) объявлены как сервисные представления с порядком 1..3', async () => {
-        const turnoversMeta = (await import('../PLUGINS/Register/REGISTER/$register/$folder/$class/$data/$register/$account/handlers/pages/form/turnovers/$handler/class.js')).default;
-        const analysisMeta = (await import('../PLUGINS/Register/REGISTER/$register/$folder/$class/$data/$register/$account/handlers/pages/form/analysis/$handler/class.js')).default;
-        const postingsMeta = (await import('../PLUGINS/Register/REGISTER/$register/$folder/$class/$data/$register/$account/handlers/pages/form/postings/$handler/class.js')).default;
+        const turnoversMeta = (await import('../PLUGINS/Accounting/REGISTER/$register/$folder/$class/$data/$register/$account/handlers/pages/form/turnovers/$handler/class.js')).default;
+        const analysisMeta = (await import('../PLUGINS/Accounting/REGISTER/$register/$folder/$class/$data/$register/$account/handlers/pages/form/analysis/$handler/class.js')).default;
+        const postingsMeta = (await import('../PLUGINS/Accounting/REGISTER/$register/$folder/$class/$data/$register/$account/handlers/pages/form/postings/$handler/class.js')).default;
         const turnoversView = turnoversMeta.component;
         const analysisView = analysisMeta.component;
 
@@ -1328,8 +1328,8 @@ describe('архитектура представлений формы (VIEW п�
         process.chdir(tmpRoot);
         globalThis.WORK = new $server();
         try {
-            const reg = await WORK.get_item('/PROJECTS/Маслоторг/Register/REGISTER');
-            const acc = await WORK.get_item('/PROJECTS/Маслоторг/Register/REGISTER/19');
+            const reg = await WORK.get_item('/PROJECTS/Маслоторг/Accounting/REGISTER');
+            const acc = await WORK.get_item('/PROJECTS/Маслоторг/Accounting/REGISTER/19');
             const sales = await WORK.get_item('/PROJECTS/Маслоторг/sales');
 
             const viewsOf = async (item, role) => {
@@ -1346,7 +1346,7 @@ describe('архитектура представлений формы (VIEW п�
             assert.deepEqual(await viewsOf(acc, 'BOSS'), ['turnovers', 'analysis', 'postings', 'search', 'system'], 'Счёт: у BOSS Обороты, Анализ, Проводки, Поиск и Система');
             assert.deepEqual(await viewsOf(acc, 'MEMBER'), ['turnovers', 'analysis', 'postings', 'search'], 'Счёт: у не-BOSS Обороты, Анализ, Проводки и Поиск');
 
-            const modNode = await WORK.get_item('/PLUGINS/Register');
+            const modNode = await WORK.get_item('/PLUGINS/Accounting');
             assert.deepEqual(await viewsOf(modNode, 'BOSS'), ['search', 'system'], 'Модуль: у BOSS Поиск и Система (с Файлами внутри)');
             assert.deepEqual(await viewsOf(modNode, 'MEMBER'), ['search'], 'Модуль: у не-BOSS Поиск, системные настройки скрыты');
 
@@ -1531,18 +1531,18 @@ describe('архитектура представлений формы (VIEW п�
         assert.ok(promptBarSrc.includes('pickClassFromTree'), 'prompt-bar использует единый pickClassFromTree (item-class-picker)');
         assert.ok(promptBarSrc.includes("title: 'Создать операцию'"), 'при создании операции из чата заголовок окна — «Создать операцию»');
 
-        assert.equal(resolveDataRootPath('/PROJECTS/Деловая сфера/PLUGINS/Register/OPERATIONS/Платёжное поручение'), '/PROJECTS/Деловая сфера/PLUGINS/Register/OPERATIONS');
-        assert.equal(resolveDataRootPath('/PROJECTS/Маслоторг/PLUGINS/Register/OPERATIONS/Реализация/Покупателю'), '/PROJECTS/Маслоторг/PLUGINS/Register/OPERATIONS');
-        assert.equal(resolveDataRootPath('/PROJECTS/Деловая сфера/PLUGINS/Register/CATALOGS/Субъекты'), '/PROJECTS/Деловая сфера/PLUGINS/Register/CATALOGS');
+        assert.equal(resolveDataRootPath('/PROJECTS/Деловая сфера/PLUGINS/Accounting/OPERATIONS/Платёжное поручение'), '/PROJECTS/Деловая сфера/PLUGINS/Accounting/OPERATIONS');
+        assert.equal(resolveDataRootPath('/PROJECTS/Маслоторг/PLUGINS/Accounting/OPERATIONS/Реализация/Покупателю'), '/PROJECTS/Маслоторг/PLUGINS/Accounting/OPERATIONS');
+        assert.equal(resolveDataRootPath('/PROJECTS/Деловая сфера/PLUGINS/Accounting/CATALOGS/Субъекты'), '/PROJECTS/Деловая сфера/PLUGINS/Accounting/CATALOGS');
         assert.equal(formatNewObjectLabel('Платёжное поручение'), 'Новое платёжное поручение');
         assert.equal(formatNewObjectLabel('Доверенность'), 'Новая доверенность');
         assert.equal(formatNewObjectLabel('Авансовый отчёт'), 'Новый авансовый отчёт');
 
         const opTree = buildClassTree({
             classes: [
-                { path: '/PROJECTS/Маслоторг/PLUGINS/Register/OPERATIONS/Реализация/Покупателю', label: 'Покупателю', count: 7 },
-                { path: '/PROJECTS/Маслоторг/PLUGINS/Register/OPERATIONS/Реализация/Возврат от покупателя', label: 'Возврат от покупателя', count: 1 },
-                { path: '/PROJECTS/Маслоторг/PLUGINS/Register/OPERATIONS/Платежи/Покупателю', label: 'Покупателю', count: 3 },
+                { path: '/PROJECTS/Маслоторг/PLUGINS/Accounting/OPERATIONS/Реализация/Покупателю', label: 'Покупателю', count: 7 },
+                { path: '/PROJECTS/Маслоторг/PLUGINS/Accounting/OPERATIONS/Реализация/Возврат от покупателя', label: 'Возврат от покупателя', count: 1 },
+                { path: '/PROJECTS/Маслоторг/PLUGINS/Accounting/OPERATIONS/Платежи/Покупателю', label: 'Покупателю', count: 3 },
             ],
             defaultIcon: 'carbon:task-complete',
             defaultType: '$operation',
@@ -1568,8 +1568,8 @@ describe('архитектура представлений формы (VIEW п�
                 if (m === 'db_schema') {
                     return {
                         schema: {
-                            cid: '/PROJECTS/Деловая сфера/PLUGINS/Register/OPERATIONS/Платёжное поручение',
-                            path: '/PROJECTS/Деловая сфера/PLUGINS/Register/OPERATIONS/Платёжное поручение',
+                            cid: '/PROJECTS/Деловая сфера/PLUGINS/Accounting/OPERATIONS/Платёжное поручение',
+                            path: '/PROJECTS/Деловая сфера/PLUGINS/Accounting/OPERATIONS/Платёжное поручение',
                             label: 'Платёжное поручение',
                             title: 'Платёжное поручение',
                             type: '$operation',
@@ -1577,7 +1577,7 @@ describe('архитектура представлений формы (VIEW п�
                             leaf: true,
                             fields: [
                                 { id: 'num', label: 'Номер', type: 'string' },
-                                { id: 'recipient', label: 'Получатель', type: 'link', targetPath: '/PROJECTS/Деловая сфера/PLUGINS/Register/CATALOGS/Субъекты' },
+                                { id: 'recipient', label: 'Получатель', type: 'link', targetPath: '/PROJECTS/Деловая сфера/PLUGINS/Accounting/CATALOGS/Субъекты' },
                                 { id: 'sum', label: 'Сумма', type: 'money' },
                             ],
                         },
@@ -1609,7 +1609,7 @@ describe('архитектура представлений формы (VIEW п�
         const sheetHost = host(sheet, sheetCalls, {
             self: { $form: fakeForm },
             fetch: (m) => (m === 'db_sheet' ? {
-                rows: [{ account: '/PLUGINS/Register/REGISTER/62', label: '62 Покупатели', level: 0, leaf: true, hasAnalytics: true, opening: { debit: 0, credit: 0 }, turnover: { debit: 500, credit: 0 }, closing: { debit: 500, credit: 0 } }],
+                rows: [{ account: '/PLUGINS/Accounting/REGISTER/62', label: '62 Покупатели', level: 0, leaf: true, hasAnalytics: true, opening: { debit: 0, credit: 0 }, turnover: { debit: 500, credit: 0 }, closing: { debit: 500, credit: 0 } }],
                 total: { opening: { debit: 0, credit: 0 }, turnover: { debit: 500, credit: 0 }, closing: { debit: 500, credit: 0 } },
                 range: { start: '2024-01-10', end: '2026-10-20', days: ['2024-01-10', '2025-05-15', '2026-10-20'] },
                 names: {},
@@ -1633,7 +1633,7 @@ describe('архитектура представлений формы (VIEW п�
             self: { mode: 'analysis', $form: fakeForm },
             fetch: (m) => {
                 if (m === 'db_schema')
-                    return { schema: { family: 'account', fields: [{ id: 'counterparty', label: 'Контрагент', type: 'link', target: '/PLUGINS/Register/CATALOGS/Субъекты', analytic: true }] }, slots: [] };
+                    return { schema: { family: 'account', fields: [{ id: 'counterparty', label: 'Контрагент', type: 'link', target: '/PLUGINS/Accounting/CATALOGS/Субъекты', analytic: true }] }, slots: [] };
                 if (m === 'db_sheet')
                     return {
                         rows: [],
@@ -1676,8 +1676,8 @@ describe('архитектура представлений формы (VIEW п�
                 if (m === 'db_schema') {
                     return {
                         schema: {
-                            cid: '/PLUGINS/Register/OPERATIONS/Реализация/Покупателю',
-                            path: '/PLUGINS/Register/OPERATIONS/Реализация/Покупателю',
+                            cid: '/PLUGINS/Accounting/OPERATIONS/Реализация/Покупателю',
+                            path: '/PLUGINS/Accounting/OPERATIONS/Реализация/Покупателю',
                             label: 'Покупателю',
                             family: 'operation',
                             type: '$operation',
@@ -1685,9 +1685,9 @@ describe('архитектура представлений формы (VIEW п�
                             numerator: { enabled: true, field: 'doc_number', reset: 'year', pad: 0, prefix: '' },
                             fields: [
                                 { id: 'comment', label: 'Комментарий', type: 'text' },
-                                { id: 'client', label: 'Покупатель', type: 'link', target: '/PLUGINS/Register/CATALOGS/Клиенты', required: true },
+                                { id: 'client', label: 'Покупатель', type: 'link', target: '/PLUGINS/Accounting/CATALOGS/Клиенты', required: true },
                                 { id: 'doc_number', label: 'Номер документа', type: 'string' },
-                                { id: 'lines', label: 'Товары', type: 'table', fields: [{ id: 'item', label: 'Номенклатура', type: 'link', target: '/PLUGINS/Register/CATALOGS/Номенклатура' }] },
+                                { id: 'lines', label: 'Товары', type: 'table', fields: [{ id: 'item', label: 'Номенклатура', type: 'link', target: '/PLUGINS/Accounting/CATALOGS/Номенклатура' }] },
                             ],
                         },
                     };
@@ -1721,7 +1721,7 @@ describe('архитектура представлений формы (VIEW п�
         const buildRows = globalThis.__workCatalogPicker?.buildTableRowsFromPicked;
         assert.equal(typeof buildRows, 'function');
         const cols = [
-            { id: 'item', label: 'Номенклатура', type: 'link', catalog: '/PLUGINS/Register/CATALOGS/Номенклатура' },
+            { id: 'item', label: 'Номенклатура', type: 'link', catalog: '/PLUGINS/Accounting/CATALOGS/Номенклатура' },
             { id: 'unit', label: 'Единица', type: 'string' },
             { id: 'qty', label: 'Количество', type: 'number' },
             { id: 'price', label: 'Цена', type: 'number' },
@@ -1768,7 +1768,7 @@ describe('архитектура представлений формы (VIEW п�
         linkInst.resolved = 'subj_1';
         linkInst.value = 'subj_1';
         linkInst.text = 'Скоморохов Д.С.';
-        linkInst.field = { id: 'recipient', type: 'Link', catalog: '/PROJECTS/Бизнес Интер Софт/PLUGINS/Register/CATALOGS/Субъекты' };
+        linkInst.field = { id: 'recipient', type: 'Link', catalog: '/PROJECTS/Бизнес Интер Софт/PLUGINS/Accounting/CATALOGS/Субъекты' };
         assert.equal(linkInst.inputDisabled, false, 'при наличии разрешённой ссылки в режиме readonly инпут не заблокирован, чтобы принимать клик');
         assert.equal(linkInst.locked, true, 'в режиме readonly поле заперто от ввода текста');
         let openedLinkNav = null;
@@ -1783,7 +1783,7 @@ describe('архитектура представлений формы (VIEW п�
         try {
             await linkInst.openLinkedObject();
             assert.deepEqual(openedLinkNav, {
-                path: '/PROJECTS/Бизнес Интер Софт/PLUGINS/Register/CATALOGS/Субъекты',
+                path: '/PROJECTS/Бизнес Интер Софт/PLUGINS/Accounting/CATALOGS/Субъекты',
                 nav: { view: 'objects/object', id: 'subj_1', label: 'Скоморохов Д.С.' },
             }, 'клик по ссылке в режиме readonly открывает карточку связанного объекта во вкладке формы');
         }

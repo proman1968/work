@@ -319,6 +319,19 @@ export const MIGRATIONS = [
     UPDATE objects SET owner = author WHERE owner IS NULL;
     CREATE INDEX IF NOT EXISTS objects_cid_owner ON objects(cid, owner);
     `,
+    // 12 — точечный доступ к конкретному объекту (владелец делится своим объектом с другим пользователем)
+    `
+    CREATE TABLE IF NOT EXISTS object_shares (
+        oid     TEXT NOT NULL,
+        uid     TEXT NOT NULL,
+        access  TEXT NOT NULL CHECK (access IN ('read', 'write')),
+        by      TEXT,
+        created INTEGER NOT NULL,
+        expires TEXT,
+        PRIMARY KEY (oid, uid)
+    ) WITHOUT ROWID;
+    CREATE INDEX IF NOT EXISTS object_shares_uid ON object_shares(uid, access);
+    `,
 ];
 
 /** Применить недостающие миграции. @returns {number} версия схемы после миграции */

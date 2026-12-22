@@ -49,7 +49,7 @@ describe('Очередь 2: Модули Geo (миксин Карта + form/map
             }
             const kartaSchema = classSchema(db, '/PLUGINS/Geo/Карта');
             assert.equal(kartaSchema.abstract, true, 'Класс Карта отмечен как abstract: true');
-            const whSchema = classSchema(db, '/PLUGINS/Register/CATALOGS/Склады');
+            const whSchema = classSchema(db, '/PLUGINS/Accounting/CATALOGS/Склады');
             assert.equal(whSchema.abstract, false, 'abstract не наследуется через types на Склады');
             assert.ok(whSchema.types.includes('/PLUGINS/Geo/Карта'));
             assert.ok(whSchema.fields.some(f => f.id === 'coords' && f.type === 'struct'));
@@ -60,7 +60,7 @@ describe('Очередь 2: Модули Geo (миксин Карта + form/map
             try {
                 const kartaCls = await WORK.get_item('/PLUGINS/Geo/Карта');
                 const geoPts = await WORK.get_item('/PLUGINS/Geo/Геоточки');
-                const wh = await WORK.get_item('/PLUGINS/Register/CATALOGS/Склады');
+                const wh = await WORK.get_item('/PLUGINS/Accounting/CATALOGS/Склады');
                 const kartaViews = ((await kartaCls.handlers({ path: '//form', role: 'BOSS' }))?.items || []).filter(i => i.usable !== false).map(i => i.id);
                 const geoViews = ((await geoPts.handlers({ path: '//form', role: 'USER' }))?.items || []).filter(i => i.usable !== false).map(i => i.id);
                 const whViews = ((await wh.handlers({ path: '//form', role: 'USER' }))?.items || []).filter(i => i.usable !== false).map(i => i.id);
@@ -127,7 +127,7 @@ describe('Очередь 2: Модули Geo (миксин Карта + form/map
             }).items || [];
             assert.equal(mvdRows.length, 1);
             const person = createObject(db, {
-                cid: '/PROJECTS/КладрТест/PLUGINS/Register/CATALOGS/Субъекты/Физ. лица',
+                cid: '/PROJECTS/КладрТест/PLUGINS/Accounting/CATALOGS/Субъекты/Физ. лица',
                 body: {
                     fio: { last_name: 'Орлов', first_name: 'Дмитрий', middle_name: 'Игоревич' },
                     passport: {

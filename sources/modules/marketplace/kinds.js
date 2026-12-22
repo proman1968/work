@@ -207,7 +207,7 @@ export const KIND_PERMISSION_MATRIX = Object.freeze({
     agent: Object.freeze({ rootBoss: true, projectBoss: true, roleOwner: true }),
 });
 
-/** Может ли субъект установить товар вида kind (любой серверный код handlers/ требует USER корня). */
+/** Может ли субъект установить товар вида kind (любой серверный код handlers/ требует BOSS корня). */
 export function canInstallKind(kind, { rootBoss = false, projectBoss = false, roleOwner = false, hasHandlers = false } = {}) {
     if (hasHandlers)
         return rootBoss === true;

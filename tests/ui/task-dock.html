@@ -143,8 +143,10 @@ await test('«Файлы»: клик переключает и вкладка Н
         await sleep(300);
         eq(shell.dockTab, 'files', 'вкладка осталась «Файлы»');
         const files = await waitFor(() => inDock(shell, 'microchat-files'), 'вкладка файлов');
-        await waitFor(() => files.$$('div.tile').length === 3, 'три плитки');
-        assert(files.$$('div.tile chat-item').length === 3, 'плитки — карточки chat-item');
+        await waitFor(() => files.$$('div.file-row').length === 3, 'три компактные строки файлов');
+        assert(files.$$('div.file-row oda-icon').length === 3, 'в каждой строке есть иконка файла');
+        assert(files.$$('div.file-row .name').every(el => String(el.textContent || '').trim()), 'в каждой строке показано имя файла');
+        assert(files.$$('div.file-row .meta').every(el => String(el.textContent || '').includes('агент') || String(el.textContent || '').includes('вы')), 'в строке показано, кто создал файл');
 
         const prevExec = window.execute;
         const prevExplorer = window.explorer;
@@ -159,7 +161,7 @@ await test('«Файлы»: клик переключает и вкладка Н
             eq(execCalled, false, 'файл из таска НЕ открывается через window.execute / суб-представление');
             assert(!document.querySelector('.work-modal-form-overlay'), 'модальная форма для файла не создаётся');
             assert(!files.$('.back'), 'углубления с кнопкой «← Файлы» больше нет');
-            eq(files.$$('div.tile').length, 3, 'список файлов остался открытым');
+            eq(files.$$('div.file-row').length, 3, 'список файлов остался открытым');
         }
         finally {
             document.querySelectorAll('.work-modal-form-overlay').forEach(el => el.remove());

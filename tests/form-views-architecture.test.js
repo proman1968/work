@@ -193,7 +193,7 @@ describe('архитектура form|view: единый class.js, дерево 
             }
 
             // 5. $data: objects с default: true и дочерним hidden object; у $virtual objects отключён, default — virtual
-            const cat = await WORK.get_item('/PROJECTS/Маслоторг/Register/CATALOGS/Номенклатура');
+            const cat = await WORK.get_item('/PROJECTS/Маслоторг/Accounting/CATALOGS/Номенклатура');
             const catForm = await cat.handlers({ path: '//form', role: 'BOSS' });
             const catObjects = (catForm?.items || []).find(i => i.id === 'objects');
             assert.ok(catObjects, 'у $catalog есть представление objects из $data');
@@ -212,7 +212,7 @@ describe('архитектура form|view: единый class.js, дерево 
             const pluginsRoot = await WORK.get_item('/PLUGINS');
             const pluginsInfo = await pluginsRoot.info({ deep: 1, tree: 'main' });
             const pluginIds = (pluginsInfo.items || []).map(i => i.id);
-            for (const id of ['DuckDuckGo', '2GIS', '1C', 'Register']) {
+            for (const id of ['DuckDuckGo', '2GIS', '1C', 'Accounting']) {
                 assert.ok(pluginIds.includes(id), `/PLUGINS в главном дереве содержит плагин «${id}»`);
                 const plugItem = pluginsInfo.items.find(i => i.id === id);
                 assert.equal(plugItem?.type, '$plugin', `«${id}» — плагин ($plugin)`);

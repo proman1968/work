@@ -1,4 +1,5 @@
 // @ts-check
+import fs from 'node:fs';
 import path from 'node:path';
 
 /**
@@ -51,6 +52,36 @@ export function safeRelPath(raw, opts = {}) {
         out.push(safe);
     }
     return out.join('/');
+}
+
+/**
+ * Найти среди соседних узлов папки `parentDir` имя, совпадающее с `name` без учёта регистра
+ * (включая самосовпадение при переименовании `exceptDir` — путь исходного узла).
+ * @param {string} parentDir
+ * @param {string} name
+ * @param {{ exceptDir?: string }} [opts]
+ * @returns {string} Фактическое имя существующего соседа или ''.
+ */
+export function findCaseInsensitiveSibling(parentDir, name, { exceptDir = '' } = {}) {
+    const clean = String(name ?? '').trim();
+    if (!parentDir || !clean)
+        return '';
+    let entries = [];
+    try { entries = fs.readdirSync(parentDir, { withFileTypes: true }); }
+    catch { return ''; }
+    const target = clean.toLowerCase();
+    const except = exceptDir ? path.resolve(exceptDir).toLowerCase() : '';
+    for (const ent of entries) {
+        if (ent.name.startsWith('$') || ent.name.startsWith('#') || ent.name.startsWith('.'))
+            continue;
+        if (ent.name.toLowerCase() !== target)
+            continue;
+        const full = path.join(parentDir, ent.name);
+        if (except && path.resolve(full).toLowerCase() === except)
+            continue;
+        return ent.name;
+    }
+    return '';
 }
 
 /**

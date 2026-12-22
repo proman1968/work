@@ -32,7 +32,7 @@ export const NORMS = Object.freeze({
  * @param {object} [opts] { since — с какого дня действуют нормативы (по умолчанию 1 января текущего года), author }
  * @returns {Record<string, string>} id созданных объектов по коротким именам
  */
-export function seedDemo(db, { since = `${new Date().getFullYear()}-01-01`, author, prefix = '/PROJECTS/Demo/Register' } = {}) {
+export function seedDemo(db, { since = `${new Date().getFullYear()}-01-01`, author, prefix = '/PROJECTS/Demo' } = {}) {
     const ids = {};
     const make = (key, cid, body, extra = {}) => {
         ids[key] = createObject(db, { cid, body, author, ...extra }).id;
@@ -69,7 +69,7 @@ export function seedDemo(db, { since = `${new Date().getFullYear()}-01-01`, auth
 /**
  * Провести стартовый пакет демо-операций (поступление, фасовка, реализация, платежи, кадры, зарплата, письмо).
  */
-export function seedDemoOperations(db, ids, { year = new Date().getFullYear(), author = 'demo', prefix = '/PROJECTS/Demo/Register', orgBase = '/PROJECTS/Demo' } = {}) {
+export function seedDemoOperations(db, ids, { year = new Date().getFullYear(), author = 'demo', prefix = '/PROJECTS/Demo', orgBase = '/PROJECTS/Demo' } = {}) {
     const d = md => `${year}-${md}`;
     const post = (subpath, md, body, unitSub, place = 'head') => {
         const o = createObject(db, {
@@ -160,7 +160,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         process.exit(0);
     }
     const orgBase = `/PROJECTS/${projectName}`;
-    const prefix = `${orgBase}/Register`;
+    const prefix = orgBase;
     const dbFile = path.join(root, 'PROJECTS', projectName, '$project', '#system', 'work.db');
     const db = await openDataDb(dbFile);
     const problems = (await refreshClasses(db, root)).problems;

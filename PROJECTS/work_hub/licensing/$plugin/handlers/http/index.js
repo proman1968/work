@@ -35,7 +35,8 @@ function projectOfItem(item) {
 
 /** Пополнение work-wallet: зачисляем в billing (или marketplace) — единый расчётный центр WORK HUB. */
 async function creditWorkMarketWallet(targetItem, { accountId, amount, orderId, topupId }) {
-    const bossUid = globalThis.WORK?.DATA?.['#security']?.USER || '';
+    const bossRaw = globalThis.WORK?.DATA?.['#security']?.BOSS || '';
+    const bossUid = String(Array.isArray(bossRaw) ? (bossRaw[0] || '') : bossRaw).trim();
     const session = bossUid ? { uid: bossUid } : {};
     const projectItem = projectOfItem(targetItem);
     try {

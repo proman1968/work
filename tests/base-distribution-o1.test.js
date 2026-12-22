@@ -43,7 +43,7 @@ import {
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
-describe('Очередь 1: Базовая поставка (ФИО падежи, чистый Register, пресеты, инвайты, npm pack)', () => {
+describe('Очередь 1: Базовая поставка (ФИО падежи, чистый Accounting, пресеты, инвайты, npm pack)', () => {
     it('1. Склонение ФИО по 6 падежам + инициалы + интеграция в print.js и objectTitle', async () => {
         const male = { last_name: 'Перепелкин', first_name: 'Роман', middle_name: 'Александрович' };
         assert.equal(detectGender(male), 'm');
@@ -102,11 +102,11 @@ describe('Очередь 1: Базовая поставка (ФИО падежи
         }
     });
 
-    it('2. Эталонный /PLUGINS/Register очищен от ГСМ-специфики, TestFunc, имеет счёт 67 и единый регистр типов', async () => {
-        const catProtoSrc = fs.readFileSync(path.join(ROOT, 'PLUGINS/Register/CATALOGS/$catalog/class.js'), 'utf-8');
+    it('2. Эталонный /PLUGINS/Accounting очищен от ГСМ-специфики, TestFunc, имеет счёт 67 и единый регистр типов', async () => {
+        const catProtoSrc = fs.readFileSync(path.join(ROOT, 'PLUGINS/Accounting/CATALOGS/$catalog/class.js'), 'utf-8');
         assert.ok(!catProtoSrc.includes('TestFunc'), 'Отладочная TestFunc удалена');
 
-        // Проверяем классы данных /PLUGINS/Register на отсутствие верхнего регистра типов и type: "Table"
+        // Проверяем классы данных /PLUGINS/Accounting на отсутствие верхнего регистра типов и type: "Table"
         const badTypes = [];
         const walk = (dir) => {
             for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -120,10 +120,10 @@ describe('Очередь 1: Базовая поставка (ФИО падежи
                 }
             }
         };
-        walk(path.join(ROOT, 'PLUGINS', 'Register'));
+        walk(path.join(ROOT, 'PLUGINS', 'Accounting'));
         assert.deepEqual(badTypes, [], 'Все типы полей в /PLUGINS в едином нижнем регистре');
 
-        // Проверка структуры чистого /PLUGINS/Register в изолированном корне
+        // Проверка структуры чистого /PLUGINS/Accounting в изолированном корне
         const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-pure-reg-'));
         try {
             fs.cpSync(path.join(ROOT, 'PLUGINS'), path.join(tmp, 'PLUGINS'), { recursive: true, filter: p => !/[\\/](#runtime|#weights|#datasets|#cache|#tmp|#secret)([\\/]|$)/.test(p) });
@@ -135,23 +135,23 @@ describe('Очередь 1: Базовая поставка (ФИО падежи
                 assert.deepEqual(checkSchema(db, c.cid), [], `Ошибки схемы ${c.path}`);
             }
 
-            assert.ok(getClass(db, '/PLUGINS/Register/REGISTER/67'), 'Счёт 67 добавлен в план счетов');
-            assert.ok(getClass(db, '/PLUGINS/Register/STRUCTS/ФИО'), 'Структура ФИО добавлена');
-            assert.ok(getClass(db, '/PLUGINS/Register/CATALOGS/Склады'), 'Склады универсальны');
-            assert.equal(getClass(db, '/PLUGINS/Register/CATALOGS/Склады и резервуары'), null, 'Склады и резервуары убраны из эталона');
-            assert.ok(getClass(db, '/PLUGINS/Register/OPERATIONS/Комплектация'), 'Операция Комплектация присутствует');
-            assert.ok(getClass(db, '/PLUGINS/Register/OPERATIONS/Списание ТМЦ'), 'Операция Списание ТМЦ присутствует');
-            assert.equal(getClass(db, '/PLUGINS/Register/OPERATIONS/Фасовка'), null, 'ГСМ-операция Фасовка убрана из эталона');
+            assert.ok(getClass(db, '/PLUGINS/Accounting/REGISTER/67'), 'Счёт 67 добавлен в план счетов');
+            assert.ok(getClass(db, '/PLUGINS/Accounting/STRUCTS/ФИО'), 'Структура ФИО добавлена');
+            assert.ok(getClass(db, '/PLUGINS/Accounting/CATALOGS/Склады'), 'Склады универсальны');
+            assert.equal(getClass(db, '/PLUGINS/Accounting/CATALOGS/Склады и резервуары'), null, 'Склады и резервуары убраны из эталона');
+            assert.ok(getClass(db, '/PLUGINS/Accounting/OPERATIONS/Комплектация'), 'Операция Комплектация присутствует');
+            assert.ok(getClass(db, '/PLUGINS/Accounting/OPERATIONS/Списание ТМЦ'), 'Операция Списание ТМЦ присутствует');
+            assert.equal(getClass(db, '/PLUGINS/Accounting/OPERATIONS/Фасовка'), null, 'ГСМ-операция Фасовка убрана из эталона');
 
-            const nom = classSchema(db, '/PLUGINS/Register/CATALOGS/Номенклатура');
+            const nom = classSchema(db, '/PLUGINS/Accounting/CATALOGS/Номенклатура');
             assert.ok(!nom.fields.some(f => f.id === 'density'), 'density убран из эталонной Номенклатуры');
             assert.ok(nom.fields.some(f => f.id === 'vat_rate'), 'vat_rate присутствует в Номенклатуре');
 
-            const legal = classSchema(db, '/PLUGINS/Register/CATALOGS/Субъекты/Юр. лица');
+            const legal = classSchema(db, '/PLUGINS/Accounting/CATALOGS/Субъекты/Юр. лица');
             assert.equal(legal.fields.find(f => f.id === 'bank_accounts')?.type, 'table');
             assert.equal(legal.fields.find(f => f.id === 'ceo')?.type, 'struct');
 
-            const c62 = classSchema(db, '/PLUGINS/Register/REGISTER/62');
+            const c62 = classSchema(db, '/PLUGINS/Accounting/REGISTER/62');
             assert.ok(c62.fields.some(f => f.id === 'contract'), 'На 62 счёте есть аналитика Договор');
             db.close();
         }
@@ -236,7 +236,7 @@ describe('Очередь 1: Базовая поставка (ФИО падежи
                 resolver: async () => fakeItem,
             });
             assert.equal(consumed.consumed, true);
-            assert.equal(currentData['#security'].USER, 'USER999900001111');
+            assert.equal(currentData['#security'].BOSS, 'USER999900001111');
             assert.equal(inspectInvite(inv1.token).status, 'used');
 
             // Повторное использование того же токена должно быть отклонено
@@ -279,7 +279,7 @@ describe('Очередь 1: Базовая поставка (ФИО падежи
         for (const forbidden of ['NODES/teewtew', 'config.json', 'progress.md', 'publish.cmd', '.cursorrules', 'PROJECTS/Маслоторг', 'PROJECTS/Рога_копыта']) {
             assert.ok(!files.some(f => f === forbidden || f.startsWith(forbidden + '/')), `${forbidden} не должен попадать в npm-пакет`);
         }
-        assert.ok(files.includes('PLUGINS/Register/STRUCTS/ФИО/$struct/class.js'), 'Структура ФИО входит в npm-пакет');
-        assert.ok(files.includes('PLUGINS/Register/REGISTER/67/$account/class.js'), 'Счёт 67 входит в npm-пакет');
+        assert.ok(files.includes('PLUGINS/Accounting/STRUCTS/ФИО/$struct/class.js'), 'Структура ФИО входит в npm-пакет');
+        assert.ok(files.includes('PLUGINS/Accounting/REGISTER/67/$account/class.js'), 'Счёт 67 входит в npm-пакет');
     });
 });

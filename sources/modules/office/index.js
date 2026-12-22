@@ -585,6 +585,7 @@ function sheetCellsTo2D(sheet) {
 }
 
 export function buildSpreadsheetBuffer(data, ext = 'xlsx') {
+    const signature = String(data?.signature || '').trim();
     const sheets = Array.isArray(data?.sheets) && data.sheets.length
         ? data.sheets
         : [{ name: 'Лист1', colWidths: [], merges: [], cells: {} }];
@@ -701,6 +702,9 @@ export function buildSpreadsheetBuffer(data, ext = 'xlsx') {
             : '';
 
         const dimRef = `A1:${encodeCellAddr({ r: maxR, c: maxC })}`;
+        const footerXml = signature
+            ? `<headerFooter><oddFooter>&amp;C${escapeXml(signature)}</oddFooter></headerFooter>`
+            : '';
         const wsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
            xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
@@ -708,6 +712,7 @@ export function buildSpreadsheetBuffer(data, ext = 'xlsx') {
   ${colsXml}
   <sheetData>${sheetDataXml}</sheetData>
   ${mergesXml}
+  ${footerXml}
 </worksheet>`;
 
         zip.addFile(`xl/worksheets/sheet${idx + 1}.xml`, Buffer.from(wsXml, 'utf-8'));
@@ -772,6 +777,8 @@ ${wbRelsXml}
 <sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${sharedStrings.length}" uniqueCount="${sharedStrings.length}">${ssItemsXml}</sst>`, 'utf-8'));
 
     zip.addFile('xl/work-styles.json', Buffer.from(JSON.stringify(styleMeta), 'utf-8'));
+    if (signature)
+        zip.addFile('xl/work-signature.json', Buffer.from(JSON.stringify({ signature }, null, 2), 'utf-8'));
     return zip.toBuffer();
 }
 
@@ -1332,8 +1339,10 @@ function convertHtmlToDocxBodyXml(html) {
 
 export function buildDocumentBuffer(data, existingBuf = null) {
     const html = String(data?.html ?? '<p></p>');
+    const signature = String(data?.signature || '').trim();
     const pageSetup = data?.pageSetup || { widthMm: 210, heightMm: 297, marginMm: 20 };
     const bodyXml = convertHtmlToDocxBodyXml(html);
+    const workDocMeta = { html, pageSetup, ...(signature ? { signature } : {}) };
 
     const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -1353,7 +1362,7 @@ export function buildDocumentBuffer(data, existingBuf = null) {
             const zip = new AdmZip(existingBuf);
             if (zip.getEntry('word/document.xml')) {
                 zip.updateFile('word/document.xml', Buffer.from(documentXml, 'utf-8'));
-                zip.addFile('word/work-doc.json', Buffer.from(JSON.stringify({ html, pageSetup }), 'utf-8'));
+                zip.addFile('word/work-doc.json', Buffer.from(JSON.stringify(workDocMeta), 'utf-8'));
                 return zip.toBuffer();
             }
         }
@@ -1404,7 +1413,7 @@ export function buildDocumentBuffer(data, existingBuf = null) {
 </w:styles>`, 'utf-8'));
 
     zip.addFile('word/document.xml', Buffer.from(documentXml, 'utf-8'));
-    zip.addFile('word/work-doc.json', Buffer.from(JSON.stringify({ html, pageSetup }), 'utf-8'));
+    zip.addFile('word/work-doc.json', Buffer.from(JSON.stringify(workDocMeta), 'utf-8'));
     return zip.toBuffer();
 }
 
@@ -1967,6 +1976,7 @@ function buildSlideXml(slide) {
 }
 
 export function buildPresentationBuffer(data) {
+    const signature = String(data?.signature || '').trim();
     const slides = Array.isArray(data?.slides) && data.slides.length ? data.slides : [defaultSlide(1)];
     const slideWidth = Number(data?.slideWidth) || 960;
     const slideHeight = Number(data?.slideHeight) || 540;
@@ -2019,7 +2029,7 @@ ${presRels}
         zip.addFile(`ppt/slides/slide${idx + 1}.xml`, Buffer.from(buildSlideXml(slide), 'utf-8'));
     });
 
-    zip.addFile('ppt/work-slides.json', Buffer.from(JSON.stringify({ slideWidth, slideHeight, slides }), 'utf-8'));
+    zip.addFile('ppt/work-slides.json', Buffer.from(JSON.stringify({ slideWidth, slideHeight, slides, ...(signature ? { signature } : {}) }), 'utf-8'));
     return zip.toBuffer();
 }
 

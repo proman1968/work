@@ -792,7 +792,7 @@ if (regComp && !customElements.get('struct-row-controls')) {
 
 export default {
     label: 'Структура',
-    description: 'Дерево дочерних элементов, назначение ответственных (USER), включение классов и плагинов и создание дочерних',
+    description: 'Дерево дочерних элементов, назначение руководителей (BOSS) и исполнителей (USERS), включение классов и плагинов и создание дочерних',
     icon: 'carbon:network-3',
     order: 20,
     roles: ['BOSS', 'USER'],
@@ -1650,9 +1650,9 @@ export default {
             this.notice = '';
             try {
                 const origin = typeof window !== 'undefined' ? window.location.origin : '';
-                const summary = `Назначен USER в ${node.label || node.path}: ${desc}`;
+                const summary = `Назначен BOSS в ${node.label || node.path}: ${desc}`;
                 await target.fetch('security_update', {
-                    post: JSON.stringify({ security: { USER: nextVal }, summary, origin }),
+                    post: JSON.stringify({ security: { BOSS: nextVal }, summary, origin }),
                 });
                 target.reset?.();
                 target.increaseVersion?.();

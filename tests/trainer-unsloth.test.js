@@ -195,7 +195,7 @@ describe('Локальный ИИ-контур: адаптация под реа
         const validSchema = await verifyCompletion({
             basePath: '/PROJECTS/Маслоторг',
             taskType: 'schema',
-            completion: '```json\n{"cid": "/PROJECTS/Маслоторг/PLUGINS/Register/OPERATIONS/Реализация/Покупателю"}\n```',
+            completion: '```json\n{"cid": "/PROJECTS/Маслоторг/PLUGINS/Accounting/OPERATIONS/Реализация/Покупателю"}\n```',
         });
         assert.equal(validSchema.valid, true);
         assert.equal(validSchema.reward, 1.0);

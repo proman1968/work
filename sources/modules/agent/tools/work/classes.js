@@ -9,13 +9,14 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { FS } from '../../../../server/index.js';
-import { safeNodeName } from '../../../../server/safe-node-name.js';
+import { safeNodeName, findCaseInsensitiveSibling } from '../../../../server/safe-node-name.js';
 import { dataStore, resolveBasePath, markClassesDirty } from '../../../../data/api.js';
 import { getClass, descendants, isLeaf, DATA_TYPES, STRUCTURE_TYPES, MODULE_TYPES } from '../../../../data/classes.js';
 import { classSchema, checkSchema, analyticSlots, classBasePath, FAMILY } from '../../../../data/schema.js';
 import { tx } from '../../../../data/db.js';
 import { beforeWrite, recordWrite } from '../../undo.js';
 import { invalidateWorkCaches } from '../../../../host/watch.js';
+import { isModuleType } from '../../../../server/class/module-status.js';
 import { isAccessDenied } from '../../util.js';
 import {
     absPath, assertContextCone, contextConeOf, mustItem, callAs,
@@ -1025,8 +1026,11 @@ export const moveClass = {
                 `move_class: внутри ${newParentPath} (${newParent.type}) нельзя разместить тип ${srcType}; допустимы: ${allowed.join(', ')}`
             );
         }
+        const dstClash = findCaseInsensitiveSibling(newParent.real_dir, newId, { exceptDir: srcItem.real_dir });
+        if (dstClash)
+            throw new Error(`move_class: целевой путь ${dstPath} конфликтует с существующим узлом «${dstClash}» (имена уникальны без учёта регистра)`);
         const existingDst = await WORK.get_item(dstPath).catch(() => null);
-        if (existingDst)
+        if (existingDst && existingDst !== srcItem && path.resolve(existingDst.real_dir || '').toLowerCase() !== path.resolve(srcItem.real_dir || '').toLowerCase())
             throw new Error(`move_class: целевой путь ${dstPath} уже существует`);
 
         // Доступ администратора на источник и приёмник
@@ -1262,6 +1266,27 @@ export const deleteClass = {
             catch { /* ignore */ }
         }
 
+        // Удаление плагина из проекта чистит его ссылку из types рабочих классов,
+        // но сами рабочие классы и данные в work.db сохраняются.
+        if (isModuleType(itemType)) {
+            try {
+                let projDir = '';
+                let projPath = '';
+                for (let cur = itemParent; cur; cur = cur.$parent) {
+                    await cur.init?.catch?.(() => {});
+                    if (cur.DATA?.isProject === true && cur.real_dir && cur.path) {
+                        projDir = cur.real_dir;
+                        projPath = cur.path;
+                        break;
+                    }
+                }
+                if (projDir) {
+                    const { removePluginTypeRefsSync } = await import('../../../../server/class/plugin-project.js');
+                    removePluginTypeRefsSync({ projectDir: projDir, projectPath: projPath, pluginId: item.id });
+                }
+            }
+            catch { /* ignore */ }
+        }
         if (fs.existsSync(itemRealDir))
             await fsp.rm(itemRealDir, { recursive: true, force: true });
         globalThis.WORK_RAG?.invalidate?.(itemRealDir);

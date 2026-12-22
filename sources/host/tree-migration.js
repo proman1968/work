@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { repairProjectModuleStubLabelsSync } from '../server/class/scaffold.js';
+import { normalizeDelegationRecords } from '../server/access/workplaces.js';
 
 const CFG = JSON.parse(fs.readFileSync(new URL('./tree-migration.json', import.meta.url), 'utf8'));
 
@@ -22,6 +23,38 @@ const T = CFG.types;
 const RUNTIME_SUBDIRS = new Set(CFG.runtimeSubdirs);
 const OBSOLETE_TYPIZER_DIRS = Array.isArray(CFG.obsoleteTypizerDirs) ? CFG.obsoleteTypizerDirs : [];
 const SKIP_TEXT_DIRS = new Set(['node_modules', '.git', '.svn', '#weights', '#runtime', '#datasets', '#cache', '#tmp', '.RAG', 'logs', 'history']);
+/** Прежние имена плагинов, переименованных по канону (конфиг миграции). */
+const PLUGIN_RENAME_MAP = Object.freeze(CFG.pluginRenames || {});
+const renamedPlugin = (name) => PLUGIN_RENAME_MAP[name] || name;
+
+function isOldPluginDir(dir) {
+    try {
+        if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory())
+            return false;
+        return fs.existsSync(path.join(dir, T.plugin)) || fs.existsSync(path.join(dir, T.module));
+    }
+    catch {
+        return false;
+    }
+}
+
+/** Идемпотентно переименовать лежащие на диске плоские копии переименованных плагинов. */
+function renameFlatPluginsInDir(baseDir, relLabel, dryRun, report) {
+    if (!fs.existsSync(baseDir))
+        return 0;
+    let count = 0;
+    for (const [oldName, newName] of Object.entries(PLUGIN_RENAME_MAP)) {
+        if (oldName === newName || !isOldPluginDir(path.join(baseDir, oldName)))
+            continue;
+        const oldDir = path.join(baseDir, oldName);
+        const newDir = path.join(baseDir, newName);
+        if (mergeDirSafe(oldDir, newDir, dryRun, { overwrite: false })) {
+            report?.movedModules?.push(`${relLabel}/${oldName} -> ${relLabel}/${newName}`);
+            count++;
+        }
+    }
+    return count;
+}
 
 const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const STANDARD_GROUPS_RE = STANDARD_GROUPS.map(escapeRe).join('|');
@@ -54,6 +87,12 @@ export function rewriteWorkPaths(text) {
     out = out.replace(RE_PROJ_PLUGINS_OR_MODULES, '$1');
     out = out.replace(RE_ROOT_MOD_GROUP, `$1/${R.plugins}/`);
     out = out.replace(RE_ROOT_MODULES, `$1/${R.plugins}`);
+    // Переименование прежнего плагина Register -> Accounting в корне /PLUGINS и в проектах.
+    for (const [oldName, newName] of Object.entries(PLUGIN_RENAME_MAP)) {
+        const boundary = `(?=\\/|$|['"\`\\s),;\\]}])`;
+        out = out.replace(new RegExp(`(\\/${escapeRe(R.plugins)}\\/)${escapeRe(oldName)}${boundary}`, 'g'), `$1${newName}`);
+        out = out.replace(new RegExp(`(\\/${escapeRe(R.projects)}\\/[^'"\`\\s),;\\]}\\r\\n]*?\\/)${escapeRe(oldName)}${boundary}`, 'g'), `$1${newName}`);
+    }
     return out;
 }
 
@@ -399,6 +438,253 @@ function hasAnySecretDir(dir, depth = 0) {
     return false;
 }
 
+const STRUCTURE_META_TYPES = new Set([R.server, T.project, T.role, T.structure]);
+
+/** Разобрать `export default {...}` структуры без выполнения методов (только литерал). */
+function parseStructureClassObject(text) {
+    const src = String(text || '').trim();
+    if (!src || /^\s*import\s/m.test(src))
+        return null;
+    const expr = src.replace(/^\s*export\s+default\s+/i, '').replace(/;\s*$/, '');
+    try {
+        const obj = new Function(`return (${expr});`)();
+        return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : null;
+    }
+    catch {
+        return null;
+    }
+}
+
+/** Сериализовать литерал class.js (функции-методы сохраняются как есть). */
+function serializeStructureValue(v, indent = 0) {
+    const pad = ' '.repeat(indent);
+    const pad2 = ' '.repeat(indent + 2);
+    if (v === null)
+        return 'null';
+    const t = typeof v;
+    if (t === 'string' || t === 'number' || t === 'boolean')
+        return JSON.stringify(v);
+    if (t === 'function') {
+        const src = v.toString();
+        if (!/^(async\s+)?function\b/.test(src) && !/^(async\s+)?\(?[\w$,\s=]*\)?\s*=>/.test(src))
+            return src.replace(/^(async\s+)?[A-Za-z_$][\w$]*\s*\(/, (m, a) => `${a || ''}function (`);
+        return src;
+    }
+    if (Array.isArray(v)) {
+        if (!v.length)
+            return '[]';
+        return '[\n' + v.map(x => pad2 + serializeStructureValue(x, indent + 2)).join(',\n') + '\n' + pad + ']';
+    }
+    if (t === 'object') {
+        const keys = Object.keys(v).filter(k => v[k] !== undefined);
+        if (!keys.length)
+            return '{}';
+        const lines = keys.map(k => `${pad2}${/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(k) ? k : JSON.stringify(k)}: ${serializeStructureValue(v[k], indent + 2)}`);
+        return '{\n' + lines.join(',\n') + '\n' + pad + '}';
+    }
+    return 'null';
+}
+
+function isOldSubject(v) {
+    return typeof v === 'string' && v.startsWith('/');
+}
+
+/** Преобразовать `#security` структуры: прежний `USER` → `BOSS`/`USERS`, `DELEGATE` → запись журнала. */
+function migrateOldSecurityObject(sec, { isRole = false } = {}) {
+    const out = { ...sec };
+    let changed = false;
+    let delegate = null;
+    const clean = (v) => typeof v === 'string' ? v.trim() : '';
+    if (Object.prototype.hasOwnProperty.call(out, 'USER')) {
+        const raw = out.USER;
+        delete out.USER;
+        changed = true;
+        const list = (Array.isArray(raw) ? raw : [raw]).map(clean).filter(Boolean);
+        if (isRole) {
+            const cur = Array.isArray(out.USERS)
+                ? out.USERS.map(clean).filter(Boolean)
+                : (clean(out.USERS) ? [clean(out.USERS)] : []);
+            const merged = [...cur];
+            for (const v of list) {
+                if (isOldSubject(v))
+                    continue;
+                if (!merged.includes(v))
+                    merged.push(v);
+            }
+            if (merged.length)
+                out.USERS = merged;
+            else
+                delete out.USERS;
+        }
+        else {
+            const curBoss = clean(Array.isArray(out.BOSS) ? out.BOSS.find(Boolean) : out.BOSS);
+            const candidate = list.find(v => !isOldSubject(v) && v !== 'USERS' && v !== 'GUESTS');
+            if (!curBoss && candidate)
+                out.BOSS = candidate;
+        }
+    }
+    if (Object.prototype.hasOwnProperty.call(out, 'BOSS') && Array.isArray(out.BOSS)) {
+        const first = out.BOSS.map(clean).find(Boolean);
+        if (first)
+            out.BOSS = first;
+        else
+            delete out.BOSS;
+        changed = true;
+    }
+    if (Object.prototype.hasOwnProperty.call(out, 'BOSS') && !clean(out.BOSS)) {
+        delete out.BOSS;
+        changed = true;
+    }
+    if (Object.prototype.hasOwnProperty.call(out, 'USERS') && !Array.isArray(out.USERS)) {
+        const one = clean(out.USERS);
+        if (one)
+            out.USERS = [one];
+        else
+            delete out.USERS;
+        changed = true;
+    }
+    if (Object.prototype.hasOwnProperty.call(out, 'DELEGATE')) {
+        const d = out.DELEGATE;
+        const user = d && typeof d === 'object' ? clean(d.user) : '';
+        if (user && !isOldSubject(user) && user !== 'USERS' && user !== 'GUESTS') {
+            delegate = { user };
+            for (const k of ['from', 'to', 'by']) {
+                const val = clean(d[k]);
+                if (val)
+                    delegate[k] = val;
+            }
+        }
+        delete out.DELEGATE;
+        changed = true;
+    }
+    return { sec: out, changed, delegate };
+}
+
+function writeOldDelegateRecord(metaDir, delegate, dryRun) {
+    if (!delegate?.user)
+        return;
+    const sysDir = path.join(metaDir, '#system');
+    const file = path.join(sysDir, 'delegations.json');
+    let existing = [];
+    try {
+        if (fs.existsSync(file))
+            existing = JSON.parse(fs.readFileSync(file, 'utf8') || '[]');
+    }
+    catch { existing = []; }
+    if (dryRun)
+        return;
+    const records = normalizeDelegationRecords(Array.isArray(existing) ? existing : []);
+    let id = 'old';
+    let n = 1;
+    while (records.some(r => r.id === id))
+        id = 'old-' + (++n);
+    records.push({ ...delegate, id, createdAt: Date.now() });
+    fs.mkdirSync(sysDir, { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(normalizeDelegationRecords(records), null, 2) + '\n', 'utf8');
+}
+
+function migrateOldSecurityFile(file, metaDir, isRole, dryRun) {
+    if (!fs.existsSync(file))
+        return 0;
+    let orig;
+    try { orig = fs.readFileSync(file, 'utf8'); }
+    catch { return 0; }
+    if (!orig.includes('#security'))
+        return 0;
+    const obj = parseStructureClassObject(orig);
+    const sec = obj && obj['#security'];
+    if (!sec || typeof sec !== 'object' || Array.isArray(sec))
+        return 0;
+    const res = migrateOldSecurityObject(sec, { isRole });
+    if (!res.changed)
+        return 0;
+    if (!dryRun) {
+        const nextObj = { ...obj };
+        if (Object.keys(res.sec).length)
+            nextObj['#security'] = res.sec;
+        else
+            delete nextObj['#security'];
+        try {
+            fs.writeFileSync(file, `export default ${serializeStructureValue(nextObj)};\n`, 'utf8');
+        }
+        catch { return 0; }
+        if (res.delegate)
+            writeOldDelegateRecord(metaDir, res.delegate, dryRun);
+    }
+    return 1;
+}
+
+/** Обойти каталоги метапапок структур (`$server`, `$project`, `$role`, `$structure`) под `baseDir`. */
+function forEachStructureMetaDir(baseDir, fn, depth = 0) {
+    if (!fs.existsSync(baseDir) || depth > 14)
+        return false;
+    let entries;
+    try { entries = fs.readdirSync(baseDir, { withFileTypes: true }); }
+    catch { return false; }
+    for (const e of entries) {
+        if (!e.isDirectory())
+            continue;
+        const name = e.name;
+        if (name.startsWith('.') || name.startsWith('#') || SKIP_TEXT_DIRS.has(name))
+            continue;
+        const full = path.join(baseDir, name);
+        if (STRUCTURE_META_TYPES.has(name)) {
+            if (fn(full, name) === true)
+                return true;
+            continue;
+        }
+        if (name.startsWith('$'))
+            continue;
+        if (forEachStructureMetaDir(full, fn, depth + 1) === true)
+            return true;
+    }
+    return false;
+}
+
+function migrateAllOldSecurity(absRoot, serverMetaDir, projsDir, dryRun) {
+    let count = 0;
+    const handleMeta = (metaDir, metaName) => {
+        const isRole = metaName === T.role;
+        count += migrateOldSecurityFile(path.join(metaDir, 'class.js'), metaDir, isRole, dryRun);
+        count += migrateOldSecurityFile(path.join(metaDir, '#system', 'class.js'), metaDir, isRole, dryRun);
+        return false;
+    };
+    if (fs.existsSync(serverMetaDir))
+        handleMeta(serverMetaDir, R.server);
+    if (fs.existsSync(projsDir))
+        forEachStructureMetaDir(projsDir, handleMeta);
+    return count;
+}
+
+function fileHasOldSecurity(file, isRole) {
+    if (!fs.existsSync(file))
+        return false;
+    try {
+        const text = fs.readFileSync(file, 'utf8');
+        if (!text.includes('#security'))
+            return false;
+        const obj = parseStructureClassObject(text);
+        const sec = obj && obj['#security'];
+        if (!sec || typeof sec !== 'object' || Array.isArray(sec))
+            return false;
+        return migrateOldSecurityObject(sec, { isRole }).changed;
+    }
+    catch {
+        return false;
+    }
+}
+
+function hasOldSecurityMigration(absRoot, serverMetaDir, projsDir) {
+    const checkMeta = (metaDir, metaName) => {
+        const isRole = metaName === T.role;
+        return fileHasOldSecurity(path.join(metaDir, 'class.js'), isRole)
+            || fileHasOldSecurity(path.join(metaDir, '#system', 'class.js'), isRole);
+    };
+    if (fs.existsSync(serverMetaDir) && checkMeta(serverMetaDir, R.server))
+        return true;
+    return forEachStructureMetaDir(projsDir, (metaDir, metaName) => checkMeta(metaDir, metaName));
+}
+
 function hasTopLevelProviderDisabled(raw) {
     if (typeof raw !== 'string' || !/\b(?:disabled|enabled)\b/.test(raw))
         return false;
@@ -423,6 +709,10 @@ function hasProjectMigrationTargets(dir, depth = 0) {
                 return true;
             if (fs.existsSync(path.join(pDir, R.modules)) || fs.existsSync(path.join(pDir, R.plugins)))
                 return true;
+            for (const oldName of Object.keys(PLUGIN_RENAME_MAP)) {
+                if (isOldPluginDir(path.join(pDir, oldName)))
+                    return true;
+            }
             if (fs.existsSync(path.join(pDir, T.project)) && hasProjectMigrationTargets(pDir, depth + 1))
                 return true;
         }
@@ -472,7 +762,13 @@ export function needsTreeMigration(rootDir = '.') {
         catch { /* ignore */ }
     }
 
+    for (const oldName of Object.keys(PLUGIN_RENAME_MAP)) {
+        if (isOldPluginDir(path.join(absRoot, R.plugins, oldName)))
+            return true;
+    }
     if (hasProjectMigrationTargets(path.join(absRoot, R.projects)))
+        return true;
+    if (hasOldSecurityMigration(absRoot, path.join(absRoot, R.server), path.join(absRoot, R.projects)))
         return true;
     return false;
 }
@@ -493,6 +789,7 @@ export function migrateTreeSync(rootDir = '.', { dryRun = false } = {}) {
         convertedMcp: [],
         rewrittenFiles: 0,
         updatedDbRows: 0,
+        migratedSecurity: 0,
     };
 
     const serverMetaDir = path.join(absRoot, R.server);
@@ -588,20 +885,22 @@ export function migrateTreeSync(rootDir = '.', { dryRun = false } = {}) {
                     if (!sub.isDirectory() || sub.name.startsWith('$') || sub.name.startsWith('#'))
                         continue;
                     const src = path.join(entryPath, sub.name);
-                    const dst = path.join(pluginsDir, sub.name);
+                    const pluginName = renamedPlugin(sub.name);
+                    const dst = path.join(pluginsDir, pluginName);
                     if (mergeDirSafe(src, dst, dryRun, { overwrite: false })) {
                         normalizePluginDir(dst, catName, dryRun);
-                        report.movedModules.push(`${R.modules}/${e.name}/${sub.name} -> ${R.plugins}/${sub.name}`);
+                        report.movedModules.push(`${R.modules}/${e.name}/${sub.name} -> ${R.plugins}/${pluginName}`);
                     }
                 }
                 removeIfEmpty(entryPath, dryRun);
             }
             else {
-                const dst = path.join(pluginsDir, e.name);
+                const pluginName = renamedPlugin(e.name);
+                const dst = path.join(pluginsDir, pluginName);
                 const catName = MODULE_GROUP_MAP[e.name] || '';
                 if (mergeDirSafe(entryPath, dst, dryRun, { overwrite: false })) {
                     normalizePluginDir(dst, catName, dryRun);
-                    report.movedModules.push(`${R.modules}/${e.name} -> ${R.plugins}/${e.name}`);
+                    report.movedModules.push(`${R.modules}/${e.name} -> ${R.plugins}/${pluginName}`);
                 }
             }
         }
@@ -614,6 +913,9 @@ export function migrateTreeSync(rootDir = '.', { dryRun = false } = {}) {
             }
         }
     }
+
+    // 3.3. Переименование уже плоских копий плагинов (/PLUGINS/Register -> Accounting)
+    renameFlatPluginsInDir(pluginsDir, R.plugins, dryRun, report);
 
     // 4. Миграция `ORGANIZATIONS/` -> `PROJECTS/`
     if (fs.existsSync(orgsDir)) {
@@ -672,6 +974,9 @@ export function migrateTreeSync(rootDir = '.', { dryRun = false } = {}) {
         if (fs.existsSync(oldMeta))
             mergeDirSafe(oldMeta, newMeta, dryRun);
 
+        // Уже плоские копии переименованных плагинов внутри проекта и подпроектов.
+        renameFlatPluginsInDir(pDir, relLabel, dryRun, report);
+
         for (const boxName of [R.modules, R.plugins]) {
             const boxDir = path.join(pDir, boxName);
             if (!fs.existsSync(boxDir))
@@ -684,19 +989,21 @@ export function migrateTreeSync(rootDir = '.', { dryRun = false } = {}) {
                     for (const sub of fs.readdirSync(entryPath, { withFileTypes: true })) {
                         if (!sub.isDirectory() || sub.name.startsWith('$') || sub.name.startsWith('#'))
                             continue;
-                        const dst = path.join(pDir, sub.name);
+                        const pluginName = renamedPlugin(sub.name);
+                        const dst = path.join(pDir, pluginName);
                         if (mergeDirSafe(path.join(entryPath, sub.name), dst, dryRun, { overwrite: false })) {
                             normalizePluginDir(dst, me.name === G.marketplacesOld ? G.marketplacesNew : me.name, dryRun);
-                            report.movedModules.push(`${relLabel}/${boxName}/${me.name}/${sub.name} -> ${relLabel}/${sub.name}`);
+                            report.movedModules.push(`${relLabel}/${boxName}/${me.name}/${sub.name} -> ${relLabel}/${pluginName}`);
                         }
                     }
                     removeIfEmpty(entryPath, dryRun);
                 }
                 else {
-                    const dst = path.join(pDir, me.name);
+                    const pluginName = renamedPlugin(me.name);
+                    const dst = path.join(pDir, pluginName);
                     if (mergeDirSafe(entryPath, dst, dryRun, { overwrite: false })) {
                         normalizePluginDir(dst, MODULE_GROUP_MAP[me.name] || '', dryRun);
-                        report.movedModules.push(`${relLabel}/${boxName}/${me.name} -> ${relLabel}/${me.name}`);
+                        report.movedModules.push(`${relLabel}/${boxName}/${me.name} -> ${relLabel}/${pluginName}`);
                     }
                 }
             }
@@ -734,6 +1041,9 @@ export function migrateTreeSync(rootDir = '.', { dryRun = false } = {}) {
     for (const top of [serverMetaDir, modelsDir, pluginsDir, projsDir, path.join(absRoot, R.users)]) {
         migrateSecretDirsInTree(top, dryRun, report);
     }
+
+    // 6.1. Перенос прежних назначений `#security.USER`/`DELEGATE` в `BOSS`/`USERS` и журнал замещений.
+    report.migratedSecurity += migrateAllOldSecurity(absRoot, serverMetaDir, projsDir, dryRun);
 
     // 7. Переписывание прежних путей `/MODULES/...` -> `/PLUGINS/...` и `/MODELS/...`
     report.rewrittenFiles += rewriteTextFilesInDir(pluginsDir, dryRun);

@@ -493,7 +493,7 @@
     "2": {
       "invariant": "В коде нет корневых путей дерева.",
       "measure": "Ядро и системный типизатор: корневые пути дерева в строках и регулярных выражениях.",
-      "total": 272,
+      "total": 270,
       "files": {
         "$server/$folder/$class/$ai/class.js": {
           "/MODELS": 3
@@ -688,7 +688,7 @@
           "/PROJECTS": 3
         },
         "sources/server/class/base-template.js": {
-          "/PROJECTS": 4
+          "/PROJECTS": 2
         },
         "sources/server/class/distro.js": {
           "/MODELS": 7,
@@ -1018,7 +1018,7 @@
         "sources/server/class/base-template.js": {
           "BASE_TEMPLATE_PRESETS": 1,
           "PROJECT_TEMPLATE_PRESETS": 1,
-          "modList: geo kladr process register": 2
+          "modList: accounting geo kladr process": 2
         }
       }
     },
@@ -1113,7 +1113,7 @@
       }
     },
     "10": {
-      "invariant": "Назначение в структурах едино — `USER` (права владельца вычисляются сверху вниз; встроенных ролей `ADMIN`, `GUEST`, `CLIENT` нет).",
+      "invariant": "Назначение в структурах разделено — `BOSS` (0..1 руководитель точки) и `USERS` (список исполнителей только у `$role`); права владельца вычисляются сверху вниз, встроенных ролей `ADMIN`, `GUEST`, `CLIENT` нет.",
       "measure": "Ядро и системный типизатор: роли ADMIN, GUEST, CLIENT как строки и ключи.",
       "total": 0,
       "files": {}

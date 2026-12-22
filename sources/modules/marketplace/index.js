@@ -1091,6 +1091,15 @@ export async function publishProjectModuleToRoot({
         ? nextClassVersion(baseVer)
         : (parseClassVersion(marketplaceOverrides.version) ?? baseVer);
 
+    // Шаблонные объекты классов-шаблонов проекта выгружаются в seed.json рядом с классом
+    // (прозрачно для разработчика: в UI это обычные объекты плагина).
+    const srcRootDir = path.dirname(path.resolve(modulesRootDir));
+    try {
+        const { exportPluginTemplateSeedsFromProject } = await import('../../server/class/plugin-project.js');
+        await exportPluginTemplateSeedsFromProject({ projectModuleDir, rootDir: srcRootDir });
+    }
+    catch { /* ignore */ }
+
     // Копируем чистые файлы модуля (без #secret, #system, БД, логов)
     const { included, excluded } = collectModuleFiles(projectModuleDir);
     fs.mkdirSync(targetDir, { recursive: true });
@@ -1118,7 +1127,6 @@ export async function publishProjectModuleToRoot({
         }
     }
 
-    const srcRootDir = path.dirname(path.resolve(modulesRootDir));
     let ownerAccountId = '';
     try {
         ownerAccountId = loadOwnerTokenBinding(rootSystemDir(srcRootDir))?.accountId || '';

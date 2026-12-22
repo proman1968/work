@@ -292,7 +292,7 @@ export const describeClass = {
     parameters: {
         type: 'object',
         properties: {
-            path: { type: 'string', description: 'WORK-путь учётного класса текущей организации (например /PROJECTS/<Организация>/Register/OPERATIONS/Реализация/Покупателю или /PROJECTS/<Организация>/Register/REGISTER/62)' },
+            path: { type: 'string', description: 'WORK-путь учётного класса текущей организации (например /PROJECTS/<Организация>/Accounting/OPERATIONS/Реализация/Покупателю или /PROJECTS/<Организация>/Accounting/REGISTER/62)' },
         },
         required: ['path'],
     },

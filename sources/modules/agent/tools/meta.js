@@ -244,7 +244,7 @@ export const metaTools = [
                 return `Задача уже находится в корневом узле ${resolved.path} («${resolved.label}»).`;
             const access = await checkTargetMoveAccess(resolved.node, ctx.session);
             if (!access.allowed)
-                return { error: (access.reason || 'Перенос в корень WORK доступен только фактическому владельцу (USER) корня WORK.') + ' Используй escalate, чтобы запросить права у руководителя (USER корня WORK).' };
+                return { error: (access.reason || 'Перенос в корень WORK доступен только фактическому владельцу (BOSS) корня WORK.') + ' Используй escalate, чтобы запросить права у руководителя (BOSS корня WORK).' };
             if (typeof host.wait !== 'function')
                 return { error: 'В автономном запуске перенос задачи недоступен.' };
             const reason = String(args.reason || '').trim() || 'Требуются права супер-администратора в корневом узле WORK («/»)';

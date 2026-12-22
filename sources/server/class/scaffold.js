@@ -570,6 +570,12 @@ export function scaffoldModuleTreeSync(srcModuleDir, dstModuleDir, ancestorBase 
                     fs.writeFileSync(dstFile, extractStubClassJsSync(srcFile, path.basename(rel), false, ancPath), 'utf-8');
                     created++;
                 }
+                const srcSeed = path.join(curSrc, type, 'seed.json');
+                const dstSeed = path.join(dstModuleDir, rel, type, 'seed.json');
+                if (fs.existsSync(srcSeed) && !fs.existsSync(dstSeed)) {
+                    fs.mkdirSync(path.dirname(dstSeed), { recursive: true });
+                    fs.copyFileSync(srcSeed, dstSeed);
+                }
             }
         }
         for (const name of dirs) {

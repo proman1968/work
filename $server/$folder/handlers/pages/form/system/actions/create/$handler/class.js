@@ -12,7 +12,7 @@ export default {
     description: 'Создать дочерний элемент',
     order: 10,
     access: 'c',
-    /** Создание элементов — BOSS (и USER роли для дочерних ролей). */
+    /** Создание элементов — BOSS (и BOSS роли для дочерних ролей). */
     roles: ['BOSS', 'USER'],
     allowUse($context) {
         if (!$context || $context.isMetaFolder)

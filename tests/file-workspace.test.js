@@ -75,34 +75,34 @@ describe('файлы: универсальный редактор и групп�
     });
 
     it('workspaceStack: данные собираются по общему корневому $data-классу, остальные — по типу', async () => {
-        const regRoot = await WORK.get_item('/PLUGINS/Register/REGISTER');
+        const regRoot = await WORK.get_item('/PLUGINS/Accounting/REGISTER');
         const regRootInfo = await regRoot.info({ role: 'BOSS' });
-        const acc51 = await WORK.get_item('/PLUGINS/Register/REGISTER/51');
+        const acc51 = await WORK.get_item('/PLUGINS/Accounting/REGISTER/51');
         const acc51Info = await acc51.info({ role: 'BOSS' });
-        const acc60 = await WORK.get_item('/PLUGINS/Register/REGISTER/60');
+        const acc60 = await WORK.get_item('/PLUGINS/Accounting/REGISTER/60');
         const acc60Info = await acc60.info({ role: 'BOSS' });
         assert.equal(acc51Info.workspaceGroup?.key, 'data', 'счёт в группе Данные');
         assert.equal(acc51Info.workspaceGroup?.order, 20, 'Данные идут сразу после Структуры');
-        assert.equal(regRootInfo.workspaceStack?.key, 'data:/PLUGINS/Register/REGISTER', 'корневой журнал — корень ветки данных');
+        assert.equal(regRootInfo.workspaceStack?.key, 'data:/PLUGINS/Accounting/REGISTER', 'корневой журнал — корень ветки данных');
         assert.equal(acc51Info.workspaceStack?.key, regRootInfo.workspaceStack?.key, 'счёт 51 наследует корень журнала');
         assert.equal(acc60Info.workspaceStack?.key, regRootInfo.workspaceStack?.key, 'счёт 60 наследует тот же корень');
         assert.equal(acc51Info.workspaceStack?.label, 'Журнал проводок', 'подпись стека — название корневого класса');
         assert.equal(acc51Info.workspaceStack?.icon, 'lineawesome:journal-whills-solid', 'иконка корневого класса');
 
-        const nom = await WORK.get_item('/PLUGINS/Register/CATALOGS/Номенклатура');
+        const nom = await WORK.get_item('/PLUGINS/Accounting/CATALOGS/Номенклатура');
         const nomInfo = await nom.info({ role: 'BOSS' });
-        assert.equal(nomInfo.workspaceStack?.key, 'data:/PLUGINS/Register/CATALOGS', 'вложенный справочник наследует корневой CATALOGS');
+        assert.equal(nomInfo.workspaceStack?.key, 'data:/PLUGINS/Accounting/CATALOGS', 'вложенный справочник наследует корневой CATALOGS');
         assert.equal(nomInfo.workspaceStack?.label, 'Справочники', 'подпись стека — корневой класс CATALOGS');
-        const otherCatalog = await WORK.get_item('/PLUGINS/Register/CATALOGS');
+        const otherCatalog = await WORK.get_item('/PLUGINS/Accounting/CATALOGS');
         assert.equal((await otherCatalog.info({ role: 'BOSS' }))?.workspaceStack?.key, nomInfo.workspaceStack?.key, 'сам корневой класс и подкласс в одном стеке');
 
-        const op = await WORK.get_item('/PLUGINS/Register/OPERATIONS/Поступление товара');
+        const op = await WORK.get_item('/PLUGINS/Accounting/OPERATIONS/Поступление товара');
         const opInfo = await op.info({ role: 'BOSS' });
-        assert.equal(opInfo.workspaceStack?.key, 'data:/PLUGINS/Register/OPERATIONS', 'операция наследует корень OPERATIONS');
+        assert.equal(opInfo.workspaceStack?.key, 'data:/PLUGINS/Accounting/OPERATIONS', 'операция наследует корень OPERATIONS');
         assert.equal(opInfo.workspaceStack?.label, 'Операции', 'подпись стека — корневой класс OPERATIONS');
 
         const role = await WORK.get_item('/PROJECTS/Маслоторг/Бухгалтерия').catch(() => null);
-        const plugin = await WORK.get_item('/PLUGINS/Register');
+        const plugin = await WORK.get_item('/PLUGINS/Accounting');
         const pluginInfo = await plugin.info({ role: 'BOSS' });
         assert.equal(pluginInfo.workspaceGroup?.key, 'plugins', 'плагин попадает в группу Плагины');
         assert.equal(pluginInfo.workspaceGroup?.label, 'Плагины', 'подпись группы Плагины');

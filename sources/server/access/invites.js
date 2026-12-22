@@ -195,8 +195,15 @@ export async function consumeInvite({ token = '', uid = '', resolver = null, soc
     if (item.DATA?.usersContainer !== true) {
         const data = JSON.parse(JSON.stringify(item.DATA || {}));
         data['#security'] ??= {};
-        delete data['#security'].BOSS;
-        data['#security'].USER = cleanUid;
+        if (item.DATA?.isRole === true) {
+            const users = Array.isArray(data['#security'].USERS) ? [...data['#security'].USERS] : [];
+            if (!users.includes(cleanUid))
+                users.push(cleanUid);
+            data['#security'].USERS = users;
+        }
+        else {
+            data['#security'].BOSS = cleanUid;
+        }
 
         await item.save({
             post: item.constructor.toScript(data),
@@ -511,8 +518,15 @@ export const INVITE_METHODS = Object.freeze({
             else {
                 const data = JSON.parse(JSON.stringify(this.DATA || {}));
                 data['#security'] ??= {};
-                delete data['#security'].BOSS;
-                data['#security'].USER = cleanUid;
+                if (this.DATA?.isRole === true) {
+                    const users = Array.isArray(data['#security'].USERS) ? [...data['#security'].USERS] : [];
+                    if (!users.includes(cleanUid))
+                        users.push(cleanUid);
+                    data['#security'].USERS = users;
+                }
+                else {
+                    data['#security'].BOSS = cleanUid;
+                }
                 placeLabel = this.DATA?.isRole === true
                     ? (this.label || this.DATA?.label || this.id || 'Роль')
                     : `Ответственный (${this.label || this.DATA?.label || this.id || 'WORK'})`;

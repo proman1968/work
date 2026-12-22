@@ -776,7 +776,7 @@ async function findSttModel(config, { privateOnly = false } = {}) {
 const ENV_GUIDE = `# Среда WORK
 Инструменты ядра WORK:
 - Осмотр и файлы: ls (на .task показывает и его вложения), read (для .task даёт дайджест; raw:true — сырой JSON), analyze_files (пакетный разбор многих вложений/папок: локальный текст + vision батчами по цели, с чекпоинтами и кэшем; используй для десятков/сотен фото и документов вместо чтения по одному), find (в т.ч. в .id.task/), search (RAG по документам и прошлым задачам kinds:"task"), write, append, edit, delete, history, restore; для больших файлов — короткий write и дописывание через append; итог в ленту — publish.
-- Моделирование и структура: create_class, update_class (предпочитай вместо сырой правки class.js), inspect_class_tree, move_class, delete_class, assign (назначения в #security.USER и LINKS), escalate (авто-эскалация дефектов/прав/аномалий/идей вверх по иерархии). Полям задавай точные типы (Password для паролей, токенов и secret-полей; Url для адресов; Text для многострочных сертификатов/текстов; Number, Boolean, Date), а коннекторам — secret-параметры и метод test_connection.
+- Моделирование и структура: create_class, update_class (предпочитай вместо сырой правки class.js), inspect_class_tree, move_class, delete_class, assign (назначения BOSS, USERS и LINKS), escalate (авто-эскалация дефектов/прав/аномалий/идей вверх по иерархии). Полям задавай точные типы (Password для паролей, токенов и secret-полей; Url для адресов; Text для многострочных сертификатов/текстов; Number, Boolean, Date), а коннекторам — secret-параметры и метод test_connection.
 - Учёт и данные: describe_class, find_objects, register_operation, report (для БД организаций), write_table, read_table, eval_data (точные JS-расчёты/агрегации по таблицам и файлам без счёта в уме), import_objects, create_office_file, export_presentation, render_doc. Суммы, доли, группировки и сверки по таблицам (>5 строк) считай только через eval_data / report / query — не складывай числа в уме и не ставь «✓» без программной проверки.
 - Планирование и оркестрация: todo_write (в т.ч. задаёт effort: off|low|medium|high), set_task_title (короткое осмысленное имя задачи: 3–6 слов по сути дела — задай на первом шаге и обновляй при изменении темы, не копируй реплики вроде «Да, попробую»), task (субагент с effort; не поручай ему повторно читать уже открытый здесь файл), agent_start/status/message/stop, schema → call (прочие методы).
 - Завершение и память: memory (remember) вызывай до финального ответа, а ask_user — только когда без решения человека нельзя продолжить (не спрашивай в конце выполненной задачи «Всё устраивает?»).
@@ -813,11 +813,11 @@ export const VOICE_NOTE = `# Голосовой режим
 export async function createEnv({ place, contextPath, session, host, tz, location, role, voice } = {}) {
     const envPlacePath = normalizeWorkPath(place?.path || contextPath || '/') || '/';
     const isRootPlace = envPlacePath === '/';
-    // Фактический USER корня `/` без суженной роли (супер-администратор)
+    // Фактический BOSS корня `/` без суженной роли (супер-администратор)
     const rootUserOwner = async () => (!role || role === 'BOSS') && await isRootUser(session);
-    // ОС и сеть — фактическому USER корня WORK (`/`) строго в корне WORK (`/`): внутри проектов, ролей и ЛК не выдаются
+    // ОС и сеть — фактическому BOSS корня WORK (`/`) строго в корне WORK (`/`): внутри проектов, ролей и ЛК не выдаются
     const system = async () => isRootPlace && (!role || role === 'BOSS') && await systemAllowed(session);
-    // Перенос задачи в `/` (`move_task`) доступен только фактическому USER корня `/` вне корня `/`
+    // Перенос задачи в `/` (`move_task`) доступен только фактическому BOSS корня `/` вне корня `/`
     const canMoveToRoot = async () => !isRootPlace && await rootUserOwner();
     const [config, hooks, allAgents, allSkills, agentDoc, caps, ownPrivate] = await Promise.all([
         loadConfig(place),
@@ -949,13 +949,13 @@ export async function createEnv({ place, contextPath, session, host, tz, locatio
         async makeTools(def, depth = 0, parent = null, restrict = null) {
             let all = [...workTools, ...accountingTools, ...classTools, ...twinTools, ...calendarMailTools, ...devSearchTools, ...devPatchTools, ...branchTools, ...pluginTools, ...docTools, ...calcTools, ...memoryTools, ...webTools, ...connectTools, ...browserTools, ...metaTools, ...scheduleTools, ...await env.extTools()];
             const hasSystem = await system();
-            // Инструменты уровня сервера (ОС, сеть, shell, dev_graph, git/checks/lsp для ядра) — только фактическому USER корня `/` в `/`
+            // Инструменты уровня сервера (ОС, сеть, shell, dev_graph, git/checks/lsp для ядра) — только фактическому BOSS корня `/` в `/`
             if (hasSystem)
                 all.push(...SYSTEM_TOOLS, ...devGraphTools, ...devGitTools, ...devCheckTools, ...devLspTools);
-            // move_task выдаётся только фактическому USER корня `/` в задачах вне `/`
+            // move_task выдаётся только фактическому BOSS корня `/` в задачах вне `/`
             if (!await canMoveToRoot())
                 all = all.filter(t => t.name !== 'move_task');
-            // Фактическому USER корня `/` без суженной роли эскалировать некуда — выше никого нет
+            // Фактическому BOSS корня `/` без суженной роли эскалировать некуда — выше никого нет
             if (await rootUserOwner())
                 all = all.filter(t => t.name !== 'escalate');
             // персональный компьютер (Docker-песочница): всем, но только когда Docker отвечает

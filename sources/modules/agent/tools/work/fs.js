@@ -7,6 +7,7 @@ import { absPath, checkContextCone, mustItem, callAs, kindOf, isContainer, lineF
 import { extractTaskDigest, isTaskStorageSegment } from '../../task-digest.js';
 import { isAccessDenied } from '../../util.js';
 import { lineDiff } from '../../diff.js';
+import { buildDocSignature, isSignableDocPath, signDocumentText, hasAgentDocContext } from '../../doc-signature.js';
 import { beforeWrite, recordDelete } from '../../undo.js';
 import { normalizeWorkPath } from '../../permissions.js';
 import { invalidateWorkCaches } from '../../../../host/watch.js';
@@ -322,14 +323,18 @@ export const write = {
             required: ['path', 'content'],
         },
         async run(args, ctx) {
-            assertNotMemory(absPath(args.path, ctx));
+            const req = absPath(args.path, ctx);
+            assertNotMemory(req);
+            let content = String(args.content ?? '');
+            if (isSignableDocPath(req) && hasAgentDocContext(ctx))
+                content = signDocumentText(content, await buildDocSignature(ctx), req);
             let before = null;
             const existing = await fileAt(args.path, ctx);
             if (existing)
                 before = await callAs(existing, 'load', { encoding: 'utf-8' }, ctx).catch(() => null);
             const pre = await beforeWrite(existing);
-            const log = await writeFile(args.path, args.content, ctx);
-            const real = realPathOf(log, absPath(args.path, ctx));
+            const log = await writeFile(args.path, content, ctx);
+            const real = realPathOf(log, req);
             // файл целиком перезаписан своим текстом — внешний источник снимается
             {
                 const { unmarkExternal } = await import('../../../../server/external-source.js');
@@ -340,13 +345,12 @@ export const write = {
                 ctx.entry.snapshot = log?.logFullPath || log?.path || undefined;
                 if (log?.mediaKind)
                     ctx.entry.mediaKind = log.mediaKind;
-                ctx.entry.diff = lineDiff(typeof before === 'string' ? before : '', String(args.content));
+                ctx.entry.diff = lineDiff(typeof before === 'string' ? before : '', content);
             }
             await trackWrite(ctx, real, log, pre);
             if (shouldInvalidate(real))
                 await invalidateWorkCaches(real);
-            const req = absPath(args.path, ctx);
-            return (before == null ? 'создан ' : 'перезаписан ') + real + ' (' + String(args.content).length + ' символов)'
+            return (before == null ? 'создан ' : 'перезаписан ') + real + ' (' + content.length + ' символов)'
                 + (real !== req ? ' (помещён в папку задачи — в ссылках и дальнейших вызовах используй только этот путь)' : '');
         },
     };
@@ -373,7 +377,14 @@ export const append = {
             if (typeof before !== 'string')
                 throw new Error('append — файл не текстовый');
             const chunk = String(args.content);
-            const saveParams = { post: before + chunk };
+            let next = before + chunk;
+            if (isSignableDocPath(file.path) && hasAgentDocContext(ctx)) {
+                const crlf = before.includes('\r\n');
+                next = signDocumentText(next, await buildDocSignature(ctx), file.path);
+                if (crlf)
+                    next = next.replace(/\n/g, '\r\n');
+            }
+            const saveParams = { post: next };
             if (ctx?.task?.path)
                 saveParams.mainContext = ctx.task.path;
             const pre = await beforeWrite(file);
@@ -383,7 +394,7 @@ export const append = {
                 ctx.entry.snapshot = log?.logFullPath || log?.path || undefined;
                 if (log?.mediaKind)
                     ctx.entry.mediaKind = log.mediaKind;
-                ctx.entry.diff = lineDiff(before, before + chunk);
+                ctx.entry.diff = lineDiff(before, next);
             }
             await trackWrite(ctx, file.path, log, pre);
             if (shouldInvalidate(file.path))
@@ -424,8 +435,14 @@ export const edit = {
                 throw new Error('old_string не найден в файле. Прочитай файл (read) и скопируй фрагмент точно, с отступами.');
             if (count > 1 && !args.replace_all)
                 throw new Error('old_string встречается ' + count + ' раз — добавь контекста для однозначности или replace_all:true');
-            const after = args.replace_all ? text.split(oldS).join(String(args.new_string)) : text.replace(oldS, () => String(args.new_string));
-            const out = before.includes('\r\n') ? after.replace(/\n/g, '\r\n') : after;
+            let after = args.replace_all ? text.split(oldS).join(String(args.new_string)) : text.replace(oldS, () => String(args.new_string));
+            if (isSignableDocPath(file.path) && hasAgentDocContext(ctx)) {
+                const crlf = before.includes('\r\n');
+                after = signDocumentText(after, await buildDocSignature(ctx), file.path);
+                if (crlf)
+                    after = after.replace(/\n/g, '\r\n');
+            }
+            const out = before.includes('\r\n') && !after.includes('\r\n') ? after.replace(/\n/g, '\r\n') : after;
             const saveParams = { post: out };
             if (ctx?.task?.path)
                 saveParams.mainContext = ctx.task.path;

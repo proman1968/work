@@ -91,7 +91,7 @@ if (process.env.WORK_PREWARM !== '0') {
                     const $users = await WORK.$users?.catch?.(() => null);
                     const users = $users ? (await $users.items?.catch?.(() => [])) : [];
                     if (Array.isArray(users) && users.length > 0) {
-                        console.warn('[WORK] Внимание: у корня сервера не назначен владелец (#security.USER). Назначьте босса командой: node run.mjs --set-boss=<UID>');
+                        console.warn('[WORK] Внимание: у корня сервера не назначен руководитель (#security.BOSS). Назначьте босса командой: node run.mjs --set-boss=<UID>');
                     }
                 }
             }

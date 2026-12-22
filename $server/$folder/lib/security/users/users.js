@@ -303,12 +303,20 @@ export default {
         if (this.place)
             return this._assignPlace(user, false);
         const security = await this.getSecurity();
-        if (this.isBossRole || this.securityKey === 'USER') {
-            delete security.BOSS;
-            security.USER = user.id;
+        if (this.isBossRole || this.securityKey === 'BOSS') {
+            security.BOSS = user.id;
             await this.saveSecurity(security);
             if (this.$item?.DATA?.roleIds)
-                this.$item.DATA.roleIds[this.securityKey] = [user.id];
+                this.$item.DATA.roleIds.BOSS = [user.id];
+            return;
+        }
+        if (this.securityKey === 'USER') {
+            security.USERS ??= [];
+            if (!security.USERS.includes(user.id))
+                security.USERS.push(user.id);
+            await this.saveSecurity(security);
+            if (this.$item?.DATA?.roleIds)
+                this.$item.DATA.roleIds.USER = [...security.USERS];
             return;
         }
         const key = this.securityKey;
@@ -327,8 +335,9 @@ export default {
             return;
         const key = this.securityKey;
         if (key === 'USER') {
-            delete security.USER;
-            delete security.BOSS;
+            security.USERS = (security.USERS || []).filter(id => id !== user.id);
+            if (!security.USERS.length)
+                delete security.USERS;
         }
         else if (security[key]) {
             security[key] = security[key].filter(id => id !== user.id);

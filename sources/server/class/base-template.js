@@ -1,12 +1,13 @@
 /**
  * Эталонный шаблон организации (`BASE_TEMPLATE`) и 3 уровня наполнения при создании `$project` в `/PROJECTS`:
  *  1. `empty`    — «1. Пустая организация» (только паспорт `$project`);
- *  2. `standard` — «2. С типовой конфигурацией» (8 типовых подразделений `$structure` с рабочими местами `ROLES`/`LINKS` + полный план счетов, справочники и операции `/PLUGINS/Register` и `/PLUGINS/Geo`);
+ *  2. `standard` — «2. С типовой конфигурацией» (8 типовых подразделений `$structure` с рабочими местами `ROLES`/`LINKS` + полный план счетов, справочники и операции `/PLUGINS/Accounting` и `/PLUGINS/Geo`);
  *  3. `demo`     — «3. С типовой конфигурацией и демоданными» (`standard` + предзаполненные справочники, нормативы и проведённые хозяйственные операции в `work.db`).
  */
 import * as fs from 'node:fs';
 import path from 'node:path';
 import { extractStubClassJsSync, scaffoldModuleTreeSync, roleMetaNameSync } from './scaffold.js';
+import { projectPluginDataClassesSync } from './plugin-project.js';
 import { scanModulesDirSync } from './module-status.js';
 
 export const BASE_TEMPLATE_PRESETS = Object.freeze([
@@ -66,8 +67,6 @@ export function buildBasePassportClassJs({
     bossUid = '',
 } = {}) {
     const cleanLabel = String(label || id || 'Моё предприятие').trim();
-    const orgPath = `/PROJECTS/${id}`;
-    const regPrefix = `${orgPath}/Register`;
     const bossArr = bossUid ? [String(bossUid)] : [];
 
     const obj = {
@@ -109,7 +108,8 @@ export function buildBasePassportClassJs({
  * Описание 8 типовых подразделений предприятия (`$structure`) с рабочими местами (`ROLES`) и ссылками (`LINKS`).
  */
 export function buildTemplateDepartments(orgId) {
-    const P = `/PROJECTS/${orgId}/Register`;
+    // LINKS ролей адресуют рабочие классы проекта (проекция плагинов), а не шаблоны внутри плагина.
+    const P = `/PROJECTS/${orgId}`;
     return [
         {
             id: 'administration',
@@ -145,7 +145,7 @@ export function buildTemplateDepartments(orgId) {
             },
         },
         {
-            id: 'accounting',
+            id: 'finance',
             data: {
                 icon: 'icons:account-balance',
                 label: 'Бухгалтерия и финансы',
@@ -488,9 +488,6 @@ export function buildProjectPassportClassJs({
     bossUid = '',
 } = {}) {
     const cleanLabel = String(label || id || 'Мой проект').trim();
-    const projPath = `/PROJECTS/${id}`;
-    const regPrefix = `${projPath}/Register`;
-    const geoPrefix = `${projPath}/Geo`;
     const bossArr = bossUid ? [String(bossUid)] : [];
     const today = new Date().toISOString().slice(0, 10);
 
@@ -536,7 +533,7 @@ export function scaffoldProjectSync({
 } = {}) {
     const modList = preset === 'empty'
         ? modules
-        : [...new Set(['Register', 'Geo', 'KLADR', 'Process', ...modules])];
+        : [...new Set(['Accounting', 'Geo', 'KLADR', 'Process', ...modules])];
 
     const modContainer = path.basename(path.resolve(modulesRoot)) || 'PLUGINS';
     const allMods = scanModulesDirSync(path.resolve(modulesRoot), `/${modContainer}`);
@@ -554,7 +551,28 @@ export function scaffoldProjectSync({
             fs.writeFileSync(modDstClass, extractStubClassJsSync(modSrcClass, '', true, entry.workPath), 'utf-8');
         }
         scaffoldModuleTreeSync(entry.absDir, modDst, entry.workPath);
+        const projectPath = projectWorkPathSync(targetDir);
+        if (projectPath) {
+            projectPluginDataClassesSync({
+                projectDir: targetDir,
+                projectPath,
+                pluginId: entry.id,
+                pluginDir: modDst,
+                rootDir: process.cwd(),
+            });
+        }
     }
+}
+
+/** WORK-путь проекта по его каталогу на диске (`<root>/PROJECTS/<id>` → `/PROJECTS/<id>`). */
+function projectWorkPathSync(targetDir) {
+    const absTarget = path.resolve(targetDir);
+    const rel = path.relative(process.cwd(), absTarget).split(path.sep).join('/');
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel))
+        return '/' + rel;
+    const domain = path.basename(path.dirname(absTarget));
+    const folder = path.basename(absTarget);
+    return domain && folder ? `/${domain}/${folder}` : '';
 }
 
 /**
@@ -569,7 +587,7 @@ export function scaffoldBaseOrganizationSync({
 } = {}) {
     const modList = preset === 'empty'
         ? modules
-        : [...new Set(['Register', 'Geo', 'KLADR', 'Process', ...modules])];
+        : [...new Set(['Accounting', 'Geo', 'KLADR', 'Process', ...modules])];
 
     const modContainer = path.basename(path.resolve(modulesRoot)) || 'PLUGINS';
     const allMods = scanModulesDirSync(path.resolve(modulesRoot), `/${modContainer}`);
@@ -587,6 +605,16 @@ export function scaffoldBaseOrganizationSync({
             fs.writeFileSync(modDstClass, extractStubClassJsSync(modSrcClass, '', true, entry.workPath), 'utf-8');
         }
         scaffoldModuleTreeSync(entry.absDir, modDst, entry.workPath);
+        const projectPath = projectWorkPathSync(targetDir);
+        if (projectPath) {
+            projectPluginDataClassesSync({
+                projectDir: targetDir,
+                projectPath,
+                pluginId: entry.id,
+                pluginDir: modDst,
+                rootDir: process.cwd(),
+            });
+        }
     }
 
     if (preset === 'standard' || preset === 'demo') {
@@ -643,7 +671,7 @@ export async function seedBaseTemplateDemoData({
     const { registerOperation } = await import('../../data/posting.js');
 
     const orgBase = `/${domainDir}/${orgId}`;
-    const prefix = `${orgBase}/Register`;
+    const prefix = orgBase;
     const dbFile = path.join(path.resolve(rootDir), domainDir, orgId, metaName, '#system', 'work.db');
 
     const db = await openDataDb(dbFile);
@@ -775,13 +803,13 @@ export async function seedBaseTemplateDemoData({
         // Основные средства и амортизация
         post('/OPERATIONS/Основные средства/Поступление ОС', '02-10', {
             supplier: ids.supplier, asset: ids.server_eq, sum: 240000, vat_sum: 48000,
-        }, 'accounting', 'head');
+        }, 'finance', 'head');
         post('/OPERATIONS/Основные средства/Принятие к учёту ОС', '02-11', {
             asset: ids.server_eq, sum: 240000,
-        }, 'accounting', 'head');
+        }, 'finance', 'head');
         post('/OPERATIONS/Основные средства/Начисление амортизации', '03-31', {
             asset: ids.server_eq, sum: 4000,
-        }, 'accounting', 'head');
+        }, 'finance', 'head');
 
         // Комплектация / фасовка в коробки
         post('/OPERATIONS/Комплектация', '04-15', {
@@ -803,23 +831,23 @@ export async function seedBaseTemplateDemoData({
         // Банк и Касса
         post('/OPERATIONS/Поступления на расчётный счёт/От покупателя', '09-01', {
             counterparty: ids.client, contract: ids.contract_cli, sum: 96000, purpose: 'Оплата по счёту за оборудование',
-        }, 'accounting', 'head');
+        }, 'finance', 'head');
 
         post('/OPERATIONS/Касса/ПКО', '09-05', {
             counterparty: ids.client, contract: ids.contract_cli, sum: 38400, purpose: 'Оплата наличными по договору',
-        }, 'accounting', 'head/cashier');
+        }, 'finance', 'head/cashier');
 
         post('/OPERATIONS/Касса/РКО', '09-06', {
             employee: ids.petrov, sum: 5000, purpose: 'Выдача под отчёт на командировочные расходы',
-        }, 'accounting', 'head/cashier');
+        }, 'finance', 'head/cashier');
 
         post('/OPERATIONS/Касса/Авансовый отчёт', '09-08', {
             employee: ids.petrov, sum: 5000, purpose: 'Командировочные и хозяйственные расходы по чекам',
-        }, 'accounting', 'head');
+        }, 'finance', 'head');
 
         post('/OPERATIONS/Платежи с расчётного счёта/Поставщику', '09-10', {
             counterparty: ids.supplier, contract: ids.contract_sup, sum: 120000, purpose: 'Оплата поставщику за товары и материалы',
-        }, 'accounting', 'head');
+        }, 'finance', 'head');
 
         // Зарплата и коммуникации
         post('/OPERATIONS/Зарплата', '09-30', {
@@ -829,7 +857,7 @@ export async function seedBaseTemplateDemoData({
                 { employee: ids.petrov, sum: 80000 },
                 { employee: ids.sidorova, sum: 120000 },
             ],
-        }, 'accounting', 'head');
+        }, 'finance', 'head');
 
         post('/OPERATIONS/Коммуникации/Письмо', '10-05', {
             counterparty: ids.client, direction: 'Исходящее',

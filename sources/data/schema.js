@@ -2,7 +2,7 @@
  * Схема класса данных, собранная по единому механизму наследования (ветка `$folder` + `types` + `ancestor` + сам класс),
  * и её проверка.
  *
- * Правила слияния слоёв (от слабого к сильному: ветки `$folder` предков → примеси `types` → оригинал `ancestor` → собственный `$folder` → сам класс):
+ * Правила слияния слоёв (от слабого к сильному: ветки `$folder` предков → оригинал `ancestor` → примеси `types` → собственный `$folder` → сам класс):
  *   - FIELDS   — слияние по id: более сильный слой уточняет свойства поля, новые поля — в конец;
  *                `removed: true` убирает унаследованное поле; поле с `to_inherit: false`
  *                действует только в своём классе;
@@ -123,10 +123,27 @@ export function classBasePath(db, cid) {
 function getDbCache(db) {
     let byDb = cache.get(db);
     if (!byDb || byDb.gen !== classesGeneration(db)) {
-        byDb = { gen: classesGeneration(db), map: new Map(), ancByBase: new Map() };
+        byDb = { gen: classesGeneration(db), map: new Map(), ancByBase: new Map(), typeByBase: new Map() };
         cache.set(db, byDb);
     }
     return byDb;
+}
+
+/** Карта «ссылка слоя types (шаблон плагина) → рабочий класс проекта» в контексте базы. */
+function typeMapForBase(db, basePath) {
+    const byDb = getDbCache(db);
+    if (byDb.typeByBase.has(basePath))
+        return byDb.typeByBase.get(basePath);
+    const map = new Map();
+    for (const localCid of descendants(db, basePath, { self: false })) {
+        const cls = getClass(db, localCid);
+        for (const ref of ownTypes(cls?.own)) {
+            if (!map.has(ref))
+                map.set(ref, localCid);
+        }
+    }
+    byDb.typeByBase.set(basePath, map);
+    return map;
 }
 
 function ancestorMapForBase(db, basePath) {
@@ -166,6 +183,20 @@ export function resolveInBase(db, basePath, refPath) {
     if (!ref || !basePath || !ref.startsWith('/') || ref === basePath || ref.startsWith(basePath + '/'))
         return ref;
     return ancestorMapForBase(db, basePath).get(ref) || ref;
+}
+
+/**
+ * Разрешить ссылку данных (поле-ссылка, счёт проводки, источник виртуального справочника)
+ * в контексте проекта: шаблон плагина (`/PLUGINS/...` или его копия в проекте) адресует
+ * рабочий класс проекта, связанный с шаблоном через `types` (или `ancestor`).
+ */
+export function resolveWorkingRefInBase(db, basePath, refPath) {
+    const ref = String(refPath ?? '').trim();
+    if (!ref || !basePath || !ref.startsWith('/'))
+        return ref;
+    const resolved = resolveInBase(db, basePath, ref);
+    const byType = typeMapForBase(db, basePath);
+    return byType.get(resolved) || byType.get(ref) || resolved;
 }
 
 /**
@@ -251,6 +282,20 @@ function ownTypes(own) {
 }
 
 /**
+ * Отключён ли плагин-источник примеси (`disabled: true` на корне плагина или его копии).
+ * Слой отключённого плагина не применяется к рабочему классу, данные при этом сохраняются.
+ */
+function isDisabledByPluginAncestor(db, cls) {
+    const seen = new Set();
+    for (let cur = cls; cur && !seen.has(cur.cid); cur = getClass(db, cur.parent)) {
+        seen.add(cur.cid);
+        if (cur.own?.disabled === true && cur.own?.allowDisable !== false)
+            return true;
+    }
+    return false;
+}
+
+/**
  * Нормализовать поле (рекурсивно для структур $struct и табличных полей table: true).
  */
 function normalizeField(db, f, basePath = '', seenStructs = new Set()) {
@@ -259,7 +304,7 @@ function normalizeField(db, f, basePath = '', seenStructs = new Set()) {
     const isTable = f.table === true || normType === 'table';
     const pathFromType = rawType.startsWith('/') ? rawType : '';
     const rawRef = String(f.struct ?? f.target ?? f.catalog ?? pathFromType).trim();
-    const refPath = rawRef ? resolveInBase(db, basePath, rawRef) : '';
+    const refPath = rawRef ? resolveWorkingRefInBase(db, basePath, rawRef) : '';
     const refCls = (db && refPath) ? getClass(db, refPath) : null;
     const isStruct = refCls?.type === '$struct' || normType === 'struct' || Boolean(f.struct);
 
@@ -355,7 +400,7 @@ function normalizeLayout(raw) {
 
 /**
  * Схема класса по единому механизму наследования:
- * ветки `$folder` предков → примеси `types` → продолжаемый `ancestor` → собственный `$folder` и сам класс.
+ * ветки `$folder` предков → продолжаемый `ancestor` → примеси `types` → собственный `$folder` и сам класс.
  * @param {import('node:sqlite').DatabaseSync} db
  * @param {string} ref путь класса
  * @param {Set<string>} [seenStructs] защита от циклов вложенных структур
@@ -398,7 +443,23 @@ export function classSchema(db, ref, seenStructs = new Set(), seenMixins = new S
         rawLayers.push(...branchLayers(p, steps, 'branch', true));
     }
 
-    // 3. Примеси types (из цепочки ancestor и самого класса)
+    // 3. Оригиналы цепочки ancestor (от дальнего к ближнему: собственная ветка $folder + корень метапапки)
+    for (const anc of selfAncChain) {
+        rawLayers.push(...branchLayers(anc, steps, 'ancestor', false));
+        rawLayers.push({
+            key: `${anc.cid}|self`,
+            axis: 'ancestor',
+            cid: anc.cid,
+            path: anc.path,
+            type: anc.type,
+            branchKey: null,
+            own: anc.own || {},
+            inherited: false,
+            isMixin: false,
+        });
+    }
+
+    // 4. Примеси types (из цепочки ancestor и самого класса; сильнее родительского ancestor)
     const baseKeys = new Set(rawLayers.map(l => l.key));
     const typeRefs = [];
     for (const layer of [...selfAncChain, cls]) {
@@ -414,27 +475,13 @@ export function classSchema(db, ref, seenStructs = new Set(), seenMixins = new S
         const tCls = getClass(db, tRef);
         if (!tCls || nextMixins.has(tCls.cid))
             continue;
+        if (isDisabledByPluginAncestor(db, tCls))
+            continue;
         const mixSchema = classSchema(db, tCls.cid, seenStructs, nextMixins);
         for (const ml of mixSchema?.layers || []) {
             if (!baseKeys.has(ml.key))
                 rawLayers.push({ ...ml, axis: 'types', inherited: true, isMixin: true });
         }
-    }
-
-    // 4. Оригиналы цепочки ancestor (от дальнего к ближнему: собственная ветка $folder + корень метапапки)
-    for (const anc of selfAncChain) {
-        rawLayers.push(...branchLayers(anc, steps, 'ancestor', false));
-        rawLayers.push({
-            key: `${anc.cid}|self`,
-            axis: 'ancestor',
-            cid: anc.cid,
-            path: anc.path,
-            type: anc.type,
-            branchKey: null,
-            own: anc.own || {},
-            inherited: false,
-            isMixin: false,
-        });
     }
 
     // 5. Собственная ветка $folder узла (действует на сам узел и потомков) и собственный слой class.js
@@ -471,7 +518,7 @@ export function classSchema(db, ref, seenStructs = new Set(), seenMixins = new S
         fields = mergeById(fields, meta.FIELDS, layer.inherited, mergeField);
         postings = mergeById(postings, meta.POSTINGS, layer.inherited, mergeRule);
         overlay = mergeById(overlay, own.OVERLAY ?? meta.OVERLAY, layer.inherited, mergeField);
-        if (!layer.isMixin && Array.isArray(meta.STATIC))
+        if (Array.isArray(meta.STATIC))
             staticFields = mergeById(staticFields, meta.STATIC, false, mergeField);
         if (typeof own.AUTO_REGISTER === 'boolean')
             autoRegister = own.AUTO_REGISTER;
@@ -504,8 +551,6 @@ export function classSchema(db, ref, seenStructs = new Set(), seenMixins = new S
         .filter(f => f?.id && !f.secret && !f.isSecret && String(f.type || '').toLowerCase() !== 'password')
         .map(f => f.id));
     for (const layer of sequence) {
-        if (layer.isMixin)
-            continue;
         const own = layer.own || {};
         for (const id of staticIds) {
             if (Object.hasOwn(own, id) && typeof own[id] !== 'function')
@@ -557,14 +602,14 @@ export function classSchema(db, ref, seenStructs = new Set(), seenMixins = new S
     if (basePath) {
         postings = postings.map(r => ({
             ...r,
-            debit: r.debit?.account ? { ...r.debit, account: resolveInBase(db, basePath, r.debit.account) } : r.debit,
-            credit: r.credit?.account ? { ...r.credit, account: resolveInBase(db, basePath, r.credit.account) } : r.credit,
+            debit: r.debit?.account ? { ...r.debit, account: resolveWorkingRefInBase(db, basePath, r.debit.account) } : r.debit,
+            credit: r.credit?.account ? { ...r.credit, account: resolveWorkingRefInBase(db, basePath, r.credit.account) } : r.credit,
         }));
         if (source) {
             if (source.registry)
-                source.registry = resolveInBase(db, basePath, source.registry);
+                source.registry = resolveWorkingRefInBase(db, basePath, source.registry);
             if (source.account)
-                source.account = resolveInBase(db, basePath, source.account);
+                source.account = resolveWorkingRefInBase(db, basePath, source.account);
         }
     }
 

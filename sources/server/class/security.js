@@ -159,9 +159,9 @@ export const classSecurityMethods = {
         return roles;
     },
 
-    /** uid, назначенные на роль локально в #security (`USER` для структур или `roleId` для прикладных ролей `$class`). */
+    /** uid, назначенные на роль локально в #security (`USERS` для `$role` или `roleId` для прикладных ролей `$class`). */
     _roleIds(roleId, declared = this._declaredRolesSync()) {
-        if (roleId === 'LINKS' || roleId === 'ROLES' || roleId === 'DELEGATE')
+        if (roleId === 'LINKS' || roleId === 'ROLES')
             return [];
         const security = this.DATA?.['#security'];
         if (!security)
@@ -170,16 +170,15 @@ export const classSecurityMethods = {
         const isStruct = this._isStructNodeSync();
         if (roleId === 'USER') {
             if (isStruct) {
-                const u = WORKPLACES.normalizeStructureUser(security, { isRole });
-                return u ? [u] : [];
+                if (isRole)
+                    return WORKPLACES.normalizeStructureUsers(security, { isRole: true });
+                return [];
             }
             const raw = security.USER;
             return Array.isArray(raw) ? raw.filter(v => typeof v === 'string') : (typeof raw === 'string' && raw ? [raw] : []);
         }
         if (roleId === 'BOSS' && isStruct) {
-            if (isRole)
-                return [];
-            const u = WORKPLACES.normalizeStructureUser(security, { isRole: false });
+            const u = WORKPLACES.normalizeStructureBoss(security, { isRole });
             return u ? [u] : [];
         }
         if (!declared[roleId])
@@ -259,7 +258,7 @@ export const classSecurityMethods = {
     async _matchesStructureDirect(subject, { includeDelegate = true, visited = new Set() } = {}) {
         await this.init;
         const isRole = this.DATA?.isRole === true;
-        const direct = WORKPLACES.normalizeStructureUser(this.DATA?.['#security'], { isRole });
+        const direct = WORKPLACES.normalizeStructureBoss(this.DATA?.['#security'], { isRole });
         if (direct) {
             if (WORKPLACES.matchesUser(direct, subject))
                 return { matched: true, viaDelegate: false };
@@ -284,6 +283,20 @@ export const classSecurityMethods = {
                     return { matched: true, viaDelegate: true };
             }
         }
+        return { matched: false, viaDelegate: false };
+    },
+
+    /** Прямое членство в списке USERS роли (исполнители, не BOSS). */
+    async _matchesRoleUsersDirect(subject, { includeDelegate = true, visited = new Set() } = {}) {
+        await this.init;
+        if (this.DATA?.isRole !== true)
+            return { matched: false, viaDelegate: false };
+        const security = this.DATA?.['#security'] || {};
+        const users = WORKPLACES.normalizeStructureUsers(security, { isRole: true });
+        if (users.length && WORKPLACES.matchesUserList(users, subject))
+            return { matched: true, viaDelegate: false };
+        if (this.DATA?.allowAllUsers === true && subject && typeof subject === 'object' && subject.uid && !subject.remoteNodeId)
+            return { matched: true, viaDelegate: false };
         return { matched: false, viaDelegate: false };
     },
 
@@ -335,7 +348,7 @@ export const classSecurityMethods = {
         }
     },
 
-    /** Назначен ли субъект напрямую в `#security.USER` этого узла `$role` (включая ссылку на структуру и активного заместителя). */
+    /** Назначен ли субъект напрямую в этой роли: BOSS (включая заместителя) или член списка USERS. */
     async isDirectRoleUser(params = {}) {
         await this.init;
         if (this.DATA?.isRole !== true)
@@ -343,14 +356,34 @@ export const classSecurityMethods = {
         const uid = this.constructor.resolveUid(params);
         const subject = WORKPLACES.buildSubject(uid, params);
         const m = await this._matchesStructureDirect(subject, { includeDelegate: true });
+        if (m.matched)
+            return true;
+        const mu = await this._matchesRoleUsersDirect(subject);
+        return mu.matched;
+    },
+
+    /**
+     * Является ли субъект BOSS этой роли (прямой BOSS или его активный заместитель).
+     * Собственный BOSS роли управляет `USERS` своей роли и дочерними ролями,
+     * но не меняет собственного `BOSS` и собственные `LINKS`.
+     */
+    async isOwnRoleBoss(params = {}) {
+        await this.init;
+        if (this.DATA?.isRole !== true)
+            return false;
+        const uid = this.constructor.resolveUid(params);
+        if (!uid)
+            return false;
+        const subject = WORKPLACES.buildSubject(uid, params);
+        const m = await this._matchesStructureDirect(subject, { includeDelegate: true });
         return m.matched;
     },
 
     /**
      * Является ли субъект руководителем родительской роли (или владельцем проекта/сервера)
-     * относительно данного узла `$role` — имеет право менять `#security` (`USER`, `LINKS`)
-     * и удалять этот узел `$role`. Сам `USER` роли на своей собственной роли НЕ может
-     * расширять себе `LINKS`, но может управлять дочерними `$role` под собой.
+     * относительно данного узла `$role` — имеет право менять `#security` (`BOSS`, `LINKS`)
+     * и удалять этот узел `$role`. Собственный BOSS роли меняет только `USERS` своей роли
+     * и управляет дочерними `$role` под собой.
      */
     async isParentRoleManager(params = {}) {
         if (this._isSysSession(params))
@@ -386,8 +419,10 @@ export const classSecurityMethods = {
     },
 
     /**
-     * Может ли текущий пользователь менять `#security.USER` этого узла.
-     * Заместитель НЕ может менять `USER` на самой замещаемой точке.
+     * Может ли текущий пользователь менять `#security.BOSS` этого узла (и `LINKS`/`USERS`).
+     * На `$role` это вышестоящий BOSS (собственный BOSS роли меняет только `USERS`).
+     * На `$project`/`$server` — вышестоящий BOSS; на корне `/` — реальный BOSS корня (замена).
+     * Заместитель НЕ может менять `BOSS` на самой замещаемой точке.
      */
     async canManageUser(params = {}) {
         if (this._isSysSession(params))
@@ -399,10 +434,12 @@ export const classSecurityMethods = {
         if (!uid)
             return false;
         const subject = WORKPLACES.buildSubject(uid, params);
-        // Реальный (не через замещение) USER этого узла
-        const ownDirect = await this._matchesStructureDirect(subject, { includeDelegate: false });
-        if (ownDirect.matched)
-            return true;
+        const isRootServer = this === globalThis.WORK
+            || (WORKPLACES.normNodePath(this.path || '/') === '/' && (this.DATA?.isServer === true || this.DATA?.isStructure === true));
+        if (isRootServer) {
+            const own = await this._matchesStructureDirect(subject, { includeDelegate: false });
+            return own.matched;
+        }
         // Владелец (включая активных заместителей) строго вышестоящих $project / $server
         for (let p = this.$parent; p instanceof FS.$class; p = p.$parent) {
             await p.init;
@@ -464,7 +501,7 @@ export const classSecurityMethods = {
             return { uid: null, inherited: false, fromPath: selfPath, fromLabel: selfLabel, fromBoss: !isRole, cycle: true };
         visited.add(selfPath);
 
-        const direct = WORKPLACES.normalizeStructureUser(this.DATA?.['#security'], { isRole });
+        const direct = WORKPLACES.normalizeStructureBoss(this.DATA?.['#security'], { isRole });
         if (direct) {
             if (isRole && WORKPLACES.isNodeSubject(direct)) {
                 const normTarget = WORKPLACES.normNodePath(direct);
@@ -520,7 +557,7 @@ export const classSecurityMethods = {
                 }
                 continue;
             }
-            const upBoss = WORKPLACES.normalizeStructureUser(p.DATA?.['#security'], { isRole: false });
+            const upBoss = WORKPLACES.normalizeStructureBoss(p.DATA?.['#security'], { isRole: false });
             if (upBoss && !WORKPLACES.isPseudoUser(upBoss)) {
                 const pPath = p.path || '/';
                 const pLabel = p.DATA?.label || p.label || p.id || (pPath === '/' ? 'WORK' : pPath);
@@ -539,7 +576,7 @@ export const classSecurityMethods = {
         }
         if (globalThis.WORK && globalThis.WORK !== this) {
             await globalThis.WORK.init?.catch?.(() => {});
-            const rootUid = WORKPLACES.normalizeStructureUser(globalThis.WORK.DATA?.['#security'], { isRole: false });
+            const rootUid = WORKPLACES.normalizeStructureBoss(globalThis.WORK.DATA?.['#security'], { isRole: false });
             if (rootUid && !WORKPLACES.isPseudoUser(rootUid)) {
                 const wLabel = globalThis.WORK.DATA?.label || globalThis.WORK.label || 'WORK';
                 return {
@@ -571,7 +608,7 @@ export const classSecurityMethods = {
             return true;
         if (this._activeDelegateSync())
             return true;
-        return WORKPLACES.hasRoleUser(this.DATA?.['#security']);
+        return WORKPLACES.hasStructureAssignments(this.DATA?.['#security'], { isRole: this.DATA?.isRole === true });
     },
 
     /** Назначен ли структурный узел `nodePath` как `USER` этой роли. */
@@ -606,6 +643,9 @@ export const classSecurityMethods = {
             const u = WORKPLACES.normalizeStructureUser(this.DATA?.['#security'], { isRole });
             if (WORKPLACES.matchesUser(u, { nodePath: twinFrom, nodeOnly: true }))
                 return finish(['USER']);
+            const users = WORKPLACES.normalizeStructureUsers(this.DATA?.['#security'], { isRole: true });
+            if (WORKPLACES.matchesUserList(users, { nodePath: twinFrom, nodeOnly: true }))
+                return finish(['USER']);
             return finish([]);
         }
         const uid = this.constructor.resolveUid(params);
@@ -614,29 +654,25 @@ export const classSecurityMethods = {
         if (!uid) {
             const guestRoles = [];
             if (isRole) {
-                const u = WORKPLACES.normalizeStructureUser(this.DATA?.['#security'], { isRole: true });
-                if (WORKPLACES.matchesUser(u, null))
+                const sec = this.DATA?.['#security'];
+                if (WORKPLACES.isOpenToGuests(sec) || WORKPLACES.matchesUserList(WORKPLACES.normalizeStructureUsers(sec, { isRole: true }), null))
                     guestRoles.push('USER');
             }
             return finish(guestRoles);
         }
         const roles = [];
-        // 1. Встроенная роль владельца (BOSS): локально (USER или активное замещение на не-$role) или унаследована от предка ($project / $server)
+        // 1. Встроенная роль BOSS: прямой BOSS/заместитель точки или BOSS вышестоящей структуры (включая родительские $role).
         for (const id of Object.keys(declared)) {
             if (id === 'BOSS' && isStruct) {
-                if (!isRole) {
-                    const selfMatch = await this._matchesStructureDirect(subject, { includeDelegate: true });
-                    if (selfMatch.matched) {
-                        roles.push(id);
-                        continue;
-                    }
+                const selfMatch = await this._matchesStructureDirect(subject, { includeDelegate: true });
+                if (selfMatch.matched) {
+                    roles.push(id);
+                    continue;
                 }
                 for (let p = this.$parent; p; p = p.$parent) {
                     if (!(p instanceof FS.$class))
                         continue;
                     await p.init;
-                    if (p.DATA?.isRole === true)
-                        continue;
                     const pm = await p._matchesStructureDirect(subject, { includeDelegate: true });
                     if (pm.matched) {
                         roles.push(id);
@@ -644,6 +680,13 @@ export const classSecurityMethods = {
                     }
                 }
                 continue;
+            }
+            if (isRole && id === 'USER') {
+                const um = await this._matchesRoleUsersDirect(subject, { includeDelegate: false });
+                if (um.matched) {
+                    roles.push(id);
+                    continue;
+                }
             }
             if (WORKPLACES.matchesUserList(this._roleIds(id, declared), subject)) {
                 roles.push(id);
@@ -672,21 +715,9 @@ export const classSecurityMethods = {
                 }
             }
         }
-        // 2. Назначение USER на узле $role (прямое, через ссылку на структуру, через замещение или от старшей $role внутри того же $project)
+        // 2. Членство USERS на $role (список исполнителей + allowAllUsers/USERS/GUESTS).
         if (isRole) {
-            let matchedRoleUser = (await this._matchesStructureDirect(subject, { includeDelegate: true })).matched;
-            if (!matchedRoleUser) {
-                for (let p = this.$parent; p instanceof FS.$class; p = p.$parent) {
-                    await p.init;
-                    if (p.DATA?.isRole !== true)
-                        break; // граница $project: роли родительского проекта не проникают в подпроект
-                    const pm = await p._matchesStructureDirect(subject, { includeDelegate: true });
-                    if (pm.matched) {
-                        matchedRoleUser = true;
-                        break;
-                    }
-                }
-            }
+            const matchedRoleUser = (await this._matchesRoleUsersDirect(subject)).matched;
             if (matchedRoleUser && !roles.includes('USER'))
                 roles.push('USER');
         }
@@ -874,6 +905,8 @@ export const classSecurityMethods = {
         const roles = await this.roles(params).catch(() => []);
         const isBoss = isSys || roles.includes('BOSS') || await this._isWorkBoss(params).catch(() => false);
         const canManage = await this.canManageUser(params).catch(() => false);
+        const isOwnRoleBoss = isRole ? await this.isOwnRoleBoss(params).catch(() => false) : false;
+        const canManageUsers = isRole ? (canManage || isOwnRoleBoss) : false;
         const canManageDelegate = await this.canManageDelegate(params).catch(() => false);
         const sec = WORKPLACES.normalizeSecurity(this.DATA?.['#security']);
         const delegations = this._delegationsSync();
@@ -885,6 +918,7 @@ export const classSecurityMethods = {
                 isRole: false,
                 isBoss,
                 canManage,
+                canManageUsers,
                 canManageDelegate,
                 user: effectiveUser?.inherited ? null : (effectiveUser?.uid || null),
                 effectiveUser,
@@ -902,12 +936,18 @@ export const classSecurityMethods = {
         const parentTree = canManage || roles.includes('USER')
             ? await this._delegatableSourceTree(params)
             : [];
+        const secRaw = this.DATA?.['#security'];
+        const directBoss = WORKPLACES.normalizeStructureBoss(secRaw, { isRole: true });
+        const directUsers = WORKPLACES.normalizeStructureUsers(secRaw, { isRole: true });
         return {
             isRole: true,
             isBoss,
             canManage,
+            canManageUsers,
             canManageDelegate,
-            user: WORKPLACES.normalizeStructureUser(this.DATA?.['#security'], { isRole: true }),
+            user: directBoss || directUsers[0] || null,
+            boss: directBoss,
+            users: directUsers,
             effectiveUser,
             delegate: delegateInfo,
             delegations,
@@ -945,10 +985,12 @@ export const classSecurityMethods = {
             const nodeRoles = await node.roles(params).catch(() => []);
             const isNodeBoss = isSys || isWorkBoss || nodeRoles.includes('BOSS');
             const canManage = await node.canManageUser(params).catch(() => false);
+            const canManageUsers = isRole ? (canManage || await node.isOwnRoleBoss?.(params).catch(() => false)) : false;
             const canManageDelegate = await node.canManageDelegate(params).catch(() => false);
-            const canCreateChild = isSys || isNodeBoss || (isRole && nodeRoles.includes('USER'));
+            const canCreateChild = isSys || isNodeBoss;
 
-            const directUser = WORKPLACES.normalizeStructureUser(node.DATA?.['#security'], { isRole });
+            const directUser = WORKPLACES.normalizeStructureBoss(node.DATA?.['#security'], { isRole });
+            const directUsers = WORKPLACES.normalizeStructureUsers(node.DATA?.['#security'], { isRole: true });
             const effectiveUser = await node.effectiveOwner().catch(() => null);
             const delegations = typeof node._delegationsSync === 'function'
                 ? node._delegationsSync()
@@ -1055,11 +1097,13 @@ export const classSecurityMethods = {
                 isProject,
                 isRole,
                 canManage,
+                canManageUsers,
                 canManageDelegate,
                 canCreateChild,
                 createTargetPath,
                 childKinds,
                 user: directUser,
+                users: directUsers,
                 effectiveUser,
                 delegate,
                 delegations,
@@ -1183,7 +1227,7 @@ export const classSecurityMethods = {
 
     /**
      * Полное дерево структуры класса для единой вкладки «Система → Структура» (`form/system/structure`):
-     * включает все дочерние классы узла по правилам вложенности, выбор USER для всех `$structure`,
+     * включает все дочерние классы узла по правилам вложенности, выбор BOSS для всех `$structure`,
      * настройки доступа (`LINKS` и доступ ролей) для классов и плагинов и допустимые типы для кнопки `+`.
      */
     async is_real_boss(params = {}) {
@@ -1324,11 +1368,13 @@ export const classSecurityMethods = {
             const canToggleEnabled = Boolean(!isStructure && !isContainer && node.DATA?.allowDisable !== false && node.DATA?.allowCheck !== false && isNodeBoss && typeof node.set_disabled === 'function');
 
             let directUser = null;
+            let directUsers = [];
             let effectiveUser = null;
             let delegate = null;
             let delegations = [];
             if (isStructure) {
-                directUser = WORKPLACES.normalizeStructureUser(node.DATA?.['#security'], { isRole });
+                directUser = WORKPLACES.normalizeStructureBoss(node.DATA?.['#security'], { isRole });
+                directUsers = WORKPLACES.normalizeStructureUsers(node.DATA?.['#security'], { isRole: true });
                 effectiveUser = await node.effectiveOwner().catch(() => null);
                 delegations = typeof node._delegationsSync === 'function' ? node._delegationsSync() : [];
                 delegate = typeof node._primaryDelegateSync === 'function' ? node._primaryDelegateSync() : null;
@@ -1394,6 +1440,7 @@ export const classSecurityMethods = {
                 createTargetPath: nodePath,
                 childKinds,
                 user: directUser,
+                users: directUsers,
                 effectiveUser,
                 delegate,
                 delegations,
@@ -1787,9 +1834,8 @@ export const classSecurityMethods = {
         return {};
     },
 
-    /** Прочитать журнал замещений `<meta>/#system/delegations.json`; одиночное поле `#security.DELEGATE` старых узлов однократно переносится в журнал. */
+    /** Прочитать журнал замещений `<meta>/#system/delegations.json`. */
     async _loadDelegateRecords(security = null) {
-        const sec = security && typeof security === 'object' ? security : this.DATA?.['#security'];
         const file = this._secretPath('delegations.json');
         if (file && fs.existsSync(file)) {
             try {
@@ -1801,17 +1847,7 @@ export const classSecurityMethods = {
                 console.warn('[WORK] delegations.json:', e.message);
             }
         }
-        const single = WORKPLACES.normalizeDelegate(sec?.DELEGATE);
-        if (!single)
-            return [];
-        const migrated = WORKPLACES.normalizeDelegationRecords([{ id: 'single', ...single }]);
-        try {
-            await this._saveDelegateRecords(migrated);
-        }
-        catch (e) {
-            console.warn('[WORK] миграция замещения в журнал:', e.message);
-        }
-        return migrated;
+        return [];
     },
 
     /** Сохранить журнал замещений в `<meta>/#system/delegations.json` (единый источник истины). */
@@ -1852,20 +1888,9 @@ export const classSecurityMethods = {
         if (!target || typeof target !== 'object')
             return target;
         const sysData = await this._loadSystemClassData();
-        let sysSec = null;
-        if (sysData && typeof sysData === 'object' && sysData['#security'] && typeof sysData['#security'] === 'object') {
-            sysSec = { ...sysData['#security'] };
-            target['#security'] = sysSec;
-        }
-        const hadOldDelegate = Boolean(target['#security'] && Object.prototype.hasOwnProperty.call(target['#security'], 'DELEGATE'));
-        target['#delegates'] = await this._loadDelegateRecords(target['#security']);
-        if (hadOldDelegate) {
-            const cleaned = { ...target['#security'] };
-            delete cleaned.DELEGATE;
-            target['#security'] = cleaned;
-            if (sysSec)
-                await this._saveSystemClassPatch({ '#security': cleaned }).catch(() => false);
-        }
+        if (sysData && typeof sysData === 'object' && sysData['#security'] && typeof sysData['#security'] === 'object')
+            target['#security'] = { ...sysData['#security'] };
+        target['#delegates'] = await this._loadDelegateRecords();
         return target;
     },
 
@@ -2062,7 +2087,7 @@ export const classSecurityMethods = {
         const roleObj = declared[role] || (role === 'USER' ? { id: 'USER', label: 'Пользователь роли', principals: ['user', 'node'] } : null);
         const isRoleNode = this.DATA?.isRole === true;
         const roleAiEditable = isRoleNode && role === 'USER' && POLICY.isRoleEditableAiPath(target, this.path);
-        // Создание дочерней роли внутри $role (item === this) разрешено USER роли
+        // Создание дочерней роли внутри $role (item === this) разрешено BOSS роли и вышестоящему BOSS
         const roleCreateChild = isRoleNode && role === 'USER' && item === this && !rel;
         if (role !== this.constructor.ROLES.BOSS && protectedTarget && !roleAiEditable && !roleCreateChild)
             return false;

@@ -508,7 +508,7 @@ describe('5. WebSocket publicUrl, /sw.js доступ, кэш support_list и к
         // 1. rewriteWorkPaths переводит старые пути /MODULES/... и /MODULES/Модели/... в /PLUGINS/... и /MODELS/...
         assert.equal(
             rewriteWorkPaths("ancestor: '/MODULES/Учёт и процессы/Register'"),
-            "ancestor: '/PLUGINS/Register'"
+            "ancestor: '/PLUGINS/Accounting'"
         );
         assert.equal(
             rewriteWorkPaths("ancestor: '/MODULES/Модели/odant/Qwen3'"),
@@ -516,7 +516,7 @@ describe('5. WebSocket publicUrl, /sw.js доступ, кэш support_list и к
         );
         assert.equal(
             rewriteWorkPaths("'/PROJECTS/Demo/MODULES/Учёт и процессы/Register/CATALOGS/Клиенты'"),
-            "'/PROJECTS/Demo/Register/CATALOGS/Клиенты'"
+            "'/PROJECTS/Demo/Accounting/CATALOGS/Клиенты'"
         );
         assert.equal(
             rewriteWorkPaths("'/PROJECTS/Demo/PLUGINS/1C'"),
@@ -564,7 +564,7 @@ describe('5. WebSocket publicUrl, /sw.js доступ, кэш support_list и к
             fs.writeFileSync(path.join(tmp, 'PROJECTS', 'LegacyProj', '$project', 'class.js'), "export default { label: 'Legacy' };\n", 'utf8');
             assert.equal(needsTreeMigration(tmp), true);
             migrateTreeSync(tmp);
-            assert.equal(fs.existsSync(path.join(tmp, 'PROJECTS', 'LegacyProj', 'Register', '$plugin', 'class.js')), true);
+            assert.equal(fs.existsSync(path.join(tmp, 'PROJECTS', 'LegacyProj', 'Accounting', '$plugin', 'class.js')), true);
             assert.equal(fs.existsSync(path.join(tmp, 'PROJECTS', 'LegacyProj', 'PLUGINS')), false);
             assert.equal(fs.existsSync(path.join(tmp, 'PROJECTS', 'LegacyProj', 'MODULES')), false);
             assert.equal(needsTreeMigration(tmp), false);

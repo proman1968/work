@@ -91,7 +91,7 @@ before(async () => {
         '$server/$folder/handlers/methods/help/$handler/class.js',
         '$server/$folder/$class/$plugin/class.js',
         '$server/$folder/$class/$data/$catalog/$virtual/class.js',
-        '$server/$folder/$class/$data/$struct/class.js',
+        '$server/$folder/$class/$struct/class.js',
         '$server/$folder/$class/$data/$register/class.js',
         '$server/$folder/$class/$data/$register/$account/class.js',
         'PROJECTS/$domain/class.js',
@@ -120,7 +120,7 @@ before(async () => {
     write('PROJECTS/Org/$project/class.js', `export default {
         label: 'Моя организация',
         color: '#1d4ed8',
-        '#security': { BOSS: ['${PROJ_BOSS}'] },
+        '#security': { BOSS: '${PROJ_BOSS}' },
     }`);
     write('PROJECTS/Org/MODULES/$domain/class.js', `export default { label: 'Модули' }`);
     write('PROJECTS/Org/MODULES/Register/$module/class.js', `export default { label: 'Учёт' }`);
@@ -142,10 +142,10 @@ before(async () => {
 
     // Роли внутри проекта: Бухгалтерия → Кассир, Кадровик, Вакантная
     write('PROJECTS/Org/accounting/$role/class.js', `export default {
-        label: 'Бухгалтерия',
+        label: 'Бухгалтер',
         color: '#7c3aed',
         '#security': {
-            USER: '${BUH_USER}',
+            BOSS: '${BUH_USER}',
             LINKS: [
                 { id: '/PROJECTS/Org/MODULES/Register', access: 'write' },
                 { id: '/PROJECTS/Org/MODULES/Register/CATALOGS/Secret', access: 'none' },
@@ -155,7 +155,7 @@ before(async () => {
     write('PROJECTS/Org/accounting/cashier/$role/class.js', `export default {
         label: 'Кассир',
         '#security': {
-            USER: '${CASHIER_USER}',
+            USERS: ['${CASHIER_USER}'],
             LINKS: [
                 { id: '/PROJECTS/Org/MODULES/Register/OPERATIONS/Cash', access: 'create' },
                 { id: '/PROJECTS/Org/MODULES/Register/CATALOGS/Items', access: 'read' },
@@ -166,7 +166,7 @@ before(async () => {
     write('PROJECTS/Org/accounting/hr/$role/class.js', `export default {
         label: 'Специалист по кадрам',
         '#security': {
-            USER: '${HR_USER}',
+            USERS: ['${HR_USER}'],
             LINKS: [
                 { id: '/PROJECTS/Org/MODULES/Register/CATALOGS/Items', access: 'read' },
             ],
@@ -184,7 +184,7 @@ before(async () => {
     // Подпроект внутри проекта (должен отображаться ниже всех ролей и иметь свою БД)
     write('PROJECTS/Org/SubProject/$project/class.js', `export default {
         label: 'Подпроект Альфа',
-        '#security': { BOSS: ['${SUB_BOSS}'] },
+        '#security': { BOSS: '${SUB_BOSS}' },
     }`);
     write('PROJECTS/Org/SubProject/MODULES/$domain/class.js', `export default { label: 'Модули' }`);
     write('PROJECTS/Org/SubProject/MODULES/SubReg/$module/class.js', `export default { label: 'Учёт подпроекта' }`);
@@ -248,8 +248,8 @@ describe('Новая система делегирования ($role, моно�
 
         // Главбух получил модуль Register целиком на write, кроме Secret (none)
         assert.equal(await regMod.canSee(regMod, as(BUH_USER)), true, 'делегированный модуль виден роли');
-        assert.equal(await cashOp.data_access(as(BUH_USER)), 'write');
-        assert.equal(await itemsCls.data_access(as(BUH_USER)), 'write');
+        assert.equal(await cashOp.data_access(as(BUH_USER)), 'admin', 'BOSS роли получает права администратора в рамках LINKS');
+        assert.equal(await itemsCls.data_access(as(BUH_USER)), 'admin');
         assert.equal(await secretCls.data_access(as(BUH_USER)), null, 'запрет none отрезает Secret у Бухгалтерии');
         await assert.rejects(() => regMod.read_secret({ filename: 'k.json', ...as(BUH_USER) }), /Доступ запрещён/, 'секреты модуля закрыты от роли');
 
@@ -270,14 +270,14 @@ describe('Новая система делегирования ($role, моно�
         assert.equal(secEff.cappedByParent, true);
     });
 
-    it('3. Вакантная роль автоматически проваливается к вышестоящему USER / BOSS', async () => {
+    it('3. Вакантная роль автоматически проваливается к вышестоящему BOSS', async () => {
         const vacant = await WORK.get_item('/PROJECTS/Org/accounting/vacant_role');
         const effUser = await vacant.effectiveRoleUser();
         assert.equal(effUser.uid, BUH_USER);
         assert.equal(effUser.inherited, true);
         assert.equal(effUser.fromPath, '/PROJECTS/Org/accounting');
 
-        assert.deepEqual(await vacant.roles(as(BUH_USER)), ['USER'], 'вышестоящий USER получает доступ к вакантной роли');
+        assert.deepEqual(await vacant.roles(as(BUH_USER)), ['BOSS'], 'BOSS вышестоящей роли получает BOSS на вакантной роли');
         assert.deepEqual(await vacant.roles(as(PROJ_BOSS)), ['BOSS'], 'BOSS проекта получает BOSS на роли');
         assert.deepEqual(await vacant.roles(as(CASHIER_USER)), [], 'соседняя роль доступа не получает');
     });
@@ -322,7 +322,7 @@ describe('Новая система делегирования ($role, моно�
         await assert.rejects(
             () => accounting.security_update({
                 ...as(BUH_USER),
-                post: JSON.stringify({ security: { USER: BUH_USER, LINKS: [{ id: '/PROJECTS/Org/MODULES/Register/CATALOGS/Secret', access: 'delete' }] } }),
+                post: JSON.stringify({ security: { LINKS: [{ id: '/PROJECTS/Org/MODULES/Register/CATALOGS/Secret', access: 'delete' }] } }),
             }),
             /Доступ запрещён/
         );
@@ -332,7 +332,7 @@ describe('Новая система делегирования ($role, моно�
             ...as(BUH_USER),
             post: JSON.stringify({
                 security: {
-                    USER: CASHIER_USER,
+                    USERS: [CASHIER_USER],
                     LINKS: [
                         { id: '/PROJECTS/Org/MODULES/Register/OPERATIONS/Cash', access: 'write' },
                         { id: '/PROJECTS/Org/MODULES/Register/CATALOGS/Items', access: 'read' },
@@ -484,27 +484,28 @@ describe('Новая система делегирования ($role, моно�
         assert.ok(Array.isArray(orgTree?.root?.childKinds) && orgTree.root.childKinds.length >= 2);
         const accTree = await accounting.staff_tree(as(BUH_USER));
         assert.equal(accTree?.root?.path, '/PROJECTS/Org/accounting');
-        assert.equal(accTree?.root?.canManage, false, 'текущий USER не может переназначать свою собственную роль');
+        assert.equal(accTree?.root?.canManage, false, 'собственный BOSS роли не может менять её BOSS и LINKS');
+        assert.equal(accTree?.root?.canManageUsers, true, 'собственный BOSS роли управляет её USERS');
         assert.ok((accTree?.root?.children || []).every(c => c.canManage === true), 'но может управлять дочерними ролями');
 
-        // Частичное сохранение USER на роли не затирает её LINKS, и наоборот
+        // Частичное сохранение BOSS на роли не затирает её LINKS, и наоборот
         const { saveNodeSecurity } = await import('../sources/modules/agent/node-rules.js');
         const linksBefore = [...(accounting.DATA?.['#security']?.LINKS || [])];
         assert.ok(linksBefore.length > 0);
         await saveNodeSecurity(accounting, {
-            post: JSON.stringify({ security: { USER: HR_USER } }),
+            post: JSON.stringify({ security: { BOSS: HR_USER } }),
             skipNotifications: true,
             ...as(PROJ_BOSS),
         });
-        assert.equal(accounting.DATA?.['#security']?.USER, HR_USER, 'USER обновлён');
-        assert.equal((accounting.DATA?.['#security']?.LINKS || []).length, linksBefore.length, 'LINKS не затёрты при смене USER');
+        assert.equal(accounting.DATA?.['#security']?.BOSS, HR_USER, 'BOSS обновлён');
+        assert.equal((accounting.DATA?.['#security']?.LINKS || []).length, linksBefore.length, 'LINKS не затёрты при смене BOSS');
 
         await saveNodeSecurity(accounting, {
             post: JSON.stringify({ security: { LINKS: [{ id: '/PROJECTS/Org/MODULES/Register', access: 'read' }] } }),
             skipNotifications: true,
             ...as(PROJ_BOSS),
         });
-        assert.equal(accounting.DATA?.['#security']?.USER, HR_USER, 'USER не затёрт при смене LINKS');
+        assert.equal(accounting.DATA?.['#security']?.BOSS, HR_USER, 'BOSS не затёрт при смене LINKS');
         assert.equal(accounting.DATA?.['#security']?.LINKS?.[0]?.access, 'read', 'LINKS обновлены');
     });
 
@@ -547,7 +548,7 @@ describe('Новая система делегирования ($role, моно�
             const accounting = await WORK.get_item('/PROJECTS/Org/accounting');
             const res = await saveNodeSecurity(accounting, {
                 post: JSON.stringify({
-                    security: { USER: BUH_USER },
+                    security: { BOSS: BUH_USER },
                     origin: 'http://localhost:8011',
                 }),
                 hubUrl,
@@ -576,99 +577,82 @@ describe('Новая система делегирования ($role, моно�
         }
     });
 
-    it('11. Единый #security.USER на проектах: сброс/наследование, запрет сброса корня, создание подпроекта с USER и наследование по умолчанию', async () => {
+    it('11. #security.BOSS на проектах: сброс/наследование, запрет сброса корня и смены собственного BOSS, создание подпроекта с BOSS', async () => {
         const { saveNodeSecurity } = await import('../sources/modules/agent/node-rules.js');
         const org = await WORK.get_item('/PROJECTS/Org');
 
-        // Сброс USER у проекта разрешён («Наследуется от родителя») и очищает устаревшее поле BOSS
-        const resetOrg = await saveNodeSecurity(org, { post: JSON.stringify({ security: { USER: null } }), skipNotifications: true, ...as(ADMIN) });
-        assert.equal(resetOrg.ok, true, 'сброс USER проекта разрешён');
-        assert.equal(org.DATA['#security']?.USER, undefined);
-        assert.equal(org.DATA['#security']?.BOSS, undefined, 'при сбросе USER устаревшее поле BOSS очищено');
-        // Возвращаем ответственного проекта для последующих проверок
-        await saveNodeSecurity(org, { post: JSON.stringify({ security: { USER: PROJ_BOSS } }), skipNotifications: true, ...as(ADMIN) });
-        assert.equal(org.DATA['#security']?.USER, PROJ_BOSS);
-
-        // На корне $server полный сброс USER по-прежнему запрещён
+        // Собственный BOSS проекта не может сменить себе BOSS — это делает только вышестоящий BOSS
         await assert.rejects(
-            () => saveNodeSecurity(WORK, { post: JSON.stringify({ security: { USER: null } }), skipNotifications: true, ...as(ADMIN) }),
+            () => saveNodeSecurity(org, { post: JSON.stringify({ security: { BOSS: HR_USER } }), skipNotifications: true, ...as(PROJ_BOSS) }),
+            /Доступ запрещён/
+        );
+        assert.equal(org.DATA['#security']?.BOSS, PROJ_BOSS);
+
+        // Сброс BOSS у проекта разрешён вышестоящему BOSS («Наследуется от родителя»)
+        const resetOrg = await saveNodeSecurity(org, { post: JSON.stringify({ security: { BOSS: null } }), skipNotifications: true, ...as(ADMIN) });
+        assert.equal(resetOrg.ok, true, 'сброс BOSS проекта разрешён');
+        assert.equal(org.DATA['#security']?.BOSS, undefined);
+        // Возвращаем руководителя проекта для последующих проверок
+        await saveNodeSecurity(org, { post: JSON.stringify({ security: { BOSS: PROJ_BOSS } }), skipNotifications: true, ...as(ADMIN) });
+        assert.equal(org.DATA['#security']?.BOSS, PROJ_BOSS);
+
+        // На корне $server полный сброс BOSS по-прежнему запрещён
+        await assert.rejects(
+            () => saveNodeSecurity(WORK, { post: JSON.stringify({ security: { BOSS: null } }), skipNotifications: true, ...as(ADMIN) }),
             /конкретного пользователя/
         );
 
-        // Сброс USER у подпроекта разрешён; затем замена USER пишет только #security.USER (без BOSS)
+        // Сброс BOSS у подпроекта разрешён; затем замена BOSS пишет только #security.BOSS
         const subProj = await WORK.get_item('/PROJECTS/Org/SubProject');
-        const resetSub = await saveNodeSecurity(subProj, { post: JSON.stringify({ security: { USER: null } }), skipNotifications: true, ...as(PROJ_BOSS) });
-        assert.equal(resetSub.ok, true, 'сброс USER подпроекта разрешён');
-        assert.equal(subProj.DATA['#security']?.USER, undefined);
+        const resetSub = await saveNodeSecurity(subProj, { post: JSON.stringify({ security: { BOSS: null } }), skipNotifications: true, ...as(PROJ_BOSS) });
+        assert.equal(resetSub.ok, true, 'сброс BOSS подпроекта разрешён');
         assert.equal(subProj.DATA['#security']?.BOSS, undefined);
-        await saveNodeSecurity(subProj, { post: JSON.stringify({ security: { USER: HR_USER } }), skipNotifications: true, ...as(PROJ_BOSS) });
-        assert.equal(subProj.DATA['#security']?.USER, HR_USER);
-        assert.equal(subProj.DATA['#security']?.BOSS, undefined);
+        await saveNodeSecurity(subProj, { post: JSON.stringify({ security: { BOSS: HR_USER } }), skipNotifications: true, ...as(PROJ_BOSS) });
+        assert.equal(subProj.DATA['#security']?.BOSS, HR_USER);
         assert.deepEqual(await subProj.roles(as(HR_USER)), ['BOSS']);
 
-        // Создание нового подпроекта без явного p.user автоматически проставляет USER родительского проекта
+        // Создание нового подпроекта без явного p.user автоматически проставляет BOSS родительского проекта
         await org.create({ id: 'Branch2', type: '$project', label: 'Филиал 2', ...as(PROJ_BOSS) });
         const branch2 = await WORK.get_item('/PROJECTS/Org/Branch2');
-        assert.equal(branch2.DATA['#security']?.USER, PROJ_BOSS, 'подпроект автоматически получает USER родительского проекта');
+        assert.equal(branch2.DATA['#security']?.BOSS, PROJ_BOSS, 'подпроект автоматически получает BOSS родительского проекта');
 
         // Создание подпроекта с явным p.user
         await org.create({ id: 'Branch3', type: '$project', label: 'Филиал 3', user: CASHIER_USER, ...as(PROJ_BOSS) });
         const branch3 = await WORK.get_item('/PROJECTS/Org/Branch3');
-        assert.equal(branch3.DATA['#security']?.USER, CASHIER_USER);
+        assert.equal(branch3.DATA['#security']?.BOSS, CASHIER_USER);
     });
 
-    it('12. Назначение другой $structure в USER роли: динамическое разрешение, запрет циклов и чужих проектов', async () => {
+    it('12. В BOSS и USERS назначаются только пользователи (без ссылок на $structure)', async () => {
         const { saveNodeSecurity } = await import('../sources/modules/agent/node-rules.js');
-        const org = await WORK.get_item('/PROJECTS/Org');
         const hr = await WORK.get_item('/PROJECTS/Org/accounting/hr');
         const vacant = await WORK.get_item('/PROJECTS/Org/accounting/vacant_role');
 
-        // Назначаем в вакантную роль ссылку на роль hr (/PROJECTS/Org/accounting/hr)
-        await saveNodeSecurity(vacant, {
-            post: JSON.stringify({ security: { USER: '/PROJECTS/Org/accounting/hr' } }),
-            skipNotifications: true,
-            ...as(PROJ_BOSS),
-        });
-        const eff = await vacant.effectiveRoleUser();
-        assert.equal(eff.uid, HR_USER, 'фактический USER разрешается через целевую структуру');
-        assert.equal(eff.viaStructure, '/PROJECTS/Org/accounting/hr');
-        assert.deepEqual(await vacant.roles(as(HR_USER)), ['USER'], 'USER целевой структуры получает роль USER здесь');
-
-        // Динамическая смена USER в hr автоматически переключает доступ и в vacant_role!
-        await saveNodeSecurity(hr, {
-            post: JSON.stringify({ security: { USER: CASHIER_USER } }),
-            skipNotifications: true,
-            ...as(PROJ_BOSS),
-        });
-        const effAfter = await vacant.effectiveRoleUser();
-        assert.equal(effAfter.uid, CASHIER_USER);
-        assert.deepEqual(await vacant.roles(as(CASHIER_USER)), ['USER']);
-        assert.deepEqual(await vacant.roles(as(HR_USER)), []);
-
-        // Запрет цикла: нельзя назначить hr -> vacant_role (т.к. vacant_role -> hr)
-        await assert.rejects(
-            () => saveNodeSecurity(hr, {
-                post: JSON.stringify({ security: { USER: '/PROJECTS/Org/accounting/vacant_role' } }),
-                skipNotifications: true,
-                ...as(PROJ_BOSS),
-            }),
-            /цикл/i
-        );
-
-        // Запрет ссылки на чужой проект
-        write('PROJECTS/Alien/$project/class.js', `export default { label: 'Чужой', '#security': { USER: '${NOBODY}' } }`);
-        const projsDom = await WORK.get_item('/PROJECTS');
-        projsDom?.reset?.();
         await assert.rejects(
             () => saveNodeSecurity(vacant, {
-                post: JSON.stringify({ security: { USER: '/PROJECTS/Alien' } }),
+                post: JSON.stringify({ security: { BOSS: '/PROJECTS/Org/accounting/hr' } }),
                 skipNotifications: true,
                 ...as(PROJ_BOSS),
             }),
-            /другого проекта/
+            /только конкретный пользователь/,
         );
-        // Восстановим исходного USER на hr
-        await saveNodeSecurity(hr, { post: JSON.stringify({ security: { USER: HR_USER } }), skipNotifications: true, ...as(PROJ_BOSS) });
+        await assert.rejects(
+            () => saveNodeSecurity(hr, {
+                post: JSON.stringify({ security: { USERS: ['/PROJECTS/Org/accounting/vacant_role'] } }),
+                skipNotifications: true,
+                ...as(PROJ_BOSS),
+            }),
+            /только пользователи/,
+        );
+        // В USERS можно назначить несколько конкретных пользователей
+        const ok = await saveNodeSecurity(hr, {
+            post: JSON.stringify({ security: { USERS: [HR_USER, CASHIER_USER] } }),
+            skipNotifications: true,
+            ...as(PROJ_BOSS),
+        });
+        assert.deepEqual(ok.security.USERS, [HR_USER, CASHIER_USER]);
+        assert.deepEqual(await hr.roles(as(HR_USER)), ['USER']);
+        assert.deepEqual(await hr.roles(as(CASHIER_USER)), ['USER']);
+        await saveNodeSecurity(hr, { post: JSON.stringify({ security: { USERS: [HR_USER] } }), skipNotifications: true, ...as(PROJ_BOSS) });
     });
 
     it('13. Журнал временных замещений #system/delegations.json: права на период, несколько записей, валидация и отзыв', async () => {
@@ -719,9 +703,9 @@ describe('Новая система делегирования ($role, моно�
         assert.deepEqual(await branch.roles(as(HR_USER)), ['BOSS']);
         assert.deepEqual(await branch.roles(as(NOBODY)), ['BOSS']);
 
-        // Заместитель НЕ может сменить USER на замещаемой точке Branch2
+        // Заместитель НЕ может сменить BOSS на замещаемой точке Branch2
         await assert.rejects(
-            () => saveNodeSecurity(branch, { post: JSON.stringify({ security: { USER: NOBODY } }), skipNotifications: true, ...as(NOBODY) }),
+            () => saveNodeSecurity(branch, { post: JSON.stringify({ security: { BOSS: NOBODY } }), skipNotifications: true, ...as(NOBODY) }),
             /Доступ запрещён/
         );
 
@@ -731,18 +715,19 @@ describe('Новая система делегирования ($role, моно�
             /Доступ запрещён/
         );
 
-        // Сам USER роли accounting может назначить себе заместителя HR_USER
-        await accounting.delegate_update({ post: JSON.stringify({ user: BUH_USER === accounting.DATA['#security'].USER ? HR_USER : BUH_USER }), ...as(accounting.DATA['#security'].USER) });
+        // Сам BOSS роли accounting может назначить себе заместителя HR_USER
+        const accBoss = accounting.DATA['#security'].BOSS;
+        await accounting.delegate_update({ post: JSON.stringify({ user: accBoss === HR_USER ? BUH_USER : HR_USER }), ...as(accBoss) });
         const accTree = await accounting.staff_tree(as(PROJ_BOSS));
         assert.ok(accTree.root.delegate?.active, 'в staff_tree виден активный статус замещения');
         assert.ok(Array.isArray(accTree.root.delegations) && accTree.root.delegations.length === 1, 'в staff_tree виден журнал записей');
         const accRoleInfo = await accounting.role_access_info(as(PROJ_BOSS));
-        assert.ok(accRoleInfo.delegationExcludeUsers.includes(BUH_USER), 'собственный USER роли исключён из кандидатов в заместители');
+        assert.ok(accRoleInfo.delegationExcludeUsers.includes(accBoss), 'собственный BOSS роли исключён из кандидатов в заместители');
         assert.ok(accRoleInfo.delegationExcludeUsers.includes(PROJ_BOSS), 'владелец вышестоящего $project исключён из кандидатов в заместители');
 
-        // Когда делегирует вышестоящий, реальный USER точки получает отдельное уведомление в чат ЛК
+        // Когда делегирует вышестоящий, реальный BOSS точки получает отдельное уведомление в чат ЛК
         await accounting.delegate_update({ post: JSON.stringify({ user: NOBODY }), ...as(PROJ_BOSS) });
-        assert.match(await cabinetMessages(BUH_USER), /Назначен временный заместитель/i, 'реальный USER уведомлён вышестоящим');
+        assert.match(await cabinetMessages(accBoss), /Назначен временный заместитель/i, 'реальный BOSS уведомлён вышестоящим');
 
         // Валидация: нельзя назначить заместителем собственного USER точки и нельзя дату окончания в прошлом
         await assert.rejects(

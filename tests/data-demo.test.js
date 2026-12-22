@@ -62,22 +62,22 @@ describe('классы демо-конфигурации', () => {
     });
 
     it('структуры ($struct) и table: true: Паспорт → Адрес у физлиц, табличные Единицы у номенклатуры; наследование правил платежей', () => {
-        const P = '/PROJECTS/Маслоторг/Register';
+        const P = '/PROJECTS/Маслоторг';
         const items = classSchema(db, `${P}/CATALOGS/Номенклатура`);
         const units = items.fields.find(f => f.id === 'units');
         assert.equal(units.type, 'table');
         assert.equal(units.table, true);
-        assert.equal(units.struct, `${P}/STRUCTS/Единица измерения`);
+        assert.equal(units.struct, `${P}/Accounting/STRUCTS/Единица измерения`, '$struct — системный шаблон, в корень проекта не проецируется');
         assert.deepEqual(units.fields.map(f => f.id), ['unit', 'coef', 'price']);
 
         const person = classSchema(db, `${P}/CATALOGS/Субъекты/Физ. лица`);
         const passport = person.fields.find(f => f.id === 'passport');
         assert.equal(passport.type, 'struct');
         assert.equal(passport.table, false);
-        assert.equal(passport.struct, `${P}/STRUCTS/Паспорт`);
+        assert.equal(passport.struct, `${P}/Accounting/STRUCTS/Паспорт`);
         const addr = passport.fields.find(f => f.id === 'address');
         assert.equal(addr.type, 'struct');
-        assert.equal(addr.struct, `${P}/STRUCTS/Адрес`);
+        assert.equal(addr.struct, `${P}/Accounting/STRUCTS/Адрес`);
         assert.deepEqual(addr.fields.map(f => f.id), ['postcode', 'region', 'city', 'street', 'house', 'flat']);
 
         const pay = classSchema(db, `${P}/OPERATIONS/Платежи с расчётного счёта/Поставщику`);
@@ -133,7 +133,7 @@ describe('сквозной сценарий', () => {
     const sum = (list, key = 'amount') => list.reduce((s, e) => s + e[key], 0);
 
     before(() => {
-        ids = seedDemo(db, { since: d('01-01'), author: 'U1', prefix: '/PROJECTS/Маслоторг/Register' });
+        ids = seedDemo(db, { since: d('01-01'), author: 'U1', prefix: '/PROJECTS/Маслоторг' });
     });
 
     it('нормативы заданы при заполнении', () => {
@@ -142,108 +142,108 @@ describe('сквозной сценарий', () => {
     });
 
     it('поступление: НДС отдельной проводкой, масса партии по плотности', () => {
-        const o = post('/PROJECTS/Маслоторг/Register/OPERATIONS/Поступление товара', '02-01', {
+        const o = post('/PROJECTS/Маслоторг/OPERATIONS/Поступление товара', '02-01', {
             supplier: ids.supplier, storage: ids.tank, vat_sum: 30000,
             lines: [{ item: ids.oil, unit: 'бочка', qty: 5, price: 30000, density: 0.88 }],
         }, { unit: '/PROJECTS/Маслоторг/warehouse', place: 'head' });
         const e = entries(o);
         assert.deepEqual(e.map(x => [x.rule, x.debit, x.credit, x.amount, x.qty]), [
-            ['lines', '/PROJECTS/Маслоторг/Register/REGISTER/41', '/PROJECTS/Маслоторг/Register/REGISTER/60', 150000, 1000], ['vat', '/PROJECTS/Маслоторг/Register/REGISTER/19', '/PROJECTS/Маслоторг/Register/REGISTER/60', 30000, 0],
+            ['lines', '/PROJECTS/Маслоторг/REGISTER/41', '/PROJECTS/Маслоторг/REGISTER/60', 150000, 1000], ['vat', '/PROJECTS/Маслоторг/REGISTER/19', '/PROJECTS/Маслоторг/REGISTER/60', 30000, 0],
         ]);
         assert.equal(e[0].qty2, 880);
-        post('/PROJECTS/Маслоторг/Register/OPERATIONS/Поступление товара', '02-02', {
+        post('/PROJECTS/Маслоторг/OPERATIONS/Поступление товара', '02-02', {
             supplier: ids.supplier, storage: ids.stock,
             lines: [{ item: ids.canister, unit: 'шт', qty: 100, price: 100 }],
         });
-        assert.equal(virtualMembers(db, { cid: '/PROJECTS/Маслоторг/Register/CATALOGS/Поставщики' }).items.length, 1, 'поставщик стал участником сам');
+        assert.equal(virtualMembers(db, { cid: '/PROJECTS/Маслоторг/CATALOGS/Поставщики' }).items.length, 1, 'поставщик стал участником сам');
     });
 
     it('фасовка: масло из резервуара на склад, тара через счёт 20', () => {
-        const o = post('/PROJECTS/Маслоторг/Register/OPERATIONS/Фасовка', '02-10', {
+        const o = post('/PROJECTS/Маслоторг/OPERATIONS/Фасовка', '02-10', {
             item: ids.oil, from_storage: ids.tank, to_storage: ids.stock,
             lines: [{ unit: 'канистра', qty: 20, container: ids.canister }],
         });
         const e = entries(o);
         assert.deepEqual(e.map(x => [x.rule, x.debit, x.credit, x.amount, x.qty]), [
-            ['product', '/PROJECTS/Маслоторг/Register/REGISTER/41', '/PROJECTS/Маслоторг/Register/REGISTER/41', 60000, 400], ['tare_in', '/PROJECTS/Маслоторг/Register/REGISTER/20', '/PROJECTS/Маслоторг/Register/REGISTER/41', 2000, 20], ['tare_out', '/PROJECTS/Маслоторг/Register/REGISTER/41', '/PROJECTS/Маслоторг/Register/REGISTER/20', 2000, 0],
+            ['product', '/PROJECTS/Маслоторг/REGISTER/41', '/PROJECTS/Маслоторг/REGISTER/41', 60000, 400], ['tare_in', '/PROJECTS/Маслоторг/REGISTER/20', '/PROJECTS/Маслоторг/REGISTER/41', 2000, 20], ['tare_out', '/PROJECTS/Маслоторг/REGISTER/41', '/PROJECTS/Маслоторг/REGISTER/20', 2000, 0],
         ]);
         assert.equal(e[0].doc_unit, 'канистра');
     });
 
     it('реализация: выручка, НДС по нормативу и себестоимость; клиент появляется в составе; себестоимость — скользящая средняя (150 за литр + тара)', () => {
-        const o = sale = post('/PROJECTS/Маслоторг/Register/OPERATIONS/Реализация/Покупателю', '03-01', {
+        const o = sale = post('/PROJECTS/Маслоторг/OPERATIONS/Реализация/Покупателю', '03-01', {
             client: ids.client, storage: ids.stock,
             lines: [{ item: ids.oil, unit: 'канистра', qty: 10, price: 3200 }],
         }, { unit: '/PROJECTS/Маслоторг/sales', place: 'head/manager' });
         const e = entries(o);
         assert.deepEqual(e.map(x => [x.rule, x.debit, x.credit, x.amount]), [
-            ['revenue', '/PROJECTS/Маслоторг/Register/REGISTER/62', '/PROJECTS/Маслоторг/Register/REGISTER/90/01', 32000], ['vat', '/PROJECTS/Маслоторг/Register/REGISTER/62', '/PROJECTS/Маслоторг/Register/REGISTER/68/02', 6400], ['cogs', '/PROJECTS/Маслоторг/Register/REGISTER/90/02', '/PROJECTS/Маслоторг/Register/REGISTER/41', 31000],
+            ['revenue', '/PROJECTS/Маслоторг/REGISTER/62', '/PROJECTS/Маслоторг/REGISTER/90/01', 32000], ['vat', '/PROJECTS/Маслоторг/REGISTER/62', '/PROJECTS/Маслоторг/REGISTER/68/02', 6400], ['cogs', '/PROJECTS/Маслоторг/REGISTER/90/02', '/PROJECTS/Маслоторг/REGISTER/41', 31000],
         ]);
         assert.equal(e[2].qty, 200);
         assert.equal(e[0].unit, '/PROJECTS/Маслоторг/sales');
-        assert.deepEqual(virtualMembers(db, { cid: '/PROJECTS/Маслоторг/Register/CATALOGS/Клиенты' }).items.map(i => i.id), [ids.client]);
+        assert.deepEqual(virtualMembers(db, { cid: '/PROJECTS/Маслоторг/CATALOGS/Клиенты' }).items.map(i => i.id), [ids.client]);
     });
 
     it('оплата гасит долг — клиент выпадает из состава; возврат и платежи', () => {
-        post('/PROJECTS/Маслоторг/Register/OPERATIONS/Поступления на расчётный счёт/От покупателя', '03-05', { counterparty: ids.client, sum: 38400 });
-        assert.deepEqual(virtualMembers(db, { cid: '/PROJECTS/Маслоторг/Register/CATALOGS/Клиенты' }).items, []);
-        const ret = post('/PROJECTS/Маслоторг/Register/OPERATIONS/Реализация/Возврат от покупателя', '03-10', {
+        post('/PROJECTS/Маслоторг/OPERATIONS/Поступления на расчётный счёт/От покупателя', '03-05', { counterparty: ids.client, sum: 38400 });
+        assert.deepEqual(virtualMembers(db, { cid: '/PROJECTS/Маслоторг/CATALOGS/Клиенты' }).items, []);
+        const ret = post('/PROJECTS/Маслоторг/OPERATIONS/Реализация/Возврат от покупателя', '03-10', {
             client: ids.client, storage: ids.stock,
             lines: [{ item: ids.oil, unit: 'канистра', qty: 1, price: 3200 }],
         });
         assert.equal(sum(entries(ret)), 3200 + 640 + 3100);
-        post('/PROJECTS/Маслоторг/Register/OPERATIONS/Платежи с расчётного счёта/Поставщику', '03-12', { counterparty: ids.supplier, sum: 120000 });
-        post('/PROJECTS/Маслоторг/Register/OPERATIONS/Платежи с расчётного счёта/НДС', '03-15', { sum: 5000 });
-        payment = post('/PROJECTS/Маслоторг/Register/OPERATIONS/Платежи с расчётного счёта/Поставщику', '03-16', { counterparty: ids.supplier, sum: 1234.5, purpose: 'Оплата по счёту' });
+        post('/PROJECTS/Маслоторг/OPERATIONS/Платежи с расчётного счёта/Поставщику', '03-12', { counterparty: ids.supplier, sum: 120000 });
+        post('/PROJECTS/Маслоторг/OPERATIONS/Платежи с расчётного счёта/НДС', '03-15', { sum: 5000 });
+        payment = post('/PROJECTS/Маслоторг/OPERATIONS/Платежи с расчётного счёта/Поставщику', '03-16', { counterparty: ids.supplier, sum: 1234.5, purpose: 'Оплата по счёту' });
     });
 
     it('доставка, убыль и инвентаризация считаются по нормативам и расхождениям', () => {
-        const dl = post('/PROJECTS/Маслоторг/Register/OPERATIONS/Доставка', '03-20', {
+        const dl = post('/PROJECTS/Маслоторг/OPERATIONS/Доставка', '03-20', {
             client: ids.client, vehicle: ids.truck, distance: 100, fuel: ids.diesel, fuel_storage: ids.fuel_stock,
         }, { unit: '/PROJECTS/Маслоторг/logistics' });
         assert.deepEqual([entries(dl)[0].amount, entries(dl)[0].qty], [1740, 30]);
-        const sh = post('/PROJECTS/Маслоторг/Register/OPERATIONS/Естественная убыль', '03-31', { storage: ids.tank, item: ids.oil, base: 1000 });
+        const sh = post('/PROJECTS/Маслоторг/OPERATIONS/Естественная убыль', '03-31', { storage: ids.tank, item: ids.oil, base: 1000 });
         assert.deepEqual([entries(sh)[0].amount, entries(sh)[0].qty], [75, 0.5]);
-        const inv = post('/PROJECTS/Маслоторг/Register/OPERATIONS/Инвентаризация', '03-31', {
+        const inv = post('/PROJECTS/Маслоторг/OPERATIONS/Инвентаризация', '03-31', {
             storage: ids.stock,
             lines: [{ item: ids.oil, unit: 'л', delta: -2 }, { item: ids.oil, unit: 'л', delta: 1 }],
         });
         assert.deepEqual(entries(inv).map(x => [x.rule, x.debit, x.credit, x.amount, x.qty]), [
-            ['surplus', '/PROJECTS/Маслоторг/Register/REGISTER/41', '/PROJECTS/Маслоторг/Register/REGISTER/91', 155, 1], ['shortage', '/PROJECTS/Маслоторг/Register/REGISTER/94', '/PROJECTS/Маслоторг/Register/REGISTER/41', 310, 2],
+            ['surplus', '/PROJECTS/Маслоторг/REGISTER/41', '/PROJECTS/Маслоторг/REGISTER/91', 155, 1], ['shortage', '/PROJECTS/Маслоторг/REGISTER/94', '/PROJECTS/Маслоторг/REGISTER/41', 310, 2],
         ]);
     });
 
     it('кадры: приём, отпуск, зарплата сотрудникам из состава', () => {
-        post('/PROJECTS/Маслоторг/Register/OPERATIONS/Кадры/Приём на работу', '04-01', { person: ids.ivanov, position: ids.pos_mgr, salary: 100000 });
-        post('/PROJECTS/Маслоторг/Register/OPERATIONS/Кадры/Приём на работу', '04-01', { person: ids.petrov });
-        assert.equal(virtualMembers(db, { cid: '/PROJECTS/Маслоторг/Register/CATALOGS/Сотрудники', at: d('04-02') }).items.length, 2);
-        post('/PROJECTS/Маслоторг/Register/OPERATIONS/Кадры/Отправить в отпуск', '07-01', { person: ids.petrov, until: d('07-14') });
-        assert.deepEqual(virtualMembers(db, { cid: '/PROJECTS/Маслоторг/Register/CATALOGS/Сотрудники/В отпуске', at: d('07-02') }).items.map(i => i.id), [ids.petrov]);
-        assert.equal(virtualMembers(db, { cid: '/PROJECTS/Маслоторг/Register/CATALOGS/Сотрудники', at: d('07-02') }).items.length, 2, 'в отпуске — всё ещё сотрудник');
-        post('/PROJECTS/Маслоторг/Register/OPERATIONS/Кадры/Вернуть из отпуска', '07-15', { person: ids.petrov });
-        assert.deepEqual(virtualMembers(db, { cid: '/PROJECTS/Маслоторг/Register/CATALOGS/Сотрудники/В отпуске', at: d('07-16') }).items, []);
+        post('/PROJECTS/Маслоторг/OPERATIONS/Кадры/Приём на работу', '04-01', { person: ids.ivanov, position: ids.pos_mgr, salary: 100000 });
+        post('/PROJECTS/Маслоторг/OPERATIONS/Кадры/Приём на работу', '04-01', { person: ids.petrov });
+        assert.equal(virtualMembers(db, { cid: '/PROJECTS/Маслоторг/CATALOGS/Сотрудники', at: d('04-02') }).items.length, 2);
+        post('/PROJECTS/Маслоторг/OPERATIONS/Кадры/Отправить в отпуск', '07-01', { person: ids.petrov, until: d('07-14') });
+        assert.deepEqual(virtualMembers(db, { cid: '/PROJECTS/Маслоторг/CATALOGS/Сотрудники/В отпуске', at: d('07-02') }).items.map(i => i.id), [ids.petrov]);
+        assert.equal(virtualMembers(db, { cid: '/PROJECTS/Маслоторг/CATALOGS/Сотрудники', at: d('07-02') }).items.length, 2, 'в отпуске — всё ещё сотрудник');
+        post('/PROJECTS/Маслоторг/OPERATIONS/Кадры/Вернуть из отпуска', '07-15', { person: ids.petrov });
+        assert.deepEqual(virtualMembers(db, { cid: '/PROJECTS/Маслоторг/CATALOGS/Сотрудники/В отпуске', at: d('07-16') }).items, []);
 
-        const pr = post('/PROJECTS/Маслоторг/Register/OPERATIONS/Зарплата', '04-30', { period: d('04-01'), staff: [{ employee: ids.ivanov, sum: 100000 }] });
+        const pr = post('/PROJECTS/Маслоторг/OPERATIONS/Зарплата', '04-30', { period: d('04-01'), staff: [{ employee: ids.ivanov, sum: 100000 }] });
         assert.deepEqual(entries(pr).map(x => [x.rule, x.debit, x.credit, x.amount]), [
-            ['accrual', '/PROJECTS/Маслоторг/Register/REGISTER/26', '/PROJECTS/Маслоторг/Register/REGISTER/70', 100000], ['contributions', '/PROJECTS/Маслоторг/Register/REGISTER/26', '/PROJECTS/Маслоторг/Register/REGISTER/69', 30200], ['ndfl', '/PROJECTS/Маслоторг/Register/REGISTER/70', '/PROJECTS/Маслоторг/Register/REGISTER/68/01', 13000],
+            ['accrual', '/PROJECTS/Маслоторг/REGISTER/26', '/PROJECTS/Маслоторг/REGISTER/70', 100000], ['contributions', '/PROJECTS/Маслоторг/REGISTER/26', '/PROJECTS/Маслоторг/REGISTER/69', 30200], ['ndfl', '/PROJECTS/Маслоторг/REGISTER/70', '/PROJECTS/Маслоторг/REGISTER/68/01', 13000],
         ]);
-        post('/PROJECTS/Маслоторг/Register/OPERATIONS/Платежи с расчётного счёта/Зарплата', '05-05', { employee: ids.ivanov, sum: 87000 });
+        post('/PROJECTS/Маслоторг/OPERATIONS/Платежи с расчётного счёта/Зарплата', '05-05', { employee: ids.ivanov, sum: 87000 });
     });
 
     it('коммуникации регистрируются сразу и имеют нормативную стоимость', () => {
-        const mail = createObject(db, { cid: '/PROJECTS/Маслоторг/Register/OPERATIONS/Коммуникации/Письмо', time: d('04-05'), body: { counterparty: ids.client, direction: 'Исходящее' } });
+        const mail = createObject(db, { cid: '/PROJECTS/Маслоторг/OPERATIONS/Коммуникации/Письмо', time: d('04-05'), body: { counterparty: ids.client, direction: 'Исходящее' } });
         assert.equal(mail.status, 'registered');
         assert.deepEqual([entries(mail)[0].amount, entries(mail)[0].qty], [50, 1]);
-        const call = createObject(db, { cid: '/PROJECTS/Маслоторг/Register/OPERATIONS/Коммуникации/Звонок', time: d('04-06'), body: { counterparty: ids.client, direction: 'Входящий', minutes: 3 } });
+        const call = createObject(db, { cid: '/PROJECTS/Маслоторг/OPERATIONS/Коммуникации/Звонок', time: d('04-06'), body: { counterparty: ids.client, direction: 'Входящий', minutes: 3 } });
         assert.deepEqual([entries(call)[0].amount, entries(call)[0].qty], [15, 3]);
     });
 
     it('печатные формы: наследование шаблонов, накладная и платёжное поручение', async () => {
         const names = async cid => (await printTemplates(db, ROOT, cid)).map(t => t.name);
-        assert.deepEqual(await names('/PROJECTS/Маслоторг/Register/OPERATIONS/Реализация/Покупателю'), ['Счёт на оплату', 'Товарная накладная']);
-        assert.deepEqual(await names('/PROJECTS/Маслоторг/Register/OPERATIONS/Платежи с расчётного счёта/Поставщику'), ['Платёжное поручение'], 'шаблон группы действует на лист');
-        assert.deepEqual(await names('/PROJECTS/Маслоторг/Register/OPERATIONS/Платежи с расчётного счёта/НДС'), ['Платёжное поручение']);
-        assert.deepEqual(await names('/PROJECTS/Маслоторг/Register/OPERATIONS/Поступление товара'), []);
+        assert.deepEqual(await names('/PROJECTS/Маслоторг/OPERATIONS/Реализация/Покупателю'), ['Счёт на оплату', 'Товарная накладная']);
+        assert.deepEqual(await names('/PROJECTS/Маслоторг/OPERATIONS/Платежи с расчётного счёта/Поставщику'), ['Платёжное поручение'], 'шаблон группы действует на лист');
+        assert.deepEqual(await names('/PROJECTS/Маслоторг/OPERATIONS/Платежи с расчётного счёта/НДС'), ['Платёжное поручение']);
+        assert.deepEqual(await names('/PROJECTS/Маслоторг/OPERATIONS/Поступление товара'), []);
 
         const bill = await renderPrint(db, { id: sale.id, name: 'Товарная накладная', root: ROOT });
         assert.equal(bill.label, 'Товарная накладная');
@@ -278,7 +278,7 @@ describe('сквозной сценарий', () => {
         assert.deepEqual(r.total.turnover.debit, r.total.turnover.credit);
         const bal = objectState(db, { id: ids.oil }).balances;
         const at = account => bal.find(b => b.account === account);
-        assert.deepEqual([at('/PROJECTS/Маслоторг/Register/REGISTER/41').qty, at('/PROJECTS/Маслоторг/Register/REGISTER/41').qty2], [818.5, 880], '1000 − 200 + 20 (возврат) − 0,5 (убыль) − 2 + 1 (инвентаризация)');
-        assert.equal(at('/PROJECTS/Маслоторг/Register/REGISTER/94').qty, 2.5, 'убыль и недостача');
+        assert.deepEqual([at('/PROJECTS/Маслоторг/REGISTER/41').qty, at('/PROJECTS/Маслоторг/REGISTER/41').qty2], [818.5, 880], '1000 − 200 + 20 (возврат) − 0,5 (убыль) − 2 + 1 (инвентаризация)');
+        assert.equal(at('/PROJECTS/Маслоторг/REGISTER/94').qty, 2.5, 'убыль и недостача');
     });
 });
