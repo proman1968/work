@@ -575,7 +575,7 @@ export default {
                 },
             });
         }
-        if (WORK?.uid && this._unassigned && this._portalPath) {
+        if (WORK?.uid && this._unassigned) {
             buttons.push({
                 round: true,
                 icon: 'carbon:user-avatar',
@@ -629,7 +629,10 @@ export default {
                     if (userNode) {
                         this._autoOpenedLogin = false;
                         this.visibleMode = 'main';
-                        window.execute?.(userNode, { view: 'system/profile' });
+                        if (this._unassigned)
+                            window.execute?.(userNode);
+                        else
+                            window.execute?.(userNode, { view: 'system/profile' });
                         return;
                     }
                 }
@@ -665,11 +668,9 @@ export default {
     },
     _supportUnread: 0,
     _supportRemotePending: 0,
-    _portalPath: '',
     _unassigned: false,
-    /** Ролевой контекст: пользователь без назначений получает портальную форму (`portalPath`). */
+    /** Ролевой контекст: пользователь без назначений работает в своём личном кабинете `/USERS/<uid>`. */
     async _loadPortalScope() {
-        this._portalPath = '';
         this._unassigned = false;
         if (!WORK?.uid || WORK?.DEV_MODE || typeof WORK?.fetch !== 'function')
             return null;
@@ -677,23 +678,19 @@ export default {
         if (!scope || scope.isUnassigned !== true)
             return scope;
         this._unassigned = true;
-        this._portalPath = String(scope.portalPath || '').trim();
         return scope;
     },
-    /** Открыть портальную форму (`portalPath`) во вкладке explorer. */
+    /** Открыть личный кабинет пользователя (`$user`, `/USERS/<uid>`) во вкладке explorer. */
     async openPortal() {
-        const raw = String(this._portalPath || '').trim();
-        if (!raw)
+        if (!WORK?.uid)
             return false;
-        const clean = raw.split(/[?#]/)[0].replace(/\/index\.html$/, '').replace(/\/+$/, '') || '/';
-        let item = null;
-        try { item = await WORK.get_item(clean); } catch { item = null; }
+        let item = WORK.USER || null;
+        if (!item && typeof WORK.get_$user === 'function')
+            item = await WORK.get_$user(WORK.uid).catch(() => null);
         if (!item)
             return false;
-        const query = raw.includes('?') ? raw.slice(raw.indexOf('?') + 1) : '';
-        const view = new URLSearchParams(query).get('view') || '';
         if (typeof window !== 'undefined' && typeof window.execute === 'function')
-            await window.execute(item, view ? { view } : undefined);
+            await window.execute(item);
         return true;
     },
     async _refreshSupportBadge() {
@@ -1954,7 +1951,7 @@ export default {
                         if (this._unassigned && this.left_drawer)
                             this.left_drawer.closed = true;
                         this._refreshLeftButtons(true);
-                        if (uidTransitioned && this._unassigned && this._portalPath) {
+                        if (uidTransitioned && this._unassigned) {
                             this._autoOpenedLogin = false;
                             this.visibleMode = 'main';
                             await this.openPortal();
@@ -2139,7 +2136,7 @@ export default {
         await this._loadPortalScope();
         this._refreshLeftButtons(true);
         const hasExplicitHash = Boolean(window.location.hash && window.location.hash !== '#');
-        if (this._unassigned && this._portalPath && !hasExplicitHash) {
+        if (this._unassigned && !hasExplicitHash) {
             if (await this.openPortal())
                 return;
         }

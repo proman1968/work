@@ -42,7 +42,7 @@ import { SUPPORT_METHODS } from '../modules/support/index.js';
 import { NODE_FEDERATION_METHODS } from '../modules/nodes/outbox.js';
 import { NOTIFY_METHODS, resolveBotForPoint, sanitizeBotForUi } from '../modules/notify/index.js';
 import { INVITE_METHODS } from './access/invites.js';
-import { projectPluginDataClassesSync, importProjectedSeeds } from './class/plugin-project.js';
+import { projectPluginDataClassesSync, importProjectedSeeds, syncRootPluginDataClasses, isRootPluginRelated } from './class/plugin-project.js';
 import { DATA_TYPES } from '../data/classes.js';
 import {
     looksLikeFileId,
@@ -828,6 +828,16 @@ export class $class extends $folder {
             LINKS.reset();
         // Рассылаем WS-уведомление уже после обновления кэшей и DATA, чтобы клиентский reload сразу получил свежие свойства
         this.reset();
+        // Изменение class.js корневого плагина/его классов данных меняет проекцию в корневой раздел классов.
+        if (isRootPluginRelated(this)) {
+            try {
+                await syncRootPluginDataClasses({ rootDir: globalThis.WORK?.real_dir || process.cwd() });
+                globalThis.WORK?.reset?.();
+            }
+            catch (err) {
+                console.warn('[plugins] проекция классов после сохранения:', String(err?.message || err));
+            }
+        }
 
         return true;
     }
@@ -1179,6 +1189,16 @@ export class $class extends $folder {
             if (this.DATA) {
                 this.DATA.moduleStatus = st.status;
                 this.DATA.moduleStatusReason = st.reason;
+            }
+            // Активность корневого плагина `/PLUGINS` меняет состав проекции его `$data`-классов в корневой раздел `/CLASSES`.
+            if (this.$parent?.DATA?.modulesContainer === true) {
+                try {
+                    await syncRootPluginDataClasses({ rootDir });
+                    globalThis.WORK?.reset?.();
+                }
+                catch (err) {
+                    console.warn('[plugins] проекция классов при смене активности:', String(err?.message || err));
+                }
             }
         }
         if (this.type === '$provider' && this.DATA) {
@@ -1673,6 +1693,15 @@ export class $class extends $folder {
             }
         }
         markClassesDirty();
+        if (this.DATA?.modulesContainer === true && isModuleType(type)) {
+            try {
+                await syncRootPluginDataClasses({ rootDir: globalThis.WORK?.real_dir || process.cwd() });
+                globalThis.WORK?.reset?.();
+            }
+            catch (err) {
+                console.warn('[plugins] проекция классов после создания плагина:', String(err?.message || err));
+            }
+        }
         return log;
     }
 

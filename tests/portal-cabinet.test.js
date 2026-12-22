@@ -1,10 +1,10 @@
 /**
- * Портальный вход клиента WORK HUB:
- *  - my_scope отдаёт portalPath только неназначенному пользователю (isUnassigned);
+ * Личный кабинет пользователя `$user`:
+ *  - my_scope отдаёт isUnassigned без портальной роли/portalPath;
  *  - /USERS скрывает чужие учётки от неназначенного (видны только он сам и супер-босс);
- *  - роль «Клиент» делегирует профильные плагины (licensing, billing, marketplace), а billing
- *    делегирует обращение в поддержку из «Кошелька» в licensing;
- *  - ensureClientAccount создаёт пустой профиль без выпуска лицензии (первый вход нового клиента).
+ *  - explorer для isUnassigned открывает узел пользователя `/USERS/<uid>`;
+ *  - client_my_servers возвращает сервер и лицензию одним ответом;
+ *  - ensureClientAccount создаёт пустой профиль без выпуска лицензии.
  */
 import '../sources/reactor.js';
 import test, { before, after } from 'node:test';
@@ -19,7 +19,6 @@ import { closeIndexDb } from '../sources/host/index-db.js';
 import { closeDataDb } from '../sources/data/db.js';
 import { setHttpRoutesConfigPath, resetHttpRoutesCache } from '../sources/host/http-routes.js';
 
-const ROOT = path.resolve(import.meta.dirname, '..');
 const ADMIN = 'SA000000000001', U1 = 'SN000000000001', U2 = 'SJ000000000001';
 let tmp, prev;
 const as = uid => ({ session: { uid, principal: { kind: 'user', id: uid } } });
@@ -39,10 +38,10 @@ before(async () => {
         write(p + '/class.js', 'export default {}');
     write('$server/$folder/$class/$structure/class.js', 'export default { isStructure: true }');
     write('$server/$folder/$class/$structure/$role/class.js', 'export default { isRole: true }');
+    write('$server/$folder/$class/$structure/$user/class.js', 'export default { isUser: true }');
     write('USERS/$user/class.js', `export default { label: 'Пользователи', usersContainer: true, allowTypes: '$user' }`);
     for (const uid of [ADMIN, U1, U2])
         write(`USERS/${uid}/$user/class.js`, `export default { label: '${uid === U1 ? 'g.shmonov' : uid}', email: '${uid === U1 ? 'g.shmonov@example.ru' : `${uid}@example.ru`}' }`);
-    write('$server/#system/http-routes.json', JSON.stringify({ primaryHost: 'license.odant.org', portalPath: '/PROJECTS/work_hub/Клиент', routes: [] }, null, 2));
     process.chdir(tmp);
     globalThis.WORK = new $server();
     await globalThis.WORK.init;
@@ -58,15 +57,15 @@ after(async () => {
     try { await fsp.rm(tmp, { recursive: true, force: true }); } catch { /* windows */ }
 });
 
-test('my_scope: portalPath отдаётся только неназначенному пользователю', async () => {
-    setHttpRoutesConfigPath(path.join(tmp, '$server', '#system', 'http-routes.json'));
-    resetHttpRoutesCache();
+test('my_scope: isUnassigned без portalPath; портальной роли нет', async () => {
     const unassigned = await globalThis.WORK.my_scope(as(U1));
     assert.equal(unassigned.isUnassigned, true);
-    assert.equal(unassigned.portalPath, '/PROJECTS/work_hub/Клиент');
+    assert.equal(unassigned.portalPath, undefined);
     const boss = await globalThis.WORK.my_scope(as(ADMIN));
     assert.equal(boss.isUnassigned, false);
-    assert.equal(boss.portalPath, undefined, 'BOSS не получает портальный редирект');
+    assert.equal(boss.portalPath, undefined);
+    const routes = fs.readFileSync(path.resolve('$server/$folder/$class/$structure/$user/class.js'), 'utf-8');
+    assert.ok(routes.includes('isUser'));
 });
 
 test('/USERS: неназначенный видит только себя и супер-босса, чужие скрыты', async () => {
@@ -79,54 +78,30 @@ test('/USERS: неназначенный видит только себя и с�
     assert.ok(!ids.includes(U2), 'чужая учётка скрыта');
 });
 
-test('роль «Клиент»: LINKS на профильные плагины; billing делегирует обращение в поддержку', async () => {
-    const roleSrc = fs.readFileSync(path.join(ROOT, 'PROJECTS/work_hub/Клиент/$role/class.js'), 'utf-8');
-    assert.match(roleSrc, /portalRole:\s*true/);
-    for (const plugin of ['licensing', 'billing', 'marketplace'])
-        assert.match(roleSrc, new RegExp(`/PROJECTS/work_hub/${plugin}`), `роль «Клиент» видит плагин ${plugin}`);
-    assert.equal(fs.existsSync(path.join(ROOT, 'PROJECTS/work_hub/cabinet')), false, 'плагин-прослойка cabinet упразднён');
-    const mod = (await import('../PROJECTS/work_hub/billing/$plugin/class.js')).default;
-    assert.equal(mod.ACCESS.client_ticket_create, 'user');
-    const calls = [];
-    const fake = {
-        $parent: {
-            DATA: { workHub: true },
-            children: [{
-                DATA: { licensingHub: true },
-                async client_ticket_create(params, post) {
-                    calls.push([params?.session?.uid, post]);
-                    return { ok: true, ticket: { ticketId: 'TCK-1' } };
-                },
-            }],
-        },
-    };
-    const res = await mod.client_ticket_create.call(fake, as(U1), { subject: 'Вопрос по оплате' });
-    assert.equal(res.ok, true);
-    assert.deepEqual(calls, [[U1, { subject: 'Вопрос по оплате' }]], 'делегирование сохраняет сессию пользователя');
-});
-
-test('explorer: isUnassigned открывает портальную форму из portalPath; сотрудник — нет', async () => {
+test('explorer: isUnassigned открывает личный кабинет /USERS/<uid>; сотрудник — нет', async () => {
     globalThis.ODA ??= def => def;
     const mod = (await import('../$server/$folder/lib/explorer/explorer.js')).default;
     const executed = [];
     const prevWindow = globalThis.window;
     const prevWork = globalThis.WORK;
+    const userNode = { type: '$user', path: '/USERS/U1', id: 'U1' };
     try {
         globalThis.window = { ...(prevWindow && typeof prevWindow === 'object' ? prevWindow : {}), execute: async (item, nav) => { executed.push([item, nav]); } };
         const h = Object.create(mod);
         h.left_drawer = { closed: false };
         globalThis.WORK = {
             uid: 'U1',
-            fetch: async () => ({ uid: 'U1', isUnassigned: true, portalPath: '/PROJECTS/work_hub/Клиент' }),
-            get_item: async (p) => (p === '/PROJECTS/work_hub/Клиент' ? { type: '$role', path: p } : null),
+            USER: userNode,
+            fetch: async () => ({ uid: 'U1', isUnassigned: true }),
+            get_$user: async () => userNode,
+            get_item: async () => userNode,
         };
         await h._loadPortalScope();
         assert.equal(h._unassigned, true);
-        assert.equal(h._portalPath, '/PROJECTS/work_hub/Клиент');
         assert.equal(await h.openPortal(), true);
         assert.equal(executed.length, 1);
-        assert.equal(executed[0][0].path, '/PROJECTS/work_hub/Клиент');
-        // Сотрудник с ролью: портальная форма автоматически не открывается
+        assert.equal(executed[0][0].path, '/USERS/U1');
+        // Сотрудник с ролью: личный кабинет автоматически не открывается
         globalThis.WORK = {
             uid: 'B1',
             fetch: async () => ({ uid: 'B1', isUnassigned: false }),
@@ -134,7 +109,6 @@ test('explorer: isUnassigned открывает портальную форму 
         };
         await h._loadPortalScope();
         assert.equal(h._unassigned, false);
-        assert.equal(h._portalPath, '');
         assert.equal(await h.openPortal(), false);
     }
     finally {
@@ -144,7 +118,7 @@ test('explorer: isUnassigned открывает портальную форму 
 });
 
 test('client_my_servers: сервер и его лицензия приходят одним ответом (второй слой «Моих серверов»)', async () => {
-    const mod = (await import('../PROJECTS/work_hub/licensing/$plugin/class.js')).default;
+    const mod = (await import('../PLUGINS/licensing/$plugin/class.js')).default;
     const fake = {
         _clientContext: async () => ({
             email: 'client@example.ru',
@@ -155,7 +129,7 @@ test('client_my_servers: сервер и его лицензия приходя�
                     licenseId: 'LIC-1', serverName: 'Офис', baseSku: 'PAK', baseSeats: 10, addonSeats: 2, totalSeats: 12,
                     baseActivated: true, issuedAt: 1700000000000, hardware: { hwid: 'HW-1' }, hwidBound: true,
                     baseSupportUntil: 1800000000000, support: { active: true, tierName: 'Бизнес', ticketsRemaining: 5 },
-                    customer: { name: 'ООО Клиент' }, certificate: { unlimited: false }, hubUrl: 'https://work.odant.org', hubToken: 'owk1.test',
+                    customer: { name: 'ООО Клиент' }, certificate: { unlimited: false }, hubUrl: 'https://work.example.org', hubToken: 'owk1.test',
                 }],
             },
         }),
@@ -203,7 +177,7 @@ test('userDisplayLabel: неназванный пользователь пока
 });
 
 test('ensureClientAccount: создаёт пустой профиль клиента без выпуска лицензии', async () => {
-    const { LicenseStore } = await import('../PROJECTS/work_hub/licensing/$plugin/lib/store.js');
+    const { LicenseStore } = await import('../PLUGINS/licensing/$plugin/lib/store.js');
     const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-hub-ensure-client-'));
     try {
         const store = new LicenseStore({ dataDir: dir, autoRecover: false, publicOrigin: 'http://127.0.0.1' });

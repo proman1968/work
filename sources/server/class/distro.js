@@ -5,11 +5,11 @@
  * Что входит в чистый клиентский дистрибутив:
  *  - Ядро и UI (`sources`, `oda`, `$server`, `scripts`, `rules`, `docs` без архивов, коммерческих предложений, инвест-материалов и презентаций, `run.mjs`, `package.json`),
  *    пользовательская документация (`readme.md`, `whitepaper.*`);
- *  - Контейнер `/PLUGINS/$domain` с клиентской витриной Маркетплейса (`https://market.odant.org`) —
+ *  - Контейнер `/PLUGINS/$domain` с клиентской витриной Маркетплейса —
  *    БЕЗ прикладных и хозяйских `$plugin` (пользователь ставит плагины из маркетплейса или `.zip`);
  *  - Базовый провайдер `/MODELS/Local/$provider` и метапапка `/MODELS/$domain` (без весов и без предустановленных облачных провайдеров — облака подключаются по пресетам кнопкой «+»);
- *  - Чистые системные метапапки доменов (`/PROJECTS/$domain`, `/USERS/$user`, `/NODES/$node`)
- *    БЕЗ пользователей, проектов и секретов `#system`;
+ *  - Чистые системные метапапки доменов (`/PROJECTS/$domain`, `/USERS/$user`, `/NODES/$node`, а также метапапка
+ *    корневого контейнера классов данных) БЕЗ пользователей, проектов, спроецированных классов и секретов `#system`;
  *  - Опционально: `node_modules` (для 100% офлайн-запуска без `npm install`);
  *  - Опционально: локальные модели ИИ и веса (`/MODELS/Local/*`, `/MODELS/Halogen/*` с `#weights` и `#adapters`);
  *  - Опционально: локальный Python-рантайм (`.venv`);
@@ -19,6 +19,7 @@
 import * as fs from 'node:fs';
 import { hasExcludeFromDistroFlagSync } from '../../modules/marketplace/index.js';
 import { MODELS_WORK_ROOT } from '../../modules/trainer/paths.js';
+import { findRootContainersByFlagSync } from './scaffold.js';
 import path from 'node:path';
 
 const MODELS_DIR = MODELS_WORK_ROOT.slice(1);
@@ -117,6 +118,18 @@ export function isExcludedFromDistro(relPath, opts = {}) {
     // 6. Python .venv внутри sources/modules/*
     if (rel.includes('/.venv/') || rel.endsWith('/.venv')) {
         return !opts.includeVenv;
+    }
+
+    // 6.1. Рабочие классы корневых контейнеров данных — проекция активных плагинов;
+    //      в поставку входит только метапапка самого контейнера (найдено по метаданным).
+    const dataRoots = opts._dataClassRoots ?? (opts._dataClassRoots = findRootContainersByFlagSync(opts.rootDir || process.cwd(), 'dataClassesContainer'));
+    for (const container of dataRoots) {
+        if (rel === container.id || !rel.startsWith(container.id + '/'))
+            continue;
+        const metaPrefix = `${container.id}/${container.metaName}`;
+        if (rel === metaPrefix || rel.startsWith(metaPrefix + '/'))
+            continue;
+        return true;
     }
 
     // 7. Начальный клиентский дистрибутив не содержит прикладных и хозяйских плагинов —
@@ -322,6 +335,8 @@ export function collectDistroEntriesSync(rootDir = process.cwd(), opts = {}) {
     for (const dir of CORE_DIRS) {
         walkRelDir(dir);
     }
+    for (const container of findRootContainersByFlagSync(absRoot, 'dataClassesContainer'))
+        walkRelDir(`${container.id}/${container.metaName}`);
     for (const container of ['USERS', 'NODES']) {
         const containerAbs = path.join(absRoot, container);
         if (!fs.existsSync(containerAbs))

@@ -424,6 +424,12 @@ export class $folder extends $item{
             return false;
         const delPath = this.path;
         const parentPath = this.parent?.path || '/';
+        let rootPluginRelated = false;
+        try {
+            const { isRootPluginRelated } = await import('./class/plugin-project.js');
+            rootPluginRelated = isRootPluginRelated(this);
+        }
+        catch { /* ignore */ }
         if (typeof this.beforeDelete === 'function')
             await this.beforeDelete(params);
         const ownerForBump = (this.parent && !(this instanceof FS.$class) && !this.isMetaFolder)
@@ -432,6 +438,16 @@ export class $folder extends $item{
         await fsp.rm(this.dir, { recursive: true, force: true });
         globalThis.WORK_RAG?.invalidate?.(this.dir);
         this.parent?.reset();
+        if (rootPluginRelated) {
+            try {
+                const { syncRootPluginDataClasses } = await import('./class/plugin-project.js');
+                await syncRootPluginDataClasses({ rootDir: globalThis.WORK?.real_dir || process.cwd() });
+                globalThis.WORK?.reset?.();
+            }
+            catch (err) {
+                console.warn('[plugins] проекция классов после удаления:', String(err?.message || err));
+            }
+        }
         if (ownerForBump)
             await ownerForBump.bumpClassVersion?.().catch(() => {});
         import('../modules/agent/session.js').then(m => m.invalidateTasksUnder?.(delPath)).catch(() => {});
@@ -472,7 +488,7 @@ export class $folder extends $item{
         // (текущему типу): raw ~ может отдавать слои файлов в обратном порядке.
         const layerInfos = [];
         const layerByKey = new Map();
-        // Источник слоя-плагина: WORK-путь экземпляра плагина (например `/PROJECTS/work_hub/billing`).
+        // Источник слоя-плагина: WORK-путь экземпляра плагина (например `/PLUGINS/billing`).
         const pluginOfLayerDir = (dir) => {
             let s = String(dir || '').replace(/\\/g, '/').trim();
             s = s.replace(/^\.?\//, '');

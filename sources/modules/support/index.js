@@ -2,7 +2,7 @@
  * Серверный модуль службы поддержки и встроенного Remote Desktop в WORK (sources/modules/support/index.js).
  *
  * Связывает локальный WORK с узлом поддержки (ODANT или франчайзера) по федерации `/NODES` (`work-node/2`)
- * или HTTP API `work.odant.org`, хранит обращения в канонических `.task` личного кабинета пользователя
+ * или HTTP API сервера поддержки, хранит обращения в канонических `.task` личного кабинета пользователя
  * (с обобщённым атрибутом `channel: 'support'`) и индексе SQLite `support_tickets`, использует очередь
  * отложенной доставки (`node_outbox`) и NAT Relay Mailbox, и рассылает обновления по WebSocket (`support:update`).
  */
@@ -438,7 +438,7 @@ export async function resolveAndEnsureSupportNode(storage, { fetchImpl = globalT
             return existingSupport;
     }
 
-    // 3. Спросить каталог work.odant.org (`/api/support/resolve-node`) — он вернёт либо узел франчайзера, либо ODANT
+    // 3. Спросить каталог сервера поддержки (`/api/support/resolve-node`) — он вернёт узел поддержки
     if (process.env.WORK_SUPPORT_HUB_URL && !process.env.WORK_SUPPORT_NODE_URL) {
         // В явном режиме HTTP-хаба (например, тест с мок-хабом без WORK-узла) не навязываем внешний хост
         return null;
@@ -610,7 +610,7 @@ export async function createSupportTicketFromWork(storage, params = {}, { fetchI
         }
     }
     else {
-        // Режим HTTP-хаба work.odant.org
+        // Режим HTTP-хаба сервера поддержки
         const res = await fetchImpl(`${hubUrl}/api/support/tickets`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -1091,7 +1091,7 @@ export async function fetchSupportMediaFromWork(storage, params = {}, { fetchImp
         }
     }
 
-    // 3. HTTP-хаб work.odant.org
+    // 3. HTTP-хаб сервера поддержки
     const hubUrl = resolveHubUrl(systemDir, rec.hubUrl);
     const url = `${hubUrl}/api/support/media/${encodeURIComponent(ticketId)}/${encodeURIComponent(file)}?key=${encodeURIComponent(rec.ticketAccessKey)}`;
     const res = await fetchImpl(url, { signal: AbortSignal.timeout(15000) });

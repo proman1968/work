@@ -17,6 +17,8 @@ import { tx } from '../../../../data/db.js';
 import { beforeWrite, recordWrite } from '../../undo.js';
 import { invalidateWorkCaches } from '../../../../host/watch.js';
 import { isModuleType } from '../../../../server/class/module-status.js';
+import { findRootContainersByFlagSync } from '../../../../server/class/scaffold.js';
+import { syncRootPluginDataClasses, isRootPluginRelated } from '../../../../server/class/plugin-project.js';
 import { isAccessDenied } from '../../util.js';
 import {
     absPath, assertContextCone, contextConeOf, mustItem, callAs,
@@ -25,6 +27,16 @@ import {
 const ROOT_PROTECTED_CLASSES = new Set([
     '/', '/$server', '/$server/$folder', '/PROJECTS', '/PLUGINS', '/MODULES', '/USERS', '/MODELS', '/NODES', '/DATA',
 ]);
+
+/** Корневые разделы-контейнеры данных (например /CLASSES) защищены от перемещения/удаления по метаданным. */
+function isRootProtectedClassPath(p) {
+    if (ROOT_PROTECTED_CLASSES.has(p))
+        return true;
+    const clean = '/' + String(p || '').replace(/\\/g, '/').split('/').filter(Boolean).join('/');
+    const rootDir = globalThis.WORK?.real_dir || process.cwd();
+    return findRootContainersByFlagSync(rootDir, 'dataClassesContainer')
+        .some(c => clean === '/' + c.id || clean === '/' + c.id + '/' + c.metaName);
+}
 
 function isSystemTypifierPath(normPath) {
     return normPath === '/$server' || normPath.startsWith('/$server/');
@@ -993,7 +1005,7 @@ export const moveClass = {
     },
     async run(args, ctx) {
         const srcPath = assertClassScope(absPath(args.path, ctx), ctx, 'move_class');
-        if (ROOT_PROTECTED_CLASSES.has(srcPath))
+        if (isRootProtectedClassPath(srcPath))
             throw new Error(`move_class: корневой домен ${srcPath} переносить/переименовывать запрещено`);
 
         const srcItem = await mustItem(srcPath, ctx);
@@ -1065,6 +1077,7 @@ export const moveClass = {
 
         const srcDir = srcItem.real_dir;
         const oldParentItem = srcItem.$parent;
+        const rootPluginRelated = isRootPluginRelated(srcItem) || isRootPluginRelated(oldParentItem) || isRootPluginRelated(newParent);
         const dstDir = path.join(newParent.real_dir, newId);
         await fsp.mkdir(path.dirname(dstDir), { recursive: true });
         try {
@@ -1138,6 +1151,13 @@ export const moveClass = {
         globalThis.WORK_RAG?.invalidate?.(dstDir);
         await invalidateWorkCaches(srcPath);
         await invalidateWorkCaches(dstPath);
+        if (rootPluginRelated) {
+            try {
+                await syncRootPluginDataClasses({ rootDir: globalThis.WORK?.real_dir || process.cwd() });
+                globalThis.WORK?.reset?.();
+            }
+            catch { /* ignore */ }
+        }
 
         const summary = [
             `перенесён класс ${srcPath} → ${dstPath} (${srcType})`,
@@ -1175,7 +1195,7 @@ export const deleteClass = {
     },
     async run(args, ctx) {
         const p = assertClassScope(absPath(args.path, ctx), ctx, 'delete_class');
-        if (ROOT_PROTECTED_CLASSES.has(p))
+        if (isRootProtectedClassPath(p))
             throw new Error(`delete_class: корневой домен ${p} удалять запрещено`);
 
         const item = await mustItem(p, ctx);
@@ -1287,11 +1307,19 @@ export const deleteClass = {
             }
             catch { /* ignore */ }
         }
+        const rootPluginRelated = isRootPluginRelated(itemParent) || isRootPluginRelated(item);
         if (fs.existsSync(itemRealDir))
             await fsp.rm(itemRealDir, { recursive: true, force: true });
         globalThis.WORK_RAG?.invalidate?.(itemRealDir);
         itemParent?.reset?.();
         await invalidateWorkCaches(p);
+        if (rootPluginRelated) {
+            try {
+                await syncRootPluginDataClasses({ rootDir: globalThis.WORK?.real_dir || process.cwd() });
+                globalThis.WORK?.reset?.();
+            }
+            catch { /* ignore */ }
+        }
         try {
             const { invalidateTasksUnder } = await import('../../session.js');
             invalidateTasksUnder(p);

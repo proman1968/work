@@ -213,6 +213,13 @@ describe('канон: сканер находит то, что должен', ()
         });
     });
 
+    it('12: ядро не содержит прикладных имён, доменов и портальных понятий', () => {
+        const r = core("const s = 'work_hub'; const p = '/PROJECTS/work_hub'; const d = 'https://work.odant.org'; const x = { portalPath: '/', portalRole: true };");
+        assert.ok(total(r[12]) >= 4, 'инвариант 12 срабатывает на work_hub, *.odant.org, portalPath/portalRole');
+        const clean = core("const x = { label: 'WORK', route: { host: '*', pathPrefix: '/api' } };");
+        assert.equal(clean[12], undefined, 'чистое ядро не даёт нарушений 12');
+    });
+
     it('сверка: новое отклонение и устаревшая запись', () => {
         const registered = { 'a.js': { $base: 2, $module: 1 } };
         assert.deepEqual(diff({ 'a.js': { $base: 2, $module: 1 } }, registered), { added: [], stale: [] });

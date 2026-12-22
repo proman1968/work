@@ -1368,7 +1368,6 @@ class PeerConnector extends EventTarget {
         this.pc = new RTCPeerConnection({
             iceServers: customIce || [
                 { urls: 'stun:stun.sipnet.ru:3478' },
-                { urls: 'stun:stun.odant.org' },
             ],
         });
         this.pc.addEventListener('connectionstatechange', () => {

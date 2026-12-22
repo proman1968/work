@@ -21,6 +21,7 @@ import zlib from 'node:zlib';
 import { spawn } from 'node:child_process';
 import { needsTreeMigration, migrateTreeSync, rewriteWorkPaths } from './tree-migration.js';
 import { hasExcludeFromDistroFlagSync } from '../modules/marketplace/index.js';
+import { findRootContainersByFlagSync } from '../server/class/scaffold.js';
 import { findRootSystemFile, rootSystemPath } from './system-dir.js';
 import { MODELS_WORK_ROOT } from '../modules/trainer/paths.js';
 
@@ -214,12 +215,16 @@ const CORE_ROOT_SCRIPTS = new Set([
     'scripts/autostart.mjs',
 ]);
 
-export function isCoreEnginePath(relPath) {
+export function isCoreEnginePath(relPath, absRoot = process.cwd()) {
     const rel = normalizeRelPath(relPath);
     if (CORE_ROOT_SCRIPTS.has(rel))
         return true;
     if (rel.startsWith('sources/') || rel.startsWith('oda/') || rel.startsWith('vendor/'))
         return true;
+    for (const container of findRootContainersByFlagSync(absRoot, 'dataClassesContainer')) {
+        if (rel.startsWith(`${container.id}/${container.metaName}/`))
+            return true;
+    }
     // Системные UI-хендлеры и базовые прототипы ИИ обновляются вместе с движком
     if (rel.startsWith('$server/$folder/handlers/') || rel.startsWith('$server/$folder/$class/handlers/') || rel.startsWith('$server/$folder/$class/$module/') || rel.startsWith('$server/$folder/$file/') || rel.startsWith('$server/$folder/lib/'))
         return true;
@@ -253,12 +258,23 @@ const TRACKED_ROOTS = [
 ];
 
 export function isExcludedFromPackageManifest(relPath, absRoot = process.cwd()) {
-    const segs = normalizeRelPath(relPath).split('/').filter(Boolean);
+    const relNorm = normalizeRelPath(relPath);
+    const segs = relNorm.split('/').filter(Boolean);
     if (!segs.length)
         return true;
     // Все дочерние плагины в PLUGINS/* не входят в базовый дистрибутив (остаётся только системная $-метапапка)
     if (segs[0] === 'PLUGINS' && segs[1] && !segs[1].startsWith('$'))
         return true;
+    // Рабочие классы корневых контейнеров данных — проекция активных плагинов;
+    // в базовом манифесте остаётся только метапапка самого контейнера.
+    for (const container of findRootContainersByFlagSync(absRoot, 'dataClassesContainer')) {
+        if (relNorm === container.id || !relNorm.startsWith(container.id + '/'))
+            continue;
+        const metaPrefix = `${container.id}/${container.metaName}`;
+        if (relNorm === metaPrefix || relNorm.startsWith(metaPrefix + '/'))
+            continue;
+        return true;
+    }
     // В /MODELS/ базовый манифест содержит только метапапку $domain и провайдер Local/$provider
     // (без прочих провайдеров, скачанных весов и локального рантайма)
     if (segs[0] === MODELS_DIR && segs[1] && !segs[1].startsWith('$')) {
@@ -316,6 +332,8 @@ export function scanTrackedFiles(rootDir = '.') {
     for (const item of TRACKED_ROOTS) {
         walk(path.join(absRoot, item));
     }
+    for (const container of findRootContainersByFlagSync(absRoot, 'dataClassesContainer'))
+        walk(path.join(absRoot, container.id, container.metaName));
     return files;
 }
 
@@ -767,6 +785,8 @@ export function applyUpdateFromDirectory({
             const rel = normalizeRelPath(path.relative(absSource, srcFile));
             if (!rel || rel.startsWith('node_modules/') || rel.startsWith('.git/') || rel.startsWith('.svn/'))
                 continue;
+            if (isExcludedFromPackageManifest(rel, absRoot))
+                continue;
 
             const stat = fs.statSync(srcFile);
             if (stat.isDirectory()) {
@@ -820,7 +840,7 @@ export function applyUpdateFromDirectory({
             const diskHash = sha256File(dstFile);
 
             // 3. Ядро движка (sources/, oda/, run.mjs, package.json) обновляется всегда
-            if (isCoreEnginePath(rel)) {
+            if (isCoreEnginePath(rel, absRoot)) {
                 if (diskHash !== newHash) {
                     fs.mkdirSync(path.dirname(dstFile), { recursive: true });
                     fs.writeFileSync(dstFile, newBuf);
@@ -885,7 +905,7 @@ export function applyUpdateFromDirectory({
             if (!stat.isFile())
                 continue;
             const diskHash = sha256File(dstFile);
-            if (isCoreEnginePath(rel) || (oldHash && diskHash === oldHash)) {
+            if (isCoreEnginePath(rel, absRoot) || (oldHash && diskHash === oldHash)) {
                 fs.rmSync(dstFile, { force: true });
                 pruneEmptyParents(dstFile, absRoot);
                 report.removedObsolete.push(rel);

@@ -10,7 +10,7 @@
  *     получении первичной постоянной лицензии.
  *  3. Дополнительно могут добавляться временные лицензии (на N конкурентных пользователей кратно годам).
  *  4. Лицензии хранятся подписанными файлами (.lic.json) в папке #system и связаны с аккаунтом владельца.
- *  5. Владелец в личном кабинете work.odant.org генерирует токен (owk1...), содержащий URL сервера поддержки,
+ *  5. Владелец в личном кабинете на сервере поддержки генерирует токен (owk1...), содержащий URL сервера поддержки,
  *     и привязывает его через хендлер WORK (license_bind_token).
  *  6. Получив токен, WORK автоматически запрашивает и обновляет свои файлы лицензий из личного кабинета.
  */
@@ -37,8 +37,19 @@ import {
 export const LICENSE_PROTOCOL = 'WORK-LIC-v1';
 export const LICENSE_FILE_PROTOCOL = 'WORK-LIC-FILE-v1';
 export const OWNER_TOKEN_PREFIX = 'owk1';
-export const DEFAULT_LICENSE_HUB_URL = process.env.WORK_LICENSE_HUB_URL || 'https://license.odant.org';
-export const DEFAULT_LANDING_URL = process.env.WORK_LANDING_URL || 'https://work.odant.org';
+export const DEFAULT_LICENSE_HUB_URL = process.env.WORK_LICENSE_HUB_URL || '';
+export const DEFAULT_LANDING_URL = process.env.WORK_LANDING_URL || '';
+
+/** Издатель лицензии по умолчанию — хост публичного адреса сервера (без прикладного домена в ядре). */
+function defaultIssuerHost() {
+    try {
+        const origin = getPublicOrigin();
+        if (origin)
+            return new URL(origin).host;
+    }
+    catch { /* ignore */ }
+    return 'ODANT-WORK';
+}
 
 /**
  * Жёстко зашитые (pinned) публичные ключи центра сертификации Правообладателя ODANT (Ed25519 SPKI DER base64).
@@ -78,9 +89,6 @@ export function resolveTrustedAuthorityKeys(trustedPublicKeyB64 = '') {
 
 function readLocalHubAuthorityKeys() {
     const out = [];
-    const envKey = String(process.env.WORK_HUB_LICENSE_PUBLIC_KEY || '').trim();
-    if (envKey)
-        out.push(envKey);
     try {
         const file = path.join(rootSystemDir(process.cwd()), 'hub-authority.json');
         if (fs.existsSync(file)) {
@@ -201,7 +209,7 @@ export function canonicalLicenseString(lic = {}) {
         protocol: lic.protocol || LICENSE_PROTOCOL,
         licenseId: String(lic.licenseId || ''),
         issuedAt: Number(lic.issuedAt || 0),
-        issuer: String(lic.issuer || 'work.odant.org'),
+        issuer: String(lic.issuer || defaultIssuerHost()),
         customer: {
             name: String(lic.customer?.name || ''),
             inn: String(lic.customer?.inn || ''),
@@ -241,7 +249,7 @@ export function canonicalLicenseFileString(fileObj = {}) {
         licenseId: String(fileObj.licenseId || ''),
         ownerAccountId: String(fileObj.ownerAccountId || ''),
         ownerEmail: String(fileObj.ownerEmail || '').toLowerCase(),
-        issuer: String(fileObj.issuer || 'work.odant.org'),
+        issuer: String(fileObj.issuer || defaultIssuerHost()),
         issuedAt: Number(fileObj.issuedAt || 0),
         expiresAt: fileObj.perpetual ? null : Number(fileObj.expiresAt || 0),
         perpetual: Boolean(fileObj.perpetual),
@@ -799,7 +807,7 @@ export function loadLocalLicense(customPath, { systemDir, trustedPublicKey = '' 
             ownerEmail: baseFile?.ownerEmail || certFromJson?.ownerEmail || tokenBinding?.email || '',
             baseActivated,
             issuedAt,
-            issuer: baseFile?.issuer || certFromJson?.issuer || 'work.odant.org',
+            issuer: baseFile?.issuer || certFromJson?.issuer || defaultIssuerHost(),
             customer: baseFile?.customer || certFromJson?.customer || { name: 'Владелец ПАК WORK', inn: '', email: '' },
             hardware: baseFile?.hardware || certFromJson?.hardware || {
                 hwid: hw.hwid,
@@ -836,7 +844,7 @@ export function loadLocalLicense(customPath, { systemDir, trustedPublicKey = '' 
         baseActivated: false,
         unlicensed: true,
         issuedAt: now,
-        issuer: 'work.odant.org',
+        issuer: defaultIssuerHost(),
         customer: {
             name: 'Локальная установка ODANT-WORK (ожидает привязки лицензии)',
             inn: '',
@@ -964,7 +972,7 @@ export function evaluateLicenseState(lic = loadLocalLicense(), now = Date.now(),
         unlimited,
         solopreneurMode,
         aiAgentsEnabled,
-        issuer: lic.issuer || 'work.odant.org',
+        issuer: lic.issuer || defaultIssuerHost(),
         issuedAt: lic.issuedAt || now,
         customer: lic.customer || {},
         hardware: lic.hardware || {},
@@ -1009,7 +1017,7 @@ export function assertAgentSystemLicensed(options = {}) {
     if (!state.aiAgentsEnabled) {
         const err = new Error(
             'Агентская ИИ-система отключена текущей конфигурацией лицензии. '
-            + 'Зарегистрируйтесь в личном кабинете на work.odant.org, получите токен владельца и привяжите его в разделе «Лицензирование».'
+            + 'Зарегистрируйтесь в личном кабинете на сервере поддержки, получите токен владельца и привяжите его в разделе «Лицензирование».'
         );
         err.code = 'LICENSE_REQUIRED';
         throw err;
@@ -1239,7 +1247,7 @@ function resolveSelfServerName() {
 }
 
 /**
- * Поиск серверов WORK в каталоге центра поддержки и лицензирования (work.odant.org).
+ * Поиск серверов WORK в каталоге центра поддержки и лицензирования.
  */
 export async function discoverNetworkServers({
     query = '',
@@ -1282,7 +1290,7 @@ export async function discoverNetworkServers({
 }
 
 /**
- * Обновить статус публикации сервера WORK в каталоге work.odant.org.
+ * Обновить статус публикации сервера WORK в каталоге центра поддержки.
  */
 export async function publishNetworkServer({
     discoverable = true,
@@ -1599,7 +1607,7 @@ export async function sendSystemEmailViaLicenseHub({
 }
 
 /**
- * Создать заказ (через ЮKassa или по договору/счёту для юрлиц) на сервере work.odant.org.
+ * Создать заказ (через ЮKassa или по договору/счёту для юрлиц) на сервере поддержки.
  */
 export async function createHubCheckoutOrder(params = {}) {
     const sysDir = params.systemDir || (params.licensePath ? path.dirname(params.licensePath) : defaultSystemDir());
@@ -1663,7 +1671,7 @@ export const LICENSE_METHODS = Object.freeze({
             const body = typeof p.post === 'object' && p.post ? { ...p, ...p.post } : p;
             const token = String(body.token || '').trim();
             if (!token)
-                throw new Error('Укажите токен владельца (owk1...), сгенерированный в личном кабинете work.odant.org');
+                throw new Error('Укажите токен владельца (owk1...), сгенерированный в личном кабинете');
             return bindOwnerTokenAndSync({ token });
         },
     },

@@ -52,7 +52,6 @@ describe('http-routes: нормализация и валидация', () => {
         assert.equal(normalizeHostPattern('*'), '*');
         assert.equal(normalizeHostPattern('*.ru'), '');
 
-        assert.throws(() => normalizeHttpRoutesConfig({ portalPath: '//evil.com' }));
         assert.throws(() => normalizeHttpRoutesConfig({
             routes: [{ host: 'odant.ru', target: '/../etc', pathPrefix: '/' }],
         }));
@@ -67,13 +66,12 @@ describe('http-routes: нормализация и валидация', () => {
     it('атомарно сохраняет и читает конфигурацию', () => {
         const saved = writeHttpRoutesConfig({
             primaryHost: 'Work.Odant.RU',
-            portalPath: '/portal',
             routes: [
                 { id: 'landing', host: 'odant.ru', pathPrefix: '/', target: '/Hub', isolateSession: true },
             ],
         });
         assert.equal(saved.primaryHost, 'work.odant.ru');
-        assert.equal(saved.portalPath, '/portal');
+        assert.equal(Object.prototype.hasOwnProperty.call(saved, 'portalPath'), false);
         assert.equal(saved.routes.length, 1);
 
         resetHttpRoutesCache();
@@ -85,13 +83,13 @@ describe('http-routes: нормализация и валидация', () => {
 describe('http-routes: приоритет сопоставления и изоляция сессии', () => {
     const cfg = normalizeHttpRoutesConfig({
         primaryHost: 'work.odant.ru',
-        portalPath: '/portal',
         routes: [
             { id: 'catchall', host: '*', pathPrefix: '/', target: '/Any', isolateSession: true },
             { id: 'landing', host: 'odant.ru', pathPrefix: '/', target: '/Landing', isolateSession: true },
             { id: 'tunnels', host: '*.odant.ru', pathPrefix: '/', target: '/Tunnels', isolateSession: true },
             { id: 'api-root', host: 'work.odant.ru', pathPrefix: '/api', target: '/Api', isolateSession: false },
             { id: 'api-lic', host: 'work.odant.ru', pathPrefix: '/api/license', target: '/Lic', isolateSession: false },
+            { id: 'api-market', host: '*', pathPrefix: '/api/marketplace', target: '/Market', isolateSession: false },
             { id: 'disabled-route', enabled: false, host: 'work.odant.ru', pathPrefix: '/api/license/sync', target: '/Disabled', isolateSession: false },
         ],
     });
@@ -107,6 +105,20 @@ describe('http-routes: приоритет сопоставления и изол
         // Граница сегмента: /api/license2 НЕ должен матчить /api/license
         const m3 = matchHttpRoute('work.odant.ru', '/api/license2', cfg);
         assert.equal(m3?.route.id, 'api-root');
+
+        // Явное host-правило сохраняет приоритет над wildcard с тем же префиксом
+        const mExplicit = matchHttpRoute('work.odant.ru', '/api/marketplace/catalog', cfg);
+        assert.equal(mExplicit?.route.id, 'api-root');
+        // Универсальный API-маршрут host:'*' работает и на основном домене WORK (единый домен)
+        const cfgWildcard = normalizeHttpRoutesConfig({
+            primaryHost: 'work.odant.ru',
+            routes: [{ id: 'api-market', host: '*', pathPrefix: '/api/marketplace', target: '/Market', isolateSession: false }],
+        });
+        const mWildcard = matchHttpRoute('work.odant.ru', '/api/marketplace/catalog', cfgWildcard);
+        assert.equal(mWildcard?.route.id, 'api-market');
+        assert.equal(isSessionAllowedForHost('work.odant.ru', '/api/marketplace/catalog', cfgWildcard), true);
+        // Корневой catchall '*' основной хост не перехватывает
+        assert.equal(matchHttpRoute('work.odant.ru', '/explorer', cfg), null);
     });
 
     it('wildcard *.odant.ru матчит только одноуровневый поддомен и извлекает subdomain', () => {
@@ -140,7 +152,7 @@ describe('http-routes: приоритет сопоставления и изол
     });
 });
 
-describe('http-routes: диспетчеризация HTTP, WebSocket upgrade и portalPath', () => {
+describe('http-routes: диспетчеризация HTTP и WebSocket upgrade', () => {
     function createFakeRoot(treeRoot, handlerFilePath, { disabled = false } = {}) {
         const targetItem = {
             DATA: { disabled },

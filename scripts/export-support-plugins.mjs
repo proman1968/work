@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Сборка переносимых `.zip`-архивов хозяйских плагинов WORK HUB (`PROJECTS/work_hub/<slug>`)
+ * Сборка переносимых `.zip`-архивов корневых плагинов сервера поддержки (`PLUGINS/<slug>`)
  * и прикладных плагинов `/PLUGINS/<slug>` (например, `content-factory`) в `dist-plugins/`.
  *
  * Использование:
@@ -33,7 +33,7 @@ fs.mkdirSync(outDir, { recursive: true });
 
 const results = [];
 for (const slug of pluginList) {
-    const candidates = [path.join(rootDir, 'PLUGINS', slug), path.join(rootDir, 'PROJECTS', 'work_hub', slug)];
+    const candidates = [path.join(rootDir, 'PLUGINS', slug)];
     const pluginDir = candidates.find(p => fs.existsSync(p));
     if (!pluginDir) {
         console.error(`[export-support-plugins] Пропуск: папка не найдена (${candidates.join(' | ')})`);

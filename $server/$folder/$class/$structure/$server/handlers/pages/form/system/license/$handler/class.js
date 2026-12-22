@@ -283,7 +283,7 @@ export default {
                     <div class="stat-box">
                         <span class="stat-label">Аккаунт владельца и портал (ЛК)</span>
                         <span class="stat-val">{{status?.tokenBinding?.email || status?.ownerEmail || 'Не привязан'}}</span>
-                        <span class="stat-label portal-link" @tap="openPortal">{{portalCabinetUrl}} ↗</span>
+                        <span class="stat-label portal-link" ~if="portalUrl" @tap="openPortal">{{portalCabinetUrl}} ↗</span>
                     </div>
                 </div>
 
@@ -292,7 +292,7 @@ export default {
                     <button type="button" class="btn-danger" @tap="unbindOwnerToken">Отвязать токен</button>
                 </div>
                 <div class="token-row" ~if="!isTokenBound">
-                    <input type="text" ::value="ownerTokenInput" placeholder="Вставьте токен владельца (owk1...) из личного кабинета work.odant.org">
+                    <input type="text" ::value="ownerTokenInput" placeholder="Вставьте токен владельца (owk1...) из личного кабинета сервера поддержки">
                     <button type="button" class="btn-primary" :disabled="!String(ownerTokenInput || '').trim()" @tap="bindOwnerToken">Привязать токен</button>
                 </div>
 
@@ -393,23 +393,34 @@ export default {
           }
         } catch {/* ignore */}
       }
-      return this.status?.tokenBinding?.hubUrl || this.status?.hubUrl || 'https://work.odant.org';
+      const configured = String(this.status?.tokenBinding?.hubUrl || this.status?.hubUrl || '').trim();
+      if (configured)
+        return configured.replace(/\/+$/, '');
+      try {
+        const origin = String(globalThis.location?.origin || '').trim();
+        if (/^https?:\/\//i.test(origin))
+          return origin.replace(/\/+$/, '');
+      } catch {/* ignore */}
+      return '';
     },
     get portalCabinetUrl() {
-      return `${String(this.portalUrl || 'https://work.odant.org').replace(/\/+$/, '')}/#addons`;
+      const base = String(this.portalUrl || '').replace(/\/+$/, '');
+      return base ? `${base}/#addons` : '#addons';
     },
     get portalHost() {
-      return String(this.portalUrl || 'https://work.odant.org').replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+      return String(this.portalUrl || '').replace(/^https?:\/\//i, '').replace(/\/+$/, '');
     },
     get headerActions() {
       return [{
         id: 'portal',
         icon: 'icons:open-in-new',
-        label: `Личный кабинет (${this.portalHost})`,
+        label: this.portalHost ? `Личный кабинет (${this.portalHost})` : 'Личный кабинет',
         onClick: () => this.openPortal(),
       }];
     },
     openPortal() {
+      if (!this.portalUrl)
+        return;
       window.open(this.portalCabinetUrl, '_blank', 'noopener');
     },
     get installedLicenses() {
@@ -481,7 +492,7 @@ export default {
     async bindOwnerToken() {
       const tok = String(this.ownerTokenInput || '').trim();
       if (!tok) {
-        this.message = 'Вставьте токен владельца (owk1...), скопированный в личном кабинете work.odant.org.';
+        this.message = 'Вставьте токен владельца (owk1...), скопированный в личном кабинете сервера поддержки.';
         return;
       }
       try {

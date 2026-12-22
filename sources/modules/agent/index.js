@@ -1229,7 +1229,7 @@ async function resolvePlace(lat, lon) {
     let place = null;
     try {
         const res = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=jsonv2&accept-language=ru&zoom=10`, {
-            headers: { 'User-Agent': 'ODANT-WORK/1.0 (https://odant.org; work@odant.org)' },
+            headers: { 'User-Agent': 'ODANT-WORK/1.0' },
             signal: AbortSignal.timeout(6000),
         });
         if (res.ok) {

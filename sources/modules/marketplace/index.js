@@ -1207,7 +1207,7 @@ export async function publishProjectModuleToRoot({
     };
 }
 
-export const DEFAULT_MARKETPLACE_HUB_URL = process.env.WORK_MARKETPLACE_HUB_URL || 'https://license.odant.org';
+export const DEFAULT_MARKETPLACE_HUB_URL = process.env.WORK_MARKETPLACE_HUB_URL || '';
 
 /** Вычислить URL центрального хаба Маркетплейса WORK. */
 export function resolveMarketplaceHubUrl({ rootDir = process.cwd(), overrideUrl = '' } = {}) {
@@ -1219,7 +1219,7 @@ export function resolveMarketplaceHubUrl({ rootDir = process.cwd(), overrideUrl 
     const binding = loadOwnerTokenBinding(sysDir);
     if (binding?.marketplaceHubUrl)
         return String(binding.marketplaceHubUrl).trim().replace(/\/+$/, '');
-    return String(DEFAULT_MARKETPLACE_HUB_URL || 'https://market.odant.org').replace(/\/+$/, '');
+    return String(DEFAULT_MARKETPLACE_HUB_URL || '').replace(/\/+$/, '');
 }
 
 /** Сформировать заголовки авторизации клиентского сервера WORK к хабу Маркетплейса. */

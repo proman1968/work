@@ -232,10 +232,10 @@ export async function ensureNodeInRegistry(card = {}, {
 }
 
 /**
- * Автоузел локального Хаба в /NODES («WORK HUB»): сам сервер с публичной карточкой и ключом
+ * Автоузел локального сервера поддержки в /NODES: сам сервер с публичной карточкой и ключом
  * (нужен для аттестаций и графа сети). Идемпотентно: повторный вызов обновляет запись.
  */
-export async function ensureSelfNodeInRegistry({ label = 'WORK HUB', origin = '', announce = true } = {}) {
+export async function ensureSelfNodeInRegistry({ label = 'Сервер поддержки', origin = '', announce = true } = {}) {
     const root = await registryRoot();
     if (!root)
         return { ok: false, skipped: true, reason: 'Контейнер узлов сети не найден' };
@@ -333,7 +333,7 @@ export function verifyHubNodeAttestation(attestation, trustedPublicKey = '') {
     }
 }
 
-/** Получить аттестацию узла из реестра WORK HUB по его nodeId. */
+/** Получить аттестацию узла из реестра сервера поддержки по его nodeId. */
 export async function fetchHubNodeAttestation(nodeId, { hubUrl = '', trustedPublicKey = '' } = {}) {
     let base = String(hubUrl || '').replace(/\/+$/, '');
     if (!base) {
@@ -342,7 +342,7 @@ export async function fetchHubNodeAttestation(nodeId, { hubUrl = '', trustedPubl
         base = String(res.hubUrl || '').replace(/\/+$/, '');
     }
     if (!base)
-        throw new Error('Адрес реестра WORK HUB не настроен');
+        throw new Error('Адрес реестра сервера поддержки не настроен');
     const res = await guardedRequest(`${base}/api/network/attest/${encodeURIComponent(String(nodeId))}`, {
         method: 'GET',
         maxBytes: 512 * 1024,
@@ -380,7 +380,7 @@ export async function addNode(root, params = {}) {
     if (opts.attestation && typeof opts.attestation === 'object') {
         const verified = verifyHubNodeAttestation(opts.attestation, opts.trustedPublicKey || '');
         if (!verified.ok)
-            throw new Error('Аттестация WORK HUB недействительна: ' + verified.error);
+            throw new Error('Аттестация сервера поддержки недействительна: ' + verified.error);
         if (verified.payload?.fingerprint && verified.payload.fingerprint !== card.fingerprint)
             throw new Error('Аттестация относится к другому публичному ключу узла');
         hubAttestation = opts.attestation;

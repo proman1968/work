@@ -23,7 +23,7 @@
 import fs from 'node:fs';
 import { DEV_MODE } from '../host/config.js';
 import { dataDb, baseDbFile, dataGeneration, findNearestDbRootSync, ancestorDbRootsSync } from './db.js';
-import { refreshClasses, getClass, descendants, isLeaf, classesOfType, classesGeneration, DEFAULT_ROOTS, STRUCTURE_TYPES, clearScanCache } from './classes.js';
+import { refreshClasses, getClass, descendants, isLeaf, classesOfType, classesGeneration, DEFAULT_ROOTS, STRUCTURE_TYPES, clearScanCache, discoverDataClassRootNamesSync } from './classes.js';
 import { classSchema, checkSchema, analyticSlots, FAMILY } from './schema.js';
 import {
     createObject, readObject, objectVersions, updateObject, deleteObject, restoreObject, queryObjects, linkCids, nextOperationNumber,
@@ -298,7 +298,12 @@ function entryFilters(p) {
 
 /* ---------- класс вызова и права ---------- */
 
-const underData = path => DEFAULT_ROOTS.some(r => path === '/' + r || path.startsWith('/' + r + '/'));
+const underData = path => {
+    if (DEFAULT_ROOTS.some(r => path === '/' + r || path.startsWith('/' + r + '/')))
+        return true;
+    const rootDir = globalThis.WORK?.real_dir || process.cwd();
+    return discoverDataClassRootNamesSync(rootDir).some(r => path === '/' + r || path.startsWith('/' + r + '/'));
+};
 
 async function classOf(db, item, basePath = '') {
     const ref = String(item?.path ?? '');

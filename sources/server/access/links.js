@@ -153,15 +153,6 @@ function takeRank(best, level) {
     return (rank[level] || 0) > (rank[best] || 0) ? level : best;
 }
 
-/** Портальная роль (`allowAllUsers: true`, `portalRole: true`): её LINKS действуют для любого вошедшего пользователя (только чтение). */
-export function isPublicPortalRole(item, params = {}) {
-    return Boolean(item?.DATA?.isRole === true
-        && item.DATA.allowAllUsers === true
-        && item.DATA.portalRole === true
-        && params?.session?.uid
-        && params?.session?.principal?.kind !== 'node');
-}
-
 /**
  * Уровень доступа по ссылкам ролей (без прямых назначений):
  * 'read' | 'write' | 'create' | 'delete' | 'admin' | null.
@@ -193,18 +184,13 @@ export async function linkLevel(cls, params = {}) {
                     return null;
                 await g.init?.catch?.(() => null);
                 let roles = await g.roles(params).catch(() => []);
-                // Портальная роль: её LINKS действуют для любого вошедшего пользователя
-                // (клиент без назначений в дереве структур).
-                const publicRole = !roles.length && isPublicPortalRole(g, params);
-                if (publicRole)
-                    roles = ['USER'];
                 if (!roles.length)
                     return null;
                 const directUser = typeof g.isDirectRoleUser === 'function'
                     ? await g.isDirectRoleUser(params).catch(() => false)
                     : false;
                 const vacant = g.DATA?.isRole === true && !WORKPLACES.hasRoleUser(g.DATA?.['#security']);
-                return { roles, directUser, vacant, isRole: g.DATA?.isRole === true, publicRole };
+                return { roles, directUser, vacant, isRole: g.DATA?.isRole === true };
             })());
         }
         const s = await seenStruct.get(structure);
@@ -214,8 +200,7 @@ export async function linkLevel(cls, params = {}) {
             best = takeRank(best, WORKPLACES.hasAccess(access, 'write') ? 'admin' : access);
         }
         else if (!s.isRole || s.directUser || s.vacant) {
-            // Портальная роль даёт только чтение (клиентский доступ к делегированным плагинам).
-            best = takeRank(best, s.publicRole ? 'read' : access);
+            best = takeRank(best, access);
         }
         else if (s.roles.length) {
             // Вышестоящий USER родительской роли видит подчинённую роль (как минимум чтение)
@@ -292,16 +277,13 @@ export async function scopeLinks(cls, params = {}, minAccessLevel = 'read') {
                     return null;
                 await g.init?.catch?.(() => null);
                 let roles = await g.roles(params).catch(() => []);
-                const publicRole = !roles.length && isPublicPortalRole(g, params);
-                if (publicRole)
-                    roles = ['USER'];
                 if (!roles.length)
                     return null;
                 const directUser = typeof g.isDirectRoleUser === 'function'
                     ? await g.isDirectRoleUser(params).catch(() => false)
                     : false;
                 const vacant = g.DATA?.isRole === true && !WORKPLACES.hasRoleUser(g.DATA?.['#security']);
-                return { roles, directUser, vacant, isRole: g.DATA?.isRole === true, publicRole };
+                return { roles, directUser, vacant, isRole: g.DATA?.isRole === true };
             })());
         }
         const s = await seen.get(set.structure);
@@ -309,9 +291,7 @@ export async function scopeLinks(cls, params = {}, minAccessLevel = 'read') {
             continue;
 
         const relations = [];
-        if (s.publicRole)
-            relations.push({ relation: 'member', downgrade: true });
-        else if (s.roles.includes('BOSS'))
+        if (s.roles.includes('BOSS'))
             relations.push({ relation: 'boss', downgrade: false });
         else if (!s.isRole || s.directUser || s.vacant)
             relations.push({ relation: 'member', downgrade: false });
@@ -412,7 +392,7 @@ export async function isLinkAncestor(clsPath, params = {}, itemPath = null) {
             continue;
         try {
             await g.init?.catch?.(() => null);
-            if ((await g.roles(params)).length || isPublicPortalRole(g, params))
+            if ((await g.roles(params)).length)
                 return true;
         }
         catch { /* нет */ }
@@ -458,7 +438,7 @@ export async function isStructureAncestor(cls, item, params = {}) {
             continue;
         try {
             await g.init?.catch?.(() => null);
-            if ((await g.roles(params)).length || isPublicPortalRole(g, params))
+            if ((await g.roles(params)).length)
                 return true;
         }
         catch { /* нет */ }

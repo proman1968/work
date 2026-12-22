@@ -34,6 +34,7 @@ export const INVARIANTS = {
     9: 'Прослоек совместимости и устаревших псевдонимов нет.',
     10: 'Назначение в структурах разделено — `BOSS` (0..1 руководитель точки) и `USERS` (список исполнителей только у `$role`); права владельца вычисляются сверху вниз, встроенных ролей `ADMIN`, `GUEST`, `CLIENT` нет.',
     11: 'Выжимка канона совпадает с каноном; пути в документах существуют, а живая документация и пакеты `ai/` не содержат отменённых понятий.',
+    12: 'В ядре нет прикладной логики конкретного сервера/проекта: имён проекта, доменов, портальных ролей и путей прикладного уровня.',
 };
 
 /** Что именно считает сканер по каждому инварианту (пишется в реестр рядом с цифрами). */
@@ -49,6 +50,7 @@ export const MEASURES = {
     9: 'Ядро и системный типизатор: слова legacy, deprecated, backward, «устаревш», «для совместимости».',
     10: 'Ядро и системный типизатор: роли ADMIN, GUEST, CLIENT как строки и ключи.',
     11: 'Документы и пакеты ai/: битые пути в обратных кавычках и отменённые понятия канона в живой прозе.',
+    12: 'Ядро (sources/, run.mjs): прикладные имена проекта/сервера поддержки, конкретные домены, portalPath/portalRole.',
 };
 
 /** Базис, известный ядру по имени (канон, п. 9). */
@@ -82,6 +84,13 @@ const FORBIDDEN_PROSE_RULES = [
     { key: 'устаревший ai/system.md', re: /\bai\/system\.md\b/g },
     { key: 'устаревший ALLOWED_CHILD_TYPES', re: /\bALLOWED_CHILD_TYPES\b/g },
     { key: 'устаревший form/builder', re: /\bform\/builder\b/g, allowAfter: /^[^.,;]{0,30}(?:удалён|удален|заменён|заменен)/i },
+];
+/** Инвариант 12: прикладной уровень конкретного сервера/проекта в ядре недопустим. */
+const CORE_PURITY_RULES = [
+    { key: 'work_hub / work-hub / WORK_HUB', re: /work[_/-]?hub/gi },
+    { key: 'portalPath', re: /\bportalPath\b/g },
+    { key: 'portalRole', re: /\bportalRole\b/g },
+    { key: 'домен *.odant.org', re: /\b[a-z0-9-]+\.odant\.org\b/gi },
 ];
 const PROSE_NEGATION_BEFORE = /(?:^|[\s(])(?:без|нет|не\s+использует(?:ся)?|упразднён|упразднен|удалён|удален|вместо)\s+`?[^.,;()]{0,16}$/i;
 const PROSE_NEGATION_AFTER = /^`?\s*(?:—|-)?\s*(?:упразднён|упразднен|удалён|удален|не\s+использует(?:ся)?)(?![а-яёa-z0-9_])/i;
@@ -316,6 +325,13 @@ export function scanCode(file, code, facts, scope, result = {}) {
     if (scope.core || scope.typizer) {
         for (const m of code.matchAll(COMPAT_WORDS))
             add(result, 9, file, m[0].toLowerCase());
+    }
+    if (scope.core) {
+        for (const rule of CORE_PURITY_RULES) {
+            const matches = String(code).match(rule.re);
+            if (matches?.length)
+                add(result, 12, file, rule.key, matches.length);
+        }
     }
     let ast;
     try {

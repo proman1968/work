@@ -1,5 +1,5 @@
 /**
- * Единая база проекта WORK HUB (`$project/#system/work.db`): licensing, billing и marketplace
+ * Единая база сервера поддержки (корневой `.data/work.db`): licensing, billing и marketplace
  * хранят состояние в одном файле (таблицы с префиксами), данные прежних отдельных БД переносятся.
  */
 import test from 'node:test';
@@ -8,9 +8,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { createBillingHub } from '../PROJECTS/work_hub/billing/$plugin/lib/billing.js';
-import { createMarketplaceHub } from '../PROJECTS/work_hub/marketplace/$plugin/lib/hub.js';
-import { LicenseStore } from '../PROJECTS/work_hub/licensing/$plugin/lib/store.js';
+import { createBillingHub } from '../PLUGINS/billing/$plugin/lib/billing.js';
+import { createMarketplaceHub } from '../PLUGINS/marketplace/$plugin/lib/hub.js';
+import { LicenseStore } from '../PLUGINS/licensing/$plugin/lib/store.js';
 import { packModuleZip } from '../sources/modules/marketplace/index.js';
 
 test('Единая work.db: licensing, billing и marketplace в одном файле, перенос прежних баз', () => {
@@ -45,7 +45,7 @@ test('Единая work.db: licensing, billing и marketplace в одном фа
         const issued = oldStore.issueOrUpdateLicense({ serverName: 'SRV-1', ownerEmail: 'owner@example.org' });
 
         // 2. Единая work.db проекта
-        const workDb = path.join(tmp, 'work_hub', '$project', '#system', 'work.db');
+        const workDb = path.join(tmp, '.data', 'work.db');
 
         const billing = createBillingHub({ dataDir: billingDir, dbPath: workDb });
         assert.equal(billing.dbPath, path.resolve(workDb));

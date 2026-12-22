@@ -80,15 +80,17 @@ torus/binnet/models/
 **/#secret/
 **/#secret/**
 
+# Рабочие классы, проецируемые из активных плагинов /PLUGINS в корневой раздел /CLASSES
+/CLASSES/*
+!/CLASSES/$domain/
+!/CLASSES/$domain/**
+
 # Локальные проекты ($project) — переносятся архивами и не хранятся в Git/SVN (кроме демо «Маслоторг»)
 PROJECTS/*/
 !PROJECTS/$domain/
 !PROJECTS/$domain/**
 !PROJECTS/Маслоторг/
 !PROJECTS/Маслоторг/**
-!PROJECTS/work_hub/
-!PROJECTS/work_hub/**
-PROJECTS/work_hub/**/#system/
 **/logs/
 **/.RAG/
 **/*.webm

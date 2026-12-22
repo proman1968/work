@@ -41,6 +41,7 @@ function emptyClassProps() {
             allowDisable: undefined,
             allowAllUsers: undefined,
             modulesContainer: undefined,
+            dataClassesContainer: undefined,
             abstract: undefined,
             isStructure: undefined,
             isProject: undefined,
@@ -138,6 +139,7 @@ function parseOwnClassProps(txt) {
         allowDisable: boolOf('allowDisable'),
         allowAllUsers: boolOf('allowAllUsers'),
         modulesContainer: boolOf('modulesContainer'),
+        dataClassesContainer: boolOf('dataClassesContainer'),
         abstract: boolOf('abstract'),
         isStructure: boolOf('isStructure'),
         isProject: boolOf('isProject'),
@@ -190,6 +192,50 @@ export function readMetaClassPropsSync(metaRealDir) {
     if (!metaRealDir)
         return emptyClassProps();
     return readClassFilePropsSync(path.join(String(metaRealDir), 'class.js'));
+}
+
+/**
+ * Найти корневые разделы-контейнеры по булевому признаку в метаданных их метапапки
+ * (`modulesContainer: true`, `dataClassesContainer: true`) — без привязки к имени папки.
+ */
+export function findRootContainersByFlagSync(rootDir, flag) {
+    if (!rootDir || !flag)
+        return [];
+    let entries = [];
+    try { entries = fs.readdirSync(rootDir, { withFileTypes: true }); }
+    catch { return []; }
+    const out = [];
+    for (const ent of entries) {
+        if (!ent.isDirectory() || ent.name[0] === '.' || ent.name[0] === '$' || ent.name === 'node_modules')
+            continue;
+        const dir = path.join(rootDir, ent.name);
+        let metas = [];
+        try { metas = fs.readdirSync(dir, { withFileTypes: true }); }
+        catch { continue; }
+        for (const m of metas) {
+            if (!m.isDirectory() || m.name[0] !== '$' || m.name === '$folder' || m.name === '$file')
+                continue;
+            const metaDir = path.join(dir, m.name);
+            const props = readMetaClassPropsSync(metaDir);
+            if (props.exists && props[flag] === true) {
+                out.push({
+                    id: ent.name,
+                    dir,
+                    path: '/' + ent.name,
+                    metaName: m.name,
+                    metaDir,
+                    file: path.join(metaDir, 'class.js'),
+                });
+                break;
+            }
+        }
+    }
+    return out;
+}
+
+/** Первый корневой раздел-контейнер с указанным метаданным признаком. */
+export function findRootContainerByFlagSync(rootDir, flag) {
+    return findRootContainersByFlagSync(rootDir, flag)[0] || null;
 }
 
 /** id похож на имя файла (readme.md), а не на класс (MARKET, Exaone3.5 7.8b). */

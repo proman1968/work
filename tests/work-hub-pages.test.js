@@ -1,7 +1,10 @@
 /**
- * WORK HUB: публичные $handler-страницы (landing, showcase, cabinet, catalog):
- * меню pages проекта/плагинов/ролей, маршруты http-routes.json с полем page,
- * отдача page.html и анонимный доступ к public: true странице и её ресурсам.
+ * Сервер поддержки на корневых плагинах `/PLUGINS`:
+ *  - корневой раздел `/CLASSES` и проекция `$data`-классов активных плагинов;
+ *  - лендинг `pages/landing` и витрина `pages/marketplace` на `$server` (гость на `/`);
+ *  - личный кабинет `$user` (`/USERS/<uid>`): личные вкладки плагинов, без портальной роли;
+ *  - «Админка» операторов только на `$server` для `BOSS`;
+ *  - универсальный API-маршрут `/api/marketplace` на основном домене.
  */
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,6 +15,8 @@ import http from 'node:http';
 import { pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
+const BOSS = 'SA000000000001';
+const CLIENT = 'SN000000000099';
 let tmp = '';
 let prevCwd = '';
 let prevWork = null;
@@ -19,29 +24,44 @@ let srv = null;
 let basePort = 0;
 let closeDataDb = null;
 let closeIndexDb = null;
+let setHttpRoutesConfigPath = null;
+let resetHttpRoutesCache = null;
 
-// Публичные страницы — прямые $handler-ы в pages (вложенные form/* — рабочие места, не страницы).
-const pagesOf = (handlersRoot) => {
-    const pages = handlersRoot?.items?.find(x => x.id === 'pages');
-    return (pages?.items || []).filter(ch => ch.type === '$handler').map(ch => ch.id);
+function copyPlugin(plugin) {
+    const src = path.join(ROOT, 'PLUGINS', plugin);
+    const dst = path.join(tmp, 'PLUGINS', plugin);
+    fs.cpSync(src, dst, { recursive: true });
+    const classFile = path.join(dst, '$plugin', 'class.js');
+    if (fs.existsSync(classFile)) {
+        const txt = fs.readFileSync(classFile, 'utf-8').replace(/\bdisabled:\s*true\s*,?\s*/g, '');
+        fs.writeFileSync(classFile, txt, 'utf-8');
+    }
+}
+
+const findNode = (node, id) => {
+    if (!node || typeof node !== 'object')
+        return null;
+    if (node.id === id)
+        return node;
+    for (const ch of node.items || []) {
+        const hit = findNode(ch, id);
+        if (hit)
+            return hit;
+    }
+    return null;
 };
 
-function httpReq(host, reqPath, { method = 'GET' } = {}) {
+function httpReq(host, reqPath, { method = 'GET', cookie = '' } = {}) {
     return new Promise((resolve, reject) => {
-        const req = http.request({
-            host: '127.0.0.1',
-            port: basePort,
-            path: encodeURI(reqPath),
-            method,
-            headers: { Host: host },
-        }, (res) => {
+        const headers = { Host: host };
+        if (cookie) headers.Cookie = cookie;
+        const req = http.request({ host: '127.0.0.1', port: basePort, path: encodeURI(reqPath), method, headers }, (res) => {
             const chunks = [];
             res.on('data', c => chunks.push(c));
             res.on('end', () => resolve({
                 status: res.statusCode,
                 headers: res.headers,
-                body: Buffer.concat(chunks),
-                text() { return this.body.toString('utf8'); },
+                text() { return Buffer.concat(chunks).toString('utf8'); },
             }));
         });
         req.on('error', reject);
@@ -53,29 +73,50 @@ before(async () => {
     prevCwd = process.cwd();
     prevWork = globalThis.WORK;
     delete process.env.WORK_DEV;
+    tmp = fs.mkdtempSync(path.join(process.env.TEMP || '/tmp', 'work-support-pages-'));
+    fs.mkdirSync(path.join(tmp, 'PLUGINS'), { recursive: true });
+    fs.cpSync(path.join(ROOT, '$server'), path.join(tmp, '$server'), {
+        recursive: true,
+        filter: (src) => !/[\\/]#system(?:[\\/]|$)/.test(src),
+    });
+    fs.cpSync(path.join(ROOT, 'CLASSES'), path.join(tmp, 'CLASSES'), { recursive: true });
+    fs.cpSync(path.join(ROOT, 'PLUGINS', '$domain'), path.join(tmp, 'PLUGINS', '$domain'), { recursive: true });
+    for (const plugin of ['landing', 'licensing', 'billing', 'marketplace', 'support', 'nodes_registry'])
+        copyPlugin(plugin);
+    fs.mkdirSync(path.join(tmp, 'USERS', '$user'), { recursive: true });
+    fs.copyFileSync(path.join(ROOT, 'USERS', '$user', 'class.js'), path.join(tmp, 'USERS', '$user', 'class.js'));
+    for (const [uid, label, email] of [[BOSS, 'Босс', 'boss@example.org'], [CLIENT, 'Клиент', 'client@example.org']]) {
+        const dir = path.join(tmp, 'USERS', uid, '$user');
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, 'class.js'), `export default { label: ${JSON.stringify(label)}, email: ${JSON.stringify(email)} };\n`, 'utf-8');
+    }
+    fs.writeFileSync(path.join(tmp, '$server', 'class.js'), `export default { label: 'WORK', '#security': { BOSS: '${BOSS}' } };\n`, 'utf-8');
+    fs.cpSync(path.join(ROOT, 'sources'), path.join(tmp, 'sources'), { recursive: true });
+    process.chdir(tmp);
+
+    const { syncRootPluginDataClasses } = await import(pathToFileURL(path.join(ROOT, 'sources/server/class/plugin-project.js')).href);
+    const synced = await syncRootPluginDataClasses({ rootDir: tmp });
+    assert.ok(synced.classes.some(c => c.path === '/CLASSES/Серверы'), 'класс «Серверы» спроецирован в /CLASSES');
+    assert.ok(synced.classes.some(c => c.path === '/CLASSES/Обращения'), 'класс «Обращения» спроецирован в /CLASSES');
+
     await import(pathToFileURL(path.join(ROOT, 'sources/reactor.js')).href);
     await import(pathToFileURL(path.join(ROOT, 'sources/server/index.js')).href);
-    const demo = await import(pathToFileURL(path.join(ROOT, 'tests/helpers/demo-org.js')).href);
-    tmp = demo.createDemoWorkRoot([]);
-    fs.mkdirSync(path.join(tmp, 'PROJECTS'), { recursive: true });
-    fs.cpSync(path.join(ROOT, 'PROJECTS', 'work_hub'), path.join(tmp, 'PROJECTS', 'work_hub'), {
-        recursive: true,
-        filter: (src) => path.basename(src) !== '#system',
-    });
-    process.chdir(tmp);
-    const serverMod = await import(pathToFileURL(path.join(ROOT, 'sources/server/server.js')).href);
-    const { $server } = serverMod;
+    const { $server } = await import(pathToFileURL(path.join(ROOT, 'sources/server/server.js')).href);
     globalThis.WORK = new $server();
     await globalThis.WORK.init;
 
     const routesMod = await import(pathToFileURL(path.join(ROOT, 'sources/host/http-routes.js')).href);
-    const { buildWorkHubRoutes } = await import(pathToFileURL(path.join(ROOT, 'sources/modules/work-hub/index.js')).href);
-    const projectItem = await WORK.get_item('/PROJECTS/work_hub');
-    const routes = await buildWorkHubRoutes(projectItem);
+    setHttpRoutesConfigPath = routesMod.setHttpRoutesConfigPath;
+    resetHttpRoutesCache = routesMod.resetHttpRoutesCache;
     const routesFile = path.join(tmp, '$server', '#system', 'http-routes.json');
     fs.mkdirSync(path.dirname(routesFile), { recursive: true });
-    fs.writeFileSync(routesFile, JSON.stringify({ primaryHost: 'license.odant.org', portalPath: '/PROJECTS/work_hub/Клиент', routes }, null, 2), 'utf8');
-    routesMod.resetHttpRoutesCache();
+    setHttpRoutesConfigPath(routesFile);
+    resetHttpRoutesCache();
+    routesMod.writeHttpRoutesConfig({
+        routes: [
+            { id: 'marketplace-api', host: '*', pathPrefix: '/api/marketplace', target: '/PLUGINS/marketplace', handler: 'handlers/http/index.js', isolateSession: false },
+        ],
+    });
 
     const { createRequestHandler } = await import(pathToFileURL(path.join(ROOT, 'sources/host/http-server.js')).href);
     srv = http.createServer(createRequestHandler());
@@ -90,6 +131,7 @@ after(async () => {
         await new Promise(r => srv.close(r));
     try { await closeDataDb?.(); } catch { /* ignore */ }
     try { closeIndexDb?.(); } catch { /* ignore */ }
+    try { resetHttpRoutesCache?.(); setHttpRoutesConfigPath?.(''); } catch { /* ignore */ }
     globalThis.WORK = prevWork;
     if (prevCwd)
         process.chdir(prevCwd);
@@ -97,278 +139,118 @@ after(async () => {
         await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {});
 });
 
-test('WORK HUB pages: меню pages — только landing; cabinet/showcase/catalog удалены', async () => {
-    const project = await WORK.get_item('/PROJECTS/work_hub');
-    const projectPages = pagesOf(await project.handlers());
-    assert.ok(projectPages.includes('landing'), 'на проекте WORK HUB есть страница landing в pages');
-    for (const name of ['showcase', 'cabinet', 'catalog'])
-        assert.ok(!projectPages.includes(name), `страница ${name} должна исчезнуть из меню pages`);
-    assert.ok(!projectPages.includes('site'), 'страница site должна исчезнуть из меню pages');
-
-    const landingPlugin = await WORK.get_item('/PROJECTS/work_hub/landing');
-    const pluginPages = pagesOf(await landingPlugin.handlers());
-    assert.ok(pluginPages.includes('landing'), 'у плагина landing должна быть своя страница landing');
-    const pluginPagesNode = (await landingPlugin.handlers()).items.find(x => x.id === 'pages');
-    const landingNode = pluginPagesNode.items.find(x => x.id === 'landing');
-    assert.ok(!(landingNode.items || []).some(x => x.id === 'assets'), 'assets не должен попадать в меню pages как отдельный пункт');
-    for (const plugin of ['licensing', 'marketplace', 'nodes_registry']) {
-        const item = await WORK.get_item(`/PROJECTS/work_hub/${plugin}`);
-        const list = pagesOf(await item.handlers());
-        for (const name of ['showcase', 'cabinet', 'catalog'])
-            assert.ok(!list.includes(name), `у плагина ${plugin} не осталось публичной страницы ${name}`);
-    }
-
-    const rolePages = {
-        'Директор Хаба': { has: ['landing'], not: ['showcase', 'cabinet', 'catalog'] },
-        'Модератор Маркетплейса': { has: ['landing'], not: ['showcase', 'cabinet', 'catalog'] },
-        'Биллинг и Лицензии': { has: ['landing'], not: ['showcase', 'cabinet', 'catalog'] },
-        'Поддержка и Партнёры': { has: ['landing'], not: ['showcase', 'cabinet', 'catalog'] },
-    };
-    for (const [roleId, { has, not }] of Object.entries(rolePages)) {
-        const role = await WORK.get_item(`/PROJECTS/work_hub/${roleId}`);
-        const list = pagesOf(await role.handlers());
-        for (const name of has)
-            assert.ok(list.includes(name), `у роли ${roleId} нет страницы ${name} в pages: ${list.join(', ')}`);
-        for (const name of not)
-            assert.ok(!list.includes(name), `у роли ${roleId} не должно быть страницы ${name}`);
-        assert.ok(!list.includes('site'), `у роли ${roleId} не должно быть страницы site`);
-    }
-});
-
-test('WORK HUB pages: http-routes.json отдаёт page.html только для landing; публичные API-алиасы работают', async () => {
-    const cases = [
-        ['work.odant.org', '/', 'landing', '/PROJECTS/work_hub/landing'],
-    ];
-    for (const [host, p, handler, itemPath] of cases) {
-        const res = await httpReq(host, p);
-        assert.equal(res.status, 200, `${host}${p}`);
-        const html = res.text();
-        assert.match(html, /const PUBLIC_PAGE = true;/, `${host}${p}: публичный режим page.html`);
-        assert.ok(html.includes(`const page_handler = "${handler}";`), `${host}${p}: page_handler=${handler}`);
-        assert.ok(html.includes(`const item_path = "${itemPath}";`), `${host}${p}: item_path=${itemPath}`);
-        assert.ok(!html.includes('{public_page}') && !html.includes('{title}') && !html.includes('{description}'), `${host}${p}: плейсхолдеры page.html заменены`);
-    }
-    // /index.html всегда ведёт в explorer (портальную форму откроет сам explorer по portalPath из my_scope)
-    const idx = await httpReq('license.odant.org', '/index.html');
-    assert.equal(idx.status, 302);
-    const idxLoc = decodeURI(String(idx.headers.location || ''));
-    assert.ok(idxLoc.includes('/~/handlers//explorer/index.html'), '/index.html ведёт в explorer');
-    assert.ok(!idxLoc.includes('cabinet'), 'portalPath не подменяет explorer HTTP-редиректом');
-    // Удалённых публичных страниц cabinet/showcase/catalog больше нет (ни редиректов, ни 200 page.html)
-    for (const [host, p] of [
-        ['work.odant.org', '/market'], ['work.odant.org', '/cabinet'], ['work.odant.org', '/nodes'],
-        ['market.odant.org', '/'], ['support.odant.org', '/'], ['support.odant.org', '/cabinet'],
-    ]) {
-        const res = await httpReq(host, p);
-        assert.notEqual(res.text().includes('const PUBLIC_PAGE = true;'), true, `${host}${p}: публичная страница удалена`);
-    }
-
-    // Анонимный доступ к public: true странице (плагин и проект-копия ancestor) и её ресурсам
-    for (const infoPath of [
-        '/PROJECTS/work_hub/landing/~/handlers//landing?info',
-        '/PROJECTS/work_hub/~/handlers//landing?info',
-    ]) {
-        const res = await httpReq('work.odant.org', infoPath);
-        assert.equal(res.status, 200, infoPath);
-        const json = JSON.parse(res.text());
-        assert.equal(json.type, '$handler');
-        assert.equal(json.id, 'landing');
-    }
-    for (const assetPath of [
-        '/PROJECTS/work_hub/landing/~/handlers//landing/~/class.js',
-        '/PROJECTS/work_hub/landing/~/handlers//landing/~/page.js',
-        '/PROJECTS/work_hub/landing/~/handlers//landing/~/page-data.js',
-        '/PROJECTS/work_hub/landing/~/handlers//landing/~/assets/odant-logo.png',
-        '/PROJECTS/work_hub/landing/~/handlers//landing/~/assets/russia-regions.json',
-    ]) {
-        const res = await httpReq('work.odant.org', assetPath);
-        assert.equal(res.status, 200, assetPath);
-    }
-    for (const gone of [
-        '/PROJECTS/work_hub/licensing/~/handlers/pages/cabinet/~/class.js',
-        '/PROJECTS/work_hub/marketplace/~/handlers/pages/showcase/~/assets/odant-logo.png',
-        '/PROJECTS/work_hub/nodes_registry/~/handlers/pages/catalog/~/class.js',
-    ]) {
-        const res = await httpReq('work.odant.org', gone);
-        assert.notEqual(res.status, 200, `удалённый ресурс ${gone} недоступен`);
-    }
-    // Страница landing открывается по WORK-адресам (проект и плагин) через системный page.html
-    for (const reqPath of [
-        '/PROJECTS/work_hub/~/handlers/pages/landing/',
-        '/PROJECTS/work_hub/landing/~/handlers/pages/landing/',
-    ]) {
-        const res = await httpReq('license.odant.org', reqPath);
-        assert.equal(res.status, 200, `WORK ${reqPath}`);
-        assert.ok(res.text().includes('const page_handler = "landing";'), `WORK ${reqPath}: page_handler=landing`);
-    }
-    for (const reqPath of [
-        '/PROJECTS/work_hub/~/handlers/pages/showcase/',
-        '/PROJECTS/work_hub/Биллинг и Лицензии/~/handlers/pages/cabinet/',
-        '/PROJECTS/work_hub/Поддержка и Партнёры/~/handlers/pages/catalog/',
-    ]) {
-        const res = await httpReq('license.odant.org', reqPath);
-        assert.notEqual(res.text().includes('const page_handler = "'), true, `удалённая страница ${reqPath} не отдаётся`);
-    }
-
-    // Сам плагин (контекст) анониму не раскрывается
-    assert.equal((await httpReq('work.odant.org', '/PROJECTS/work_hub/landing?info')).status, 400);
-    // Публичные API через те же виртуальные хосты
-    const cat = await httpReq('work.odant.org', '/api/marketplace/catalog');
-    assert.equal(cat.status, 200);
-    assert.equal(JSON.parse(cat.text()).ok, true);
-    const stats = await httpReq('work.odant.org', '/api/network/stats');
-    assert.equal(stats.status, 200, 'stats NODES должен отвечать через getHub (исправлен путь импорта ~/lib/registry.js)');
-    assert.ok(JSON.parse(stats.text()).total >= 0);
-});
-
-test('WORK HUB pages: активаторы маршрутов плагинов сохраняют page $handler-страниц и не затирают landing', async () => {
-    const prevWork = globalThis.WORK;
-    let currentRoutes = [];
-    const saves = [];
-    globalThis.WORK = {
-        assertAccess: async () => true,
-        http_routes_get: async () => ({ routes: currentRoutes.map(r => ({ ...r })) }),
-        http_routes_save: async ({ post }) => {
-            currentRoutes = Array.isArray(post?.routes) ? post.routes : [];
-            saves.push(post);
-            return { routes: currentRoutes };
-        },
-    };
-    const ctx = (p) => ({
-        path: p,
-        DATA: {},
-        constructor: { ACCESS_LEVEL: { BOSS: 100 } },
-        ...(p.endsWith('/licensing') ? {
-            $parent: {
-                children: [{
-                    id: 'Клиент',
-                    path: '/PROJECTS/work_hub/Клиент',
-                    DATA: { portalRole: true },
-                    init: Promise.resolve(),
-                }],
-            },
-        } : {}),
+test('1. /CLASSES: проекция $data-классов активных плагинов и доступ только BOSS корня', async () => {
+    const container = await WORK.get_item('/CLASSES');
+    assert.ok(container, 'корневой раздел /CLASSES существует');
+    assert.equal(container.DATA?.label, 'Классы');
+    const servers = await WORK.get_item('/CLASSES/Серверы');
+    assert.ok(servers, 'рабочий класс /CLASSES/Серверы существует');
+    const ownFile = path.join(tmp, 'CLASSES', 'Серверы', '$catalog', 'class.js');
+    const src = fs.readFileSync(ownFile, 'utf-8');
+    assert.match(src, /types:\s*\[[^\]]*'\/PLUGINS\/licensing\/Серверы'/);
+    assert.ok(fs.existsSync(path.join(tmp, 'CLASSES', 'REGISTER', 'Выплаты авторам', '$account', 'class.js')), 'классы billing спроецированы');
+    assert.ok(fs.existsSync(path.join(tmp, 'CLASSES', 'CATALOGS', 'Каталог модулей', '$catalog', 'class.js')), 'классы marketplace спроецированы');
+    const clientSess = { uid: CLIENT, principal: { kind: 'user', id: CLIENT } };
+    const bossSess = { uid: BOSS, principal: { kind: 'user', id: BOSS } };
+    const { invoke, visibleOnly } = await import(pathToFileURL(path.join(ROOT, 'sources/server/access/gateway.js')).href);
+    const rootKids = await WORK.items;
+    const visibleForClient = (await visibleOnly(rootKids, { session: clientSess })).map(i => i.id);
+    const visibleForBoss = (await visibleOnly(rootKids, { session: bossSess })).map(i => i.id);
+    assert.ok(!visibleForClient.includes('CLASSES'), 'клиент не видит корневой /CLASSES');
+    assert.ok(visibleForBoss.includes('CLASSES'), 'BOSS корня видит /CLASSES');
+    // Объекты рабочих классов /CLASSES хранятся в корневой `.data/work.db`, а не в папке /CLASSES
+    const created = await invoke(servers, 'db_create', {
+        post: JSON.stringify({ serverId: 'SRV-ROOT-1', label: 'Корневой сервер' }),
+        session: bossSess,
     });
-    try {
-        const load = async (rel) => (await import(pathToFileURL(path.join(ROOT, rel)).href)).default;
-        const landing = await load('PROJECTS/work_hub/landing/$plugin/class.js');
-        const marketplace = await load('PROJECTS/work_hub/marketplace/$plugin/class.js');
-        const licensing = await load('PROJECTS/work_hub/licensing/$plugin/class.js');
-        const nodes = await load('PROJECTS/work_hub/nodes_registry/$plugin/class.js');
-        await landing.landing_activate_routes.call(ctx('/PROJECTS/work_hub/landing'), {});
-        await marketplace.hub_activate_routes.call(ctx('/PROJECTS/work_hub/marketplace'), {});
-        await licensing.support_activate_routes.call(ctx('/PROJECTS/work_hub/licensing'), {});
-        await nodes.nodes_registry_activate_routes.call(ctx('/PROJECTS/work_hub/nodes_registry'), {});
-    }
-    finally {
-        globalThis.WORK = prevWork;
-    }
-    assert.ok(saves.length >= 4, 'все четыре плагина сохранили маршруты');
-    const find = (host, prefix) => currentRoutes.find(r => r.host === host && r.pathPrefix === prefix);
-    assert.equal(find('work.odant.org', '/')?.page, 'landing');
-    assert.equal(find('work.odant.org', '/')?.target, '/PROJECTS/work_hub/landing', 'support_activate_routes не перетирает корень work.odant.org на licensing');
-    // Публичных страниц cabinet/showcase/catalog больше нет — только landing и API-алиасы
-    for (const r of currentRoutes) {
-        if (r.page)
-            assert.equal(r.page, 'landing', `единственная публичная страница — landing (${r.id})`);
-    }
-    for (const [host, prefix] of [
-        ['work.odant.org', '/cabinet'], ['work.odant.org', '/market'], ['work.odant.org', '/nodes'],
-        ['market.odant.org', '/'], ['support.odant.org', '/'], ['support.odant.org', '/cabinet'],
-    ]) {
-        assert.equal(find(host, prefix), undefined, `удалён маршрут публичной страницы ${host}${prefix}`);
-    }
-    assert.ok(currentRoutes.some(r => r.pathPrefix === '/api/marketplace'), 'API Маркетплейса сохранён');
-    assert.ok(currentRoutes.some(r => r.pathPrefix === '/api/license'), 'API лицензий сохранён');
-    assert.ok(currentRoutes.some(r => r.pathPrefix === '/api/network'), 'API NODES сохранён');
-    assert.ok(saves.some(s => s.portalPath === '/PROJECTS/work_hub/Клиент'), 'portalPath ведёт в клиентскую роль');
+    assert.ok(created?.id, 'объект в корневом классе создан');
+    assert.ok(fs.existsSync(path.join(tmp, '.data', 'work.db')), 'объекты /CLASSES лежат в корневой .data/work.db');
+    assert.equal(fs.existsSync(path.join(tmp, 'CLASSES', '$project')), false, 'в /CLASSES не создаётся отдельная БД проекта');
 });
 
-test('WORK HUB: «Админка» и «Личный кабинет» собираются через слои плагинов; роль «Клиент» — portalRole', async () => {
-    const findNode = (node, id) => {
-        if (!node || typeof node !== 'object')
-            return null;
-        if (node.id === id)
-            return node;
-        for (const ch of node.items || []) {
-            const hit = findNode(ch, id);
-            if (hit)
-                return hit;
-        }
-        return null;
-    };
-    const project = await WORK.get_item('/PROJECTS/work_hub');
-    const formTree = await project.handlers({ path: '//form', role: 'BOSS' });
-    const admin = findNode(formTree, 'admin');
-    assert.ok(admin, 'на проекте WORK HUB есть контейнер «Админка»');
-    assert.equal(admin.group, 'plugins', 'формы плагинов — единая группа plugins');
+test('2. Корень `/`: гость получает лендинг pages/landing, авторизованный — редирект в WORK', async () => {
+    const guest = await httpReq('work.example.org', '/');
+    assert.equal(guest.status, 200);
+    const html = guest.text();
+    assert.match(html, /const PUBLIC_PAGE = true;/);
+    assert.ok(html.includes('const page_handler = "landing";'), 'гостю отдаётся pages/landing корня');
+    assert.ok(html.includes('const item_path = "/";'), 'контекст публичной страницы — корень $server');
+    const guestQuery = await httpReq('work.example.org', '/?utm_source=test');
+    assert.equal(guestQuery.status, 200, 'гость с query на / тоже получает лендинг');
+    assert.ok(guestQuery.text().includes('const page_handler = "landing";'));
+
+    const session = globalThis.$server.get_session();
+    session.uid = CLIENT;
+    const auth = await httpReq('work.example.org', '/', { cookie: `ssid=${session.ssid}` });
+    assert.equal(auth.status, 302);
+    assert.ok(String(auth.headers.location || '').includes('/index.html'), 'авторизованный уходит в WORK');
+    delete globalThis.$server.sessions[session.ssid];
+});
+
+test('3. Публичная витрина pages/marketplace на $server и API /api/marketplace на основном домене', async () => {
+    const res = await httpReq('work.example.org', '/~/handlers/pages/marketplace/');
+    assert.equal(res.status, 200);
+    const html = res.text();
+    assert.match(html, /const PUBLIC_PAGE = true;/);
+    assert.ok(html.includes('const page_handler = "marketplace";'));
+    assert.ok(html.includes('const item_path = "/";'));
+    const api = await httpReq('work.example.org', '/api/marketplace/catalog');
+    assert.equal(api.status, 200, api.text());
+    assert.equal(JSON.parse(api.text()).ok, true);
+});
+
+test('4. Личный кабинет $user: вкладки my-servers, my-wallet, my-products и штатная «Поддержка»; «Админка» — только на $server для BOSS', async () => {
+    const clientSess = { session: { uid: CLIENT, principal: { kind: 'user', id: CLIENT } } };
+    const bossSess = { session: { uid: BOSS, principal: { kind: 'user', id: BOSS } } };
+    const userNode = await WORK.get_item(`/USERS/${CLIENT}`);
+    assert.ok(userNode, 'узел пользователя существует');
+    const formTree = await userNode.handlers({ path: '//form', session: clientSess.session });
+    for (const tab of ['my-servers', 'my-wallet', 'my-products', 'support'])
+        assert.ok(findNode(formTree, tab), `в ЛК $user есть вкладка ${tab}`);
+    assert.equal(findNode(formTree, 'admin'), null, 'Админка не показывается в ЛК пользователя');
+    assert.equal(findNode(formTree, 'my-servers')?.pluginPath, '/PLUGINS/licensing', 'my-servers приходит из корневого плагина licensing');
+    assert.equal(findNode(formTree, 'my-wallet')?.pluginPath, '/PLUGINS/billing');
+    assert.equal(findNode(formTree, 'my-products')?.pluginPath, '/PLUGINS/marketplace');
+
+    const rootTree = await WORK.handlers({ path: '//form', role: 'BOSS', session: bossSess.session });
+    const admin = findNode(rootTree, 'admin');
+    assert.ok(admin, 'на корне $server есть контейнер «Админка»');
     const adminSubs = (admin.items || []).map(i => i.id);
     for (const sub of ['billing-desk', 'support-desk', 'nodes-desk', 'marketplace-hub'])
-        assert.ok(adminSubs.includes(sub), `в «Админке» проекта нет субформы ${sub}: ${adminSubs.join(', ')}`);
-    assert.ok(!findNode(formTree, 'cabinet'), 'на проекте WORK HUB нет клиентского «Личного кабинета»');
+        assert.ok(adminSubs.includes(sub), `в «Админке» корня есть ${sub}`);
 
-    // Роль проекта автоматически наследует все активные плагины проекта (плагины не в LINKS ролей)
-    const billingRole = await WORK.get_item('/PROJECTS/work_hub/Биллинг и Лицензии');
-    const billingForm = await billingRole.handlers({ path: '//form', role: 'BOSS' });
-    const billingAdmin = findNode(billingForm, 'admin');
-    assert.ok(billingAdmin, 'у роли есть «Админка»');
-    const billingSubs = (billingAdmin.items || []).map(i => i.id);
-    for (const sub of ['billing-desk', 'support-desk', 'nodes-desk', 'marketplace-hub'])
-        assert.ok(billingSubs.includes(sub), `роль наследует субформу плагина проекта ${sub}: ${billingSubs.join(', ')}`);
-    assert.ok(!findNode(billingForm, 'cabinet'), 'клиентский кабинет не виден рабочей роли');
-
-    // Клиентская роль: allowAllUsers, portalRole и «Личный кабинет» из трёх профильных плагинов по LINKS
-    const clientRole = await WORK.get_item('/PROJECTS/work_hub/Клиент');
-    assert.equal(clientRole?.DATA?.portalRole, true, 'роль «Клиент» помечена portalRole');
-    const clientForm = await clientRole.handlers({ path: '//form', role: 'USER' });
-    const cabinet = findNode(clientForm, 'cabinet');
-    assert.ok(cabinet, 'роль «Клиент» получает «Личный кабинет» из профильных плагинов');
-    const cabSubs = (cabinet.items || []).map(i => i.id);
-    for (const sub of ['my-servers', 'my-wallet', 'marketplace-client'])
-        assert.ok(cabSubs.includes(sub), `в «Личном кабинете» нет субформы ${sub}: ${cabSubs.join(', ')}`);
-    for (const old of ['my-licenses', 'my-support'])
-        assert.ok(!cabSubs.includes(old), `устаревшая субформа ${old} должна отсутствовать`);
-    assert.ok(!findNode(clientForm, 'admin'), '«Админка» клиенту не видна');
-    const byPlugin = Object.fromEntries((cabinet.items || []).map(i => [i.id, i.pluginPath]));
-    assert.equal(byPlugin['my-servers'], '/PROJECTS/work_hub/licensing', 'my-servers приходит из плагина licensing');
-    assert.equal(byPlugin['my-wallet'], '/PROJECTS/work_hub/billing', 'my-wallet приходит из плагина billing');
-    assert.equal(byPlugin['marketplace-client'], '/PROJECTS/work_hub/marketplace', 'marketplace-client приходит из плагина marketplace');
-
-    // Портальный клиент без назначений (сессия без ролей): кабинет виден, «Админка» скрыта,
-    // а плагины из LINKS портальной роли читаются для передачи pluginSource в формы.
-    const clientSess = { uid: 'UCLIENT000000001', principal: { kind: 'user', id: 'UCLIENT000000001' } };
-    const clientFormSession = await clientRole.handlers({ path: '//form', session: clientSess });
-    const cabinetSession = findNode(clientFormSession, 'cabinet');
-    assert.ok(cabinetSession, 'портальный клиент получает «Личный кабинет»');
-    const sessionSubs = (cabinetSession.items || []).map(i => i.id);
-    for (const sub of ['my-servers', 'my-wallet', 'marketplace-client'])
-        assert.ok(sessionSubs.includes(sub), `у портального клиента нет субформы ${sub}: ${sessionSubs.join(', ')}`);
-    assert.ok(!findNode(clientFormSession, 'admin'), '«Админка» скрыта от портального клиента');
-    for (const plugin of ['licensing', 'billing', 'marketplace']) {
-        const item = await WORK.get_item(`/PROJECTS/work_hub/${plugin}`, 0, undefined, { session: clientSess });
-        assert.equal(item?.path, `/PROJECTS/work_hub/${plugin}`, `портальному клиенту доступен плагин ${plugin} по LINKS`);
-    }
-    const licForClient = await WORK.get_item('/PROJECTS/work_hub/licensing', 0, undefined, { session: clientSess });
-    await assert.rejects(
-        () => licForClient.support_desk_list({ session: clientSess }),
-        /Доступ запрещён/,
-        'операторский метод поддержки недоступен клиенту с правом read',
-    );
-    const portalLinksTree = await clientRole.link_tree({ session: clientSess });
-    assert.ok(Array.isArray(portalLinksTree) && portalLinksTree.length > 0, 'link_tree портальной роли отдаёт LINKS для вошедшего клиента');
-    const linksMod = await import(pathToFileURL(path.join(ROOT, 'sources/server/access/links.js')).href);
-    // Ссылки ролей относятся к прикладным узлам (не к самому $plugin-корню): проверяем путь плагина как прикладной класс.
-    const scoped = await linksMod.scopeLinks({ path: '/PROJECTS/work_hub/licensing', type: '$handler', DATA: {} }, { session: clientSess });
-    assert.ok(scoped.length > 0 && scoped.every(l => l.access === 'read'), 'scopeLinks портальной роли даёт только чтение');
-
-    // activateWorkHubRoutes направляет portalPath на роль «Клиент»
-    const saved = [];
-    const rootMock = {
-        assertAccess: async () => true,
-        http_routes_get: async () => ({ routes: [] }),
-        http_routes_save: async ({ post }) => { saved.push(post); return post; },
-    };
-    const { activateWorkHubRoutes } = await import(pathToFileURL(path.join(ROOT, 'sources/modules/work-hub/index.js')).href);
-    await activateWorkHubRoutes(rootMock, project, {});
-    assert.equal(saved.at(-1)?.portalPath, '/PROJECTS/work_hub/Клиент', 'portalPath ведёт в клиентскую роль');
+    // Клиентский параметр role=BOSS не должен открывать «Админку»; проверяется фактический BOSS корня.
+    const billingAdmin = (await import(pathToFileURL(path.join(tmp, 'PLUGINS/billing/$plugin/$folder/$class/$structure/$server/handlers/pages/form/admin/$handler/class.js')).href)).default;
+    assert.equal(await billingAdmin.allowUse({ DATA: { isServer: true } }, { role: 'BOSS', session: clientSess.session }), false, 'role=BOSS из query не даёт Админку');
+    assert.equal(await billingAdmin.allowUse({ DATA: { isServer: true } }, { session: bossSess.session }), true, 'BOSS корня видит Админку');
 });
+
+test('5. Отключение корневого плагина убирает его проекцию из /CLASSES, объекты и пользовательские файлы сохраняются', async () => {
+    const bossSess = { session: { uid: BOSS, principal: { kind: 'user', id: BOSS } } };
+    // Пользовательский файл в метапапке рабочего класса не должен удаляться вместе с проекцией
+    const userFile = path.join(tmp, 'CLASSES', 'Заказы', '$catalog', 'readme.md');
+    fs.writeFileSync(userFile, '# Пользовательское описание\n', 'utf-8');
+    const licensing = await WORK.get_item('/PLUGINS/licensing');
+    assert.ok(licensing, 'плагин licensing существует');
+    await licensing.set_disabled({ session: bossSess.session, disabled: true });
+    await new Promise(r => setTimeout(r, 50));
+    assert.equal(fs.existsSync(path.join(tmp, 'CLASSES', 'Серверы')), false, 'проекция «Серверы» удалена после отключения licensing');
+    assert.equal(fs.existsSync(path.join(tmp, 'CLASSES', 'Лицензии')), false, 'проекция «Лицензии» удалена');
+    assert.ok(fs.existsSync(userFile), 'пользовательский файл в метапапке «Заказы» сохранён');
+    const zayClass = fs.readFileSync(path.join(tmp, 'CLASSES', 'Заказы', '$catalog', 'class.js'), 'utf-8');
+    assert.ok(!zayClass.includes('/PLUGINS/licensing'), 'ссылка на неактивный шаблон убрана из class.js');
+    assert.ok(fs.existsSync(path.join(tmp, 'CLASSES', 'CATALOGS', 'Каталог модулей')), 'проекция активного marketplace осталась');
+    assert.ok(fs.existsSync(path.join(tmp, '.data', 'work.db')), 'корневая .data/work.db сохранена');
+});
+
+test('6. ИИ-инструмент delete_class обновляет проекцию /CLASSES после удаления шаблонного класса корневого плагина', async () => {
+    const { classTools } = await import('../sources/modules/agent/tools/work/classes.js');
+    const deleteTool = classTools.find(t => t.name === 'delete_class');
+    assert.ok(deleteTool, 'ИИ-инструмент delete_class доступен');
+    const ctx = { session: { uid: BOSS, principal: { kind: 'user', id: BOSS } }, role: 'BOSS' };
+    await deleteTool.run({ path: '/PLUGINS/marketplace/CATALOGS/Каталог модулей', force: true }, ctx);
+    assert.equal(fs.existsSync(path.join(tmp, 'CLASSES', 'CATALOGS', 'Каталог модулей')), false, 'проекция удалённого шаблонного класса убрана из /CLASSES');
+    assert.equal(fs.existsSync(path.join(tmp, 'PLUGINS', 'marketplace', 'CATALOGS', 'Каталог модулей')), false, 'шаблонный класс удалён из плагина');
+});
+
+

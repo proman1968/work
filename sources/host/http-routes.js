@@ -64,7 +64,7 @@ export function normalizeHost(raw = '') {
     return s;
 }
 
-/** Нормализовать шаблон хоста в правиле маршрута (`odant.ru`, `*.odant.ru` или `*`). */
+/** Нормализовать шаблон хоста в правиле маршрута (`example.org`, `*.example.org` или `*`). */
 export function normalizeHostPattern(raw = '') {
     const s = String(raw || '').trim().toLowerCase();
     if (!s)
@@ -103,6 +103,8 @@ export function normalizeTargetPath(raw = '') {
         s = '/' + s;
     if (s.includes('\0') || s.includes('\\'))
         return '';
+    if (s === '/')
+        return '/';
     const segs = s.split('/').filter(Boolean);
     if (!segs.length || segs.some(seg => seg === '.' || seg === '..' || seg === '~'))
         return '';
@@ -115,16 +117,6 @@ export function normalizeHandlerPath(raw = DEFAULT_HANDLER) {
     if (!s)
         s = DEFAULT_HANDLER;
     if (s.includes('\0') || s.includes('..') || s.includes('\\') || !SAFE_HANDLER_RE.test(s))
-        return '';
-    return s;
-}
-
-/** Проверить и нормализовать относительный путь портального перенаправления. */
-export function normalizePortalPath(raw = '') {
-    const s = String(raw || '').trim();
-    if (!s)
-        return '';
-    if (!s.startsWith('/') || s.startsWith('//') || s.includes('\0') || s.includes('\\'))
         return '';
     return s;
 }
@@ -161,7 +153,6 @@ export function normalizeRouteEntry(raw = {}, index = 0) {
 export function defaultHttpRoutesConfig() {
     return {
         primaryHost: '',
-        portalPath: '',
         routes: [],
     };
 }
@@ -170,12 +161,9 @@ export function normalizeHttpRoutesConfig(raw = {}) {
     const primaryHost = raw?.primaryHost ? normalizeHost(raw.primaryHost) : '';
     if (raw?.primaryHost && !primaryHost)
         throw new Error('Некорректный primaryHost');
-    const portalPath = raw?.portalPath ? normalizePortalPath(raw.portalPath) : '';
-    if (raw?.portalPath && !portalPath)
-        throw new Error('portalPath должен быть относительным путём, начинающимся с "/"');
     const list = Array.isArray(raw?.routes) ? raw.routes : [];
     const routes = list.map((entry, idx) => normalizeRouteEntry(entry, idx));
-    return { primaryHost, portalPath, routes };
+    return { primaryHost, routes };
 }
 
 export function readHttpRoutesConfig() {
@@ -307,9 +295,13 @@ export function matchHttpRoute(hostHeader, pathname = '/', config = readHttpRout
     for (const route of routes) {
         if (!route?.enabled)
             continue;
-        // Основной хост WORK никогда не перехватывается wildcard-шаблонами (*.domain или *)
-        if (isPrimary && route.host !== host)
-            continue;
+        // Основной хост WORK не перехватывается корневыми catchall-шаблонами (* и *.domain),
+        // но универсальные API-маршруты `host: '*'` с префиксом пути на нём действуют (единый домен).
+        if (isPrimary && route.host !== host) {
+            const universalApi = route.host === '*' && route.pathPrefix !== '/';
+            if (!universalApi)
+                continue;
+        }
         const hm = matchHostPattern(route.host, host);
         if (!hm)
             continue;
@@ -350,7 +342,7 @@ export async function resolveRouteHandlerFile(route, rootItem = globalThis.WORK)
     await targetItem.init;
     if (targetItem.DATA?.disabled === true)
         return null;
-    const tildePath = `${route.target}/~/${route.handler || DEFAULT_HANDLER}`;
+    const tildePath = `${String(route.target).replace(/\/+$/, '') || ''}/~/${route.handler || DEFAULT_HANDLER}`.replace(/^\/~/, '/~');
     let fileItem = await rootItem.get_item(tildePath);
     if (Array.isArray(fileItem))
         fileItem = fileItem.at(-1);

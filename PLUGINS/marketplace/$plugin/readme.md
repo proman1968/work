@@ -1,0 +1,12 @@
+# Маркетплейс WORK (`marketplace`)
+
+Корневой плагин Маркетплейса экосистемы ODANT-WORK и движок `work-wallet`.
+Не входит в клиентский дистрибутив (`excludeFromDistro: true`, `marketplaceHub: true`), по умолчанию отключён (`disabled: true`).
+
+- **Публичная витрина:** `$handler`-страница `pages/marketplace` корня `$server` (`public: true`) — `PLUGINS/marketplace/$plugin/$folder/$class/$structure/$server/handlers/pages/marketplace/$handler/class.js`; данные каталога — из `/api/marketplace/catalog`.
+- **Личный кабинет `$user`:** вкладка **«Мои товары»** (`$plugin/$folder/$class/$structure/$user/handlers/pages/form/my-products/`) — только публикации автора и его покупки/подписки (метод `client_my_products`); общей витрины в ЛК нет.
+- **API:** `/api/marketplace/*`, `/api/wallet/*` на основном домене (универсальные маршруты `host: '*'`).
+- **Администрирование:** рабочее место `$plugin/$folder/$class/$structure/$server/handlers/pages/form/admin/marketplace-hub/`.
+- **Классы данных:** «Каталог модулей», «Покупки и лицензии» (`PLUGINS/marketplace/CATALOGS/...`) — проецируются в корневой `/CLASSES`; объекты — в корневой `.data/work.db`.
+- **Типы товаров (`kind`):** `project`, `plugin`, `class`, `model`, `role`, `skill`, `agent`; единый пакет `work-class-archive` (`.zip`), потоковые веса моделей (HTTP Range, SHA-256), премодерация и ИИ-контроль, лицензии `WORK-MOD-LIC-v1`.
+- **Монетизация:** `pricing` (по умолчанию 100 ₽/мес за проект, первый проект бесплатно; официальные товары ODANT — 0 ₽), `requires`/бандлы, сплит 70/30 через плагин `billing`, холд роялти 14 дней, grace-период 7 дней.

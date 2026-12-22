@@ -6,7 +6,8 @@ import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
 
-import { collectDistroEntriesSync } from '../sources/server/class/distro.js';
+import { collectDistroEntriesSync, isExcludedFromDistro } from '../sources/server/class/distro.js';
+import { isExcludedFromPackageManifest, isCoreEnginePath, ensurePackageManifest, applyUpdateFromDirectory } from '../sources/host/auto-updater.js';
 import { buildArchiveFilename } from '../sources/server/class/archive.js';
 import {
     DEFAULT_MARKETPLACE_HUB_URL,
@@ -16,15 +17,14 @@ import {
     pushModuleToMarketplace,
     buyAndInstallModule,
 } from '../sources/modules/marketplace/index.js';
-import { createMarketplaceHub } from '../PROJECTS/work_hub/marketplace/$plugin/lib/hub.js';
+import { createMarketplaceHub } from '../PLUGINS/marketplace/$plugin/lib/hub.js';
 import {
     DEFAULT_LICENSE_HUB_URL,
     DEFAULT_LANDING_URL,
     saveOwnerTokenBinding,
 } from '../sources/modules/license/index.js';
-import { createWorkSupportHub } from '../PROJECTS/work_hub/licensing/$plugin/lib/http-router.js';
-import { migrateLegacyLicenseStore, buildCatalogRecordsFromStore } from '../PROJECTS/work_hub/licensing/$plugin/lib/work-db-sync.js';
-import { AUTONOMOUS_SUPPORT_ROLES } from '../PROJECTS/work_hub/licensing/$plugin/lib/autonomy.js';
+import { createWorkSupportHub } from '../PLUGINS/licensing/$plugin/lib/http-router.js';
+import { migrateLegacyLicenseStore, buildCatalogRecordsFromStore } from '../PLUGINS/licensing/$plugin/lib/work-db-sync.js';
 
 function mkTempDir(prefix = 'work-dms-') {
     return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -48,12 +48,49 @@ test('1. Чистый дистрибутив содержит PLUGINS/$domain, �
     });
     const paths = entries.map(e => e.relPath);
     assert.ok(paths.some(p => p.startsWith('PLUGINS/$domain/')), 'В дистрибутиве должен остаться контейнер PLUGINS/$domain/');
+    assert.ok(paths.includes('CLASSES/$domain/class.js'), 'В дистрибутиве должен остаться системный контейнер CLASSES/$domain');
+    assert.deepEqual(paths.filter(p => p.startsWith('CLASSES/') && !p.startsWith('CLASSES/$domain/')), [], 'Рабочие классы /CLASSES не входят в клиентский дистрибутив');
+    assert.equal(isExcludedFromDistro('CLASSES/Серверы/$catalog/class.js', { rootDir: process.cwd() }), true, 'проекция рабочего класса исключается из дистрибутива');
+    assert.equal(isExcludedFromDistro('CLASSES/$domain/class.js', { rootDir: process.cwd() }), false, 'системный контейнер классов входит в дистрибутив');
+    assert.equal(isExcludedFromPackageManifest('CLASSES/Серверы/$catalog/class.js', process.cwd()), true, 'проекция исключается из манифеста поставки');
+    assert.equal(isExcludedFromPackageManifest('CLASSES/$domain/class.js', process.cwd()), false, 'системный контейнер классов входит в манифест');
+    assert.equal(isCoreEnginePath('CLASSES/$domain/class.js', process.cwd()), true, 'системный контейнер классов обновляется как ядро');
+    assert.equal(isCoreEnginePath('CLASSES/Серверы/$catalog/class.js', process.cwd()), false, 'рабочие классы не обновляются как ядро');
     const leakedPlugins = paths.filter(p => p.startsWith('PLUGINS/') && !p.startsWith('PLUGINS/$domain/'));
     assert.deepEqual(leakedPlugins, [], `В клиентском дистрибутиве не должно быть дочерних плагинов, найдено: ${leakedPlugins.slice(0, 5).join(', ')}`);
 
-    assert.equal(DEFAULT_MARKETPLACE_HUB_URL, process.env.WORK_MARKETPLACE_HUB_URL || 'https://license.odant.org');
-    assert.equal(DEFAULT_LICENSE_HUB_URL, process.env.WORK_LICENSE_HUB_URL || 'https://license.odant.org');
-    assert.equal(DEFAULT_LANDING_URL, process.env.WORK_LANDING_URL || 'https://work.odant.org');
+    assert.equal(DEFAULT_MARKETPLACE_HUB_URL, process.env.WORK_MARKETPLACE_HUB_URL || '');
+    assert.equal(DEFAULT_LICENSE_HUB_URL, process.env.WORK_LICENSE_HUB_URL || '');
+    assert.equal(DEFAULT_LANDING_URL, process.env.WORK_LANDING_URL || '');
+});
+
+test('1b. Автообновление обновляет метапапку контейнера классов и не ставит сгенерированные рабочие классы из источника', () => {
+    const tmp = mkTempDir('work-classes-update-');
+    try {
+        const root = path.join(tmp, 'work');
+        const src = path.join(tmp, 'src');
+        const write = (base, rel, content) => {
+            const full = path.join(base, rel);
+            fs.mkdirSync(path.dirname(full), { recursive: true });
+            fs.writeFileSync(full, content, 'utf-8');
+        };
+        write(root, 'package.json', JSON.stringify({ name: 'odant-work', version: '1.0.0' }, null, 2));
+        write(root, 'CLASSES/$domain/class.js', "export default { label: 'Классы', dataClassesContainer: true };\n");
+        ensurePackageManifest(root);
+
+        write(src, 'package.json', JSON.stringify({ name: 'odant-work', version: '1.0.1' }, null, 2));
+        write(src, 'CLASSES/$domain/class.js', "export default { label: 'Классы', dataClassesContainer: true, icon: 'carbon:catalog' };\n");
+        write(src, 'CLASSES/Серверы/$catalog/class.js', "export default { label: 'Серверы', types: ['/PLUGINS/licensing/Серверы'] };\n");
+
+        const report = applyUpdateFromDirectory({ sourceDir: src, rootDir: root, newVersion: '1.0.1' });
+        assert.match(fs.readFileSync(path.join(root, 'CLASSES/$domain/class.js'), 'utf-8'), /carbon:catalog/, 'системная метапапка контейнера классов обновлена');
+        assert.equal(fs.existsSync(path.join(root, 'CLASSES', 'Серверы')), false, 'сгенерированный рабочий класс из источника не установлен');
+        assert.ok((report.updatedCore || []).includes('CLASSES/$domain/class.js'));
+        assert.ok(!(report.added || []).some(r => r.startsWith('CLASSES/Серверы')));
+    }
+    finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
 });
 
 test('2. Информативное имя архива (buildArchiveFilename) отражает имя, версию, секреты, данные и расширение по типу', () => {
@@ -157,8 +194,8 @@ test('3. work-market: единый .zip, kind, премодерация стор
         assert.ok(unp.writtenFiles.includes('$plugin/class.js'));
 
         // 3.6. Публичная витрина showcase удалена: каталог доступен только через API Маркетплейса
-        assert.equal(fs.existsSync(path.resolve('PROJECTS/work_hub/marketplace/$plugin/handlers/pages/showcase')), false, 'публичная страница showcase удалена');
-        assert.ok(fs.existsSync(path.resolve('PROJECTS/work_hub/marketplace/$plugin/handlers/http/index.js')), 'API Маркетплейса на месте');
+        assert.equal(fs.existsSync(path.resolve('PLUGINS/marketplace/$plugin/handlers/pages/showcase')), false, 'старая страница showcase удалена');
+        assert.ok(fs.existsSync(path.resolve('PLUGINS/marketplace/$plugin/handlers/http/index.js')), 'API Маркетплейса на месте');
     }
     finally {
         server.close();
@@ -196,7 +233,7 @@ test('4. work-support: лендинг, ЮKassa -> автозачисление w
         const homeRes = await fetch(`${baseUrl}/`, { redirect: 'manual' });
         assert.equal(homeRes.status, 302);
         assert.equal(homeRes.headers.get('location'), 'https://work.odant.org/');
-        assert.ok(fs.existsSync(path.resolve('PROJECTS/work_hub/landing/$plugin/$folder/$class/$structure/handlers/pages/landing/$handler/class.js')));
+        assert.ok(fs.existsSync(path.resolve('PLUGINS/landing/$plugin/$folder/$class/$structure/$server/handlers/pages/landing/$handler/class.js')));
 
         // 4.2. Каталог отдаёт publicOrigin и supportOrigin
         const catRes = await fetch(`${baseUrl}/api/catalog`);
@@ -253,13 +290,6 @@ test('4. work-support: лендинг, ЮKassa -> автозачисление w
         assert.equal(records['Лицензии'].length, 1);
         assert.equal(records['Заказы'].length, 1);
         assert.equal(records['Обращения'].length, 1);
-
-        // 4.5. Автономный контур сервера поддержки описывает 4 роли с переключаемым шлюзом
-        assert.equal(AUTONOMOUS_SUPPORT_ROLES.length, 4);
-        assert.deepEqual(
-            AUTONOMOUS_SUPPORT_ROLES.map(r => r.id),
-            ['Маркетинг и контент', 'Продажи и биллинг', 'Поддержка и эксплуатация', 'Маркетплейс'],
-        );
     }
     finally {
         server.close();

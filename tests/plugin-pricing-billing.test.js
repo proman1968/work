@@ -17,8 +17,8 @@ import {
     packModuleZip,
     unpackModuleBundle,
 } from '../sources/modules/marketplace/index.js';
-import { createMarketplaceHub } from '../PROJECTS/work_hub/marketplace/$plugin/lib/hub.js';
-import { createBillingHub, evaluateSubscriptionGrace } from '../PROJECTS/work_hub/billing/$plugin/lib/billing.js';
+import { createMarketplaceHub } from '../PLUGINS/marketplace/$plugin/lib/hub.js';
+import { createBillingHub, evaluateSubscriptionGrace } from '../PLUGINS/billing/$plugin/lib/billing.js';
 
 function mkTempDir(prefix = 'work-billing-test-') {
     return fs.mkdtempSync(path.join(os.tmpdir(), prefix));

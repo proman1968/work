@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ru">
-<head><meta charset="UTF-8"><title>WORK HUB: кабинет и pluginSource (UI-тесты)</title></head>
+<head><meta charset="UTF-8"><title>Сервер поддержки: личный кабинет и pluginSource (UI-тесты)</title></head>
 <body>
 <script type="module">
 await import('/sources/client.js');
@@ -36,7 +36,7 @@ await test('work-subview-container: передаёт pluginSource из pluginPat
         });
     }
     await ODA.waitReg('test-plugin-host');
-    const host = { path: '/PROJECTS/work_hub/licensing' };
+    const host = { path: '/PLUGINS/licensing' };
     const tab = {
         id: 'my-servers',
         label: 'Мои серверы',
@@ -50,7 +50,7 @@ await test('work-subview-container: передаёт pluginSource из pluginPat
         id: 'cabinet', type: '$handler', layout: 'sidebar',
         items: [tab], DATA: { layout: 'sidebar', items: [tab] },
     };
-    const roleItem = { id: 'Клиент', path: '/PROJECTS/work_hub/Клиент', type: '$role', async fetch() { return { items: [tab] }; } };
+    const roleItem = { id: 'U1', path: '/USERS/U1', type: '$user', async fetch() { return { items: [tab] }; } };
     const prevGet = WORK.get_item;
     WORK.get_item = async (p) => (p === host.path ? host : null);
     const el = ODA.createComponent('work-subview-container', {
@@ -63,7 +63,7 @@ await test('work-subview-container: передаёт pluginSource из pluginPat
         const ctrl = el.activeControl;
         assert(ctrl, 'субформа смонтирована');
         eq(ctrl.pluginSource?.path, host.path, 'субформа получила pluginSource по pluginPath');
-        eq(ctrl.$item?.path, '/PROJECTS/work_hub/Клиент', '$item субформы — роль, а не плагин');
+        eq(ctrl.$item?.path, '/USERS/U1', '$item субформы — личный узел $user, а не плагин');
     }
     finally {
         WORK.get_item = prevGet;
@@ -72,7 +72,7 @@ await test('work-subview-container: передаёт pluginSource из pluginPat
 });
 
 await test('my-servers: лицензия открывается вторым слоем внутри «Моих серверов» (через pluginSource)', async () => {
-    const mod = (await import('/PROJECTS/work_hub/licensing/$plugin/$folder/$class/$structure/$role/handlers/pages/form/cabinet/my-servers/$handler/class.js')).default;
+    const mod = (await import('/PLUGINS/licensing/$plugin/$folder/$class/$structure/$user/handlers/pages/form/my-servers/$handler/class.js')).default;
     const comp = mod.component;
     const proto = Object.defineProperties(Object.create(Object.getPrototypeOf(comp)), Object.getOwnPropertyDescriptors(comp));
     proto.is = 'test-my-servers';
@@ -82,7 +82,7 @@ await test('my-servers: лицензия открывается вторым с�
 
     const calls = [];
     const fakePlugin = {
-        path: '/PROJECTS/work_hub/licensing',
+        path: '/PLUGINS/licensing',
         async fetch(method, params, post) {
             calls.push(method);
             if (method === 'client_profile')
@@ -101,7 +101,7 @@ await test('my-servers: лицензия открывается вторым с�
             return { ok: true };
         },
     };
-    const el = ODA.createComponent(proto.is, { pluginSource: fakePlugin, $item: { path: '/PROJECTS/work_hub/Клиент' } });
+    const el = ODA.createComponent(proto.is, { pluginSource: fakePlugin, $item: { path: '/USERS/U1' } });
     el.style.cssText = 'width:900px;height:600px;';
     document.body.appendChild(el);
     const text = () => String(el.__shadowRoot__?.textContent || '');
@@ -134,7 +134,7 @@ await test('my-servers: лицензия открывается вторым с�
 });
 
 await test('my-wallet: кошелёк и обращение в поддержку через pluginSource (billing)', async () => {
-    const mod = (await import('/PROJECTS/work_hub/billing/$plugin/$folder/$class/$structure/$role/handlers/pages/form/cabinet/my-wallet/$handler/class.js')).default;
+    const mod = (await import('/PLUGINS/billing/$plugin/$folder/$class/$structure/$user/handlers/pages/form/my-wallet/$handler/class.js')).default;
     const comp = mod.component;
     const proto = Object.defineProperties(Object.create(Object.getPrototypeOf(comp)), Object.getOwnPropertyDescriptors(comp));
     proto.is = 'test-my-wallet';
@@ -143,7 +143,7 @@ await test('my-wallet: кошелёк и обращение в поддержк�
     await ODA.waitReg(proto.is);
     const calls = [];
     const fakePlugin = {
-        path: '/PROJECTS/work_hub/billing',
+        path: '/PLUGINS/billing',
         async fetch(method) {
             calls.push(method);
             if (method === 'client_wallet')
@@ -151,7 +151,7 @@ await test('my-wallet: кошелёк и обращение в поддержк�
             return { ok: true };
         },
     };
-    const el = ODA.createComponent(proto.is, { pluginSource: fakePlugin, $item: { path: '/PROJECTS/work_hub/Клиент' } });
+    const el = ODA.createComponent(proto.is, { pluginSource: fakePlugin, $item: { path: '/USERS/U1' } });
     el.style.cssText = 'width:900px;height:600px;';
     document.body.appendChild(el);
     const text = () => String(el.__shadowRoot__?.textContent || '');

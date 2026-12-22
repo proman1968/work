@@ -25,7 +25,7 @@ export const UID_RE = /^[0-9A-F]{16}$/;
 export const ROLE_RE = /^[A-Z][A-Z0-9_]{0,31}$/;
 export const MAX_TOKENS = 10;
 
-/** Канонический WORK-путь области токена: '/', '/PROJECTS/work_hub', '/USERS/<uid>'. null — путь вылезает выше корня. */
+/** Канонический WORK-путь области токена: '/', '/PROJECTS/<Проект>', '/USERS/<uid>'. null — путь вылезает выше корня. */
 export function normalizeScopePath(raw) {
     const s = String(raw ?? '').trim().replace(/\\/g, '/');
     if (!s || s === '/')

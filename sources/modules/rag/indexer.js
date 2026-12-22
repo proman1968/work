@@ -17,6 +17,7 @@ import {
     addDataExt, resetClassDirCache,
 } from './extract.js';
 import { invalidateLayers } from './scope.js';
+import { findRootContainersByFlagSync } from '../../server/class/scaffold.js';
 
 const queue = new Map();
 let running = false;
@@ -26,6 +27,10 @@ let failures = 0;
 const recent = [];
 const reconcileState = { running: false, done: false, at: 0, files: 0, queued: 0, removed: 0 };
 const WATCH_ROOTS = ['$server', 'PROJECTS', 'MODULES', 'NODES', 'USERS', 'rules', 'docs'];
+const watchRootsNow = () => [...new Set([
+    ...WATCH_ROOTS,
+    ...findRootContainersByFlagSync(process.cwd(), 'dataClassesContainer').map(c => c.id),
+])];
 let watchers = [];
 let watchTimer = null;
 const watchPending = new Set();
@@ -269,7 +274,7 @@ export async function reconcile() {
  *  Наблюдаем только рабочие папки, а не '.' целиком: иначе fs.watch на Windows перехватывает
  *  node_modules, .index/work.db-wal и .git на уровне ОС до JS-фильтра и крутит цикл событий. */
 function startWatch() {
-    for (const root of WATCH_ROOTS) {
+    for (const root of watchRootsNow()) {
         if (!fs.existsSync(root))
             continue;
         try {

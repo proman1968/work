@@ -9,8 +9,13 @@ import path from 'node:path';
 import { FS } from '../server/index.js';
 import { markClassesDirty } from '../data/api.js';
 import { clearModulesScanCache } from '../server/class/module-status.js';
+import { findRootContainersByFlagSync } from '../server/class/scaffold.js';
 
 const ROOTS = ['$server', 'sources', 'oda', 'PLUGINS', 'MODELS', 'PROJECTS', 'NODES'];
+const watchRootsNow = () => [...new Set([
+    ...ROOTS,
+    ...findRootContainersByFlagSync(process.cwd(), 'dataClassesContainer').map(c => c.id),
+])];
 // DATA/INDEX — данные и производные агрегаты: их каждая запись объекта/проводки пишет в *.json,
 // и без этого исключения сброс кэшей поднимался бы на каждую проводку (холодные запросы у всех клиентов).
 // Но это только зона внутри метапапки ($тип/DATA, $тип/INDEX): корневой класс /DATA под правило не попадает.
@@ -159,7 +164,7 @@ function flush(srv) {
 /** Запустить наблюдение (корень — cwd сервера). Возвращает функцию остановки. */
 export function watchCode($server) {
     const watchers = [];
-    for (const root of ROOTS) {
+    for (const root of watchRootsNow()) {
         if (!fs.existsSync(root))
             continue;
         try {

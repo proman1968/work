@@ -346,6 +346,29 @@ export function execItemMethod(item, method, params, request) {
 const SLOW_REQUEST_LOG_MS = Number(process.env.WORK_SLOW_REQUEST_MS) || 5000;
 const SLOW_REQUEST_IGNORE_RE = /^\/(~bridge|~computer|_web)\/|\?(prompt|stream|export_distro|download|save_file|save_files|agent_run|mcp_call|test_connection)\b/i;
 
+/**
+ * Найти публичную `$handler`-страницу `pages/<name>` на самом корне `$server` (слой `~`).
+ * Если плагин активен и поставляет её, гость на `/` получает эту страницу вместо экрана входа WORK.
+ */
+async function findRootPublicPageHandler(rootItem, pageName) {
+    if (!rootItem || !pageName)
+        return null;
+    try {
+        const raw = await rootItem.get_item(`~/handlers/pages/${pageName}`);
+        const list = (Array.isArray(raw) ? raw : (raw ? [raw] : [])).filter(Boolean);
+        const handler = list.filter(el => el?.type === '$handler').at(-1) || null;
+        if (!handler)
+            return null;
+        await handler.init?.catch?.(() => null);
+        if (handler.DATA?.enabled === false || handler.DATA?.public !== true)
+            return null;
+        return handler;
+    }
+    catch {
+        return null;
+    }
+}
+
 export function createRequestHandler() {
     return async function request_handler(request, response) {
     const reqStartedAt = Date.now();
@@ -496,10 +519,24 @@ export function createRequestHandler() {
                 return res;
             }, { method: '', params: {} }
         );
-        if(path === '/' && !url.searchParams.length  && item === WORK && !method){
-            response.writeHead(302, { Location: encodeURI(`/index.html`) });
-            response.end();
-            return;
+        if (path === '/' && item === WORK && !method) {
+            // Гость корня `/` получает публичную страницу `pages/landing`, если её поставляет
+            // активный плагин (в том числе с query-параметрами); авторизованный пользователь идёт в WORK.
+            if (!session?.uid) {
+                const landing = await findRootPublicPageHandler(WORK, 'landing');
+                if (landing) {
+                    const html = WORK.getIndexForPage(landing, WORK);
+                    const m = String(request.method || 'GET').toUpperCase();
+                    response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+                    response.end(m === 'HEAD' ? '' : html);
+                    return;
+                }
+            }
+            if (!url.searchParams.length) {
+                response.writeHead(302, { Location: encodeURI(`/index.html`) });
+                response.end();
+                return;
+            }
         }
 
 
@@ -554,8 +591,8 @@ export function createRequestHandler() {
         if (item == null){
             if(!path.includes('/@')){
                 if(path === '/index.html'){
-                    // explorer сам открывает портальную форму (`portalPath` из my_scope) для
-                    // пользователя без назначений: сохраняются левая панель, профиль и выход
+                    // explorer для пользователя без ролей (`isUnassigned`) сам открывает его личный
+                    // кабинет `/USERS/<uid>`; сохраняются левая панель, профиль и выход
                     response.writeHead(302, {
                         Location: encodeURI(`/~/handlers//${'explorer'}/index.html`),
                     });

@@ -14,7 +14,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { tx } from './db.js';
-import { structureSubtypesSync } from '../server/class/scaffold.js';
+import { structureSubtypesSync, findRootContainersByFlagSync } from '../server/class/scaffold.js';
 
 /** Типы классов данных и структур (справочники, операции, счета, системные структуры полей). */
 export const DATA_TYPES = Object.freeze(['$catalog', '$virtual', '$struct', '$operation', '$account', '$register']);
@@ -26,6 +26,14 @@ export const DOMAIN_TYPES = Object.freeze(['$domain']);
 
 /** Корни дерева, которые сканируются по умолчанию. */
 export const DEFAULT_ROOTS = Object.freeze(['PLUGINS', 'MODELS', 'PROJECTS', 'DATA', 'BASE']);
+
+/**
+ * Корневые разделы-контейнеры классов данных (например `/CLASSES`), найденные по метаданным
+ * (`dataClassesContainer: true` в class.js метапапки верхнего уровня) — без привязки к имени папки.
+ */
+export function discoverDataClassRootNamesSync(rootDir = process.cwd()) {
+    return findRootContainersByFlagSync(rootDir, 'dataClassesContainer').map(c => c.id);
+}
 
 /** Папки, которые не бывают классами. */
 const SKIP = new Set(['node_modules', 'history', 'logs']);
@@ -221,7 +229,10 @@ export async function scanClasses(rootDir, roots = DEFAULT_ROOTS) {
     const now = Date.now();
     const absRoot = path.resolve(rootDir);
     const isMainRepo = absRoot === path.resolve(process.cwd());
-    const rootLists = await Promise.all(roots.map(async root => {
+    const scanRoots = roots === DEFAULT_ROOTS
+        ? [...new Set([...roots, ...discoverDataClassRootNamesSync(rootDir)])]
+        : roots;
+    const rootLists = await Promise.all(scanRoots.map(async root => {
         const cacheKey = `${absRoot}::${root}`;
         if (isMainRepo && (root === 'PLUGINS' || root === 'MODELS' || root === 'MODULES')) {
             const hit = rootScanCache.get(cacheKey);

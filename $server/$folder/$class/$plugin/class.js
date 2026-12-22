@@ -648,6 +648,15 @@ export default {
             rootDir,
         });
         this.reset?.();
+        try {
+            const { pathToFileURL } = await import('node:url');
+            const proj = await import(pathToFileURL(`${rootDir}/sources/server/class/plugin-project.js`).href);
+            if (proj.isRootPluginRelated?.(this)) {
+                await proj.syncRootPluginDataClasses({ rootDir });
+                globalThis.WORK?.reset?.();
+            }
+        }
+        catch { /* вне сервера/без проекции */ }
         return res;
     },
 };

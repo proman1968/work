@@ -142,6 +142,7 @@ export default {
         });
         await resetAgentScopeCache();
         this.reset?.();
+        await syncRootClassesAfterPluginChange();
         return res;
     },
 
@@ -163,6 +164,7 @@ export default {
         });
         await resetAgentScopeCache();
         this.reset?.();
+        await syncRootClassesAfterPluginChange();
         return res;
     },
 
@@ -221,6 +223,19 @@ function parsePostPayload(params = {}) {
         try { post = JSON.parse(post); } catch { /* keep as string */ }
     }
     return (post && typeof post === 'object' && !Array.isArray(post)) ? { ...params, ...post } : params;
+}
+
+/** Пересобрать проекцию `$data`-классов корневых плагинов в `/CLASSES` после установки/обновления. */
+async function syncRootClassesAfterPluginChange() {
+    try {
+        const pathMod = await import('node:path');
+        const { pathToFileURL } = await import('node:url');
+        const rootDir = globalThis.WORK?.real_dir || process.cwd();
+        const mod = await import(pathToFileURL(pathMod.join(rootDir, 'sources/server/class/plugin-project.js')).href);
+        await mod.syncRootPluginDataClasses({ rootDir });
+        globalThis.WORK?.reset?.();
+    }
+    catch { /* вне сервера/без проекции */ }
 }
 
 /** Сбросить кэш области видимости инструментов агента после установки/обновления плагина или MCP. */

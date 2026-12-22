@@ -303,7 +303,7 @@ export default {
           </div>
 
           <div ~if="walletOffline" class="mp-notice" info>
-            Кошелёк недоступен офлайн ({{walletError || 'подключите токен владельца work.odant.org в разделе Лицензирование'}}).
+            Кошелёк недоступен офлайн ({{walletError || 'подключите токен владельца сервера поддержки в разделе Лицензирование'}}).
           </div>
 
           <div class="mp-wallet-grid">

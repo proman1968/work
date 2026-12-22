@@ -746,9 +746,6 @@ export const classSecurityMethods = {
         await this.init;
         if (this.id === uid || this.DATA?.usersContainer === true || this.DATA?.isUser === true)
             return false;
-        // Портальная роль (`portalRole: true`) — цель входа клиента, а не транзитный узел.
-        if (this.DATA?.portalRole === true)
-            return false;
         const isStruct = await this._isStructure();
         const isContainer = this.DATA?.container === true;
         if (!isStruct && !isContainer)
@@ -799,8 +796,7 @@ export const classSecurityMethods = {
         await this.init;
         const roles = await this.roles(params).catch(() => []);
         const boss = DEV_MODE || roles.includes('BOSS') || await this._isWorkBoss(params).catch(() => false);
-        const publicRole = LINKS.isPublicPortalRole(this, params);
-        if (!roles.length && !boss && !publicRole)
+        if (!roles.length && !boss)
             return [];
         const eff = new Map();
         const rank = WORKPLACES.ACCESS_RANK;
@@ -2217,26 +2213,16 @@ export const classSecurityMethods = {
 
     /**
      * Сводка ролевого контекста текущего пользователя (для UI профиля, Консультанта и explorer).
-     * Для пользователя без назначений (`isUnassigned`) возвращает `portalPath` из
-     * `#system/http-routes.json` — форму, которую explorer открывает автоматически вместо пустого дерева.
+     * Пользователь без назначений (`isUnassigned`) работает в собственном личном кабинете `/USERS/<uid>`.
      */
     async my_scope(params = {}) {
         const uid = this.constructor.resolveUid(params);
         const sum = await this._roleSummary(params);
         const isUnassigned = Boolean(uid && !sum.hasAnyRole && !sum.isWorkBoss);
-        let portalPath = '';
-        if (isUnassigned) {
-            try {
-                const { readHttpRoutesConfig } = await import('../../host/http-routes.js');
-                portalPath = String(readHttpRoutesConfig()?.portalPath || '').trim();
-            }
-            catch { portalPath = ''; }
-        }
         return {
             uid: uid || '',
             ...sum,
             isUnassigned,
-            ...(portalPath ? { portalPath } : {}),
         };
     },
 

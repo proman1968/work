@@ -729,6 +729,14 @@ export const classArchiveMethods = {
 
             this.reset?.();
             markClassesDirty(this.path);
+            try {
+                const { syncRootPluginDataClasses, isRootPluginRelated } = await import('./plugin-project.js');
+                if (isRootPluginRelated(this)) {
+                    await syncRootPluginDataClasses({ rootDir: globalThis.WORK?.real_dir || process.cwd() });
+                    globalThis.WORK?.reset?.();
+                }
+            }
+            catch { /* ignore */ }
             fs.rmSync(backupDir, { recursive: true, force: true });
             return { ok: true, path: this.path, filesUpdated: written };
         }
@@ -845,6 +853,14 @@ export const classArchiveMethods = {
                 await importSubtreeDataSlice(createdPath, slice).catch(() => 0);
             }
             markClassesDirty(createdPath);
+            try {
+                const { syncRootPluginDataClasses, isRootPluginRelated } = await import('./plugin-project.js');
+                if (container?.DATA?.modulesContainer === true || isRootPluginRelated(container)) {
+                    await syncRootPluginDataClasses({ rootDir: globalThis.WORK?.real_dir || process.cwd() });
+                    globalThis.WORK?.reset?.();
+                }
+            }
+            catch { /* ignore */ }
             return { ok: true, id: nodeName, path: createdPath, type: info.archiveType, filesCount: written };
         }
         catch (err) {
