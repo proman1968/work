@@ -3,7 +3,6 @@ export default {
     workspaceStackIcon: 'odant:structure',
     abstract: false,
     isRole: true,
-    color: 'blue',
     label: 'Роль',
     createLabel: 'роль',
     createKind: 'role',

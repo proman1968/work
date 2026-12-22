@@ -57,7 +57,20 @@ function sortUserListItems(items, { selfUid = '', pinnedSet = new Set() } = {}) 
 const MAIN_TREE_LEAF_TYPES = new Set(['$plugin', '$module', '$user', '$ai']);
 
 function isRootSectionNode(it) {
-    return Boolean(it && it.DATA?.rootSection === true);
+    if (!it)
+        return false;
+    const d = it.DATA;
+    if (!d || d.rootSection === false)
+        return false;
+    if (d.rootSection === true)
+        return true;
+    // Страховка для корневых контейнеров, если сервер не пробросил rootSection:
+    // единый спокойный стиль разделов не должен зависеть от наличия флага в кэше клиента.
+    return d.container === true
+        || d.usersContainer === true
+        || d.isNodesContainer === true
+        || d.modelsContainer === true
+        || d.modulesContainer === true;
 }
 
 function isModulesContainer(it) {

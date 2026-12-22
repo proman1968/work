@@ -89,6 +89,8 @@ describe('UX-доработки: Button, expression, чекбокс/удален
     it('3. PLUGINS убран magenta, $project/$structure/$node отдают treeSubtitle, а $user — onlineTabs и персистентный lastSeen', async () => {
         const pluginsDef = (await import('../PLUGINS/$domain/class.js')).default;
         assert.equal(pluginsDef.color, undefined);
+        const roleDef = (await import('../$server/$folder/$class/$structure/$role/class.js')).default;
+        assert.equal(roleDef.color, undefined, 'у $role нет синего цвета по умолчанию');
 
         const { $server } = await import('../sources/server/server.js');
         const { recordUserLastSeen, getUserLastSeenSync } = await import('../sources/server/user.js');

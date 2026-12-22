@@ -128,7 +128,8 @@ await test('2. Дерево: единые корни со счётчиками, 
     Object.defineProperty(projSec, 'items', { value: [prj1], configurable: true });
 
     const net1 = WORK.__bind({ id: 'srv2', label: 'Офис-2', path: '/NODES/srv2', short: '/NODES/srv2', type: '$node', iconSize: 'large', treeSubtitle: 'В сети · office2.local', hasItems: false }, '/NODES/srv2');
-    const nodesSec = WORK.__bind({ id: 'NODES', label: 'Сеть', path: '/NODES', short: '/NODES', type: '$node', rootSection: true, isNodesContainer: true, hasItems: true, expanded: true }, '/NODES');
+    // Намеренно без rootSection: корневой контейнер Сети должен получать единый стиль и по isNodesContainer
+    const nodesSec = WORK.__bind({ id: 'NODES', label: 'Сеть', path: '/NODES', short: '/NODES', type: '$node', isNodesContainer: true, hasItems: true, expanded: true }, '/NODES');
     Object.defineProperty(nodesSec, 'items', { value: [net1], configurable: true });
 
     const plug1 = WORK.__bind({ id: 'Reg', label: 'Регистр', path: '/PLUGINS/Reg', short: '/PLUGINS/Reg', type: '$plugin', category: 'Учёт', hasItems: false }, '/PLUGINS/Reg');
