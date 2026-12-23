@@ -390,10 +390,81 @@ export function createWorkSupportHub({
         return { ok: true, ...completed };
     }
 
-    /** Заказы, оплата и франшизы доступны только вошедшему пользователю с подписанной офертой (сессия/сессионная cookie). */
-    function ensureCustomerOferta(req, body, url) {
+    /**
+     * Сопоставить штатную сессию WORK (`ctx.session.uid`) с клиентским профилем в хранилище лицензий:
+     * uid → профиль /USERS/<uid> → email/аккаунт → запись store (создаётся при первом входе).
+     */
+    async function resolveWorkCustomer(ctx = {}) {
+        if (ctx?.session?.principal?.kind === 'node')
+            return null;
+        const uid = String(ctx?.session?.uid || '').trim();
+        if (!uid)
+            return null;
+        const usersRel = String(globalThis.WORK?.DATA?.users || 'USERS').replace(/^\/+/, '');
+        let email = '';
+        let hubAccountId = '';
+        const profile = { name: '', companyName: '', inn: '', phone: '' };
+        try {
+            const found = await globalThis.WORK?.get_item?.(`/${usersRel}/${uid}`);
+            const userItem = Array.isArray(found) ? found.at(-1) : found;
+            const u = userItem?.DATA || {};
+            email = String(u.email || '').trim().toLowerCase();
+            hubAccountId = String(u.hubAccountId || '').trim();
+            profile.name = [u.name, u.surname].filter(Boolean).join(' ').trim();
+            profile.companyName = String(u.organization || u.companyName || '').trim();
+            profile.inn = String(u.inn || '').trim();
+            profile.phone = String(u.phone || '').trim();
+        }
+        catch { /* профиль не прочитан */ }
+        if (!email && ctx?.session?.email)
+            email = String(ctx.session.email).trim().toLowerCase();
+        if (!hubAccountId && email)
+            hubAccountId = 'USR-' + crypto.createHash('sha256').update(email).digest('hex').slice(0, 10).toUpperCase();
+        const users = Object.values(store.state.users || {});
+        let user = email ? (store.state.users?.[email] || null) : null;
+        if (!user && hubAccountId)
+            user = users.find(u => String(u.userId || '') === hubAccountId) || null;
+        if (!user && email)
+            user = users.find(u => String(u.email || '').toLowerCase() === email) || null;
+        if (!user && typeof store.ensureClientAccount === 'function') {
+            user = store.ensureClientAccount({
+                email: email || '',
+                hubAccountId,
+                name: profile.name,
+                companyName: profile.companyName,
+                inn: profile.inn,
+                phone: profile.phone,
+                hubUrl: publicOrigin || '',
+            });
+        }
+        return user || null;
+    }
+
+    /** Ключ для поиска клиента в store: sessionKey (legacy-токен), email или userId (WORK-сессия). */
+    function customerLookupKey(user) {
+        return String(user?.sessionKey || user?.email || user?.userId || '').trim();
+    }
+
+    /** Привести запись клиента store к формату ответа API (с серверами, заказами, офертой). */
+    function formatCustomer(user) {
+        if (!user)
+            return null;
+        return store.findUserBySessionKey(customerLookupKey(user)) || user;
+    }
+
+    /** Найти клиента по штатной сессии WORK (приоритет), иначе по токену запроса (legacy/external). */
+    async function findCustomer(req, body = null, url = null, ctx = {}) {
+        const workUser = await resolveWorkCustomer(ctx);
+        if (workUser)
+            return workUser;
         const tok = extractBearerToken(req, body, url);
-        const user = store.findUserBySessionKey(tok);
+        return tok ? store._findUser(tok) : null;
+    }
+
+    /** Заказы, оплата и франшизы доступны только вошедшему пользователю с подписанной офертой (сессия WORK или токен). */
+    async function ensureCustomerOferta(req, body, url, ctx = {}) {
+        const raw = await findCustomer(req, body, url, ctx);
+        const user = formatCustomer(raw);
         if (!user) {
             const err = new Error('Требуется вход в Личный кабинет');
             err.statusCode = 401;
@@ -427,7 +498,7 @@ export function createWorkSupportHub({
     }
 
     /** Главный HTTP-роутер плагина licensing. */
-    async function handleHttpRequest(req, res) {
+    async function handleHttpRequest(req, res, ctx = {}) {
         const method = String(req.method || 'GET').toUpperCase();
         if (method === 'OPTIONS') {
             res.writeHead(204, {
@@ -545,14 +616,15 @@ export function createWorkSupportHub({
             }
             if (method === 'POST' && pathname === '/api/auth/accept-oferta') {
                 const body = await readJsonBody(req);
-                const key = extractBearerToken(req, body, url);
-                if (!key || !store.findUserBySessionKey(key))
+                const raw = await findCustomer(req, body, url, ctx);
+                const key = customerLookupKey(raw);
+                if (!key || !formatCustomer(raw))
                     return sendJson(res, 401, { error: 'Требуется вход в Личный кабинет' });
                 return sendJson(res, 200, store.acceptUserOferta(key, body));
             }
             if (method === 'GET' && pathname === '/api/auth/me') {
-                const key = extractBearerToken(req, null, url);
-                const user = store.findUserBySessionKey(key);
+                const raw = await findCustomer(req, null, url, ctx);
+                const user = formatCustomer(raw);
                 if (!user)
                     return sendJson(res, 401, { authenticated: false, ok: false, error: 'Требуется вход в личный кабинет' });
                 return sendJson(res, 200, { authenticated: true, ok: true, user });
@@ -561,20 +633,20 @@ export function createWorkSupportHub({
             // 4. Единый Личный кабинет: токены, серверы, реквизиты, обращения, заказы, франшизы
             if (method === 'POST' && pathname === '/api/cabinet/token') {
                 const body = await readJsonBody(req);
-                const key = extractBearerToken(req, body, url);
-                if (!key || !store.findUserBySessionKey(key))
+                const raw = await findCustomer(req, body, url, ctx);
+                if (!raw)
                     return sendJson(res, 401, { error: 'Требуется вход в Личный кабинет' });
-                return sendJson(res, 200, store.generateUserHubToken(key, {
+                return sendJson(res, 200, store.generateUserHubToken(customerLookupKey(raw), {
                     licenseId: body.licenseId || '',
                     hubUrl: body.hubUrl || supportOrigin,
                 }));
             }
             if (method === 'POST' && pathname === '/api/cabinet/servers/create') {
                 const body = await readJsonBody(req);
-                const key = extractBearerToken(req, body, url);
-                if (!key || !store.findUserBySessionKey(key))
+                const raw = await findCustomer(req, body, url, ctx);
+                if (!raw)
                     return sendJson(res, 401, { error: 'Требуется вход в Личный кабинет' });
-                return sendJson(res, 200, store.createUserServer(key, {
+                return sendJson(res, 200, store.createUserServer(customerLookupKey(raw), {
                     serverName: body.serverName || '',
                     hwid: body.hwid || '',
                     hubUrl: body.hubUrl || supportOrigin,
@@ -582,41 +654,38 @@ export function createWorkSupportHub({
             }
             if (method === 'POST' && pathname === '/api/cabinet/servers/rename') {
                 const body = await readJsonBody(req);
-                const key = extractBearerToken(req, body, url);
-                if (!key || !store.findUserBySessionKey(key))
+                const raw = await findCustomer(req, body, url, ctx);
+                if (!raw)
                     return sendJson(res, 401, { error: 'Требуется вход в Личный кабинет' });
-                return sendJson(res, 200, store.renameUserServer(key, {
+                return sendJson(res, 200, store.renameUserServer(customerLookupKey(raw), {
                     licenseId: body.licenseId || '',
                     serverName: body.serverName || '',
                 }));
             }
             if (method === 'POST' && pathname === '/api/cabinet/servers/delete') {
                 const body = await readJsonBody(req);
-                const key = extractBearerToken(req, body, url);
-                if (!key || !store.findUserBySessionKey(key))
+                const raw = await findCustomer(req, body, url, ctx);
+                if (!raw)
                     return sendJson(res, 401, { error: 'Требуется вход в Личный кабинет' });
-                return sendJson(res, 200, store.deleteUserServer(key, { licenseId: body.licenseId || '' }));
+                return sendJson(res, 200, store.deleteUserServer(customerLookupKey(raw), { licenseId: body.licenseId || '' }));
             }
             if (method === 'POST' && pathname === '/api/cabinet/profile') {
                 const body = await readJsonBody(req);
-                const key = extractBearerToken(req, body, url);
-                if (!key || !store.findUserBySessionKey(key))
+                const raw = await findCustomer(req, body, url, ctx);
+                if (!raw)
                     return sendJson(res, 401, { error: 'Требуется вход в Личный кабинет' });
-                const user = store.updateUserProfile(key, body);
-                res.setHeader('Set-Cookie', sessionCookie(user.sessionKey, req, hostHeader));
+                const user = store.updateUserProfile(customerLookupKey(raw), body);
                 return sendJson(res, 200, { ok: true, user });
             }
             if (method === 'GET' && pathname === '/api/cabinet/tickets') {
-                const tok = extractBearerToken(req, null, url);
-                const u = store._findUser(tok);
+                const u = await findCustomer(req, null, url, ctx);
                 if (!u)
                     return sendJson(res, 401, { error: 'Требуется вход в Личный кабинет' });
                 return sendJson(res, 200, { ok: true, tickets: store.listTicketsForCabinet(u) });
             }
             if (method === 'POST' && pathname === '/api/cabinet/partners/support-node') {
                 const body = await readJsonBody(req);
-                const key = extractBearerToken(req, body, url);
-                const u = key ? store._findUser(key) : null;
+                const u = await findCustomer(req, body, url, ctx);
                 if (!u)
                     return sendJson(res, 401, { error: 'Требуется вход в Личный кабинет' });
                 const partnerId = String(body.partnerId || '').trim();
@@ -640,7 +709,7 @@ export function createWorkSupportHub({
             }
             if (method === 'POST' && pathname === '/api/cabinet/orders/draft') {
                 const body = await readJsonBody(req);
-                const user = ensureCustomerOferta(req, body, url);
+                const user = await ensureCustomerOferta(req, body, url, ctx);
                 let order;
                 let reservation = null;
                 let payment = null;
@@ -680,7 +749,7 @@ export function createWorkSupportHub({
                         },
                     });
                 }
-                const updatedUser = store.findUserBySessionKey(user?.sessionKey);
+                const updatedUser = store.findUserBySessionKey(customerLookupKey(user));
                 await bots?.notifyAdmins('order_created', { order }).catch(() => {});
                 return sendJson(res, 200, {
                     ok: true,
@@ -696,10 +765,10 @@ export function createWorkSupportHub({
             }
             if (method === 'POST' && pathname === '/api/cabinet/franchises/pay-installment') {
                 const body = await readJsonBody(req);
-                const user = ensureCustomerOferta(req, body, url);
+                const user = await ensureCustomerOferta(req, body, url, ctx);
                 if (!user.isAdmin && !(user.franchises || user.reservations || []).some(f => f && f.reservationId === body.reservationId))
                     return sendJson(res, 403, { error: 'Нет доступа к франшизе другого аккаунта' });
-                const created = store.createFranchiseInstallmentOrder(user?.sessionKey || user?.userId, {
+                const created = store.createFranchiseInstallmentOrder(customerLookupKey(user), {
                     reservationId: body.reservationId,
                     monthNumber: body.monthNumber ?? null,
                     earlyPayoff: Boolean(body.earlyPayoff),
@@ -710,7 +779,7 @@ export function createWorkSupportHub({
                 const order = created.order;
                 await bots?.notifyAdmins('order_created', { order }).catch(() => {});
                 if (order.paymentMethod === 'invoice') {
-                    const updatedUser = store.findUserBySessionKey(user?.sessionKey);
+                    const updatedUser = store.findUserBySessionKey(customerLookupKey(user));
                     return sendJson(res, 200, {
                         ok: true,
                         orderId: order.orderId,
@@ -723,7 +792,7 @@ export function createWorkSupportHub({
                     });
                 }
                 const payment = await yk.createPaymentForOrder(order, { originOverride: reqOrigin });
-                const updatedUser = store.findUserBySessionKey(user?.sessionKey);
+                const updatedUser = store.findUserBySessionKey(customerLookupKey(user));
                 return sendJson(res, 200, {
                     ok: true,
                     ...payment,
@@ -734,15 +803,15 @@ export function createWorkSupportHub({
             }
             if (method === 'POST' && pathname === '/api/cabinet/franchises/cancel') {
                 const body = await readJsonBody(req);
-                const user = ensureCustomerOferta(req, body, url);
+                const user = await ensureCustomerOferta(req, body, url, ctx);
                 if (!user.isAdmin && !(user.franchises || user.reservations || []).some(f => f && f.reservationId === body.reservationId))
                     return sendJson(res, 403, { error: 'Нет доступа к франшизе другого аккаунта' });
                 const resCancel = store.cancelFranchiseReservation(body.reservationId, { byAdmin: Boolean(user?.isAdmin) });
-                return sendJson(res, 200, { ...resCancel, user: store.findUserBySessionKey(user?.sessionKey) });
+                return sendJson(res, 200, { ...resCancel, user: store.findUserBySessionKey(customerLookupKey(user)) });
             }
             if (method === 'POST' && pathname === '/api/cabinet/orders/pay') {
                 const body = await readJsonBody(req);
-                const user = ensureCustomerOferta(req, body, url);
+                const user = await ensureCustomerOferta(req, body, url, ctx);
                 assertOrderOwner(user, store.state?.orders?.[body.orderId]);
                 const order = store.prepareOrderPayment(body.orderId, {
                     paymentMethod: body.paymentMethod || 'yookassa',
@@ -758,9 +827,7 @@ export function createWorkSupportHub({
                     corrAccount: body.corrAccount ?? user?.corrAccount ?? '',
                     phone: body.phone ?? user?.phone ?? '',
                 });
-                const updatedUser = store.findUserBySessionKey(user?.sessionKey);
-                if (updatedUser?.sessionKey)
-                    res.setHeader('Set-Cookie', sessionCookie(updatedUser.sessionKey, req, hostHeader));
+                const updatedUser = store.findUserBySessionKey(customerLookupKey(user));
                 if (order.paymentMethod === 'invoice') {
                     return sendJson(res, 200, {
                         ok: true,
@@ -779,10 +846,10 @@ export function createWorkSupportHub({
             }
             if (method === 'POST' && pathname === '/api/cabinet/orders/cancel') {
                 const body = await readJsonBody(req);
-                const user = ensureCustomerOferta(req, body, url);
+                const user = await ensureCustomerOferta(req, body, url, ctx);
                 assertOrderOwner(user, store.state?.orders?.[body.orderId]);
                 store.cancelOrder(body.orderId);
-                return sendJson(res, 200, { ok: true, orderId: body.orderId, user: store.findUserBySessionKey(user?.sessionKey) });
+                return sendJson(res, 200, { ok: true, orderId: body.orderId, user: store.findUserBySessionKey(customerLookupKey(user)) });
             }
 
             // 5. Лицензии и синхронизация
@@ -927,7 +994,7 @@ export function createWorkSupportHub({
             }
             if (method === 'POST' && pathname === '/api/orders/checkout') {
                 const body = await readJsonBody(req);
-                const user = ensureCustomerOferta(req, body, url);
+                const user = await ensureCustomerOferta(req, body, url, ctx);
                 const order = store.createOrder({
                     ...body,
                     licenseId: body.licenseId || user?.licenseId || '',
@@ -966,8 +1033,8 @@ export function createWorkSupportHub({
             }
             if (method === 'GET' && pathname.startsWith('/api/orders/') && pathname.endsWith('/invoice')) {
                 const orderId = decodeURIComponent(pathname.slice('/api/orders/'.length, -'/invoice'.length));
-                const tok = extractBearerToken(req, null, url);
-                const user = tok ? store.findUserBySessionKey(tok) : null;
+                const raw = await findCustomer(req, null, url, ctx);
+                const user = formatCustomer(raw);
                 if (!user)
                     return sendHtml(res, 401, '<h1>Требуется вход в Личный кабинет</h1>');
                 try { assertOrderOwner(user, store.state?.orders?.[orderId]); }
@@ -1046,7 +1113,7 @@ export function createWorkSupportHub({
             }
             if (method === 'POST' && pathname === '/api/partners/reserve') {
                 const body = await readJsonBody(req);
-                const user = ensureCustomerOferta(req, body, url);
+                const user = await ensureCustomerOferta(req, body, url, ctx);
                 const reserved = store.reserveFranchiseSlot({
                     ...body,
                     ownerAccountId: user?.userId || '',
@@ -1199,7 +1266,11 @@ export function createWorkSupportHub({
         }
         catch (err) {
             const status = err?.statusCode || err?.status || 400;
-            return sendJson(res, status, { ok: false, error: String(err?.message || err) });
+            return sendJson(res, status, {
+                ok: false,
+                error: String(err?.message || err),
+                ...(err?.code ? { code: err.code } : {}),
+            });
         }
     }
 

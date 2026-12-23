@@ -31,7 +31,7 @@ export default {
     workspaceStackLabel: 'Модели ИИ',
     workspaceStackIcon: 'carbon:machine-learning-model',
     icon: 'carbon:machine-learning-model',
-    label: 'Модель ИИ',
+    typeLabel: 'Модель ИИ',
     createLabel: 'модель ИИ',
     createKind: 'ai',
     createInheritable: true,

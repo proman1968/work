@@ -3,7 +3,7 @@ export default {
     workspaceStackIcon: 'odant:structure',
     abstract: false,
     isRole: true,
-    label: 'Роль',
+    typeLabel: 'Роль',
     createLabel: 'роль',
     createKind: 'role',
     createInheritable: true,

@@ -123,6 +123,6 @@ export async function getWorkSupportHub(targetItem) {
 export async function handleHttp(req, res, ctx = {}) {
     const targetItem = ctx.item || ctx.targetItem;
     const hub = await getWorkSupportHub(targetItem);
-    await hub.handleHttpRequest(req, res);
+    await hub.handleHttpRequest(req, res, ctx);
     return true;
 }

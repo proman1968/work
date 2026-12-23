@@ -8,7 +8,7 @@ export default {
     workspaceStackLabel: 'Провайдеры ИИ',
     workspaceStackIcon: 'carbon:api',
     icon: 'carbon:api',
-    label: 'Провайдер ИИ',
+    typeLabel: 'Провайдер ИИ',
     createLabel: 'провайдера ИИ',
     createKind: 'provider',
     createInheritable: false,

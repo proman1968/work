@@ -34,17 +34,7 @@ export class $file extends $folder{
         return this.id || ''
     }
     get label(){
-        const dated = this.constructor.formatDatedFileLabel(this.id || this.path, this.DATA?.label);
-        if (dated)
-            return dated;
-        if (!this.path)
-            return this.id || '';
-        let parts = this.path.split('/');
-        const id = parts.pop();
-        parts.pop();
-        if (parts.pop() === 'history')
-            return this.constructor.historyEntryLabel(this.path);
-        return this.id || id;
+        return this.id || '';
     }
     get ext(){
         return (this.id?.split('.').pop() || '').toLowerCase();

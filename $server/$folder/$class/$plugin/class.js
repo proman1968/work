@@ -132,7 +132,7 @@ export default {
     workspaceGroup: { key: 'plugins', label: 'Плагины', color: '#7c3aed', order: 30 },
     workspaceStackLabel: 'Плагины',
     workspaceStackIcon: 'odant:module',
-    label: 'Плагин',
+    typeLabel: 'Плагин',
     createLabel: 'плагин',
     createKind: 'plugin',
     createRegistry: 'marketplace',

@@ -11,6 +11,11 @@ export default {
     order: 30,
     public: true,
     component: {
+        imports: [
+            '/~/lib/icon/icon.js',
+            '/~/lib/user-profile/user-profile.js',
+            '/~/lib/dialogs/popover/popover.js',
+        ],
         template: /* html */`<style>:host { display: block; height: 100vh; height: 100dvh; overflow-y: auto; overflow-x: hidden; }
 /* ODANT-WORK · work.odant.org — стили витрины */
 
@@ -201,6 +206,16 @@ button { font: inherit; color: inherit; }
 }
 .icon-btn:hover { border-color: var(--brand); }
 .icon-btn svg { width: 18px; height: 18px; }
+.top-user {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 38px; height: 38px; padding: 2px; border-radius: 50%;
+    border: 1px solid var(--line-strong);
+    background: color-mix(in srgb, var(--panel-solid) 60%, transparent);
+    color: var(--text); cursor: pointer; line-height: 0;
+    transition: border-color .2s, transform .2s;
+}
+.top-user:hover { border-color: var(--brand); transform: translateY(-1px); }
+.top-user item-icon { display: inline-flex; pointer-events: none; }
 
 /* ---------- Сцены (вкладки) ---------- */
 .stage { display: none; padding-top: 34px; }
@@ -1175,113 +1190,9 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
     *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
 }
 
-/* ---------- Первый экран сервера поддержки: виджеты экосистемы и ссылки ---------- */
-.topbar .tabs .hub-link {
-    text-decoration: none;
-    color: var(--text-2);
-    display: inline-flex;
-    align-items: center;
-    white-space: nowrap;
-}
-.topbar .tabs .hub-link:hover { color: var(--text); }
-.hub-hero {
-    display: grid;
-    grid-template-columns: minmax(0, 1.25fr) minmax(300px, 0.85fr);
-    gap: 22px;
-    align-items: stretch;
-    margin: 10px 0 22px;
-}
-.hub-hero-main {
-    position: relative;
-    padding: 30px 30px 26px;
-    border-radius: 24px;
-    border: 1px solid var(--line-strong);
-    background:
-        radial-gradient(60% 80% at 100% 0%, rgba(168, 85, 247, .22), transparent 65%),
-        radial-gradient(50% 60% at 0% 100%, rgba(56, 189, 248, .12), transparent 70%),
-        var(--panel);
-    box-shadow: var(--shadow);
-    overflow: hidden;
-}
-.hub-hero-title {
-    font-family: "Manrope", "Inter", sans-serif;
-    font-size: clamp(2rem, 3.6vw, 3.1rem);
-    line-height: 1.08;
-    letter-spacing: -0.035em;
-    margin: 10px 0 14px;
-}
-.hub-hero-main .lead { font-size: 15.5px; color: var(--text-2); margin: 0 0 20px; max-width: 660px; }
-.hub-hero-cta { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 22px; }
-.hub-hero-stats {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 10px;
-    padding-top: 18px;
-    border-top: 1px solid var(--line);
-}
-.hub-hero-stats div { display: flex; flex-direction: column; gap: 2px; }
-.hub-hero-stats b { font-family: "Manrope", sans-serif; font-size: 20px; letter-spacing: -0.02em; color: var(--text); }
-.hub-hero-stats span { font-size: 11.5px; color: var(--muted); line-height: 1.3; }
-.hub-hero-aside { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.hub-widget {
-    flex: 1 1 0;
-    display: flex;
-    flex-direction: column;
-    border-radius: 20px;
-    border: 1px solid var(--line-strong);
-    background: var(--panel);
-    backdrop-filter: blur(14px);
-    overflow: hidden;
-    min-height: 0;
-}
-.hub-widget-head {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    padding: 12px 16px;
-    font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
-    color: var(--text-2);
-    border-bottom: 1px solid var(--line);
-    background: color-mix(in srgb, var(--panel-strong) 65%, transparent);
-}
-.hub-widget-head a { font-size: 12px; text-transform: none; letter-spacing: 0; font-weight: 600; }
-.hub-widget-body { padding: 12px 16px 14px; flex: 1 1 auto; }
-.hub-widget-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.hub-widget-list li {
-    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center;
-    font-size: 13px;
-}
-.hub-widget-list b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
-.hub-kind {
-    font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
-    padding: 2px 7px; border-radius: 999px;
-    color: var(--brand-3);
-    background: color-mix(in srgb, var(--brand) 18%, transparent);
-    border: 1px solid color-mix(in srgb, var(--brand) 35%, transparent);
-    white-space: nowrap;
-}
-.hub-price { font-size: 12px; color: var(--ok); font-weight: 700; white-space: nowrap; }
-.hub-stats-mini { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.hub-stats-mini div { display: flex; flex-direction: column; gap: 2px; }
-.hub-stats-mini b { font-family: "Manrope", sans-serif; font-size: 22px; letter-spacing: -0.02em; }
-.hub-stats-mini span { font-size: 11px; color: var(--muted); line-height: 1.3; }
-.hub-skeleton { font-size: 12.5px; color: var(--muted); padding: 6px 0; }
-.hub-ecosystem {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 14px;
-    margin: 0 0 24px;
-}
-.hub-ecosystem .card { display: flex; flex-direction: column; gap: 8px; }
-.hub-ecosystem .h3 { margin: 0; font-size: 20px; }
-.hub-ecosystem .btn { align-self: flex-start; margin-top: auto; }
-@media (max-width: 1040px) {
-    .hub-hero { grid-template-columns: 1fr; }
-    .hub-hero-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .hub-ecosystem { grid-template-columns: 1fr; }
-}
 @media (max-width: 720px) {
     .topbar { grid-template-columns: 1fr; }
     .topbar .tabs { overflow-x: auto; }
-    .hub-hero-main { padding: 22px 18px; }
 }</style>
 <div class="bg-aurora" aria-hidden="true"><i></i><i></i><i></i></div>
     <canvas id="bgCanvas" aria-hidden="true"></canvas>
@@ -1303,73 +1214,19 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
                 <button class="tab active" data-stage="product">О платформе</button>
                 <button class="tab" data-stage="clients">Тарифы и ПАК</button>
                 <button class="tab" data-stage="franchise">Франшиза</button>
-                <a class="tab hub-link" id="linkMarket" href="/index.html">Маркетплейс</a>
-                <a class="tab hub-link" id="linkNodes" href="/index.html">Сеть NODES</a>
             </nav>
 
             <div class="top-actions">
-                <a class="btn btn-ghost btn-sm hub-link" id="linkCabinet" href="/index.html" style="text-decoration:none">Личный кабинет</a>
+                <a class="btn btn-ghost btn-sm" id="btnCabinet" href="/index.html" style="text-decoration:none;display:none">Личный кабинет</a>
                 <button class="icon-btn" id="btnTheme" title="Светлая / тёмная тема" aria-label="Переключить тему"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8 M12 2v2 M12 20v2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M2 12h2 M20 12h2 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4"/></svg></button>
                 <button class="btn btn-primary btn-sm" id="btnAuth" data-action="auth"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8a4 4 0 1 0 0 8 M4 21a8 8 0 0 1 16 0"/></svg><span id="btnAuthText">Войти / Регистрация</span></button>
+                <button class="top-user" id="btnUser" data-action="profile" title="Профиль пользователя" aria-label="Профиль пользователя" style="display:none"><item-icon id="workUserIcon" :interactive="false" :icon-size="32"></item-icon></button>
+                <button class="btn btn-ghost btn-sm" id="btnLogout" data-action="logout" style="display:none">Выйти</button>
             </div>
         </header>
 
         <!-- ============ О ПЛАТФОРМЕ (чистое описание без визуального шума) ============ -->
         <section class="stage active" id="stage-product">
-            <div class="hub-hero">
-                <div class="hub-hero-main">
-                    <span class="kicker">Экосистема ODANT-WORK</span>
-                    <h1 class="hub-hero-title">Одна платформа. <span class="grad">Приватный ИИ</span>, Маркетплейс и сеть серверов</h1>
-                    <p class="lead">ODANT-WORK — учёт, документооборот, процессы и приватный ИИ в контуре предприятия. Вокруг платформы работает единая экосистема: <b>Маркетплейс</b> из 7 видов товаров, <b>сеть серверов NODES</b> с подписанной Ed25519-аттестацией и <b>единый личный кабинет</b> с серверами, кошельком и поддержкой.</p>
-                    <div class="hub-hero-cta">
-                        <button type="button" class="btn btn-primary" data-stage="clients">ПАК и тарифы</button>
-                        <a class="btn btn-ghost hub-link" id="heroLinkMarket" href="/index.html" style="text-decoration:none">Маркетплейс · 7 видов</a>
-                        <a class="btn btn-ghost hub-link" id="heroLinkNodes" href="/index.html" style="text-decoration:none">Сеть NODES</a>
-                        <a class="btn btn-ghost hub-link" id="heroLinkCabinet" href="/index.html" style="text-decoration:none">Единый Личный кабинет</a>
-                    </div>
-                    <div class="hub-hero-stats">
-                        <div><b>ЛК</b><span>единый личный кабинет</span></div>
-                        <div><b>7</b><span>видов товаров Маркетплейса</span></div>
-                        <div><b>Ed25519</b><span>аттестация узлов NODES</span></div>
-                        <div><b>70/30</b><span>роялти авторам</span></div>
-                    </div>
-                </div>
-                <div class="hub-hero-aside">
-                    <div class="hub-widget" id="hubMarketWidget">
-                        <div class="hub-widget-head"><span>Маркетплейс WORK</span><a class="hub-link" id="heroLinkMarket2" href="/index.html">Весь каталог →</a></div>
-                        <div class="hub-widget-body" id="hubMarketPreview"><div class="hub-skeleton">Загрузка витрины…</div></div>
-                    </div>
-                    <div class="hub-widget" id="hubNodesWidget">
-                        <div class="hub-widget-head"><span>Сеть NODES</span><a class="hub-link" id="heroLinkNodes2" href="/index.html">Каталог →</a></div>
-                        <div class="hub-widget-body" id="hubNodesPreview"><div class="hub-skeleton">Загрузка статистики…</div></div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="hub-ecosystem">
-                <article class="card spot reveal">
-                    <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v4H4z M4 11h16v4H4z M4 17h10v3H4z"/></svg></div>
-                    <span class="kicker">Витрина экосистемы</span>
-                    <h3 class="h3">Маркетплейс WORK</h3>
-                    <p class="note">7 видов цифровых товаров: готовые конфигурации, плагины, классы данных, локальные ИИ-модели с потоковыми весами, роли, навыки и субагенты. Зависимости, бандлы, 6 моделей монетизации, 70% роялти автору и 14-дневный холд.</p>
-                    <a class="btn btn-ghost btn-sm hub-link" href="/index.html" style="text-decoration:none">Открыть каталог →</a>
-                </article>
-                <article class="card spot reveal">
-                    <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v6H4z M4 14h16v6H4z M8 7h.01 M8 17h.01"/></svg></div>
-                    <span class="kicker">Федерация серверов</span>
-                    <h3 class="h3">Сеть NODES</h3>
-                    <p class="note">Централизованный реестр серверов WORK: видимость private / by_invite / public, поиск партнёров, подписанная Хабом аттестация ключей WORK-NODE-ATTEST-v1 и двусторонние заявки на подключение.</p>
-                    <a class="btn btn-ghost btn-sm hub-link" href="/index.html" style="text-decoration:none">Каталог серверов →</a>
-                </article>
-                <article class="card spot reveal">
-                    <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5a2 2 0 1 0 0 4a2 2 0 1 0 0-4 M5 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4 M19 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4 M12 7.5V12 M12 12l-5.6 4.4 M12 12l5.6 4.4"/></svg></div>
-                    <span class="kicker">Личный кабинет</span>
-                    <h3 class="h3">Единый Личный кабинет</h3>
-                    <p class="note">В одном кабинете — лицензии и серверы, заказы и документы, покупки и публикации Маркетплейса, кошелёк и роялти, серверы в сети NODES и реквизиты организации. Управление сервером поддержки доступно администратору (BOSS корня).</p>
-                    <a class="btn btn-ghost btn-sm hub-link" href="/index.html" style="text-decoration:none">Войти в кабинет →</a>
-                </article>
-            </div>
-
             <div class="sec-head" style="margin-top:4px">
                 <div>
                     <span class="kicker">Платформа цифровой организации</span>
@@ -1807,64 +1664,21 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
         </footer>
     </div>
 
-    <!-- Вход / Регистрация в Личный кабинет по одноразовому коду на Email -->
-    <div class="modal" id="authModal" role="dialog" aria-modal="true" aria-labelledby="authTitle">
-        <div class="card" style="max-width:460px">
+    <!-- Единый вход / профиль WORK -->
+    <div class="modal" id="workAuthModal" role="dialog" aria-modal="true" aria-labelledby="workAuthTitle">
+        <div class="card" style="max-width:440px;max-height:92vh;overflow:auto">
             <div class="modal-head">
                 <img src="./assets/odant-logo.png" alt="">
                 <div>
-                    <h3 class="h3" id="authTitle" style="margin:0">Вход / Регистрация</h3>
-                    <div class="small muted" id="authSub">На ваш Email придёт одноразовый 6-значный код подтверждения</div>
+                    <h3 class="h3" id="workAuthTitle" style="margin:0">Вход в ODANT-WORK</h3>
+                    <div class="small muted" id="workAuthSub">Единая учётная запись WORK</div>
                 </div>
             </div>
 
-            <div id="authIntentNotice" class="small" style="display:none;padding:10px 12px;border-radius:10px;background:rgba(0,163,224,.12);border:1px solid rgba(0,163,224,.35);margin-bottom:4px"></div>
+            <div id="workAuthIntentNotice" class="small" style="display:none;padding:10px 12px;border-radius:10px;background:rgba(0,163,224,.12);border:1px solid rgba(0,163,224,.35);margin-bottom:10px"></div>
 
-            <!-- Карточка активной сессии (показывается, когда пользователь уже вошёл) -->
-            <div id="authStepLoggedIn" style="display:none">
-                <div style="padding:14px 16px;border-radius:12px;border:1px solid var(--line-strong);background:var(--field);margin-bottom:14px">
-                    <div class="small muted">Активная сессия в браузере</div>
-                    <div style="font-size:16px;font-weight:700;margin-top:2px" id="authLoggedEmail">—</div>
-                    <div style="margin-top:6px" id="authLoggedRoleBadge"></div>
-                </div>
-                <div style="display:flex;flex-direction:column;gap:8px">
-                    <button type="button" class="btn btn-primary" style="width:100%" data-action="go-cabinet">Перейти в Личный кабинет</button>
-                    <button type="button" class="btn btn-ghost" style="width:100%;color:var(--danger)" data-action="logout">Выйти из аккаунта</button>
-                </div>
-            </div>
+            <div id="workAuthProfileHost" style="display:flex;justify-content:center;min-height:300px;"></div>
 
-            <div id="authStepEmail">
-                <div class="field">
-                    <label for="authEmail">Ваш Email *</label>
-                    <input type="email" id="authEmail" value="" placeholder="Введите ваш email (например, name@company.ru)" autocomplete="email" required>
-                </div>
-
-                <div class="oferta-check-box" style="margin-top:10px">
-                    <label class="oferta-check-label">
-                        <input type="checkbox" id="authOfertaCheck" checked>
-                        <span>
-                            Регистрируясь и входя в Личный кабинет, я принимаю условия <a href="#" data-action="open-oferta">Публичного договора-оферты ODANT-WORK (ODANT-WORK-OFERTA-2026.1)</a>.
-                        </span>
-                    </label>
-                </div>
-
-                <button class="btn btn-primary" style="width:100%;margin-top:12px" id="btnSendCode" data-action="send-code">Получить код на Email</button>
-            </div>
-
-            <div id="authStepCode" style="display:none">
-                <div class="small" id="authCodeSentNotice" style="padding:10px 12px;border-radius:10px;background:rgba(16,185,129,.12);color:var(--ok);margin-bottom:10px"></div>
-                <div class="field">
-                    <label for="authCodeInput">Одноразовый код из письма (6 цифр) *</label>
-                    <input type="text" id="authCodeInput" value="" placeholder="000000" maxlength="6" inputmode="numeric" autocomplete="one-time-code" style="font-size:20px;letter-spacing:6px;text-align:center;font-family:monospace">
-                </div>
-                <button class="btn btn-primary" style="width:100%;margin-top:10px" id="btnVerifyCode" data-action="verify-code"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg> Подтвердить код и войти</button>
-                <div style="display:flex;justify-content:space-between;margin-top:8px">
-                    <button class="btn btn-ghost btn-sm" data-action="reset-auth-step">← Изменить Email</button>
-                    <button class="btn btn-ghost btn-sm" data-action="send-code">Отправить код повторно</button>
-                </div>
-            </div>
-
-            <div class="status" id="authErrorMsg" style="color:var(--danger);min-height:18px;margin-top:6px"></div>
             <div style="display:flex;gap:10px;margin-top:6px;justify-content:flex-end;flex-wrap:wrap">
                 <button class="btn btn-ghost btn-sm" data-action="auth-close">Закрыть</button>
             </div>

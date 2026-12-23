@@ -1,6 +1,6 @@
 export default {
     workspaceGroup: { key: 'data', label: 'Данные', color: '#059669', order: 20 },
-    label: 'Данные',
+    typeLabel: 'Данные',
     createLabel: 'класс данных',
     createKind: 'data',
     createInheritable: true,

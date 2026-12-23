@@ -684,13 +684,29 @@ export default {
             return this.$item.status;
         return ''
     },
+    get isFileItem() {
+        const it = this.$item;
+        if (!it)
+            return false;
+        return Boolean((typeof CORE !== 'undefined' && CORE.$file && it instanceof CORE.$file) || it.type === '$file');
+    },
     get icon() {
+        if (this.rawNames && !this.isFileItem) {
+            const it = this.$item;
+            const isType = Boolean(it?.isType ?? String(it?.id || '')[0] === '$');
+            const expanded = Boolean(it?.expanded);
+            if (expanded)
+                return isType ? 'fontawesome:s-folder-open' : 'fontawesome:r-folder-open';
+            return isType ? 'fontawesome:s-folder' : 'fontawesome:r-folder';
+        }
         return this.$item?.icon || this.default || 'files:file';
     },
     label: {
         get() {
             if (this._customLabel != null && this._customLabel !== '')
                 return this._customLabel;
+            if (this.rawNames)
+                return this.$item?.id || this.$item?.label || '';
             return this.$item?.label;
         },
         set(n) {
@@ -737,6 +753,11 @@ export default {
     },
     showStatus: false,
     isExplorer: false,
+    rawNames: {
+        $def: false,
+        $attr: true,
+        $type: Boolean,
+    },
     hideWorkVersion: {
         $def: false,
         $attr: true,

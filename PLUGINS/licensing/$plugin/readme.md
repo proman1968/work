@@ -8,7 +8,7 @@
 - **Лицензии и синхронизация:** `/api/license/*` (`WORK-LIC-v1`, `WORK-LIC-FILE-v1`, `sync`, `sync-by-token`, `send-login-code`, `send-system-email`).
 - **Каталог, оферта, расчёт:** `/api/catalog`, `/api/oferta`, `/api/quote`.
 - **Заказы и платежи:** `/api/orders/*`, `/api/payments/yookassa/webhook`, `/pay/sandbox/:orderId`, `/api/orders/wallet-topup`.
-- **Партнёры и франшиза:** `/api/partners/*`; личный кабинет и вход: `/api/auth/*`, `/api/cabinet/*`.
+- **Партнёры и франшиза:** `/api/partners/*`; личный кабинет и вход: `/api/auth/*`, `/api/cabinet/*` (принимают штатную сессию WORK `ctx.session.uid` и legacy-токены `Authorization: Bearer`).
 - **Поддержка:** `/api/support/*`, `/api/tickets/:id/reply`, `/api/bots/{max,telegram,vk}/webhook`, `/api/remote-relay/*`, `/api/agent/chat`.
 - **Рабочее место поддержки:** `$plugin/$folder/$class/$structure/$server/handlers/pages/form/admin/support-desk/`; кнопка «Активировать маршруты» вызывает `support_activate_routes` плагина `licensing`, который активирует маршруты лицензирования и каскадно — маршруты активного соседнего плагина `support`.
 - **Классы данных:** «Серверы», «Лицензии», «Заказы» (`PLUGINS/licensing/...`); копия плагина, явно подключённая в `/USERS`, проецирует их в `/USERS` через `types`, объекты хранятся в корневой `.data/work.db`.

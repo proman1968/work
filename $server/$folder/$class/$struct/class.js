@@ -1,6 +1,6 @@
 export default {
     icon: 'carbon:data-structured',
-    label: 'Структура',
+    typeLabel: 'Структура',
     createLabel: 'структуру',
     createKind: 'struct',
     createInheritable: true,

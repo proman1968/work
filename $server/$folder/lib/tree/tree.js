@@ -290,6 +290,7 @@ export default {
         handlerMenu: false,
         pinRoot: false, // видимый корневой узел всегда раскрыт, без стрелки сворачивания
         compactRows: false, // компактные строки одинаковой высоты (для пикеров)
+        rawNames: false, // файловый режим: имена как на диске (id), иконки папок, поиск и сортировка по id
         expandDepth: 0, // автоматически раскрывать узлы с indentLevel < expandDepth (если явно не свёрнуты)
         itemFilter: null, // (items, parentItem) => filteredItems
         nodeContext: null, // контекст/контроллер для rowSuffixTemplate
@@ -1177,7 +1178,7 @@ ODA({is: 'oda-tree-node',
             <div vertical flex style="min-width: 0; overflow: hidden;">
                 <div horizontal flex style="min-width: 0; overflow: hidden; align-items: center;">
                     <oda-icon ~show="showCheckbox" :disabled="!checkboxIcon || isCheckboxLocked" :icon="checkboxIcon" :icon-size="20" :title="moduleCheckboxTitle" @tap.stop="_onCheckboxTap($event)"></oda-icon>
-                    <item-node flex style="min-width: 0;" :busy="_loadingChildren" :compact="Boolean($pdp.compactRows)" :expanded :auto-run="!isCategory && !isHandlerGroupFolder && $pdp.autoRun" :show-users :show-size="showSize && !isCategory" :hide-icon="isCategory" :show-tools="isFocused && showTools" :menu-mode :$item :show-status :hide-self-online="isListUser" :tree-user-mode="isListUser" :root-section="isRootSection" :child-count="_rootChildCount" :hide-work-version="Boolean($pdp.hideWorkVersion)" :suffix-inline="Boolean($pdp.suffixInline)" @tap="setItemFocus">
+                    <item-node flex style="min-width: 0;" :busy="_loadingChildren" :compact="Boolean($pdp.compactRows)" :raw-names="Boolean($pdp.rawNames)" :expanded :auto-run="!isCategory && !isHandlerGroupFolder && $pdp.autoRun" :show-users :show-size="showSize && !isCategory" :hide-icon="isCategory" :show-tools="isFocused && showTools" :menu-mode :$item :show-status :hide-self-online="isListUser" :tree-user-mode="isListUser" :root-section="isRootSection" :child-count="_rootChildCount" :hide-work-version="Boolean($pdp.hideWorkVersion)" :suffix-inline="Boolean($pdp.suffixInline)" @tap="setItemFocus">
                         <oda-icon ~if="isPinnedUser" class="pin-indicator" icon="carbon:pin-filled" :icon-size="14" title="Закреплённый пользователь"></oda-icon>
                         <oda-icon ~if="showCategoryModeToggle" class="cat-mode-toggle" :icon="isGroupByCategory ? 'carbon:folders' : 'carbon:list'" :icon-size="14" :title="isGroupByCategory ? 'Режим: по категориям (переключить на список)' : 'Режим: списком (переключить на категории)'" @tap.stop="toggleCategoryMode($event)"></oda-icon>
                         <span class="access" ~if="isLinkWrite">A</span>
@@ -1737,7 +1738,8 @@ ODA({is: 'oda-tree-node',
     _deepMatch(item, f) {
         if (!item)
             return false;
-        if (String(item.label || item.id || '').toLowerCase().includes(f))
+        const name = this.$pdp?.rawNames ? String(item.id || '') : String(item.label || item.id || '');
+        if (name.toLowerCase().includes(f))
             return true;
         if (globalThis.WORK?.uid && item?.id === globalThis.WORK.uid && (item?.type === '$user' || item?.DATA?.isUser === true) && !item?.DATA?.usersContainer && ('моё'.includes(f) || 'мое'.includes(f)))
             return true;
@@ -2162,6 +2164,19 @@ ODA({is: 'oda-tree-node',
                     });
                 };
                 this.$item.addEventListener('changed', this._onceChangedFn, { once: true });
+            }
+            if (this.$pdp?.rawNames && Array.isArray(items) && items.length > 1) {
+                const isFileItem = (it) => Boolean(it && ((typeof CORE !== 'undefined' && CORE.$file && it instanceof CORE.$file) || it.type === '$file'));
+                items = [...items].sort((a, b) => {
+                    const af = isFileItem(a) ? 1 : 0;
+                    const bf = isFileItem(b) ? 1 : 0;
+                    if (af !== bf)
+                        return af - bf;
+                    const aid = String(a?.id || '');
+                    const bid = String(b?.id || '');
+                    return aid.localeCompare(bid, 'ru', { numeric: true, sensitivity: 'base' })
+                        || aid.localeCompare(bid);
+                });
             }
             if (typeof this.$pdp?.itemFilter === 'function')
                 items = this.$pdp.itemFilter(items, this.$item) || [];

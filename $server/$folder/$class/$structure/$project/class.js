@@ -6,7 +6,7 @@ export default {
     icon: 'carbon:rocket',
     iconSize: 'large',
     treeOrder: 30,
-    label: 'Проект',
+    typeLabel: 'Проект',
     createLabel: 'проект',
     createKind: 'project',
     createInheritable: true,

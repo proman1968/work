@@ -1,6 +1,6 @@
 export default {
     icon: 'lineawesome:journal-whills-solid',
-    label: 'Журнал проводок',
+    typeLabel: 'Журнал проводок',
     createLabel: 'журнал проводок',
     createKind: 'data',
     createInheritable: true,

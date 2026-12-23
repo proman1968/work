@@ -1,7 +1,7 @@
 export default {
     icon: 'carbon:filter',
     iconFill: '#6d28d9',
-    label: 'Виртуальный справочник',
+    typeLabel: 'Виртуальный справочник',
     createLabel: 'виртуальный справочник',
     createKind: 'data',
     createInheritable: true,

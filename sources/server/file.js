@@ -416,15 +416,7 @@ export class $file extends $folder{
         return null;
     }
     get label(){
-        const dated = this.constructor.formatDatedFileLabel(this.id || this.path);
-        if (dated)
-            return dated;
-        let parts = (this.path || '').split('/');
-        const id = parts.pop() || this.id;
-        parts.pop();
-        if (parts.pop() === 'history')
-            return this.constructor.historyEntryLabel(this.path);
-        return this.id || id;
+        return this.id;
     }
     get storage_folder(){ // папка - классе
         return FS.$folder.build(`.${this.id}`, this.parent);
@@ -496,15 +488,7 @@ export class $file extends $folder{
     get $public(){
         return {
             get label(){
-                const dated = this.constructor.formatDatedFileLabel(this.id || this.path);
-                if (dated)
-                    return dated;
-                let parts = (this.path || '').split('/');
-                const id = parts.pop() || this.id;
-                parts.pop();
-                if (parts.pop() === 'history')
-                    return this.constructor.historyEntryLabel(this.path);
-                return this.id || id;
+                return this.id;
             },
             get lastModified(){
                 return this.stat?.mtime?.getTime?.();

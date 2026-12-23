@@ -1,4 +1,4 @@
 export default {
-    label: 'Плагин',
+    typeLabel: 'Плагин',
     icon: 'odant:module',
 }

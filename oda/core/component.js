@@ -138,8 +138,10 @@ export function registerODA() {
                             i += '.js';
                         if (!i.startsWith('/') && !i.startsWith('./'))
                             i = '/' + i;
-                        if (i.startsWith('/~/') && window.$context)
-                            i = window.$context.short + i;
+                        if (i.startsWith('/~/') && window.$context) {
+                            const base = String(window.$context.short || '').replace(/\/+$/, '');
+                            i = base + i;
+                        }
 
                         let module = await import(i);
                         let def = module?.default;

@@ -932,12 +932,13 @@ export class $folder extends $item{
             get isCustom(){
                 return this.$parent?.isCustom;
             },
-            /** После init(class.js) — иначе toJSON отдаёт пустой icon у типизаторов. */
+            /** Папка всегда отображается как папка: иконка не берётся из class.js типизатора. */
             get icon(){
-                return this.DATA?.icon;
+                return this.isType ? 'fontawesome:s-folder' : 'fontawesome:r-folder';
             },
+            /** Имя папки в файловой системе совпадает с её id; label из class.js — только у экземпляров $class. */
             get label(){
-                return this.DATA?.label || this.name;
+                return this.id;
             },
             /** Схема полей типизатора (`$file/$ics` и т.п.) — в info для builder. */
             get METADATA(){

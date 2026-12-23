@@ -3,7 +3,7 @@ export default {
     workspaceStackIcon: 'carbon:network-3',
     abstract: false,
     icon: 'carbon:network-3',
-    label: 'Узел сети',
+    typeLabel: 'Узел сети',
     createLabel: 'узел сети',
     createKind: 'node',
     createRegistry: 'network',

@@ -1,6 +1,6 @@
 export default {
     icon: 'carbon:task-complete',
-    label: 'Операция',
+    typeLabel: 'Операция',
     createLabel: 'операцию',
     createKind: 'data',
     createInheritable: true,

@@ -218,6 +218,9 @@ export class $class extends $folder {
 
     get $public() {
         return {
+            get label() {
+                return this.DATA?.label || this.id;
+            },
             get icon() {
                 if (this.type === '$plugin' || this.type === '$module')
                     return this.DATA?.icon || 'odant:module';

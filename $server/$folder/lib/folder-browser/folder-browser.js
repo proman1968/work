@@ -286,6 +286,7 @@ export const FOLDER_BROWSER_COMPONENT = {
                     :auto-run="false"
                     show-size
                     allow-focus
+                    raw-names
                     :show-tools="showTreeTools"
                     menu-mode="both"
                     items-selector="entries"
@@ -298,7 +299,7 @@ export const FOLDER_BROWSER_COMPONENT = {
             <oda-splitter ~if="showPreviewPane && !isMobile" left ::width="previewWidth" :min="240" :size="4"></oda-splitter>
             <div ~if="showPreviewPane" class="preview-pane" :style="previewPaneStyle">
                 <div class="preview-head" ~if="previewTarget">
-                    <item-node compact :interactive="false" :$item="previewTarget" :icon-size="18" :subtitle="previewRelPath" flex style="min-width: 0;"></item-node>
+                    <item-node compact raw-names :interactive="false" :$item="previewTarget" :icon-size="18" :subtitle="previewRelPath" flex style="min-width: 0;"></item-node>
                     <span class="preview-size" ~if="previewSizeText">{{previewSizeText}}</span>
                     <oda-button ~if="canOpenPreviewTarget" icon="icons:open-in-new" :icon-size="15" label="Открыть" title="Открыть в отдельной вкладке" @tap="openPreviewTarget()"></oda-button>
                     <oda-button ~if="isPreviewFile" icon="icons:file-download" :icon-size="15" label="Скачать" title="Скачать файл" @tap="downloadPreviewTarget()"></oda-button>
@@ -472,7 +473,7 @@ export const FOLDER_BROWSER_COMPONENT = {
     },
     get previewTitle() {
         const it = this.previewTarget;
-        return it?.label || it?.DATA?.label || it?.id || '';
+        return it?.id || '';
     },
     get previewExt() {
         const it = this.previewTarget;
@@ -711,15 +712,16 @@ function wrapLayerEntry(realEntry, { parent, scope, isOwn }) {
  * Собрать виртуальную объединённую папку из слоёв WORK (~) по убыванию силы (от базового к локальному).
  * Папки с одинаковым id рекурсивно объединяются, файлы перекрываются более сильным слоем.
  */
-export function buildMergedLayerFolder(layerEntries = [], { id = 'ai', label = 'ai', path = '', parent = null, icon = 'fontawesome:r-folder' } = {}) {
+export function buildMergedLayerFolder(layerEntries = [], { id = 'ai', path = '', parent = null } = {}) {
     const validLayers = (Array.isArray(layerEntries) ? layerEntries : []).filter(l => l?.item);
     const hasOwn = validLayers.some(l => l.isOwn);
     const strong = validLayers.at(-1);
     const nodePath = path || strong?.item?.path || `/${id}`;
+    const icon = 'fontawesome:r-folder';
     const node = {
         id,
         name: id,
-        label: label || id,
+        label: id,
         path: nodePath,
         short: nodePath,
         icon,
@@ -730,7 +732,7 @@ export function buildMergedLayerFolder(layerEntries = [], { id = 'ai', label = '
         tools: [],
         DATA: {
             id,
-            label: label || id,
+            label: id,
             path: nodePath,
             type: '$folder',
             icon,
@@ -784,13 +786,10 @@ export function buildMergedLayerFolder(layerEntries = [], { id = 'ai', label = '
                             }));
                         }
                         else if (!rec.isFile && rec.layers.length) {
-                            const topL = rec.layers.at(-1);
                             out.push(buildMergedLayerFolder(rec.layers, {
                                 id: entryId,
-                                label: topL?.item?.label || entryId,
                                 path: `${nodePath}/${entryId}`,
                                 parent: node,
-                                icon: topL?.item?.icon || 'fontawesome:r-folder',
                             }));
                         }
                     }
@@ -799,7 +798,7 @@ export function buildMergedLayerFolder(layerEntries = [], { id = 'ai', label = '
                         const bFile = b.type === '$file' ? 1 : 0;
                         if (aFile !== bFile)
                             return aFile - bFile;
-                        return String(a.label || a.id).localeCompare(String(b.label || b.id), 'ru');
+                        return String(a.id || '').localeCompare(String(b.id || ''), 'ru', { numeric: true, sensitivity: 'base' });
                     });
                     this._entriesCache = out;
                     this.DATA.hasItems = out.length > 0;

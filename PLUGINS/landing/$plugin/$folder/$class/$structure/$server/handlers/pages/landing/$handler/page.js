@@ -74,7 +74,6 @@ export function mountPage(host) {
     async function api(path, body, method, extraHeaders) {
         const headers = { ...(extraHeaders || {}) };
         if (body) headers['Content-Type'] = 'application/json';
-        if (!headers.Authorization && currentUser?.sessionKey) headers['Authorization'] = 'Bearer ' + currentUser.sessionKey;
         const res = await fetch(path, {
             method: method || (body ? 'POST' : 'GET'),
             headers: Object.keys(headers).length ? headers : undefined,
@@ -87,87 +86,34 @@ export function mountPage(host) {
         return data;
     }
 
+    function getWorkUid() {
+        return String(globalThis.WORK?.uid || '').trim();
+    }
+    function isLoggedIn() {
+        return Boolean(getWorkUid());
+    }
     function isUserReadyForOrders() {
-        return Boolean(currentUser && currentUser.ofertaAccepted);
+        return Boolean(isLoggedIn() && currentUser && currentUser.ofertaAccepted);
     }
 
-    /**
-     * Адреса страниц экосистемы на едином домене WORK:
-     *  - лендинг — корень `/`;
-     *  - витрина Маркетплейса — публичная страница `pages/marketplace` корня `/`;
-     *  - личный кабинет и сеть NODES — интерфейс WORK (`/index.html`): гость проходит вход,
-     *    пользователь без ролей попадает в свой личный кабинет `/USERS/<uid>`.
-     */
-    function hubPageUrl(page, query = '') {
-        const target = String(page || 'landing');
-        const q = query ? (String(query).startsWith('?') ? query : '?' + query) : '';
-        if (target === 'landing')
-            return `/${q}`;
-        if (target === 'market')
-            return `/~/handlers/pages/marketplace/${q}`;
-        return `/index.html${q}`;
+    /** Адрес единого личного кабинета пользователя WORK — форма «Поддержка» ($user). */
+    function userCabinetUrl(uid = getWorkUid()) {
+        const id = String(uid || '').trim();
+        return id ? `/USERS/${encodeURIComponent(id)}/~/handlers/pages/form/support/` : '';
     }
     function goCabinet() {
-        location.href = hubPageUrl('cabinet');
-    }
-    window.__hubPageUrl = hubPageUrl;
-
-    /** Проставить ссылки экосистемы (Маркетплейс, NODES, Кабинет) на единый интерфейс WORK. */
-    function applyHubLinks() {
-        const byId = {
-            linkMarket: 'market', heroLinkMarket: 'market', heroLinkMarket2: 'market',
-            linkNodes: 'nodes', heroLinkNodes: 'nodes', heroLinkNodes2: 'nodes',
-            linkCabinet: 'cabinet', heroLinkCabinet: 'cabinet',
-        };
-        for (const [id, page] of Object.entries(byId)) {
-            const el = document.getElementById(id);
-            if (el) el.setAttribute('href', hubPageUrl(page));
+        const url = userCabinetUrl();
+        if (!url) {
+            openWorkAuthDialog({ mode: 'login' });
+            return;
         }
-        $$('a.hub-link').forEach(a => {
-            if (a.id) return;
-            const t = a.textContent || '';
-            if (t.includes('Маркетплейс') || t.includes('NODES') || t.includes('кабинет'))
-                a.setAttribute('href', hubPageUrl('cabinet'));
-        });
+        location.href = url;
     }
-
-    /** Живые виджеты первого экрана: топ Маркетплейса и статистика сети NODES. */
-    async function loadHubWidgets() {
-        const marketBox = $('#hubMarketPreview');
-        const KIND_LABELS = { project: 'Конфигурация', plugin: 'Плагин', class: 'Класс данных', model: 'ИИ-модель', role: 'Роль', skill: 'Навык', agent: 'Субагент' };
-        if (marketBox) {
-            try {
-                const res = await fetch('/api/marketplace/catalog');
-                const data = await res.json();
-                const items = Array.isArray(data?.items) ? data.items.slice(0, 5) : [];
-                if (!items.length) {
-                    marketBox.innerHTML = '<div class="hub-skeleton">Каталог Маркетплейса пока пуст — официальные товары появятся после наполнения витрины.</div>';
-                }
-                else {
-                    marketBox.innerHTML = '<ul class="hub-widget-list">' + items.map(it => {
-                        const price = Number(it.price || 0);
-                        return `<li><span class="hub-kind">${esc(KIND_LABELS[it.kind] || 'Товар')}</span><b>${esc(it.label || it.moduleId)}</b><span class="hub-price">${price === 0 ? 'бесплатно' : price.toLocaleString('ru-RU') + ' ₽'}</span></li>`;
-                    }).join('') + '</ul>';
-                }
-            }
-            catch (err) {
-                marketBox.innerHTML = `<div class="hub-skeleton">Витрина недоступна: ${esc(err?.message || err)}</div>`;
-            }
-        }
-        const nodesBox = $('#hubNodesPreview');
-        if (nodesBox) {
-            try {
-                const res = await fetch('/api/network/stats');
-                const s = await res.json();
-                if (s?.ok === false)
-                    throw new Error(s.error || 'реестр недоступен');
-                nodesBox.innerHTML = `<div class="hub-stats-mini"><div><b>${Number(s.total || 0)}</b><span>узлов в реестре</span></div><div><b>${Number(s.public || 0)}</b><span>публичных</span></div><div><b>${Number(s.links || 0)}</b><span>подключений</span></div></div>`;
-            }
-            catch (err) {
-                nodesBox.innerHTML = `<div class="hub-skeleton">Реестр NODES недоступен: ${esc(err?.message || err)}</div>`;
-            }
-        }
-    }
+    window.__hubPageUrl = (page = 'landing', query = '') => {
+        const q = query ? (String(query).startsWith('?') ? query : '?' + query) : '';
+        if (String(page) === 'landing') return `/${q}`;
+        return userCabinetUrl() || `/index.html${q}`;
+    };
 
     /* ================= Тема ================= */
     function applyTheme(theme) {
@@ -276,265 +222,239 @@ export function mountPage(host) {
         card.style.setProperty('--my', (e.clientY - r.top) + 'px');
     }, { passive: true });
 
-    /* ================= Вход / Регистрация и постоянная сессия в браузере ================= */
-    function readCookieSession() {
-        try {
-            const m = String(document.cookie || '').match(/(?:^|;\s*)odant_work_session=([^;]+)/);
-            return m?.[1] ? decodeURIComponent(m[1].trim()) : '';
-        }
-        catch { return ''; }
-    }
-    function persistSessionInBrowser(sessionKey = '', email = '', isAdmin = false, userObj = null) {
-        try {
-            if (sessionKey) {
-                localStorage.setItem('odant_work_session', sessionKey);
-                sessionStorage.setItem('odant_work_session', sessionKey);
-                if (isAdmin) {
-                    localStorage.setItem('odant_work_admin_token', sessionKey);
-                    sessionStorage.setItem('odant_work_admin_token', sessionKey);
-                }
-                document.cookie = `odant_work_session=${encodeURIComponent(sessionKey)}; path=/; max-age=31536000; SameSite=Lax`;
-            }
-            if (email) {
-                localStorage.setItem('odant_work_email', email);
-            }
-            if (userObj && typeof userObj === 'object') {
-                localStorage.setItem('odant_work_user_cache', JSON.stringify(userObj));
-            }
-        }
-        catch { /* приватный режим */ }
-    }
-    function clearSessionFromBrowser() {
-        try {
-            localStorage.removeItem('odant_work_session');
-            localStorage.removeItem('odant_work_admin_token');
-            localStorage.removeItem('odant_work_user_cache');
-            sessionStorage.removeItem('odant_work_session');
-            sessionStorage.removeItem('odant_work_admin_token');
-            document.cookie = 'odant_work_session=; path=/; max-age=0; SameSite=Lax';
-        }
-        catch { /* ignore */ }
-    }
-    function hydrateCachedUser() {
-        try {
-            const key = localStorage.getItem('odant_work_session')
-                || sessionStorage.getItem('odant_work_session')
-                || localStorage.getItem('odant_work_admin_token')
-                || readCookieSession()
-                || '';
-            if (!key) return;
-            const raw = localStorage.getItem('odant_work_user_cache');
-            if (raw) {
-                const cached = JSON.parse(raw);
-                if (cached?.email) {
-                    currentUser = { ...cached, sessionKey: key, ofertaAccepted: cached.ofertaAccepted !== false };
-                    onAuthenticated();
-                    return;
-                }
-            }
-            // Если есть подписанный токен wks_1.<payload>.<sig>, декодируем payload синхронно до ответа /api/auth/me
-            if (key.startsWith('wks_1.')) {
-                const parts = key.split('.');
-                if (parts[1]) {
-                    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-                    const json = decodeURIComponent(escape(atob(b64)));
-                    const payload = JSON.parse(json);
-                    if (payload?.email) {
-                        currentUser = {
-                            userId: payload.userId || '',
-                            email: payload.email,
-                            name: payload.name || payload.email,
-                            companyName: payload.companyName || '',
-                            inn: payload.inn || '',
-                            isAdmin: Boolean(payload.isAdmin),
-                            ofertaAccepted: true,
-                            sessionKey: key,
-                            servers: [],
-                            franchises: [],
-                        };
-                        onAuthenticated();
-                    }
-                }
-            }
-        }
-        catch { /* ignore */ }
-    }
+    /* ================= Единый вход / профиль WORK ================= */
+    let profileLoading = null;
+    let profileLoadingUid = '';
+    let workAuthMode = 'login';
+    let profileMountSeq = 0;
 
-    function openAuth(hintMsg = '', intentTitle = '') {
-        if ($('#authErrorMsg')) $('#authErrorMsg').textContent = hintMsg || '';
-        const intentBox = $('#authIntentNotice');
-        if (intentBox) {
-            if (intentTitle && !currentUser) {
-                intentBox.style.display = '';
-                intentBox.innerHTML = `Выбранная позиция: <b>${esc(intentTitle)}</b>.<br>После входа она автоматически появится как заказ в вашем Личном кабинете.`;
+    function onWorkAuthEvent() {
+        const uid = String(globalThis.WORK?.uid || '').trim();
+        updateAuthUI();
+        if (uid) {
+            const profileReady = loadWorkCustomerProfile(true);
+            if (workAuthMode === 'login' && $('#workAuthModal')?.classList.contains('open')) {
+                closeWorkAuthDialog();
+                const nextAction = pendingAuthAction;
+                pendingAuthAction = null;
+                if (typeof nextAction === 'function')
+                    Promise.resolve(profileReady).then(nextAction).catch((err) => alert(err?.message || err));
             }
-            else {
-                intentBox.style.display = 'none';
-                intentBox.textContent = '';
-            }
-        }
-        if (currentUser) {
-            if ($('#authTitle')) $('#authTitle').textContent = 'Ваш аккаунт';
-            if ($('#authSub')) $('#authSub').textContent = 'Сессия сохранена в браузере';
-            if ($('#authStepLoggedIn')) $('#authStepLoggedIn').style.display = '';
-            if ($('#authStepEmail')) $('#authStepEmail').style.display = 'none';
-            if ($('#authStepCode')) $('#authStepCode').style.display = 'none';
-            if ($('#authLoggedEmail')) $('#authLoggedEmail').textContent = currentUser.email || '';
-            if ($('#authLoggedRoleBadge')) {
-                $('#authLoggedRoleBadge').innerHTML = currentUser.isAdmin
-                    ? '<span class="tag ok">Администратор портала</span>'
-                    : '<span class="tag">Клиент ODANT-WORK</span>';
-            }
-
         }
         else {
-            if ($('#authTitle')) $('#authTitle').textContent = 'Вход / Регистрация';
-            if ($('#authSub')) $('#authSub').textContent = 'На ваш Email придёт одноразовый 6-значный код подтверждения';
-            if ($('#authStepLoggedIn')) $('#authStepLoggedIn').style.display = 'none';
-            if ($('#authStepEmail')) $('#authStepEmail').style.display = '';
-            if ($('#authStepCode')) $('#authStepCode').style.display = 'none';
-            try {
-                const savedEmail = localStorage.getItem('odant_work_email') || '';
-                if (savedEmail && $('#authEmail') && !$('#authEmail').value) {
-                    $('#authEmail').value = savedEmail;
-                }
-            }
-            catch { /* ignore */ }
-            setTimeout(() => $('#authEmail')?.focus(), 50);
+            currentUser = null;
+            closeWorkAuthDialog();
         }
-        $('#authModal')?.classList.add('open');
     }
-    function closeAuth() {
-        $('#authModal')?.classList.remove('open');
-        if ($('#authErrorMsg')) $('#authErrorMsg').textContent = '';
+
+    function loadWorkCustomerProfile(force = false) {
+        const uid = getWorkUid();
+        if (!uid) {
+            currentUser = null;
+            profileLoading = null;
+            profileLoadingUid = '';
+            return Promise.resolve(null);
+        }
+        if (!force && profileLoading && profileLoadingUid === uid)
+            return profileLoading;
+        profileLoadingUid = uid;
+        const req = (async () => {
+            try {
+                const data = await api('/api/auth/me');
+                if (getWorkUid() !== uid)
+                    return null;
+                if (data?.authenticated && data.user) {
+                    currentUser = { ...data.user };
+                    onAuthenticated();
+                    return currentUser;
+                }
+                currentUser = null;
+            }
+            catch { currentUser = null; }
+            finally {
+                if (profileLoading === req)
+                    profileLoading = null;
+            }
+            return currentUser;
+        })();
+        profileLoading = req;
+        return req;
     }
+
+    function updateAuthUI() {
+        const loggedIn = isLoggedIn();
+        const authBtn = $('#btnAuth');
+        const authText = $('#btnAuthText');
+        const cabinetBtn = $('#btnCabinet');
+        const userBtn = $('#btnUser');
+        const logoutBtn = $('#btnLogout');
+        const userIcon = $('#workUserIcon');
+        if (authBtn) authBtn.style.display = loggedIn ? 'none' : '';
+        if (authText) authText.textContent = 'Войти / Регистрация';
+        if (cabinetBtn) {
+            cabinetBtn.style.display = loggedIn ? '' : 'none';
+            cabinetBtn.setAttribute('href', loggedIn ? userCabinetUrl() : '/index.html');
+        }
+        if (userBtn) userBtn.style.display = loggedIn ? '' : 'none';
+        if (logoutBtn) logoutBtn.style.display = loggedIn ? '' : 'none';
+        if (userIcon) {
+            const user = loggedIn ? (globalThis.WORK?.USER || null) : null;
+            try { userIcon.$item = user; } catch { /* ignore */ }
+            const label = user?.label || user?.DATA?.label || user?.id || '';
+            if (userBtn) userBtn.title = label ? `Профиль: ${label}` : 'Профиль пользователя';
+        }
+        moveIndicator();
+    }
+
+    function showAuthIntent(intentTitle = '') {
+        const intentBox = $('#workAuthIntentNotice');
+        if (!intentBox) return;
+        if (intentTitle) {
+            intentBox.style.display = '';
+            intentBox.innerHTML = `Выбранная позиция: <b>${esc(intentTitle)}</b>.<br>После входа она автоматически появится как заказ в вашем Личном кабинете.`;
+        }
+        else {
+            intentBox.style.display = 'none';
+            intentBox.textContent = '';
+        }
+    }
+
+    async function mountWorkProfile() {
+        const host = $('#workAuthProfileHost');
+        if (!host) return null;
+        const seq = ++profileMountSeq;
+        host.innerHTML = '';
+        try { await globalThis.ODA?.waitReg?.('user-profile'); } catch { /* ignore */ }
+        if (seq !== profileMountSeq || !$('#workAuthModal')?.classList.contains('open'))
+            return null;
+        const el = document.createElement('user-profile');
+        el.style.width = '100%';
+        host.appendChild(el);
+        return el;
+    }
+
+    function openWorkAuthDialog({ mode = 'login', intentTitle = '' } = {}) {
+        workAuthMode = mode === 'profile' && isLoggedIn() ? 'profile' : 'login';
+        const modal = $('#workAuthModal');
+        if (!modal) return;
+        const title = $('#workAuthTitle');
+        const sub = $('#workAuthSub');
+        if (title) title.textContent = workAuthMode === 'profile' ? 'Профиль пользователя' : 'Вход в ODANT-WORK';
+        if (sub) sub.textContent = workAuthMode === 'profile' ? 'Личные данные и ключ входа WORK' : 'Единая учётная запись WORK';
+        showAuthIntent(workAuthMode === 'login' ? intentTitle : '');
+        modal.classList.add('open');
+        mountWorkProfile();
+    }
+
+    function closeWorkAuthDialog() {
+        profileMountSeq += 1;
+        $('#workAuthModal')?.classList.remove('open');
+        const host = $('#workAuthProfileHost');
+        if (host) host.innerHTML = '';
+    }
+
     function openOfertaModal() {
         $('#ofertaModal')?.classList.add('open');
     }
     function closeOfertaModal() {
         $('#ofertaModal')?.classList.remove('open');
     }
-    function requireAuthAndOferta(actionFn, opts = {}) {
-        if (isUserReadyForOrders()) {
-            if (typeof actionFn === 'function') actionFn();
+
+    async function acceptOfertaAndContinue() {
+        if (!isLoggedIn()) {
+            closeOfertaModal();
+            openWorkAuthDialog({ mode: 'login' });
+            return;
+        }
+        try {
+            await api('/api/auth/accept-oferta', {});
+            closeOfertaModal();
+            await loadWorkCustomerProfile(true);
+            const nextAction = pendingAuthAction;
+            pendingAuthAction = null;
+            if (typeof nextAction === 'function')
+                await nextAction();
+        }
+        catch (err) {
+            alert(err.message);
+        }
+    }
+
+    async function requireAuthAndOferta(actionFn, opts = {}) {
+        if (!isLoggedIn()) {
+            pendingAuthAction = typeof actionFn === 'function' ? actionFn : null;
+            openWorkAuthDialog({ mode: 'login', intentTitle: opts.intentTitle || '' });
+            return false;
+        }
+        if (!currentUser)
+            await loadWorkCustomerProfile(true);
+        if (currentUser?.ofertaAccepted) {
+            if (typeof actionFn === 'function')
+                await actionFn();
             return true;
         }
         pendingAuthAction = typeof actionFn === 'function' ? actionFn : null;
-        openAuth('', opts.intentTitle || '');
+        openOfertaModal();
         return false;
     }
 
-    function resetAuthStep() {
-        if ($('#authStepEmail')) $('#authStepEmail').style.display = '';
-        if ($('#authStepCode')) $('#authStepCode').style.display = 'none';
-        if ($('#authCodeInput')) $('#authCodeInput').value = '';
-        if ($('#authErrorMsg')) $('#authErrorMsg').textContent = '';
-        setTimeout(() => $('#authEmail')?.focus(), 50);
-    }
-
-    async function sendAuthCode() {
-        const errBox = $('#authErrorMsg');
-        if (errBox) errBox.textContent = '';
-        const email = $('#authEmail')?.value.trim() || '';
-        const ofertaChecked = $('#authOfertaCheck') ? Boolean($('#authOfertaCheck').checked) : true;
-        if (!email || !email.includes('@')) {
-            if (errBox) errBox.textContent = 'Введите ваш корректный email адрес.';
-            return;
-        }
-        if (!ofertaChecked) {
-            if (errBox) errBox.textContent = 'Подтвердите согласие с условиями Публичного договора-оферты.';
-            return;
-        }
-        const btn = $('#btnSendCode');
-        if (btn) btn.disabled = true;
-        try {
-            const res = await api('/api/auth/send-code', { email });
-            if ($('#authStepEmail')) $('#authStepEmail').style.display = 'none';
-            if ($('#authStepCode')) $('#authStepCode').style.display = '';
-            if ($('#authCodeSentNotice')) {
-                $('#authCodeSentNotice').textContent = res.message || `Код отправлен на ${email}. Введите его ниже.`;
-            }
-            if ($('#authCodeInput')) {
-                $('#authCodeInput').value = '';
-                setTimeout(() => $('#authCodeInput')?.focus(), 50);
-            }
-        }
-        catch (err) {
-            if (errBox) errBox.textContent = err.message;
-        }
-        finally {
-            if (btn) btn.disabled = false;
-        }
-    }
-
-    async function verifyAuthCode() {
-        const errBox = $('#authErrorMsg');
-        if (errBox) errBox.textContent = '';
-        const email = $('#authEmail')?.value.trim() || '';
-        const code = $('#authCodeInput')?.value.trim() || '';
-        if (!code || code.length < 6) {
-            if (errBox) errBox.textContent = 'Введите 6-значный код из письма.';
-            return;
-        }
-        const btn = $('#btnVerifyCode');
-        if (btn) btn.disabled = true;
-        try {
-            const data = await api('/api/auth/verify-code', { email, code });
-            currentUser = data;
-            persistSessionInBrowser(data.sessionKey, data.email, data.isAdmin, data);
-            resetAuthStep();
-            onAuthenticated();
-            closeAuth();
-            const nextAction = pendingAuthAction;
-            pendingAuthAction = null;
-            if (typeof nextAction === 'function') {
-                await nextAction();
-            }
-            else {
-                goCabinet();
-            }
-        }
-        catch (err) {
-            if (errBox) errBox.textContent = err.message;
-        }
-        finally {
-            if (btn) btn.disabled = false;
-        }
-    }
-
     async function performLogout() {
-        try { await api('/api/auth/logout', {}); } catch { /* ignore */ }
+        try {
+            if (typeof globalThis.WORK?.showConfirm === 'function')
+                await globalThis.WORK.showConfirm('Выйти из учётной записи?');
+            else if (!window.confirm('Выйти из учётной записи?'))
+                return;
+        }
+        catch { return; }
+        const work = globalThis.WORK;
+        try { await work?.removeCurrentPushSubscription?.(); } catch { /* ignore */ }
+        try { await work?.fetch?.('/', 'user_exit', {}, {}); } catch { /* ignore */ }
+        try {
+            const secure = globalThis.ODA?.LocalStorage?.create?.('work-secure');
+            const creds = secure?.getItem?.('credentials');
+            if (creds && typeof creds === 'object') {
+                const next = { ...creds };
+                delete next.uid;
+                secure.setItem('credentials', next);
+            }
+            secure?.setItem?.('KEY', null);
+            secure?.flush?.();
+        }
+        catch { /* ignore */ }
         currentUser = null;
         pendingAuthAction = null;
-        clearSessionFromBrowser();
-        if ($('#tileAddons')) $('#tileAddons').style.display = 'none';
-        if ($('#btnAuthText')) $('#btnAuthText').textContent = 'Войти / Регистрация';
-        closeAuth();
-        moveIndicator();
+        if (work) {
+            work.uid = '';
+            work.USER = undefined;
+            work.credentials = undefined;
+        }
+        closeWorkAuthDialog();
+        updateAuthUI();
+        // Перезагрузка гарантирует чистое гостевое состояние (как в штатном user-profile)
+        location.reload();
     }
 
-    async function restoreSession() {
-        let key = '';
-        try {
-            key = localStorage.getItem('odant_work_session')
-                || sessionStorage.getItem('odant_work_session')
-                || localStorage.getItem('odant_work_admin_token')
-                || readCookieSession()
-                || '';
-        }
-        catch { key = readCookieSession(); }
-        if (!key) return;
-        try {
-            const data = await api('/api/auth/me', null, undefined, { Authorization: 'Bearer ' + key });
-            if (data.authenticated && data.user) {
-                currentUser = { ...data.user, sessionKey: data.user.sessionKey || key };
-                persistSessionInBrowser(currentUser.sessionKey, currentUser.email, currentUser.isAdmin, currentUser);
-                onAuthenticated();
-                if ((requestedInitialStage === 'addons' || location.hash === '#addons') && isUserReadyForOrders())
-                    goCabinet();
+    async function restoreWorkSession() {
+        let hasCredentials = isLoggedIn();
+        if (!hasCredentials) {
+            try {
+                const secure = globalThis.ODA?.LocalStorage?.create?.('work-secure');
+                hasCredentials = Boolean(secure?.getItem?.('credentials')?.uid);
             }
+            catch { /* приватный режим */ }
         }
-        catch { /* сессия отозвана */ }
+        if (hasCredentials) {
+            try {
+                await globalThis.WORK?.login?.();
+            }
+            catch { /* отозванный ключ или отключённый аккаунт */ }
+        }
+        updateAuthUI();
+        if (isLoggedIn()) {
+            await loadWorkCustomerProfile();
+            if ((requestedInitialStage === 'addons' || location.hash === '#addons') && isUserReadyForOrders())
+                goCabinet();
+        }
     }
 
     let franchiseCountdownTimer = null;
@@ -580,7 +500,7 @@ export function mountPage(host) {
     }
 
     async function saveCabinetRequisites() {
-        if (!currentUser?.sessionKey) return;
+        if (!isLoggedIn()) return;
         const st = $('#reqSaveStatus');
         const companyName = $('#reqCompanyName')?.value.trim() || '';
         const inn = $('#reqInn')?.value.trim() || '';
@@ -598,7 +518,6 @@ export function mountPage(host) {
         }
         try {
             const res = await api('/api/cabinet/profile', {
-                sessionKey: currentUser.sessionKey,
                 companyName,
                 inn,
                 kpp: $('#reqKpp')?.value.trim() || '',
@@ -612,8 +531,7 @@ export function mountPage(host) {
                 corrAccount: $('#reqCorrAccount')?.value.trim() || '',
             });
             if (res.user) {
-                currentUser = { ...res.user, sessionKey: res.user.sessionKey || currentUser.sessionKey };
-                persistSessionInBrowser(currentUser.sessionKey, currentUser.email, currentUser.isAdmin, currentUser);
+                currentUser = { ...res.user };
                 onAuthenticated();
             }
             if (st) {
@@ -630,29 +548,14 @@ export function mountPage(host) {
     }
 
     function onAuthenticated() {
-        if (!currentUser) return;
+        if (!isLoggedIn()) return;
         if ($('#tileAddons')) $('#tileAddons').style.display = isUserReadyForOrders() ? '' : 'none';
-        if (currentUser.isAdmin && currentUser.sessionKey) {
-            try {
-                localStorage.setItem('odant_work_admin_token', currentUser.sessionKey);
-                sessionStorage.setItem('odant_work_admin_token', currentUser.sessionKey);
-            } catch { /* ignore */ }
-        }
-        const comp = cleanCompanyName(currentUser.companyName);
-        if ($('#btnAuthText')) $('#btnAuthText').textContent = comp || currentUser.email;
-        if ($('#authEmail')) $('#authEmail').value = currentUser.email || '';
-        if ($('#authOfertaCheck')) $('#authOfertaCheck').checked = Boolean(currentUser.ofertaAccepted);
-        if ($('#userBadgeBox')) {
-            const orgInfo = comp ? `${esc(comp)}${currentUser.inn ? ' (ИНН ' + esc(currentUser.inn) + ')' : ''} · ` : '';
-            const adminBadge = currentUser.isAdmin ? `<span class="tag ok" style="margin-right:6px">Администратор</span> ` : '';
-            $('#userBadgeBox').innerHTML = `${adminBadge}${orgInfo}Аккаунт: <b>${esc(currentUser.email)}</b> · <a href="#" data-action="logout" style="color:var(--muted)">Выйти</a>`;
-        }
+        updateAuthUI();
         syncClientServerPicker();
         renderCabinetServers();
         renderCabinetFranchises();
         renderCabinetTickets();
         renderCabinetRequisites();
-        moveIndicator();
     }
 
     function getUserServersList() {
@@ -1182,7 +1085,7 @@ export function mountPage(host) {
     }
 
     async function refreshCabinetTickets() {
-        if (!currentUser?.sessionKey) return;
+        if (!isLoggedIn()) return;
         try {
             const res = await api('/api/cabinet/tickets');
             if (Array.isArray(res.tickets)) {
@@ -1196,11 +1099,10 @@ export function mountPage(host) {
     }
 
     async function savePartnerSupportNode(partnerId) {
-        if (!currentUser?.sessionKey || !partnerId) return;
+        if (!isLoggedIn() || !partnerId) return;
         const origin = $(`#inpPartnerNode-${partnerId}`)?.value?.trim() || '';
         try {
             await api('/api/cabinet/partners/support-node', {
-                sessionKey: currentUser.sessionKey,
                 partnerId,
                 origin,
             });
@@ -1212,15 +1114,8 @@ export function mountPage(host) {
     }
 
     async function refreshCabinetUser() {
-        if (!currentUser?.sessionKey) return;
-        try {
-            const data = await api('/api/auth/me');
-            if (data.authenticated && data.user) {
-                currentUser = { ...data.user, sessionKey: currentUser.sessionKey };
-                onAuthenticated();
-            }
-        }
-        catch { /* ignore */ }
+        if (!isLoggedIn()) return;
+        await loadWorkCustomerProfile(true);
     }
 
     async function createCabinetServer() {
@@ -1232,12 +1127,11 @@ export function mountPage(host) {
         const serverName = inp?.value.trim() || '';
         try {
             const res = await api('/api/cabinet/servers/create', {
-                sessionKey: currentUser?.sessionKey || '',
                 serverName,
             });
             if (inp) inp.value = '';
             if (res.user) {
-                currentUser = { ...res.user, sessionKey: currentUser.sessionKey };
+                currentUser = { ...res.user };
                 onAuthenticated();
             }
         }
@@ -1251,12 +1145,11 @@ export function mountPage(host) {
         if (!nextName || nextName.trim() === currentName) return;
         try {
             const res = await api('/api/cabinet/servers/rename', {
-                sessionKey: currentUser?.sessionKey || '',
                 licenseId,
                 serverName: nextName.trim(),
             });
             if (res.user) {
-                currentUser = { ...res.user, sessionKey: currentUser.sessionKey };
+                currentUser = { ...res.user };
                 onAuthenticated();
             }
         }
@@ -1269,11 +1162,10 @@ export function mountPage(host) {
         if (!confirm('Удалить этот неактивированный сервер из вашего реестра?')) return;
         try {
             const res = await api('/api/cabinet/servers/delete', {
-                sessionKey: currentUser?.sessionKey || '',
                 licenseId,
             });
             if (res.user) {
-                currentUser = { ...res.user, sessionKey: currentUser.sessionKey };
+                currentUser = { ...res.user };
                 onAuthenticated();
             }
         }
@@ -1295,14 +1187,13 @@ export function mountPage(host) {
     }
 
     async function regenerateServerToken(licenseId) {
-        if (!currentUser?.sessionKey) return;
+        if (!isLoggedIn()) return;
         try {
             const res = await api('/api/cabinet/token', {
-                sessionKey: currentUser.sessionKey,
                 licenseId,
             });
             if (res.user) {
-                currentUser = { ...res.user, sessionKey: currentUser.sessionKey };
+                currentUser = { ...res.user };
                 onAuthenticated();
             }
             const st = $(`#srvTokStatus-${licenseId}`);
@@ -1342,7 +1233,6 @@ export function mountPage(host) {
         }
         try {
             const data = await api('/api/cabinet/orders/draft', {
-                sessionKey: currentUser?.sessionKey || '',
                 licenseId,
                 includeBasePak: variant === 'pak',
                 includeBaseLicenseOnly: variant === 'license_only',
@@ -1351,8 +1241,7 @@ export function mountPage(host) {
                 years: 1,
             });
             if (data.user) {
-                currentUser = { ...data.user, sessionKey: currentUser.sessionKey };
-                persistSessionInBrowser(currentUser.sessionKey, currentUser.email, currentUser.isAdmin, currentUser);
+                currentUser = { ...data.user };
                 onAuthenticated();
             }
         }
@@ -1386,7 +1275,6 @@ export function mountPage(host) {
         const popupWin = isDirectInvoice ? window.open('about:blank', '_blank') : null;
         try {
             const data = await api('/api/cabinet/orders/draft', {
-                sessionKey: currentUser?.sessionKey || '',
                 licenseId,
                 includeBasePak: false,
                 includeBaseLicenseOnly: false,
@@ -1397,8 +1285,7 @@ export function mountPage(host) {
             });
             openServerAddonBuilders.delete(licenseId);
             if (data.user) {
-                currentUser = { ...data.user, sessionKey: currentUser.sessionKey };
-                persistSessionInBrowser(currentUser.sessionKey, currentUser.email, currentUser.isAdmin, currentUser);
+                currentUser = { ...data.user };
             }
             const createdOrderId = data.order?.orderId;
             if (payMode === 'invoice' && createdOrderId) {
@@ -1429,14 +1316,13 @@ export function mountPage(host) {
     async function payFranchiseInstallment(reservationId, { monthNumber = null, earlyPayoff = false, paymentMethod = 'yookassa' } = {}) {
         try {
             const data = await api('/api/cabinet/franchises/pay-installment', {
-                sessionKey: currentUser?.sessionKey || '',
                 reservationId,
                 monthNumber: monthNumber != null ? Number(monthNumber) : null,
                 earlyPayoff: Boolean(earlyPayoff),
                 paymentMethod,
             });
             if (data.user) {
-                currentUser = { ...data.user, sessionKey: currentUser.sessionKey };
+                currentUser = { ...data.user };
                 onAuthenticated();
             }
             const url = data.invoiceUrl || data.confirmationUrl;
@@ -1451,11 +1337,10 @@ export function mountPage(host) {
         if (!confirm('Отменить резерв этой региональной франшизы?')) return;
         try {
             const data = await api('/api/cabinet/franchises/cancel', {
-                sessionKey: currentUser?.sessionKey || '',
                 reservationId,
             });
             if (data.user) {
-                currentUser = { ...data.user, sessionKey: currentUser.sessionKey };
+                currentUser = { ...data.user };
                 onAuthenticated();
             }
             refreshCatalogRegions();
@@ -1555,7 +1440,6 @@ export function mountPage(host) {
         try {
             const pickedLicId = $('#selClientTargetServer')?.value || '';
             const data = await api('/api/cabinet/orders/draft', {
-                sessionKey: currentUser?.sessionKey || '',
                 licenseId: pickedLicId,
                 createNewServer: pickedLicId === 'NEW',
                 includeBasePak,
@@ -1565,7 +1449,7 @@ export function mountPage(host) {
                 years,
             });
             if (data.user) {
-                currentUser = { ...data.user, sessionKey: currentUser.sessionKey };
+                currentUser = { ...data.user };
                 onAuthenticated();
             }
             if (st) st.textContent = '';
@@ -1614,7 +1498,6 @@ export function mountPage(host) {
 
         try {
             const data = await api('/api/cabinet/orders/pay', {
-                sessionKey: currentUser?.sessionKey || '',
                 orderId,
                 paymentMethod,
                 companyName,
@@ -1623,8 +1506,7 @@ export function mountPage(host) {
                 legalAddress,
             });
             if (data.user) {
-                currentUser = { ...data.user, sessionKey: data.user.sessionKey || currentUser.sessionKey };
-                persistSessionInBrowser(currentUser.sessionKey, currentUser.email, currentUser.isAdmin, currentUser);
+                currentUser = { ...data.user };
                 onAuthenticated();
             }
             const url = data.invoiceUrl || data.confirmationUrl || (paymentMethod === 'invoice' ? `/api/orders/${encodeURIComponent(orderId)}/invoice` : '');
@@ -1652,11 +1534,10 @@ export function mountPage(host) {
         if (!orderId) return;
         try {
             const data = await api('/api/cabinet/orders/cancel', {
-                sessionKey: currentUser?.sessionKey || '',
                 orderId,
             });
             if (data.user) {
-                currentUser = { ...data.user, sessionKey: currentUser.sessionKey };
+                currentUser = { ...data.user };
                 onAuthenticated();
             }
             refreshCatalogRegions();
@@ -1667,11 +1548,11 @@ export function mountPage(host) {
     }
 
     async function generateCabinetToken() {
-        if (!currentUser?.sessionKey) return;
+        if (!isLoggedIn()) return;
         try {
-            const res = await api('/api/cabinet/token', { sessionKey: currentUser.sessionKey });
+            const res = await api('/api/cabinet/token', {});
             if (res?.token) {
-                currentUser.hubToken = res.token;
+                if (currentUser) currentUser.hubToken = res.token;
                 if ($('#inpCabinetHubToken')) $('#inpCabinetHubToken').value = res.token;
             }
         }
@@ -2067,12 +1948,11 @@ export function mountPage(host) {
         if (msg) msg.textContent = 'Добавляем резерв франшизы в ваш Личный кабинет…';
         try {
             const data = await api('/api/cabinet/orders/draft', {
-                sessionKey: currentUser?.sessionKey || '',
                 kind: 'franchise_reservation',
                 regionCode: code,
             });
             if (data.user) {
-                currentUser = { ...data.user, sessionKey: currentUser.sessionKey };
+                currentUser = { ...data.user };
                 onAuthenticated();
             }
             if (msg) msg.textContent = '';
@@ -2097,11 +1977,11 @@ export function mountPage(host) {
             box.textContent = data.reply || data.result?.reply || JSON.stringify(data, null, 2);
         }
         catch (err) { box.textContent = err.message; }
-        if (currentUser?.sessionKey) {
+        if (isLoggedIn()) {
             try {
                 const me = await api('/api/auth/me');
                 if (me.authenticated && me.user) {
-                    currentUser = { ...me.user, sessionKey: currentUser.sessionKey };
+                    currentUser = { ...me.user };
                     updateClientSupportCard();
                 }
             }
@@ -2144,7 +2024,7 @@ export function mountPage(host) {
         box.insertAdjacentHTML('beforeend', `<div class="msg me">${esc(text)}</div><div class="msg bot" id="aiTyping"><span class="typing"><i></i><i></i><i></i></span></div>`);
         box.scrollTop = box.scrollHeight;
         let data;
-        try { data = await api('/api/agent/chat', { message: text, sessionKey: currentUser?.sessionKey || '' }); }
+        try { data = await api('/api/agent/chat', { message: text }); }
         catch (err) { data = { reply: err.message, actions: [] }; }
         $('#aiTyping')?.remove();
         box.insertAdjacentHTML('beforeend', `<div class="msg bot">${md(data.reply || '')}</div>`);
@@ -2161,7 +2041,7 @@ export function mountPage(host) {
                 switchStage('clients');
             }
             else if (act.type === 'open_auth') {
-                openAuth();
+                openWorkAuthDialog({ mode: 'login' });
             }
             else if (act.type === 'open_oferta') {
                 openOfertaModal();
@@ -2527,25 +2407,26 @@ export function mountPage(host) {
             if (el.dataset.stage && el !== document.body) { e.preventDefault(); switchStage(el.dataset.stage); return; }
             switch (el.dataset.action) {
                 case 'auth':
+                    e.preventDefault();
                     pendingAuthAction = null;
-                    openAuth();
+                    openWorkAuthDialog({ mode: 'login' });
+                    break;
+                case 'profile':
+                    e.preventDefault();
+                    openWorkAuthDialog({ mode: isLoggedIn() ? 'profile' : 'login' });
                     break;
                 case 'go-cabinet':
-                    closeAuth();
+                    closeWorkAuthDialog();
                     goCabinet();
                     break;
                 case 'refresh-cab-tickets': refreshCabinetTickets(); break;
-                case 'auth-close': closeAuth(); break;
-                case 'send-code': sendAuthCode(); break;
-                case 'verify-code': verifyAuthCode(); break;
-                case 'reset-auth-step': resetAuthStep(); break;
+                case 'auth-close': closeWorkAuthDialog(); break;
                 case 'logout': e.preventDefault(); performLogout(); break;
                 case 'open-oferta': e.preventDefault(); openOfertaModal(); break;
                 case 'oferta-close': closeOfertaModal(); break;
                 case 'accept-from-oferta':
-                    closeOfertaModal();
-                    if ($('#authOfertaCheck')) $('#authOfertaCheck').checked = true;
-                    openAuth();
+                    e.preventDefault();
+                    acceptOfertaAndContinue();
                     break;
                 case 'addons':
                     e.preventDefault();
@@ -2598,23 +2479,18 @@ export function mountPage(host) {
                 case 'ai-send': sendAi(); break;
             }
         });
-        $('#authModal')?.addEventListener('click', (e) => { if (e.target.id === 'authModal') closeAuth(); });
+        $('#workAuthModal')?.addEventListener('click', (e) => { if (e.target.id === 'workAuthModal') closeWorkAuthDialog(); });
         $('#ofertaModal')?.addEventListener('click', (e) => { if (e.target.id === 'ofertaModal') closeOfertaModal(); });
         $('#certModal')?.addEventListener('click', (e) => { if (e.target.id === 'certModal') $('#certModal').classList.remove('open'); });
         $('#presentationModal')?.addEventListener('click', (e) => { if (e.target.id === 'presentationModal') closePresentationModal(); });
         document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape') { closeAuth(); closeOfertaModal(); closePresentationModal(); $('#certModal')?.classList.remove('open'); toggleAi(false); }
+            if (e.key === 'Escape') { closeWorkAuthDialog(); closeOfertaModal(); closePresentationModal(); $('#certModal')?.classList.remove('open'); toggleAi(false); }
             else if ($('#presentationModal')?.classList.contains('open')) {
                 if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); stepPresentationSlide(1); }
                 else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); stepPresentationSlide(-1); }
             }
         });
-        $('#authModal')?.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') {
-                if ($('#authStepCode')?.style.display !== 'none') verifyAuthCode();
-                else sendAuthCode();
-            }
-        });
+        globalThis.WORK?.authEvents?.addEventListener?.('auth', onWorkAuthEvent);
         document.addEventListener('input', (e) => {
             const inp = e.target.closest?.('[data-addon-seats-input]');
             if (!inp) return;
@@ -2655,10 +2531,8 @@ export function mountPage(host) {
 
     function start() {
         applyTheme(document.documentElement.getAttribute('data-theme') || 'dark');
-        applyHubLinks();
-        loadHubWidgets();
         requestedInitialStage = D.initialStage || location.hash.slice(1);
-        hydrateCachedUser();
+        updateAuthUI();
         bind();
         renderOrbit();
         recalcBaseOrder();
@@ -2671,7 +2545,7 @@ export function mountPage(host) {
         switchStage(targetStage, { scroll: false });
         if (document.fonts?.ready) document.fonts.ready.then(() => moveIndicator({ animate: false }));
         initMap().then(() => selectRegion(selectedCode || 'RU-SVE'));
-        restoreSession().then(() => checkReturnedOrderPayment());
+        restoreWorkSession().then(() => checkReturnedOrderPayment());
         refreshCatalogRegions();
     }
 
@@ -2692,5 +2566,8 @@ export function mountPage(host) {
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
     else start();
-return () => ac.abort();
+return () => {
+    try { globalThis.WORK?.authEvents?.removeEventListener?.('auth', onWorkAuthEvent); } catch { /* ignore */ }
+    ac.abort();
+};
 }

@@ -40,7 +40,7 @@ export async function resolveTypizerMeta(contextItem, typeName) {
             }
             catch { data = {}; }
         }
-        const rawLabel = String(data.label || typeName.slice(1)).trim();
+        const rawLabel = String(data.typeLabel || data.label || typeName.slice(1)).trim();
         const meta = {
             type: typeName,
             label: rawLabel,

@@ -3,7 +3,7 @@ export default{
     workspaceStackIcon: 'carbon:group',
     abstract: false,
     isUser: true,
-    label: 'Пользователь',
+    typeLabel: 'Пользователь',
     createLabel: 'пользователя',
     createKind: 'user',
     createInheritable: false,

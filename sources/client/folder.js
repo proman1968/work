@@ -405,8 +405,11 @@ export class $folder extends $item {
         });
     }
     get icon() {
-        if (this.DATA?.icon)
-            return this.DATA.icon;
+        // Папка всегда показывает иконку папки; DATA.icon не берётся из class.js типизатора.
+        // Исключение — виртуальный корневой раздел (rootSection, например SYSTEM) со своей иконкой.
+        const custom = this.DATA?.icon;
+        if (custom && this.DATA?.rootSection === true && !this.isType)
+            return custom;
         if (this.expanded)
             return this.isType ? 'fontawesome:s-folder-open' : 'fontawesome:r-folder-open';
         return this.isType ? 'fontawesome:s-folder' : 'fontawesome:r-folder';
