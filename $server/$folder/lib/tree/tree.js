@@ -1969,7 +1969,8 @@ ODA({is: 'oda-tree-node',
         void this._categoryModeTick;
         if (this.$item?.isCategoryGroup)
             return Promise.resolve(this.$item.items || []);
-        if (this.$pdp?.cleanStructure && isMainTreeLeaf(this.$item))
+        const userCabinetLinks = this.$item?.DATA?.isUser === true && this.$item?.DATA?.usersContainer !== true;
+        if (this.$pdp?.cleanStructure && isMainTreeLeaf(this.$item) && !userCabinetLinks)
             return Promise.resolve([]);
         const sel = this.$pdp.itemsSelector;
         const loadRaw = () => {
@@ -2070,11 +2071,13 @@ ODA({is: 'oda-tree-node',
                 }
                 catch { /* оставляем исходный список */ }
             }
-            // Виртуальные ссылки делегированных модулей и классов: только для $role (у $project в главном дереве Модули скрыты)
+            // Виртуальные ссылки делегированных модулей и классов: у `$role` и личного кабинета `$user`
+            // (у `$project` в главном дереве Модули скрыты)
             try {
+                const d = this.$item?.DATA || {};
                 const wantLinks = this.$item && !isLinkNode(this.$item)
-                    && this.$item.DATA?.transitOnly !== true
-                    && this.$item.DATA?.isRole === true;
+                    && d.transitOnly !== true
+                    && (d.isRole === true || (d.isUser === true && d.usersContainer !== true));
                 if (wantLinks && Array.isArray(items)) {
                     const keyObj = rawItem(this.$item);
                     let p = SEC_TREE_PROMISES.get(keyObj);

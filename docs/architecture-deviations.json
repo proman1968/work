@@ -4,7 +4,7 @@
     "1": {
       "invariant": "В ядре нет имён типов, кроме базиса.",
       "measure": "Ядро: имена типов, кроме базиса, в строках, шаблонах, регулярных выражениях и идентификаторах.",
-      "total": 659,
+      "total": 658,
       "files": {
         "run.mjs": {
           "$server": 1
@@ -82,7 +82,7 @@
           "$module (идентификатор)": 1,
           "$operation (идентификатор)": 1,
           "$plugin (идентификатор)": 1,
-          "$project": 2,
+          "$project": 1,
           "$project (идентификатор)": 1,
           "$register (идентификатор)": 1,
           "$struct": 4,
@@ -493,7 +493,7 @@
     "2": {
       "invariant": "В коде нет корневых путей дерева.",
       "measure": "Ядро и системный типизатор: корневые пути дерева в строках и регулярных выражениях.",
-      "total": 270,
+      "total": 268,
       "files": {
         "$server/$folder/$class/$ai/class.js": {
           "/MODELS": 3
@@ -685,7 +685,7 @@
         "sources/server/class.js": {
           "/MODELS": 2,
           "/PLUGINS": 4,
-          "/PROJECTS": 3
+          "/PROJECTS": 1
         },
         "sources/server/class/base-template.js": {
           "/PROJECTS": 2
@@ -813,7 +813,7 @@
     "5": {
       "invariant": "Ссылки наследования — только `ancestor` и `types` в `class.js`; из пути ничего не вычисляется.",
       "measure": "Ядро: регулярные выражения и строковые проверки путей с именами типов или корневых узлов.",
-      "total": 49,
+      "total": 48,
       "files": {
         "sources/data/api.js": {
           ".startsWith(/PLUGINS/)": 1
@@ -885,8 +885,7 @@
         "sources/server/class.js": {
           ".endsWith(/MODELS)": 1,
           ".indexOf(/PLUGINS)": 1,
-          ".startsWith(/PLUGINS/)": 1,
-          ".startsWith(/PROJECTS/)": 1
+          ".startsWith(/PLUGINS/)": 1
         },
         "sources/server/class/distro.js": {
           "/^(\\$server)\\/(logs|task|xlsx|docx|pdf|pptx)(\\/|$)/": 1

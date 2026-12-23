@@ -147,7 +147,7 @@ export default {
           </span>
         </div>
         <div class="pr-muted">
-          Проектов подключено: <b>{{state.projectsUsed}}</b>
+          Проектов/установок в «Пользователях» подключено: <b>{{state.projectsUsed}}</b>
           · Бесплатный порог: <b>{{state.pricing.freeProjects}}</b>
           · Модель: <b>{{state.pricing.model === 'one_time' ? 'разовая покупка' : 'подписка'}}</b>
           · Период: <b>{{state.pricing.period === 'year' ? 'год' : 'месяц'}}</b>
@@ -238,7 +238,7 @@ export default {
           </div>
           <div class="pr-kpi">
             <div class="pr-kpi-val">{{state.projectsUsed}}</div>
-            <div class="pr-kpi-lbl">активных проектов</div>
+            <div class="pr-kpi-lbl">активных установок (проекты и «Пользователи»)</div>
           </div>
           <div class="pr-kpi">
             <div class="pr-kpi-val">{{state.licenseState && state.licenseState.maxProjects != null ? state.licenseState.maxProjects : '∞'}}</div>

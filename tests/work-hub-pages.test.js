@@ -1,6 +1,6 @@
 /**
  * Сервер поддержки на корневых плагинах `/PLUGINS`:
- *  - корневой раздел `/CLASSES` и проекция `$data`-классов активных плагинов;
+ *  - контейнер `/USERS` как точка установки плагинов и проекции их `$data`-классов (вместо удалённого `/CLASSES`);
  *  - лендинг `pages/landing` и витрина `pages/marketplace` на `$server` (гость на `/`);
  *  - личный кабинет `$user` (`/USERS/<uid>`): личные вкладки плагинов, без портальной роли;
  *  - «Админка» операторов только на `$server` для `BOSS`;
@@ -35,6 +35,28 @@ function copyPlugin(plugin) {
     if (fs.existsSync(classFile)) {
         const txt = fs.readFileSync(classFile, 'utf-8').replace(/\bdisabled:\s*true\s*,?\s*/g, '');
         fs.writeFileSync(classFile, txt, 'utf-8');
+    }
+}
+
+function copyUserPlugin(plugin) {
+    const src = path.join(tmp, 'PLUGINS', plugin);
+    const dst = path.join(tmp, 'USERS', plugin);
+    fs.cpSync(src, dst, { recursive: true });
+    const classFile = path.join(dst, '$plugin', 'class.js');
+    if (fs.existsSync(classFile)) {
+        const srcTxt = fs.readFileSync(path.join(src, '$plugin', 'class.js'), 'utf-8');
+        const label = /\blabel\s*:\s*(['"])((?:\\.|(?!\1).)*)\1/.exec(srcTxt)?.[2] || plugin;
+        const icon = /\bicon\s*:\s*(['"])((?:\\.|(?!\1).)*)\1/.exec(srcTxt)?.[2] || '';
+        const esc = s => String(s || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        const lines = [
+            'export default {',
+            `    label: '${esc(label)}',`,
+            `    ancestor: '/PLUGINS/${plugin}',`,
+            icon ? `    icon: '${esc(icon)}',` : '',
+            '}\n',
+        ].filter(Boolean);
+        // Как штатный скаффолдинг копии: только тонкий слой-наследник, без дублей named-export оригинала.
+        fs.writeFileSync(classFile, lines.join('\n'), 'utf-8');
     }
 }
 
@@ -79,7 +101,6 @@ before(async () => {
         recursive: true,
         filter: (src) => !/[\\/]#system(?:[\\/]|$)/.test(src),
     });
-    fs.cpSync(path.join(ROOT, 'CLASSES'), path.join(tmp, 'CLASSES'), { recursive: true });
     fs.cpSync(path.join(ROOT, 'PLUGINS', '$domain'), path.join(tmp, 'PLUGINS', '$domain'), { recursive: true });
     for (const plugin of ['landing', 'licensing', 'billing', 'marketplace', 'support', 'nodes_registry'])
         copyPlugin(plugin);
@@ -90,14 +111,17 @@ before(async () => {
         fs.mkdirSync(dir, { recursive: true });
         fs.writeFileSync(path.join(dir, 'class.js'), `export default { label: ${JSON.stringify(label)}, email: ${JSON.stringify(email)} };\n`, 'utf-8');
     }
+    // Пользовательские плагины сервера поддержки явно подключены в /USERS (наследники /PLUGINS/<id>).
+    for (const plugin of ['licensing', 'billing', 'marketplace', 'support', 'nodes_registry'])
+        copyUserPlugin(plugin);
     fs.writeFileSync(path.join(tmp, '$server', 'class.js'), `export default { label: 'WORK', '#security': { BOSS: '${BOSS}' } };\n`, 'utf-8');
     fs.cpSync(path.join(ROOT, 'sources'), path.join(tmp, 'sources'), { recursive: true });
     process.chdir(tmp);
 
-    const { syncRootPluginDataClasses } = await import(pathToFileURL(path.join(ROOT, 'sources/server/class/plugin-project.js')).href);
-    const synced = await syncRootPluginDataClasses({ rootDir: tmp });
-    assert.ok(synced.classes.some(c => c.path === '/CLASSES/Серверы'), 'класс «Серверы» спроецирован в /CLASSES');
-    assert.ok(synced.classes.some(c => c.path === '/CLASSES/Обращения'), 'класс «Обращения» спроецирован в /CLASSES');
+    const { syncUsersPluginProjections } = await import(pathToFileURL(path.join(ROOT, 'sources/server/class/plugin-project.js')).href);
+    const synced = await syncUsersPluginProjections({ rootDir: tmp });
+    assert.ok(synced.classes.some(c => c.path === '/USERS/Серверы'), 'класс «Серверы» спроецирован в /USERS');
+    assert.ok(synced.classes.some(c => c.path === '/USERS/Обращения'), 'класс «Обращения» спроецирован в /USERS');
 
     await import(pathToFileURL(path.join(ROOT, 'sources/reactor.js')).href);
     await import(pathToFileURL(path.join(ROOT, 'sources/server/index.js')).href);
@@ -139,33 +163,34 @@ after(async () => {
         await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {});
 });
 
-test('1. /CLASSES: проекция $data-классов активных плагинов и доступ только BOSS корня', async () => {
-    const container = await WORK.get_item('/CLASSES');
-    assert.ok(container, 'корневой раздел /CLASSES существует');
-    assert.equal(container.DATA?.label, 'Классы');
-    const servers = await WORK.get_item('/CLASSES/Серверы');
-    assert.ok(servers, 'рабочий класс /CLASSES/Серверы существует');
-    const ownFile = path.join(tmp, 'CLASSES', 'Серверы', '$catalog', 'class.js');
+test('1. /USERS: проекция $data-классов плагинов из /USERS и объекты в корневой .data/work.db', async () => {
+    assert.equal(Boolean(await WORK.get_item('/CLASSES').catch(() => null)), false, 'корневой раздел /CLASSES удалён');
+    const container = await WORK.get_item('/USERS');
+    assert.ok(container, 'корневой раздел /USERS существует');
+    const servers = await WORK.get_item('/USERS/Серверы');
+    assert.ok(servers, 'рабочий класс /USERS/Серверы существует');
+    const ownFile = path.join(tmp, 'USERS', 'Серверы', '$catalog', 'class.js');
     const src = fs.readFileSync(ownFile, 'utf-8');
-    assert.match(src, /types:\s*\[[^\]]*'\/PLUGINS\/licensing\/Серверы'/);
-    assert.ok(fs.existsSync(path.join(tmp, 'CLASSES', 'REGISTER', 'Выплаты авторам', '$account', 'class.js')), 'классы billing спроецированы');
-    assert.ok(fs.existsSync(path.join(tmp, 'CLASSES', 'CATALOGS', 'Каталог модулей', '$catalog', 'class.js')), 'классы marketplace спроецированы');
+    assert.match(src, /types:\s*\[[^\]]*'\/USERS\/licensing\/Серверы'/);
+    assert.ok(fs.existsSync(path.join(tmp, 'USERS', 'REGISTER', 'Выплаты авторам', '$account', 'class.js')), 'классы billing спроецированы');
+    assert.ok(fs.existsSync(path.join(tmp, 'USERS', 'CATALOGS', 'Каталог модулей', '$catalog', 'class.js')), 'классы marketplace спроецированы');
     const clientSess = { uid: CLIENT, principal: { kind: 'user', id: CLIENT } };
     const bossSess = { uid: BOSS, principal: { kind: 'user', id: BOSS } };
     const { invoke, visibleOnly } = await import(pathToFileURL(path.join(ROOT, 'sources/server/access/gateway.js')).href);
     const rootKids = await WORK.items;
     const visibleForClient = (await visibleOnly(rootKids, { session: clientSess })).map(i => i.id);
     const visibleForBoss = (await visibleOnly(rootKids, { session: bossSess })).map(i => i.id);
-    assert.ok(!visibleForClient.includes('CLASSES'), 'клиент не видит корневой /CLASSES');
-    assert.ok(visibleForBoss.includes('CLASSES'), 'BOSS корня видит /CLASSES');
-    // Объекты рабочих классов /CLASSES хранятся в корневой `.data/work.db`, а не в папке /CLASSES
+    assert.ok(visibleForClient.includes('USERS'), 'пользователь видит корневой /USERS');
+    assert.ok(visibleForBoss.includes('USERS'), 'BOSS корня видит /USERS');
+    assert.ok(!visibleForBoss.includes('CLASSES'), 'раздела /CLASSES нет в корне');
+    // Объекты рабочих классов /USERS хранятся в корневой `.data/work.db`, а не в папке /USERS
     const created = await invoke(servers, 'db_create', {
         post: JSON.stringify({ serverId: 'SRV-ROOT-1', label: 'Корневой сервер' }),
         session: bossSess,
     });
     assert.ok(created?.id, 'объект в корневом классе создан');
-    assert.ok(fs.existsSync(path.join(tmp, '.data', 'work.db')), 'объекты /CLASSES лежат в корневой .data/work.db');
-    assert.equal(fs.existsSync(path.join(tmp, 'CLASSES', '$project')), false, 'в /CLASSES не создаётся отдельная БД проекта');
+    assert.ok(fs.existsSync(path.join(tmp, '.data', 'work.db')), 'объекты /USERS лежат в корневой .data/work.db');
+    assert.equal(fs.existsSync(path.join(tmp, 'USERS', '$project')), false, 'в /USERS не создаётся отдельная БД проекта');
 });
 
 test('2. Корень `/`: гость получает лендинг pages/landing, авторизованный — редирект в WORK', async () => {
@@ -208,9 +233,10 @@ test('4. Личный кабинет $user: вкладки my-servers, my-wallet
     for (const tab of ['my-servers', 'my-wallet', 'my-products', 'support'])
         assert.ok(findNode(formTree, tab), `в ЛК $user есть вкладка ${tab}`);
     assert.equal(findNode(formTree, 'admin'), null, 'Админка не показывается в ЛК пользователя');
-    assert.equal(findNode(formTree, 'my-servers')?.pluginPath, '/PLUGINS/licensing', 'my-servers приходит из корневого плагина licensing');
-    assert.equal(findNode(formTree, 'my-wallet')?.pluginPath, '/PLUGINS/billing');
-    assert.equal(findNode(formTree, 'my-products')?.pluginPath, '/PLUGINS/marketplace');
+    for (const [viewId, id] of [['my-servers', 'licensing'], ['my-wallet', 'billing'], ['my-products', 'marketplace']]) {
+        const path = findNode(formTree, viewId)?.pluginPath || '';
+        assert.ok(path === `/PLUGINS/${id}` || path === `/USERS/${id}`, `${viewId} приходит из плагина ${id} (${path})`);
+    }
 
     const rootTree = await WORK.handlers({ path: '//form', role: 'BOSS', session: bossSess.session });
     const admin = findNode(rootTree, 'admin');
@@ -225,32 +251,30 @@ test('4. Личный кабинет $user: вкладки my-servers, my-wallet
     assert.equal(await billingAdmin.allowUse({ DATA: { isServer: true } }, { session: bossSess.session }), true, 'BOSS корня видит Админку');
 });
 
-test('5. Отключение корневого плагина убирает его проекцию из /CLASSES, объекты и пользовательские файлы сохраняются', async () => {
+test('5. Отключение копии плагина в /USERS убирает его слой, сохраняя рабочий класс, данные и пользовательские файлы', async () => {
     const bossSess = { session: { uid: BOSS, principal: { kind: 'user', id: BOSS } } };
     // Пользовательский файл в метапапке рабочего класса не должен удаляться вместе с проекцией
-    const userFile = path.join(tmp, 'CLASSES', 'Заказы', '$catalog', 'readme.md');
+    const userFile = path.join(tmp, 'USERS', 'Заказы', '$catalog', 'readme.md');
     fs.writeFileSync(userFile, '# Пользовательское описание\n', 'utf-8');
-    const licensing = await WORK.get_item('/PLUGINS/licensing');
-    assert.ok(licensing, 'плагин licensing существует');
+    const licensing = await WORK.get_item('/USERS/licensing');
+    assert.ok(licensing, 'копия плагина licensing в /USERS существует');
     await licensing.set_disabled({ session: bossSess.session, disabled: true });
     await new Promise(r => setTimeout(r, 50));
-    assert.equal(fs.existsSync(path.join(tmp, 'CLASSES', 'Серверы')), false, 'проекция «Серверы» удалена после отключения licensing');
-    assert.equal(fs.existsSync(path.join(tmp, 'CLASSES', 'Лицензии')), false, 'проекция «Лицензии» удалена');
+    assert.ok(fs.existsSync(path.join(tmp, 'USERS', 'Серверы')), 'рабочий класс «Серверы» сохраняется после отключения копии плагина');
+    assert.ok(fs.existsSync(path.join(tmp, 'USERS', 'Лицензии')), 'рабочий класс «Лицензии» сохраняется');
     assert.ok(fs.existsSync(userFile), 'пользовательский файл в метапапке «Заказы» сохранён');
-    const zayClass = fs.readFileSync(path.join(tmp, 'CLASSES', 'Заказы', '$catalog', 'class.js'), 'utf-8');
-    assert.ok(!zayClass.includes('/PLUGINS/licensing'), 'ссылка на неактивный шаблон убрана из class.js');
-    assert.ok(fs.existsSync(path.join(tmp, 'CLASSES', 'CATALOGS', 'Каталог модулей')), 'проекция активного marketplace осталась');
+    assert.ok(fs.existsSync(path.join(tmp, 'USERS', 'CATALOGS', 'Каталог модулей')), 'проекция активного marketplace осталась');
     assert.ok(fs.existsSync(path.join(tmp, '.data', 'work.db')), 'корневая .data/work.db сохранена');
 });
 
-test('6. ИИ-инструмент delete_class обновляет проекцию /CLASSES после удаления шаблонного класса корневого плагина', async () => {
+test('6. ИИ-инструмент delete_class обновляет проекцию /USERS после удаления шаблонного класса в копии плагина', async () => {
     const { classTools } = await import('../sources/modules/agent/tools/work/classes.js');
     const deleteTool = classTools.find(t => t.name === 'delete_class');
     assert.ok(deleteTool, 'ИИ-инструмент delete_class доступен');
     const ctx = { session: { uid: BOSS, principal: { kind: 'user', id: BOSS } }, role: 'BOSS' };
-    await deleteTool.run({ path: '/PLUGINS/marketplace/CATALOGS/Каталог модулей', force: true }, ctx);
-    assert.equal(fs.existsSync(path.join(tmp, 'CLASSES', 'CATALOGS', 'Каталог модулей')), false, 'проекция удалённого шаблонного класса убрана из /CLASSES');
-    assert.equal(fs.existsSync(path.join(tmp, 'PLUGINS', 'marketplace', 'CATALOGS', 'Каталог модулей')), false, 'шаблонный класс удалён из плагина');
+    await deleteTool.run({ path: '/USERS/marketplace/CATALOGS/Каталог модулей', force: true }, ctx);
+    assert.equal(fs.existsSync(path.join(tmp, 'USERS', 'CATALOGS', 'Каталог модулей')), false, 'проекция удалённого шаблонного класса убрана из /USERS');
+    assert.equal(fs.existsSync(path.join(tmp, 'USERS', 'marketplace', 'CATALOGS', 'Каталог модулей')), false, 'шаблонный класс удалён из копии плагина');
 });
 
 

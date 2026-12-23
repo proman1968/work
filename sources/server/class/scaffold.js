@@ -41,7 +41,7 @@ function emptyClassProps() {
             allowDisable: undefined,
             allowAllUsers: undefined,
             modulesContainer: undefined,
-            dataClassesContainer: undefined,
+            usersContainer: undefined,
             abstract: undefined,
             isStructure: undefined,
             isProject: undefined,
@@ -139,7 +139,7 @@ function parseOwnClassProps(txt) {
         allowDisable: boolOf('allowDisable'),
         allowAllUsers: boolOf('allowAllUsers'),
         modulesContainer: boolOf('modulesContainer'),
-        dataClassesContainer: boolOf('dataClassesContainer'),
+        usersContainer: boolOf('usersContainer'),
         abstract: boolOf('abstract'),
         isStructure: boolOf('isStructure'),
         isProject: boolOf('isProject'),
@@ -196,7 +196,7 @@ export function readMetaClassPropsSync(metaRealDir) {
 
 /**
  * Найти корневые разделы-контейнеры по булевому признаку в метаданных их метапапки
- * (`modulesContainer: true`, `dataClassesContainer: true`) — без привязки к имени папки.
+ * (`modulesContainer: true`, `usersContainer: true`) — без привязки к имени папки.
  */
 export function findRootContainersByFlagSync(rootDir, flag) {
     if (!rootDir || !flag)
@@ -456,6 +456,30 @@ export function roleMetaNameSync(rootDir = process.cwd()) {
                 if (!sub.isDirectory() || sub.name[0] !== '$')
                     continue;
                 if (readOwnBoolSync(path.join(subDir, sub.name, 'class.js'), 'isRole') === true)
+                    return sub.name;
+            }
+        }
+    }
+    catch { /* ignore */ }
+    return '';
+}
+
+/** Имя метапапки пользователя (подтипа с `isUser: true` в ветке структур). */
+export function userMetaNameSync(rootDir = process.cwd()) {
+    const baseBranch = rootClassBranchSync(rootDir);
+    if (!baseBranch)
+        return '';
+    try {
+        for (const ent of fs.readdirSync(baseBranch, { withFileTypes: true })) {
+            if (!ent.isDirectory() || ent.name[0] !== '$' || ent.name === '$folder' || ent.name === '$file')
+                continue;
+            const subDir = path.join(baseBranch, ent.name);
+            if (readOwnBoolSync(path.join(subDir, 'class.js'), 'isStructure') !== true)
+                continue;
+            for (const sub of fs.readdirSync(subDir, { withFileTypes: true })) {
+                if (!sub.isDirectory() || sub.name[0] !== '$')
+                    continue;
+                if (readOwnBoolSync(path.join(subDir, sub.name, 'class.js'), 'isUser') === true)
                     return sub.name;
             }
         }

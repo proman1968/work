@@ -487,7 +487,7 @@ function readSeedEntries(metaDir) {
  * Стабильный id сохраняется; уже существующие объекты (в т. ч. изменённые пользователем) не перезаписываются.
  * @returns {Promise<number>} сколько новых объектов создано
  */
-export async function importProjectedSeeds({ projectPath, classes = [], sessionUid = '' } = {}) {
+export async function importProjectedSeeds({ projectPath, dataBasePath = projectPath, classes = [], sessionUid = '' } = {}) {
     const entries = [];
     for (const c of classes) {
         const seeds = readSeedEntries(c.metaDir);
@@ -498,7 +498,7 @@ export async function importProjectedSeeds({ projectPath, classes = [], sessionU
         return 0;
     const api = await import('../../data/api.js');
     const objects = await import('../../data/objects.js');
-    const db = await api.dataStore(projectPath);
+    const db = await api.dataStore(dataBasePath);
     let created = 0;
     const today = Date.now();
     for (const { c, seed } of entries) {
@@ -567,26 +567,50 @@ function pruneEmptyDirsUpTo(dir, stopDir) {
     }
 }
 
-/** Узел относится к корневому плагину `/PLUGINS` (сам плагин, его метапапка/дети) — по метаданным, без привязки к имени раздела. */
-export function isRootPluginRelated(item) {
+/** Узел — точка установки плагинов и их рабочих классов (`$project` или контейнер `/USERS`). */
+export function isPluginContainerNode(node) {
+    return Boolean(node && (node.DATA?.isProject === true || node.DATA?.usersContainer === true));
+}
+
+/** База данных для объектов контейнера: проект — своя `work.db`, контейнер пользователей — корневая `.data/work.db`. */
+function containerDataBasePath(container) {
+    return container?.DATA?.usersContainer === true ? '' : String(container?.path || '');
+}
+
+/** Ближайший контекст установленного в контейнере плагина (`{ plugin, container }`) для узла или его потомка. */
+export function findInstalledPluginContext(item) {
+    let plugin = null;
+    let container = null;
     for (let cur = item; cur; cur = cur.$parent || cur.parent) {
-        if (cur.DATA?.modulesContainer === true)
-            return true;
-        if (cur.$parent?.DATA?.modulesContainer === true && isModuleType(cur.type))
-            return true;
-        if (cur.DATA?.isProject === true || cur === globalThis.WORK)
+        if (!plugin && isModuleType(cur.type))
+            plugin = cur;
+        if (isPluginContainerNode(cur)) {
+            container = cur;
+            break;
+        }
+        if (cur === globalThis.WORK)
             break;
     }
-    return false;
+    if (!plugin || !container || plugin.$parent !== container)
+        return null;
+    return { plugin, container };
 }
 
 /**
- * Убрать из рабочих классов корневого раздела ссылки на шаблоны неактивных/удалённых плагинов.
+ * Убрать из рабочих классов контейнера ссылки на удалённые шаблоны конкретного плагина.
  * Сгенерированные проекцией классы без оставшихся ссылок удаляются; пользовательские классы
- * (с собственными полями) сохраняются без ссылок на неактивные плагины. Объекты в `.work.db` не трогаем.
+ * (с собственными полями/файлами) сохраняются без ссылок на удалённые шаблоны. Данные не трогаем.
  */
-function cleanupInactiveRootProjectionSync({ classesRoot, pluginsRoot, activeRefs }) {
-    const prefix = `${String(pluginsRoot.path || ('/' + pluginsRoot.id)).replace(/\/+$/, '')}/`;
+function cleanupInactivePluginProjectionSync({ containerDir, containerPath, pluginId, pluginDir, activeRefs }) {
+    const base = String(containerPath || '').replace(/\/+$/, '');
+    const prefix = `${base}/${pluginId}/`;
+    const skipAbs = path.resolve(pluginDir || '');
+    let containerMeta = '';
+    try {
+        containerMeta = fs.readdirSync(containerDir, { withFileTypes: true })
+            .find(e => e.isDirectory() && e.name[0] === '$' && e.name !== '$folder' && e.name !== '$file')?.name || '';
+    }
+    catch { containerMeta = ''; }
     const result = { changed: 0, removed: 0 };
     const walk = (dir) => {
         let entries = [];
@@ -597,7 +621,12 @@ function cleanupInactiveRootProjectionSync({ classesRoot, pluginsRoot, activeRef
                 continue;
             const full = path.join(dir, ent.name);
             if (ent.isDirectory()) {
-                if (path.resolve(full) === path.resolve(classesRoot.metaDir))
+                const abs = path.resolve(full);
+                if (abs === skipAbs || abs.startsWith(skipAbs + path.sep))
+                    continue;
+                // Не обходим вложенные узлы того же структурного типа (например, профили `$user`
+                // внутри контейнера пользователей) — их рабочие файлы не являются проекцией классов.
+                if (dir === containerDir && containerMeta && fs.existsSync(path.join(full, containerMeta, 'class.js')))
                     continue;
                 walk(full);
                 continue;
@@ -633,13 +662,11 @@ function cleanupInactiveRootProjectionSync({ classesRoot, pluginsRoot, activeRef
                     if (generatedOnly) {
                         const parentDir = path.dirname(metaDir);
                         fs.rmSync(metaDir, { recursive: true, force: true });
-                        pruneEmptyDirsUpTo(parentDir, classesRoot.dir);
+                        pruneEmptyDirsUpTo(parentDir, containerDir);
                         result.removed++;
                         result.changed++;
                         continue;
                     }
-                    // В метапапке есть пользовательские файлы (handlers/, readme и т.п.) — сохраняем её,
-                    // убирая только сгенерированную ссылку на неактивный плагин из class.js.
                 }
                 let end = match.index + match[0].length;
                 const comma = /^[ \t]*,/.exec(text.slice(end));
@@ -651,78 +678,145 @@ function cleanupInactiveRootProjectionSync({ classesRoot, pluginsRoot, activeRef
             catch { /* ignore */ }
         }
     };
-    walk(classesRoot.dir);
+    walk(containerDir);
     return result;
 }
 
 /**
- * Синхронизировать проекцию `$data`-классов активных корневых плагинов `/PLUGINS` в корневой
- * раздел-контейнер (`dataClassesContainer: true`, напр. `/CLASSES`). Рабочие классы получают
- * `types` на шаблоны `/PLUGINS/<id>/<отн. путь>`; объекты хранятся в корневой `.data/work.db`.
- * Неактивные (`disabled: true`) и удалённые плагины исключаются из проекции: их рабочие классы
- * удаляются, если не содержат пользовательских полей; объекты в `.data/work.db` сохраняются.
+ * Спроецировать `$data`-классы установленного в контейнере (`$project` или `/USERS`) плагина
+ * в корень контейнера, импортировать шаблонные данные и убрать лишние ссылки этого плагина.
  */
-export async function syncRootPluginDataClasses({ rootDir = process.cwd(), sessionUid = '' } = {}) {
+export async function syncInstalledPluginProjection(pluginNode, { rootDir = process.cwd(), sessionUid = '' } = {}) {
+    if (!pluginNode || !isModuleType(pluginNode.type))
+        return { classes: [] };
+    const container = pluginNode.$parent;
+    if (!isPluginContainerNode(container))
+        return { classes: [] };
     const absRoot = path.resolve(rootDir);
-    const classesRoot = findRootContainerByFlagSync(absRoot, 'dataClassesContainer');
-    const pluginsRoot = findRootContainerByFlagSync(absRoot, 'modulesContainer');
-    if (!classesRoot || !pluginsRoot)
+    const baseWork = String(container.path || '').replace(/\/+$/, '');
+    const templateBase = String(pluginNode.path || `${baseWork}/${pluginNode.id}`).replace(/\/+$/, '');
+    const projected = projectPluginDataClassesSync({
+        projectDir: container.real_dir,
+        projectPath: baseWork,
+        pluginId: pluginNode.id,
+        pluginDir: pluginNode.real_dir,
+        pluginTemplatePath: templateBase,
+        rootDir: absRoot,
+    });
+    const activeRefs = new Set(listPluginDataClassesSync(pluginNode.real_dir, { rootDir: absRoot })
+        .map(e => `${templateBase}/${e.rel}`.replace(/\/+/g, '/')));
+    cleanupInactivePluginProjectionSync({
+        containerDir: container.real_dir,
+        containerPath: baseWork,
+        pluginId: pluginNode.id,
+        pluginDir: pluginNode.real_dir,
+        activeRefs,
+    });
+    await importProjectedSeeds({
+        projectPath: baseWork,
+        dataBasePath: containerDataBasePath(container),
+        classes: projected.classes,
+        sessionUid,
+    }).catch(() => 0);
+    try {
+        const { markClassesDirty } = await import('../../data/api.js');
+        markClassesDirty();
+    }
+    catch { /* ignore */ }
+    container.reset?.();
+    return projected;
+}
+
+/** Пересобрать проекцию плагина контейнера для узла (шаблонного класса/плагина). */
+export async function syncPluginProjectionForItem(item, opts = {}) {
+    const ctx = findInstalledPluginContext(item);
+    if (!ctx)
+        return null;
+    return syncInstalledPluginProjection(ctx.plugin, opts);
+}
+
+/** Убрать ссылки удалённого плагина из рабочих классов его контейнера. */
+export function removePluginProjectionForItem(item) {
+    const ctx = findInstalledPluginContext(item);
+    if (!ctx)
+        return 0;
+    return removePluginTypeRefsSync({
+        projectDir: ctx.container.real_dir,
+        projectPath: ctx.container.path,
+        pluginId: ctx.plugin.id,
+    });
+}
+
+/**
+ * Синхронизировать проекцию всех плагинов, установленных в корневой контейнер пользователей
+ * (`usersContainer: true`): рабочие классы получают `types` на шаблоны `<Контейнер>/<Плагин>/...`,
+ * объекты хранятся в корневой `.data/work.db`.
+ */
+export async function syncUsersPluginProjections({ rootDir = process.cwd(), sessionUid = '' } = {}) {
+    const absRoot = path.resolve(rootDir);
+    const usersRoot = findRootContainerByFlagSync(absRoot, 'usersContainer');
+    if (!usersRoot)
         return { ok: true, classes: [], plugins: [], cleaned: 0, removed: 0 };
+    const containerPath = String(usersRoot.path || ('/' + usersRoot.id)).replace(/\/+$/, '');
     let entries = [];
-    try { entries = fs.readdirSync(pluginsRoot.dir, { withFileTypes: true }); }
+    try { entries = fs.readdirSync(usersRoot.dir, { withFileTypes: true }); }
     catch { entries = []; }
     const projected = [];
-    const activePlugins = [];
-    const activeRefs = new Set();
-    const pluginBase = String(pluginsRoot.path || ('/' + pluginsRoot.id)).replace(/\/+$/, '');
+    const plugins = [];
+    let cleaned = 0;
+    let removed = 0;
     for (const ent of entries) {
         if (!ent.isDirectory() || ent.name[0] === '$' || ent.name[0] === '.' || ent.name[0] === '#' || SKIP_DIRS.has(ent.name))
             continue;
-        const pluginDir = path.join(pluginsRoot.dir, ent.name);
+        const pluginDir = path.join(usersRoot.dir, ent.name);
         const meta = findPluginMetaOfDirSync(pluginDir);
         if (!meta)
             continue;
-        const props = readMetaClassPropsSync(meta.abs);
-        if (props.disabled === true && props.allowDisable !== false)
-            continue;
-        activePlugins.push(ent.name);
-        for (const entry of listPluginDataClassesSync(pluginDir, { rootDir: absRoot }))
-            activeRefs.add(`${pluginBase}/${ent.name}/${entry.rel}`.replace(/\/+/g, '/'));
+        plugins.push(ent.name);
+        const templateBase = `${containerPath}/${ent.name}`;
         try {
             const res = projectPluginDataClassesSync({
-                projectDir: classesRoot.dir,
-                projectPath: classesRoot.path,
+                projectDir: usersRoot.dir,
+                projectPath: containerPath,
                 pluginId: ent.name,
                 pluginDir,
-                pluginTemplatePath: `${pluginBase}/${ent.name}`,
+                pluginTemplatePath: templateBase,
                 rootDir: absRoot,
             });
             projected.push(...(res?.classes || []));
+            const activeRefs = new Set(listPluginDataClassesSync(pluginDir, { rootDir: absRoot })
+                .map(e => `${templateBase}/${e.rel}`.replace(/\/+/g, '/')));
+            const cleanup = cleanupInactivePluginProjectionSync({
+                containerDir: usersRoot.dir,
+                containerPath,
+                pluginId: ent.name,
+                pluginDir,
+                activeRefs,
+            });
+            cleaned += cleanup.changed;
+            removed += cleanup.removed;
         }
         catch (err) {
-            console.warn(`[plugins] проекция классов «${ent.name}» в ${classesRoot.path}:`, String(err?.message || err));
+            console.warn(`[plugins] проекция классов «${ent.name}» в ${containerPath}:`, String(err?.message || err));
         }
     }
-    const cleanup = cleanupInactiveRootProjectionSync({ classesRoot, pluginsRoot, activeRefs });
-    if (projected.length || cleanup.changed) {
+    if (projected.length || cleaned) {
+        try {
+            await importProjectedSeeds({ projectPath: containerPath, dataBasePath: '', classes: projected, sessionUid });
+        }
+        catch { /* ignore */ }
         try {
             const { markClassesDirty } = await import('../../data/api.js');
             markClassesDirty();
         }
         catch { /* ignore */ }
     }
-    if (projected.length) {
-        try {
-            await importProjectedSeeds({ projectPath: '', classes: projected, sessionUid });
-        }
-        catch { /* ignore */ }
-    }
     return {
         ok: true,
-        container: classesRoot.path,
+        container: containerPath,
         classes: projected,
-        plugins: activePlugins,
-        cleaned: cleanup.changed,
-        removed: cleanup.removed,
+        plugins,
+        cleaned,
+        removed,
     };
 }

@@ -4,7 +4,7 @@ export default {
     iconSize: 'small',
     rootSection: true,
     showTreeCount: true,
-    allowTypes: '$user',
+    allowTypes: '$user $plugin $data',
     usersContainer: true,
     createBossOnly: true,
     mainTreeChildren: ['$user'],

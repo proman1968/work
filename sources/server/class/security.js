@@ -648,6 +648,18 @@ export const classSecurityMethods = {
                 return finish(['USER']);
             return finish([]);
         }
+        // Контейнер пользователей: общая матрица LINKS действует на всех дочерних `$user`
+        // (как `$project` для `$role`), а корневой BOSS управляет установкой и доступом.
+        if (this.DATA?.usersContainer === true) {
+            if (this._isSysSession(params))
+                return finish(['BOSS']);
+            const uid = this.constructor.resolveUid(params);
+            if (!uid || params?.session?.principal?.kind === 'node')
+                return finish([]);
+            if (globalThis.WORK && await this._isWorkBoss(params))
+                return finish(['BOSS']);
+            return finish(['USER']);
+        }
         const uid = this.constructor.resolveUid(params);
         const subject = WORKPLACES.buildSubject(uid, params);
         const declared = this._declaredRolesSync();
@@ -794,6 +806,36 @@ export const classSecurityMethods = {
         if (!(await this._isStructure()))
             return [];
         await this.init;
+        // Личный кабинет `$user`: доступные классы и плагины — из общей матрицы LINKS контейнера пользователей.
+        if (this.DATA?.isUser === true && this.DATA?.usersContainer !== true) {
+            let container = null;
+            for (let p = this.$parent; p instanceof FS.$class; p = p.$parent) {
+                await p.init?.catch?.(() => {});
+                if (p.DATA?.usersContainer === true) {
+                    container = p;
+                    break;
+                }
+            }
+            if (!container)
+                return [];
+            const links = WORKPLACES.normalizeSecurity(container.DATA?.['#security']).links;
+            if (!links.length)
+                return [];
+            const eff = new Map();
+            for (const l of links) {
+                let target = null;
+                try {
+                    target = await globalThis.WORK?.get_item(l.id).catch(() => null);
+                    if (Array.isArray(target))
+                        target = target.at(-1);
+                }
+                catch { target = null; }
+                if (target && (isModuleType(target.type) || LINKS.isInsidePluginItem(target)))
+                    continue;
+                eff.set(l.id, { access: l.access, via: [container.path] });
+            }
+            return this._linkTrie(eff);
+        }
         const roles = await this.roles(params).catch(() => []);
         const boss = DEV_MODE || roles.includes('BOSS') || await this._isWorkBoss(params).catch(() => false);
         if (!roles.length && !boss)
@@ -856,14 +898,19 @@ export const classSecurityMethods = {
         let proj = null;
         for (let cur = this; cur instanceof FS.$class; cur = cur.$parent) {
             await cur.init;
-            if (cur.DATA?.isProject === true || cur.DATA?.db === true) {
+            if (cur.DATA?.isProject === true || cur.DATA?.db === true || cur.DATA?.usersContainer === true) {
                 proj = cur;
                 break;
             }
         }
         const roots = [];
+        const onlyWorkingClasses = proj?.DATA?.usersContainer === true;
         const collectKids = async (node, maxAccess = 'delete') => {
-            const items = ((await node.items) || []).filter(c => c instanceof FS.$class && !LINKS.NO_LINK_TYPES.has(c.type) && !c.DATA?.isStructure);
+            // В LINKS контейнера /USERS попадают только рабочие классы: плагины и их шаблоны не включаем.
+            const items = ((await node.items) || []).filter(c => c instanceof FS.$class
+                && !LINKS.NO_LINK_TYPES.has(c.type)
+                && !c.DATA?.isStructure
+                && (!onlyWorkingClasses || !isModuleType(c.type)));
             const out = [];
             for (const child of items) {
                 await child.init?.catch?.(() => {});
@@ -908,6 +955,28 @@ export const classSecurityMethods = {
         const delegations = this._delegationsSync();
         const delegateInfo = this._primaryDelegateSync();
         const delegationExcludeUsers = await this._delegationOwnerUids().catch(() => []);
+        if (!isRole && this.DATA?.usersContainer === true) {
+            const ownLinks = sec.links || [];
+            const effectiveLinks = WORKPLACES.effectiveLinksForChain(ownLinks.length ? [ownLinks] : []);
+            const canManageLinks = isSys || await this._isWorkBoss(params).catch(() => false);
+            const parentTree = canManageLinks ? await this._delegatableSourceTree(params) : [];
+            return {
+                isRole: false,
+                supportsLinks: true,
+                isBoss,
+                canManage: canManageLinks,
+                canManageUsers,
+                canManageDelegate,
+                user: null,
+                effectiveUser: null,
+                delegate: null,
+                delegations,
+                delegationExcludeUsers,
+                ownLinks,
+                effectiveLinks,
+                parentTree,
+            };
+        }
         if (!isRole) {
             const effectiveUser = await this.effectiveOwner().catch(() => null);
             return {
@@ -1287,8 +1356,7 @@ export const classSecurityMethods = {
         };
 
         const isExcludedRootBranch = (c) => Boolean(
-            c.DATA?.usersContainer
-            || c.DATA?.modulesContainer
+            c.DATA?.modulesContainer
             || c.DATA?.modelsContainer
             || c.DATA?.isNodesContainer
             || c.DATA?.isRegistry
@@ -1307,6 +1375,9 @@ export const classSecurityMethods = {
                 await c.init?.catch?.(() => {});
                 if (c.DATA?.usersContainer && !isSrvNode)
                     continue;
+                // В «Структуре» контейнер пользователей показывает плагины и классы; сами `$user` — в своей вкладке.
+                if (node.DATA?.usersContainer === true && c.DATA?.isUser === true && c.DATA?.usersContainer !== true)
+                    continue;
                 if (isSrvNode && isExcludedRootBranch(c))
                     continue;
                 if (c.DATA?.isNodeRoot || c.DATA?.isMountedRemote)
@@ -1320,6 +1391,7 @@ export const classSecurityMethods = {
             const sortRank = (c) => {
                 if (c.DATA?.isRole === true) return 0;
                 if (c.DATA?.isProject === true || c.DATA?.isStructure === true) return 1;
+                if (c.DATA?.usersContainer === true) return 2;
                 if (c.DATA?.modulesContainer === true) return 2;
                 if (c.DATA?.container === true) return 3;
                 if (c.DATA?.category !== undefined || c.DATA?.mcp === true || c.DATA?.isModule === true) return 4;
@@ -1523,7 +1595,7 @@ export const classSecurityMethods = {
         if (roleScopeRoot && !this.DATA?.isRole)
             await collectRoles(roleScopeRoot, 0);
 
-        const roleAccess = this.DATA?.isRole === true
+        const roleAccess = (this.DATA?.isRole === true || this.DATA?.usersContainer === true)
             ? await this.role_access_info(params).catch(() => null)
             : null;
 

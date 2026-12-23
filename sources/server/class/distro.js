@@ -19,7 +19,6 @@
 import * as fs from 'node:fs';
 import { hasExcludeFromDistroFlagSync } from '../../modules/marketplace/index.js';
 import { MODELS_WORK_ROOT } from '../../modules/trainer/paths.js';
-import { findRootContainersByFlagSync } from './scaffold.js';
 import path from 'node:path';
 
 const MODELS_DIR = MODELS_WORK_ROOT.slice(1);
@@ -120,16 +119,12 @@ export function isExcludedFromDistro(relPath, opts = {}) {
         return !opts.includeVenv;
     }
 
-    // 6.1. Рабочие классы корневых контейнеров данных — проекция активных плагинов;
-    //      в поставку входит только метапапка самого контейнера (найдено по метаданным).
-    const dataRoots = opts._dataClassRoots ?? (opts._dataClassRoots = findRootContainersByFlagSync(opts.rootDir || process.cwd(), 'dataClassesContainer'));
-    for (const container of dataRoots) {
-        if (rel === container.id || !rel.startsWith(container.id + '/'))
-            continue;
-        const metaPrefix = `${container.id}/${container.metaName}`;
-        if (rel === metaPrefix || rel.startsWith(metaPrefix + '/'))
-            continue;
-        return true;
+    // 6.2. Пользовательские плагины и рабочие классы в /USERS — не часть чистого дистрибутива;
+    //      в поставку входит только системная метапапка контейнера (`USERS/$user`).
+    {
+        const segs = rel.split('/');
+        if (segs[0] === 'USERS' && segs[1] && !segs[1].startsWith('$'))
+            return true;
     }
 
     // 7. Начальный клиентский дистрибутив не содержит прикладных и хозяйских плагинов —
@@ -335,8 +330,6 @@ export function collectDistroEntriesSync(rootDir = process.cwd(), opts = {}) {
     for (const dir of CORE_DIRS) {
         walkRelDir(dir);
     }
-    for (const container of findRootContainersByFlagSync(absRoot, 'dataClassesContainer'))
-        walkRelDir(`${container.id}/${container.metaName}`);
     for (const container of ['USERS', 'NODES']) {
         const containerAbs = path.join(absRoot, container);
         if (!fs.existsSync(containerAbs))

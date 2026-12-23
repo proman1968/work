@@ -221,8 +221,8 @@ export function isCoreEnginePath(relPath, absRoot = process.cwd()) {
         return true;
     if (rel.startsWith('sources/') || rel.startsWith('oda/') || rel.startsWith('vendor/'))
         return true;
-    for (const container of findRootContainersByFlagSync(absRoot, 'dataClassesContainer')) {
-        if (rel.startsWith(`${container.id}/${container.metaName}/`))
+    for (const container of findRootContainersByFlagSync(absRoot, 'usersContainer')) {
+        if (rel.startsWith(`${container.id}/${container.metaName}/`) || rel === `${container.id}/${container.metaName}`)
             return true;
     }
     // Системные UI-хендлеры и базовые прототипы ИИ обновляются вместе с движком
@@ -265,16 +265,9 @@ export function isExcludedFromPackageManifest(relPath, absRoot = process.cwd()) 
     // Все дочерние плагины в PLUGINS/* не входят в базовый дистрибутив (остаётся только системная $-метапапка)
     if (segs[0] === 'PLUGINS' && segs[1] && !segs[1].startsWith('$'))
         return true;
-    // Рабочие классы корневых контейнеров данных — проекция активных плагинов;
-    // в базовом манифесте остаётся только метапапка самого контейнера.
-    for (const container of findRootContainersByFlagSync(absRoot, 'dataClassesContainer')) {
-        if (relNorm === container.id || !relNorm.startsWith(container.id + '/'))
-            continue;
-        const metaPrefix = `${container.id}/${container.metaName}`;
-        if (relNorm === metaPrefix || relNorm.startsWith(metaPrefix + '/'))
-            continue;
+    // Пользовательские плагины/классы в /USERS не входят в базовый манифест (только метапапка USERS/$*)
+    if (segs[0] === 'USERS' && segs[1] && !segs[1].startsWith('$'))
         return true;
-    }
     // В /MODELS/ базовый манифест содержит только метапапку $domain и провайдер Local/$provider
     // (без прочих провайдеров, скачанных весов и локального рантайма)
     if (segs[0] === MODELS_DIR && segs[1] && !segs[1].startsWith('$')) {
@@ -332,8 +325,6 @@ export function scanTrackedFiles(rootDir = '.') {
     for (const item of TRACKED_ROOTS) {
         walk(path.join(absRoot, item));
     }
-    for (const container of findRootContainersByFlagSync(absRoot, 'dataClassesContainer'))
-        walk(path.join(absRoot, container.id, container.metaName));
     return files;
 }
 

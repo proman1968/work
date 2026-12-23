@@ -9,9 +9,9 @@
  *  - плагин активен, пока `disabled !== true`; копия ниже с `ancestor` на оригинал
  *    перекрывает его состояние (может включить выключенный в `/PLUGINS` или выключить
  *    включённый сверху);
- *  - плагины включаются только на уровне `/PLUGINS` и `$project`; все дочерние `$role`
- *    наследуют активные плагины своего проекта автоматически, а `LINKS` роли
- *    разграничивают доступ к рабочим классам;
+ *  - плагины включаются на уровне `/PLUGINS`, `$project` и контейнера пользователей (`usersContainer`);
+ *    все дочерние `$role` наследуют активные плагины своего проекта, а все `$user` — активные
+ *    плагины контейнера пользователей автоматически, а `LINKS` разграничивают доступ к рабочим классам;
  *  - внутри самого плагина (и его ветвей) соседние плагины не подмешиваются — защита от циклов.
  *
  * Кэширование:
@@ -267,6 +267,18 @@ export function isUserNode(item) {
         return false;
     try {
         return item.DATA?.isUser === true || typeProp(item.type, 'isUser') === true;
+    }
+    catch {
+        return false;
+    }
+}
+
+/** Корневой контейнер пользователей (`usersContainer: true`) — точка установки пользовательских плагинов. */
+export function isUsersContainerNode(item) {
+    if (!item)
+        return false;
+    try {
+        return item.DATA?.usersContainer === true || typeProp(item.type, 'usersContainer') === true;
     }
     catch {
         return false;
@@ -714,7 +726,7 @@ async function isPluginDelegatedToRole(entry, linksChain) {
     return false;
 }
 
-/** Цепочка структурных уровней от корня WORK к точке: `[WORK, ...проекты]` (при наличии). */
+/** Цепочка структурных уровней от корня WORK к точке: `[WORK, ...проекты, контейнер пользователей]` (при наличии). */
 function collectStructureLevels(node, root) {
     const levels = [];
     const seen = new Set();
@@ -729,6 +741,8 @@ function collectStructureLevels(node, root) {
                 levels.unshift(cur);
             else if (isProjectNode(cur))
                 levels.unshift(cur);
+            else if (isUsersContainerNode(cur))
+                levels.unshift(cur);
         }
         catch { /* ignore */ }
     }
@@ -742,10 +756,10 @@ export function isPluginLayersTarget(node) {
     if (!node || !globalThis.WORK || isInsidePlugin(node))
         return false;
     try {
-        if (isServerNode(node) || isProjectNode(node) || isRoleNode(node) || isUserNode(node))
+        if (isServerNode(node) || isProjectNode(node) || isRoleNode(node) || isUserNode(node) || isUsersContainerNode(node))
             return true;
         for (let par = node.$parent; par; par = par.$parent) {
-            if (isProjectNode(par) || isRoleNode(par) || isUserNode(par))
+            if (isProjectNode(par) || isRoleNode(par) || isUserNode(par) || isUsersContainerNode(par))
                 return true;
         }
     }

@@ -48,14 +48,16 @@ test('1. Чистый дистрибутив содержит PLUGINS/$domain, �
     });
     const paths = entries.map(e => e.relPath);
     assert.ok(paths.some(p => p.startsWith('PLUGINS/$domain/')), 'В дистрибутиве должен остаться контейнер PLUGINS/$domain/');
-    assert.ok(paths.includes('CLASSES/$domain/class.js'), 'В дистрибутиве должен остаться системный контейнер CLASSES/$domain');
-    assert.deepEqual(paths.filter(p => p.startsWith('CLASSES/') && !p.startsWith('CLASSES/$domain/')), [], 'Рабочие классы /CLASSES не входят в клиентский дистрибутив');
-    assert.equal(isExcludedFromDistro('CLASSES/Серверы/$catalog/class.js', { rootDir: process.cwd() }), true, 'проекция рабочего класса исключается из дистрибутива');
-    assert.equal(isExcludedFromDistro('CLASSES/$domain/class.js', { rootDir: process.cwd() }), false, 'системный контейнер классов входит в дистрибутив');
-    assert.equal(isExcludedFromPackageManifest('CLASSES/Серверы/$catalog/class.js', process.cwd()), true, 'проекция исключается из манифеста поставки');
-    assert.equal(isExcludedFromPackageManifest('CLASSES/$domain/class.js', process.cwd()), false, 'системный контейнер классов входит в манифест');
-    assert.equal(isCoreEnginePath('CLASSES/$domain/class.js', process.cwd()), true, 'системный контейнер классов обновляется как ядро');
-    assert.equal(isCoreEnginePath('CLASSES/Серверы/$catalog/class.js', process.cwd()), false, 'рабочие классы не обновляются как ядро');
+    assert.equal(paths.includes('CLASSES/$domain/class.js'), false, 'раздел /CLASSES удалён');
+    assert.ok(paths.includes('USERS/$user/class.js'), 'В дистрибутиве должен остаться системный контейнер USERS/$user');
+    assert.deepEqual(paths.filter(p => p.startsWith('USERS/') && !p.startsWith('USERS/$user/')), [], 'Пользовательские плагины и классы /USERS не входят в клиентский дистрибутив');
+    assert.equal(isExcludedFromDistro('USERS/Серверы/$catalog/class.js', { rootDir: process.cwd() }), true, 'рабочий класс /USERS исключается из дистрибутива');
+    assert.equal(isExcludedFromDistro('USERS/$user/class.js', { rootDir: process.cwd() }), false, 'системный контейнер /USERS входит в дистрибутив');
+    assert.equal(isExcludedFromPackageManifest('USERS/Серверы/$catalog/class.js', process.cwd()), true, 'рабочий класс /USERS исключается из манифеста поставки');
+    assert.equal(isExcludedFromPackageManifest('USERS/$user/class.js', process.cwd()), false, 'системный контейнер /USERS входит в манифест');
+    assert.equal(isExcludedFromPackageManifest('USERS/PluginA/$plugin/class.js', process.cwd()), true, 'плагин в /USERS исключается из манифеста поставки');
+    assert.equal(isCoreEnginePath('USERS/$user/class.js', process.cwd()), true, 'системный контейнер /USERS обновляется как ядро');
+    assert.equal(isCoreEnginePath('USERS/Серверы/$catalog/class.js', process.cwd()), false, 'рабочие классы /USERS не обновляются как ядро');
     const leakedPlugins = paths.filter(p => p.startsWith('PLUGINS/') && !p.startsWith('PLUGINS/$domain/'));
     assert.deepEqual(leakedPlugins, [], `В клиентском дистрибутиве не должно быть дочерних плагинов, найдено: ${leakedPlugins.slice(0, 5).join(', ')}`);
 
@@ -64,8 +66,8 @@ test('1. Чистый дистрибутив содержит PLUGINS/$domain, �
     assert.equal(DEFAULT_LANDING_URL, process.env.WORK_LANDING_URL || '');
 });
 
-test('1b. Автообновление обновляет метапапку контейнера классов и не ставит сгенерированные рабочие классы из источника', () => {
-    const tmp = mkTempDir('work-classes-update-');
+test('1b. Автообновление обновляет метапапку контейнера /USERS и не ставит пользовательские классы из источника', () => {
+    const tmp = mkTempDir('work-users-update-');
     try {
         const root = path.join(tmp, 'work');
         const src = path.join(tmp, 'src');
@@ -75,18 +77,18 @@ test('1b. Автообновление обновляет метапапку к�
             fs.writeFileSync(full, content, 'utf-8');
         };
         write(root, 'package.json', JSON.stringify({ name: 'odant-work', version: '1.0.0' }, null, 2));
-        write(root, 'CLASSES/$domain/class.js', "export default { label: 'Классы', dataClassesContainer: true };\n");
+        write(root, 'USERS/$user/class.js', "export default { label: 'Пользователи', usersContainer: true };\n");
         ensurePackageManifest(root);
 
         write(src, 'package.json', JSON.stringify({ name: 'odant-work', version: '1.0.1' }, null, 2));
-        write(src, 'CLASSES/$domain/class.js', "export default { label: 'Классы', dataClassesContainer: true, icon: 'carbon:catalog' };\n");
-        write(src, 'CLASSES/Серверы/$catalog/class.js', "export default { label: 'Серверы', types: ['/PLUGINS/licensing/Серверы'] };\n");
+        write(src, 'USERS/$user/class.js', "export default { label: 'Пользователи', usersContainer: true, icon: 'carbon:group' };\n");
+        write(src, 'USERS/Серверы/$catalog/class.js', "export default { label: 'Серверы', types: ['/USERS/licensing/Серверы'] };\n");
 
         const report = applyUpdateFromDirectory({ sourceDir: src, rootDir: root, newVersion: '1.0.1' });
-        assert.match(fs.readFileSync(path.join(root, 'CLASSES/$domain/class.js'), 'utf-8'), /carbon:catalog/, 'системная метапапка контейнера классов обновлена');
-        assert.equal(fs.existsSync(path.join(root, 'CLASSES', 'Серверы')), false, 'сгенерированный рабочий класс из источника не установлен');
-        assert.ok((report.updatedCore || []).includes('CLASSES/$domain/class.js'));
-        assert.ok(!(report.added || []).some(r => r.startsWith('CLASSES/Серверы')));
+        assert.match(fs.readFileSync(path.join(root, 'USERS/$user/class.js'), 'utf-8'), /carbon:group/, 'системная метапапка контейнера пользователей обновлена');
+        assert.equal(fs.existsSync(path.join(root, 'USERS', 'Серверы')), false, 'пользовательский рабочий класс из источника не установлен');
+        assert.ok((report.updatedCore || []).includes('USERS/$user/class.js'));
+        assert.ok(!(report.added || []).some(r => r.startsWith('USERS/Серверы')));
     }
     finally {
         fs.rmSync(tmp, { recursive: true, force: true });

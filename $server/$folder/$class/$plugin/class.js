@@ -27,14 +27,17 @@ async function marketplaceCore() {
     return import(process.cwd() + '/sources/modules/marketplace/index.js');
 }
 
-/** Посчитать активные проекты (включая вложенные подпроекты), в которых подключён данный плагин. */
-async function countActiveProjectsWithPlugin(pluginItem, explicitUsed) {
+/**
+ * Посчитать активные точки установки плагина: проекты (включая вложенные подпроекты)
+ * и корневой контейнер пользователей (`usersContainer`) — каждая занимает один слот лицензии.
+ */
+export async function countActiveProjectsWithPlugin(pluginItem, explicitUsed) {
     if (explicitUsed !== undefined && explicitUsed !== null && Number.isFinite(Number(explicitUsed)))
         return Math.max(0, Math.round(Number(explicitUsed)));
     const WORK = globalThis.WORK;
     if (!WORK || !pluginItem?.id)
         return 0;
-    const projects = [];
+    const installations = [];
     const seen = new Set();
     const collect = async (node, depth) => {
         if (!node || depth > 4)
@@ -49,8 +52,12 @@ async function countActiveProjectsWithPlugin(pluginItem, explicitUsed) {
         for (const k of kids) {
             if (!k) continue;
             await k?.init?.catch?.(() => null);
+            if (k.DATA?.usersContainer === true) {
+                installations.push(k);
+                continue;
+            }
             if (k.DATA?.isProject === true) {
-                projects.push(k);
+                installations.push(k);
                 await collect(k, depth + 1);
             }
             else if (depth < 2 && k.DATA?.isRole !== true && k.DATA?.isUser !== true) {
@@ -60,12 +67,16 @@ async function countActiveProjectsWithPlugin(pluginItem, explicitUsed) {
     };
     await collect(WORK, 0);
     let used = 0;
-    for (const proj of projects) {
+    for (const container of installations) {
         let kids = [];
-        try { kids = (await proj.children) || []; } catch { kids = []; }
-        const match = kids.find(k => k?.id === pluginItem.id && k.DATA?.disabled !== true);
-        if (match)
-            used += 1;
+        try { kids = (await container.children) || []; } catch { kids = []; }
+        for (const k of kids) {
+            if (!k || k.id !== pluginItem.id)
+                continue;
+            await k.init?.catch?.(() => null);
+            if (k.DATA?.disabled !== true)
+                used += 1;
+        }
     }
     return used;
 }
@@ -651,10 +662,9 @@ export default {
         try {
             const { pathToFileURL } = await import('node:url');
             const proj = await import(pathToFileURL(`${rootDir}/sources/server/class/plugin-project.js`).href);
-            if (proj.isRootPluginRelated?.(this)) {
-                await proj.syncRootPluginDataClasses({ rootDir });
+            const projected = await proj.syncPluginProjectionForItem?.(this, { rootDir });
+            if (projected)
                 globalThis.WORK?.reset?.();
-            }
         }
         catch { /* вне сервера/без проекции */ }
         return res;

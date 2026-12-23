@@ -142,7 +142,7 @@ export default {
         });
         await resetAgentScopeCache();
         this.reset?.();
-        await syncRootClassesAfterPluginChange();
+        await syncPluginClassesAfterPluginChange();
         return res;
     },
 
@@ -164,7 +164,7 @@ export default {
         });
         await resetAgentScopeCache();
         this.reset?.();
-        await syncRootClassesAfterPluginChange();
+        await syncPluginClassesAfterPluginChange();
         return res;
     },
 
@@ -225,14 +225,14 @@ function parsePostPayload(params = {}) {
     return (post && typeof post === 'object' && !Array.isArray(post)) ? { ...params, ...post } : params;
 }
 
-/** Пересобрать проекцию `$data`-классов корневых плагинов в `/CLASSES` после установки/обновления. */
-async function syncRootClassesAfterPluginChange() {
+/** Пересобрать проекцию `$data`-классов пользовательских плагинов, установленных в `/USERS`, после установки/обновления. */
+async function syncPluginClassesAfterPluginChange() {
     try {
         const pathMod = await import('node:path');
         const { pathToFileURL } = await import('node:url');
         const rootDir = globalThis.WORK?.real_dir || process.cwd();
         const mod = await import(pathToFileURL(pathMod.join(rootDir, 'sources/server/class/plugin-project.js')).href);
-        await mod.syncRootPluginDataClasses({ rootDir });
+        await mod.syncUsersPluginProjections({ rootDir });
         globalThis.WORK?.reset?.();
     }
     catch { /* вне сервера/без проекции */ }

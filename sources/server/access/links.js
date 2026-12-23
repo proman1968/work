@@ -15,14 +15,40 @@ import { FS } from '../index.js';
 import { DEV_MODE } from '../../host/config.js';
 import * as POLICY from './policy.js';
 import * as WORKPLACES from './workplaces.js';
-import { roleMetaNameSync } from '../class/scaffold.js';
+import { isModuleType } from '../class/module-status.js';
 
 /** Типы, на которые ссылки не действуют (структура видна по своим правилам). */
 export const NO_LINK_TYPES = new Set(['$structure', '$group', '$user', '$project', '$server']);
+/** Внутри плагина лежат шаблонные классы, а не рабочие: LINKS контейнера пользователей на них не действуют. */
+export function isInsidePluginItem(item) {
+    for (let cur = item; cur; cur = cur.$parent || cur.parent) {
+        if (isModuleType(cur.type))
+            return true;
+    }
+    return false;
+}
 const isNoLinkNode = (cls) => NO_LINK_TYPES.has(cls?.type) || cls?.DATA?.isStructure === true;
 
-/** Имена базовых метапапок структур. */
-const STRUCTURE_METAS = WORKPLACES.STRUCTURE_META_NAMES;
+/** Оставить в сохраняемых LINKS контейнера `/USERS` только ссылки на рабочие классы (не на плагины и их шаблоны). */
+export async function sanitizeLinks(links) {
+    const arr = Array.isArray(links) ? links : [];
+    if (!arr.length || !globalThis.WORK?.get_item)
+        return arr;
+    const out = [];
+    for (const l of arr) {
+        let item = null;
+        try {
+            item = await globalThis.WORK.get_item(l?.id).catch(() => null);
+            if (Array.isArray(item))
+                item = item.at(-1);
+        }
+        catch { item = null; }
+        if (item && (isModuleType(item.type) || isInsidePluginItem(item)))
+            continue;
+        out.push(l);
+    }
+    return out;
+}
 
 const SKIP_DIRS = new Set(['node_modules', '.git', '.svn', 'sources', 'oda', 'tests', 'docs', 'torus', 'DATA', 'INDEX', 'logs']);
 
@@ -69,7 +95,6 @@ async function collectSets() {
     const out = [];
     const structs = new Set();
     const root = process.cwd();
-    const roleMeta = roleMetaNameSync(root);
     const stack = [''];
     while (stack.length) {
         const rel = stack.pop();
@@ -85,7 +110,9 @@ async function collectSets() {
                 && (e.name !== 'DATA' && e.name !== 'INDEX' || rel.split('/').some(s => s.startsWith('$'))))
                 continue;
             const sub = rel ? rel + '/' + e.name : e.name;
-            if (STRUCTURE_METAS.includes(e.name) || (roleMeta && e.name === roleMeta)) {
+            // Любая метапапка может описывать структуру (`$server`, `$project`, `$role`, `$user`, …):
+            // отбираем по цепочке типа, а не по списку имён контейнеров.
+            if (e.name[0] === '$' && e.name !== '$folder' && e.name !== '$file') {
                 const segs = rel.split('/').filter(Boolean);
                 if (segs.some(s => s.startsWith('$')))
                     continue;
@@ -98,6 +125,10 @@ async function collectSets() {
                         continue;
                     await g.init;
                     if (!(await g.type_chain).includes('$structure'))
+                        continue;
+                    // LINKS обычного `$user` не самостоятельны: его права на личные классы задаёт
+                    // контейнер пользователей (`usersContainer`) общей матрицей на всех дочерних `$user`.
+                    if (g.DATA?.isUser === true && g.DATA?.usersContainer !== true)
                         continue;
                     structs.add(clsPath);
                     const isRole = g.DATA?.isRole === true;

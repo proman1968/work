@@ -12,7 +12,7 @@ import { assertNotMemory } from './memory-mark.js';
 import { markClassesDirty, classObjectCount } from '../data/api.js';
 import { isModuleType } from './class/module-status.js';
 import { roleMetaNameSync, readOwnAncestorSync, readMetaClassPropsSync, resetScaffoldCaches } from './class/scaffold.js';
-import { activePluginsStateFor, effectivePluginDisabled, isInsidePlugin, isPluginItem, isPluginTypeName, isPluginLayersTarget, isProjectNode, isRoleNode, isServerNode, isUserNode, pluginFoldersForLevel, pluginLayersVersion, resetPluginLayersCache } from './class/plugin-layers.js';
+import { activePluginsStateFor, effectivePluginDisabled, isInsidePlugin, isPluginItem, isPluginTypeName, isPluginLayersTarget, isProjectNode, isRoleNode, isServerNode, isUserNode, isUsersContainerNode, pluginFoldersForLevel, pluginLayersVersion, resetPluginLayersCache } from './class/plugin-layers.js';
 import {
     nextClassVersion,
     inspectTopLevelVersion,
@@ -424,10 +424,10 @@ export class $folder extends $item{
             return false;
         const delPath = this.path;
         const parentPath = this.parent?.path || '/';
-        let rootPluginRelated = false;
+        let pluginProjectionCtx = null;
         try {
-            const { isRootPluginRelated } = await import('./class/plugin-project.js');
-            rootPluginRelated = isRootPluginRelated(this);
+            const { findInstalledPluginContext } = await import('./class/plugin-project.js');
+            pluginProjectionCtx = findInstalledPluginContext(this);
         }
         catch { /* ignore */ }
         if (typeof this.beforeDelete === 'function')
@@ -438,10 +438,13 @@ export class $folder extends $item{
         await fsp.rm(this.dir, { recursive: true, force: true });
         globalThis.WORK_RAG?.invalidate?.(this.dir);
         this.parent?.reset();
-        if (rootPluginRelated) {
+        if (pluginProjectionCtx) {
             try {
-                const { syncRootPluginDataClasses } = await import('./class/plugin-project.js');
-                await syncRootPluginDataClasses({ rootDir: globalThis.WORK?.real_dir || process.cwd() });
+                const { syncInstalledPluginProjection, removePluginProjectionForItem } = await import('./class/plugin-project.js');
+                if (isModuleType(this.type) && pluginProjectionCtx.plugin === this)
+                    removePluginProjectionForItem(this);
+                else
+                    await syncInstalledPluginProjection(pluginProjectionCtx.plugin, { rootDir: globalThis.WORK?.real_dir || process.cwd() });
                 globalThis.WORK?.reset?.();
             }
             catch (err) {
@@ -1483,9 +1486,10 @@ export class $folder extends $item{
             for (const par of chainPre) {
                 const isServerLevel = par === globalThis.WORK || !par.path || isServerNode(par);
                 const isProjectLevel = !isServerLevel && isProjectNode(par);
+                const isUsersLevel = !isServerLevel && !isProjectLevel && isUsersContainerNode(par);
                 for (const parAnc of await resolveAncChain(par))
                     folders.push(...await collectOwnBranch(parAnc, steps));
-                if (isProjectLevel && structural)
+                if ((isProjectLevel || isUsersLevel) && structural)
                     folders.push(...await pluginFoldersForLevel(this, par, steps, { collectOwnBranch, activeEntries }));
                 folders.push(...await collectOwnBranch(par, steps));
                 if (isServerLevel && structural)
@@ -1636,7 +1640,7 @@ export class $folder extends $item{
                     folders.push(...await pluginFoldersForLevel(this, this, steps, { collectOwnBranch, activeEntries }));
             }
             else {
-                if (!isInsidePlugin(this) && isProjectNode(this) && structural)
+                if (!isInsidePlugin(this) && (isProjectNode(this) || isUsersContainerNode(this)) && structural)
                     folders.push(...await pluginFoldersForLevel(this, this, steps, { collectOwnBranch, activeEntries }));
                 folders.push(...await collectOwnBranch(this, steps));
                 if (isPluginItem(this))

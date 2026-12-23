@@ -11,7 +11,7 @@
 - **Партнёры и франшиза:** `/api/partners/*`; личный кабинет и вход: `/api/auth/*`, `/api/cabinet/*`.
 - **Поддержка:** `/api/support/*`, `/api/tickets/:id/reply`, `/api/bots/{max,telegram,vk}/webhook`, `/api/remote-relay/*`, `/api/agent/chat`.
 - **Рабочее место поддержки:** `$plugin/$folder/$class/$structure/$server/handlers/pages/form/admin/support-desk/`; кнопка «Активировать маршруты» вызывает `support_activate_routes` плагина `licensing`, который активирует маршруты лицензирования и каскадно — маршруты активного соседнего плагина `support`.
-- **Классы данных:** «Серверы», «Лицензии», «Заказы» (`PLUGINS/licensing/...`) — активные плагины проецируют их в корневой `/CLASSES`; объекты хранятся в корневой `.data/work.db`.
+- **Классы данных:** «Серверы», «Лицензии», «Заказы» (`PLUGINS/licensing/...`); копия плагина, явно подключённая в `/USERS`, проецирует их в `/USERS` через `types`, объекты хранятся в корневой `.data/work.db`.
 
 SMTP берётся из `mail.json` (`store.getSmtpConfig()`), env или настроек плагина — встроенных учётных данных в коде нет. ЮKassa Shop ID / Secret Key — опциональные поля `METADATA.STATIC` (`optional: true`). `/api/network/*` обслуживает плагин `nodes_registry`.
 

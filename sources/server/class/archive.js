@@ -21,6 +21,7 @@ import { checkpointBaseDb, closeBaseDb } from '../../data/db.js';
 import { dataStore, markClassesDirty, resolveBasePath } from '../../data/api.js';
 import * as WORKPLACES from '../access/workplaces.js';
 import { isSealed, seal, open } from '../../host/secret-box.js';
+import { isModuleType } from './module-status.js';
 
 export const CLASS_ARCHIVE_MANIFEST = '.work-class-archive.json';
 export const SECRETS_ENC_FILE = '.work-secrets.enc';
@@ -730,11 +731,10 @@ export const classArchiveMethods = {
             this.reset?.();
             markClassesDirty(this.path);
             try {
-                const { syncRootPluginDataClasses, isRootPluginRelated } = await import('./plugin-project.js');
-                if (isRootPluginRelated(this)) {
-                    await syncRootPluginDataClasses({ rootDir: globalThis.WORK?.real_dir || process.cwd() });
+                const { syncPluginProjectionForItem } = await import('./plugin-project.js');
+                const projected = await syncPluginProjectionForItem(this, { rootDir: globalThis.WORK?.real_dir || process.cwd() });
+                if (projected)
                     globalThis.WORK?.reset?.();
-                }
             }
             catch { /* ignore */ }
             fs.rmSync(backupDir, { recursive: true, force: true });
@@ -854,13 +854,19 @@ export const classArchiveMethods = {
             }
             markClassesDirty(createdPath);
             try {
-                const { syncRootPluginDataClasses, isRootPluginRelated } = await import('./plugin-project.js');
-                if (container?.DATA?.modulesContainer === true || isRootPluginRelated(container)) {
-                    await syncRootPluginDataClasses({ rootDir: globalThis.WORK?.real_dir || process.cwd() });
-                    globalThis.WORK?.reset?.();
+                const { syncInstalledPluginProjection, isPluginContainerNode } = await import('./plugin-project.js');
+                const isPluginArchive = isModuleType(info.archiveType);
+                if (isPluginContainerNode(container) && isPluginArchive) {
+                    const createdItem = await Promise.resolve(container._get_next_item?.(nodeName)).catch(() => null)
+                        || await globalThis.WORK?.get_item?.(createdPath).catch(() => null);
+                    if (createdItem)
+                        await syncInstalledPluginProjection(createdItem, { rootDir: globalThis.WORK?.real_dir || process.cwd() });
                 }
+                globalThis.WORK?.reset?.();
             }
-            catch { /* ignore */ }
+            catch (err) {
+                console.warn('[plugins] проекция классов из архива:', String(err?.message || err));
+            }
             return { ok: true, id: nodeName, path: createdPath, type: info.archiveType, filesCount: written };
         }
         catch (err) {

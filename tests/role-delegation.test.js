@@ -816,13 +816,13 @@ describe('Новая система делегирования ($role, моно�
         assert.ok(Array.isArray(stTree?.root?.childKinds) && stTree.root.childKinds.length > 0, 'у проекта есть допустимые типы для кнопки +');
         assert.ok((stTree?.rolesInScope || []).some(r => r.path.endsWith('/accounting')), 'в rolesInScope видна роль accounting');
 
-        // На /USERS единый пункт create в Система → Действия и один допустимый тип $user в create_specs
+        // На /USERS единый пункт create в Система → Действия и допустимые типы $user / $plugin / $data в create_specs
         const usersActions = await usersRoot.handlers({ path: '//form/system/actions', ...as(ADMIN) });
         const uById = Object.fromEntries(((usersActions?.items || []).filter(i => i.type === '$handler')).map(m => [m.id, m]));
         assert.equal(uById.create?.hasExecute, true, 'на /USERS доступен единый пункт create');
         assert.equal(uById.create?.label, 'Создать');
         const usersSpecs = await usersRoot.create_specs(as(ADMIN));
-        assert.deepEqual(usersSpecs.specs.map(s => s.type), ['$user']);
+        assert.deepEqual(usersSpecs.specs.map(s => s.type), ['$user', '$plugin', '$data']);
 
         // Транзитивная видимость контейнера /PROJECTS (allowAccess) для пользователя, назначенного только на $role
         const projectsCont = await WORK.get_item('/PROJECTS');

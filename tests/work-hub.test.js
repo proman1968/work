@@ -33,7 +33,8 @@ const PLUGINS = ['landing', 'licensing', 'billing', 'marketplace', 'support', 'n
 test('1. Плагины сервера поддержки — в /PLUGINS, по умолчанию отключены и исключены из дистрибутива', () => {
     assert.equal(fs.existsSync(path.join(ROOT, 'PROJECTS', 'work_hub')), false, 'проект PROJECTS/work_hub удалён');
     assert.equal(fs.existsSync(path.join(ROOT, 'sources', 'modules', 'work-hub')), false, 'sources/modules/work-hub удалён');
-    assert.equal(fs.existsSync(path.join(ROOT, 'CLASSES', '$domain', 'class.js')), true, 'корневой раздел /CLASSES существует');
+    assert.equal(fs.existsSync(path.join(ROOT, 'CLASSES')), false, 'корневой раздел /CLASSES удалён');
+    assert.equal(fs.existsSync(path.join(ROOT, 'USERS', '$user', 'class.js')), true, 'контейнер /USERS существует и принимает плагины/классы');
     for (const plugin of PLUGINS) {
         const dir = path.join(ROOT, 'PLUGINS', plugin, '$plugin');
         assert.ok(fs.existsSync(path.join(dir, 'class.js')), `нет class.js плагина ${plugin}`);

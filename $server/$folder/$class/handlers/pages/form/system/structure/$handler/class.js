@@ -45,8 +45,7 @@ function resolveLinkInList(links, clsPath) {
 function isExcludedRootBranchItem(c) {
     const d = c?.DATA || {};
     return Boolean(
-        d.usersContainer
-        || d.modulesContainer
+        d.modulesContainer
         || d.modelsContainer
         || d.isNodesContainer
         || d.isRegistry
@@ -61,6 +60,7 @@ function structureSortRank(c) {
     const d = c?.DATA || {};
     if (d.isRole === true) return 0;
     if (d.isProject === true || d.isStructure === true) return 1;
+    if (d.usersContainer === true) return 2;
     if (d.modulesContainer === true) return 3;
     if (d.container === true) return 4;
     if (d.category !== undefined || d.mcp === true || d.isModule === true) return 5;
@@ -796,11 +796,13 @@ export default {
     icon: 'carbon:network-3',
     order: 20,
     roles: ['BOSS', 'USER'],
-    allowUse(item) {
+    allowUse(item, params) {
         if (!item)
             return false;
         if (item.DATA?.usersContainer === true)
-            return false;
+            return typeof item.canManageUser === 'function'
+                ? Promise.resolve(item.canManageUser(params)).catch(() => false)
+                : false;
         if (item.DATA?.isRole === true)
             return true;
         return Boolean(
@@ -1021,7 +1023,7 @@ export default {
             collectTreePathsAndMeta(this.roleParentTree, m);
             return m;
         },
-        get hasRoleLinks() { return Boolean(this.roleAccess?.isRole && this.roleParentTree.length > 0); },
+        get hasRoleLinks() { return Boolean((this.roleAccess?.isRole || this.roleAccess?.supportsLinks) && this.roleParentTree.length > 0); },
 
         get structureItemFilter() {
             return this._structureItemFilter ??= (items, parent) => {
@@ -1492,7 +1494,8 @@ export default {
             else {
                 cur.push({ id: p, access: level });
             }
-            await this._saveLinksOnItem(this.$item, cur, `Обновлён доступ (LINKS) роли ${this.$item.label || this.$item.id}`);
+            const subject = this.roleAccess?.isRole ? 'роли' : 'контейнера пользователей';
+            await this._saveLinksOnItem(this.$item, cur, `Обновлён доступ (LINKS) ${subject} ${this.$item.label || this.$item.id}`);
         },
 
         async _saveLinksOnItem(target, nextLinks, summary) {

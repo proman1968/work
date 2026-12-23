@@ -2,7 +2,9 @@
  * Наблюдение за правками кода на диске (SVN update, редактор): сброс серверных кэшей сборки слоёв,
  * чтобы изменённый class.js / модуль UI отдавался свежим без рестарта.
  * Кэши: $server.merges (сборка ~/x.js по списку слоёв), $file.__ext_scripts__/__type_data__ (типизаторы),
- * элементы дерева (reset → клиенты получают {path}). Данные пользователей (USERS, logs, history) не наблюдаем.
+ * элементы дерева (reset → клиенты получают {path}). Рабочие данные пользователей (logs, history,
+ * файлы профилей) не наблюдаем; контейнер USERS добавлен в наблюдение только ради кода
+ * установленных там пользовательских плагинов и классов.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,7 +16,7 @@ import { findRootContainersByFlagSync } from '../server/class/scaffold.js';
 const ROOTS = ['$server', 'sources', 'oda', 'PLUGINS', 'MODELS', 'PROJECTS', 'NODES'];
 const watchRootsNow = () => [...new Set([
     ...ROOTS,
-    ...findRootContainersByFlagSync(process.cwd(), 'dataClassesContainer').map(c => c.id),
+    ...findRootContainersByFlagSync(process.cwd(), 'usersContainer').map(c => c.id),
 ])];
 // DATA/INDEX — данные и производные агрегаты: их каждая запись объекта/проводки пишет в *.json,
 // и без этого исключения сброс кэшей поднимался бы на каждую проводку (холодные запросы у всех клиентов).

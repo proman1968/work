@@ -14,7 +14,7 @@ import { $server } from './server/server.js';
 import { createRequestHandler, startServers } from './host/http-server.js';
 import { attachWebSocket } from './host/websocket.js';
 import { migrateRoleMetasSync, repairProjectModuleStubLabelsSync } from './server/class/scaffold.js';
-import { syncRootPluginDataClasses } from './server/class/plugin-project.js';
+import { syncUsersPluginProjections } from './server/class/plugin-project.js';
 import { startPluginUpdateBackgroundCheck } from './modules/marketplace/index.js';
 
 webPush.setVapidDetails(
@@ -36,10 +36,10 @@ if (process.env.WORK_MIGRATE_DEPT !== '0') {
 globalThis.WORK = new $server();
 globalThis.ssid = $server.genGUID();
 try {
-    await syncRootPluginDataClasses({ rootDir: process.cwd() });
+    await syncUsersPluginProjections({ rootDir: process.cwd() });
 }
 catch (e) {
-    console.warn('[plugins] синхронизация классов в корневой раздел:', String(e?.message || e));
+    console.warn('[plugins] синхронизация классов пользовательских плагинов:', String(e?.message || e));
 }
 
 const requestHandler = createRequestHandler();

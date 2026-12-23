@@ -14,7 +14,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { tx } from './db.js';
-import { structureSubtypesSync, findRootContainersByFlagSync } from '../server/class/scaffold.js';
+import { structureSubtypesSync, findRootContainersByFlagSync, userMetaNameSync } from '../server/class/scaffold.js';
 
 /** Типы классов данных и структур (справочники, операции, счета, системные структуры полей). */
 export const DATA_TYPES = Object.freeze(['$catalog', '$virtual', '$struct', '$operation', '$account', '$register']);
@@ -28,11 +28,12 @@ export const DOMAIN_TYPES = Object.freeze(['$domain']);
 export const DEFAULT_ROOTS = Object.freeze(['PLUGINS', 'MODELS', 'PROJECTS', 'DATA', 'BASE']);
 
 /**
- * Корневые разделы-контейнеры классов данных (например `/CLASSES`), найденные по метаданным
- * (`dataClassesContainer: true` в class.js метапапки верхнего уровня) — без привязки к имени папки.
+ * Корневые разделы-контейнеры пользовательских данных (`usersContainer: true` в class.js
+ * метапапки верхнего уровня) — их классы данных тоже живут в корневой базе `.data/work.db`.
+ * Без привязки к имени папки.
  */
-export function discoverDataClassRootNamesSync(rootDir = process.cwd()) {
-    return findRootContainersByFlagSync(rootDir, 'dataClassesContainer').map(c => c.id);
+export function discoverDataRootNamesSync(rootDir = process.cwd()) {
+    return findRootContainersByFlagSync(rootDir, 'usersContainer').map(c => c.id);
 }
 
 /** Папки, которые не бывают классами. */
@@ -156,6 +157,7 @@ async function readBranch(metaDir) {
 export async function scanClasses(rootDir, roots = DEFAULT_ROOTS) {
     const classes = [];
     const problems = [];
+    const userMeta = userMetaNameSync(rootDir);
 
     try {
         const rootEnts = await fsp.readdir(rootDir, { withFileTypes: true });
@@ -215,6 +217,10 @@ export async function scanClasses(rootDir, roots = DEFAULT_ROOTS) {
             catch { /* без ветки $folder */ }
             const label = typeof own.label === 'string' && own.label ? own.label : path.basename(rel);
             selfItem = { cid: clsPath, path: clsPath, type, label, own, branch };
+            // Профили пользователей внутри контейнера `/USERS` не индексируются как классы
+            // и не обходятся вглубь (там только рабочие файлы пользователя).
+            if (userMeta && type === userMeta && own?.usersContainer !== true)
+                return [];
         }
         const childDirs = dirs.filter(name => !name.startsWith('$') && !name.startsWith('.') && !name.startsWith('#') && !SKIP.has(name));
         const subLists = await Promise.all(childDirs.map(name => visit(path.join(rel, name), probList)));
@@ -230,7 +236,7 @@ export async function scanClasses(rootDir, roots = DEFAULT_ROOTS) {
     const absRoot = path.resolve(rootDir);
     const isMainRepo = absRoot === path.resolve(process.cwd());
     const scanRoots = roots === DEFAULT_ROOTS
-        ? [...new Set([...roots, ...discoverDataClassRootNamesSync(rootDir)])]
+        ? [...new Set([...roots, ...discoverDataRootNamesSync(rootDir)])]
         : roots;
     const rootLists = await Promise.all(scanRoots.map(async root => {
         const cacheKey = `${absRoot}::${root}`;

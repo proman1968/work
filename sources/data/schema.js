@@ -114,7 +114,7 @@ function mergeRule(prev, raw) {
 export function classBasePath(db, cid) {
     const chain = ancestors(db, cid, { self: true });
     for (let i = chain.length - 1; i >= 0; i--) {
-        if (chain[i].type === '$project' || chain[i].type === '$project')
+        if (chain[i].type === '$project' || chain[i].own?.usersContainer === true)
             return chain[i].path;
     }
     return '';

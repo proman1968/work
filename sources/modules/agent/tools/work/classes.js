@@ -18,7 +18,7 @@ import { beforeWrite, recordWrite } from '../../undo.js';
 import { invalidateWorkCaches } from '../../../../host/watch.js';
 import { isModuleType } from '../../../../server/class/module-status.js';
 import { findRootContainersByFlagSync } from '../../../../server/class/scaffold.js';
-import { syncRootPluginDataClasses, isRootPluginRelated } from '../../../../server/class/plugin-project.js';
+import { findInstalledPluginContext, syncInstalledPluginProjection } from '../../../../server/class/plugin-project.js';
 import { isAccessDenied } from '../../util.js';
 import {
     absPath, assertContextCone, contextConeOf, mustItem, callAs,
@@ -28,13 +28,13 @@ const ROOT_PROTECTED_CLASSES = new Set([
     '/', '/$server', '/$server/$folder', '/PROJECTS', '/PLUGINS', '/MODULES', '/USERS', '/MODELS', '/NODES', '/DATA',
 ]);
 
-/** Корневые разделы-контейнеры данных (например /CLASSES) защищены от перемещения/удаления по метаданным. */
+/** Корневые разделы-контейнеры (в т. ч. пользовательский) защищены от перемещения/удаления по метаданным. */
 function isRootProtectedClassPath(p) {
     if (ROOT_PROTECTED_CLASSES.has(p))
         return true;
     const clean = '/' + String(p || '').replace(/\\/g, '/').split('/').filter(Boolean).join('/');
     const rootDir = globalThis.WORK?.real_dir || process.cwd();
-    return findRootContainersByFlagSync(rootDir, 'dataClassesContainer')
+    return findRootContainersByFlagSync(rootDir, 'usersContainer')
         .some(c => clean === '/' + c.id || clean === '/' + c.id + '/' + c.metaName);
 }
 
@@ -1077,7 +1077,8 @@ export const moveClass = {
 
         const srcDir = srcItem.real_dir;
         const oldParentItem = srcItem.$parent;
-        const rootPluginRelated = isRootPluginRelated(srcItem) || isRootPluginRelated(oldParentItem) || isRootPluginRelated(newParent);
+        const pluginContexts = [findInstalledPluginContext(srcItem), findInstalledPluginContext(newParent)]
+            .filter(Boolean);
         const dstDir = path.join(newParent.real_dir, newId);
         await fsp.mkdir(path.dirname(dstDir), { recursive: true });
         try {
@@ -1151,9 +1152,15 @@ export const moveClass = {
         globalThis.WORK_RAG?.invalidate?.(dstDir);
         await invalidateWorkCaches(srcPath);
         await invalidateWorkCaches(dstPath);
-        if (rootPluginRelated) {
+        if (pluginContexts.length) {
             try {
-                await syncRootPluginDataClasses({ rootDir: globalThis.WORK?.real_dir || process.cwd() });
+                const seenPlugins = new Set();
+                for (const ctx of pluginContexts) {
+                    if (!ctx?.plugin || seenPlugins.has(ctx.plugin))
+                        continue;
+                    seenPlugins.add(ctx.plugin);
+                    await syncInstalledPluginProjection(ctx.plugin, { rootDir: globalThis.WORK?.real_dir || process.cwd() });
+                }
                 globalThis.WORK?.reset?.();
             }
             catch { /* ignore */ }
@@ -1294,7 +1301,7 @@ export const deleteClass = {
                 let projPath = '';
                 for (let cur = itemParent; cur; cur = cur.$parent) {
                     await cur.init?.catch?.(() => {});
-                    if (cur.DATA?.isProject === true && cur.real_dir && cur.path) {
+                    if ((cur.DATA?.isProject === true || cur.DATA?.usersContainer === true) && cur.real_dir && cur.path) {
                         projDir = cur.real_dir;
                         projPath = cur.path;
                         break;
@@ -1307,15 +1314,15 @@ export const deleteClass = {
             }
             catch { /* ignore */ }
         }
-        const rootPluginRelated = isRootPluginRelated(itemParent) || isRootPluginRelated(item);
+        const pluginContext = findInstalledPluginContext(itemParent || item);
         if (fs.existsSync(itemRealDir))
             await fsp.rm(itemRealDir, { recursive: true, force: true });
         globalThis.WORK_RAG?.invalidate?.(itemRealDir);
         itemParent?.reset?.();
         await invalidateWorkCaches(p);
-        if (rootPluginRelated) {
+        if (pluginContext && pluginContext.plugin !== item) {
             try {
-                await syncRootPluginDataClasses({ rootDir: globalThis.WORK?.real_dir || process.cwd() });
+                await syncInstalledPluginProjection(pluginContext.plugin, { rootDir: globalThis.WORK?.real_dir || process.cwd() });
                 globalThis.WORK?.reset?.();
             }
             catch { /* ignore */ }

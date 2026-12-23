@@ -1963,10 +1963,11 @@ export async function installBaseModule(storage, params = {}) {
         throw new Error('Укажите корректный идентификатор плагина');
     const selfPath = String(storage?.path || '/').replace(/\/+$/, '') || '/';
     const baseMatch = /^(\/PROJECTS\/[^/]+)/.exec(selfPath);
-    let baseItem = storage?.DATA?.isProject === true ? storage : null;
+    const isContainer = (node) => node?.DATA?.isProject === true || node?.DATA?.usersContainer === true;
+    let baseItem = isContainer(storage) ? storage : null;
     if (!baseItem) {
         for (let cur = storage?.$parent; cur; cur = cur.$parent) {
-            if (cur.DATA?.isProject === true) {
+            if (isContainer(cur)) {
                 baseItem = cur;
                 break;
             }
@@ -1976,7 +1977,8 @@ export async function installBaseModule(storage, params = {}) {
         baseItem = await globalThis.WORK.get_item(baseMatch[1]).catch(() => null);
     const basePath = String(baseItem?.path || '').replace(/\/+$/, '');
     if (!baseItem || !basePath)
-        throw new Error('Подключение плагинов выполняется в контексте проекта');
+        throw new Error('Подключение плагинов выполняется в контексте проекта или контейнера пользователей');
+    const dataBasePath = baseItem.DATA?.usersContainer === true ? '' : basePath;
     const { scanModulesDirSync } = await import('../../server/class/module-status.js');
     const modsRootAbs = path.resolve(globalThis.WORK?.real_dir || process.cwd(), 'PLUGINS');
     const allSys = scanModulesDirSync(modsRootAbs);
@@ -1998,6 +2000,7 @@ export async function installBaseModule(storage, params = {}) {
         });
         await importProjectedSeeds({
             projectPath: basePath,
+            dataBasePath,
             classes: projected.classes,
             sessionUid: baseItem.constructor?.resolveUid?.(params) || '',
         }).catch(() => 0);
@@ -2020,6 +2023,7 @@ export async function installBaseModule(storage, params = {}) {
     });
     await importProjectedSeeds({
         projectPath: basePath,
+        dataBasePath,
         classes: projected.classes,
         sessionUid: baseItem.constructor?.resolveUid?.(params) || '',
     }).catch(() => 0);
@@ -2047,11 +2051,22 @@ export async function createBaseClass(storage, params = {}) {
     const selfPath = String(storage?.path || '/').replace(/\/+$/, '') || '/';
     const baseMatch = /^(\/(?:PROJECTS)\/[^/]+)/.exec(selfPath);
     const modMatch = /^(\/(?:PLUGINS|MODULES)\/[^/]+)/.exec(selfPath);
+    let usersScope = '';
+    if (storage?.DATA?.usersContainer === true)
+        usersScope = selfPath;
+    else {
+        for (let cur = storage?.$parent; cur; cur = cur.$parent) {
+            if (cur.DATA?.usersContainer === true) {
+                usersScope = String(cur.path || '').replace(/\/+$/, '');
+                break;
+            }
+        }
+    }
     const rootScope = baseMatch
         ? baseMatch[1]
-        : ((storage?.type === '$plugin' || storage?.type === '$module') ? selfPath : (modMatch ? modMatch[1] : ''));
+        : ((storage?.type === '$plugin' || storage?.type === '$module') ? selfPath : (modMatch ? modMatch[1] : usersScope));
     if (!rootScope)
-        throw new Error('Создание класса выполняется в контексте организации, проекта или плагина');
+        throw new Error('Создание класса выполняется в контексте организации, проекта, пользователей или плагина');
     const targetParentPath = parentPath && (parentPath === rootScope || parentPath.startsWith(rootScope + '/'))
         ? parentPath
         : rootScope;
@@ -2379,6 +2394,7 @@ export async function saveNodeSecurity(storage, params = {}) {
     const post = (typeof params.post === 'string' ? JSON.parse(params.post) : params.post) || params;
     const rawSec = post.security && typeof post.security === 'object' ? post.security : post;
     const WORKPLACES = await import('../../server/access/workplaces.js');
+    const { sanitizeLinks } = await import('../../server/access/links.js');
     const freshData = typeof storage.import === 'function'
         ? await storage.import({ reset: true }).catch(() => storage.DATA)
         : storage.DATA;
@@ -2467,7 +2483,10 @@ export async function saveNodeSecurity(storage, params = {}) {
         if (userVal)
             nextSec.BOSS = userVal;
         if (Array.isArray(rawSec.LINKS) || curLinks.length) {
-            const links = Array.isArray(rawSec.LINKS) ? WORKPLACES.normalizeLinks(rawSec.LINKS) : curLinks;
+            const normalized = Array.isArray(rawSec.LINKS) ? WORKPLACES.normalizeLinks(rawSec.LINKS) : curLinks;
+            const links = storage?.DATA?.usersContainer === true
+                ? await sanitizeLinks(normalized)
+                : normalized;
             if (links.length)
                 nextSec.LINKS = links;
         }

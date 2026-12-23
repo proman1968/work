@@ -42,7 +42,13 @@ import { SUPPORT_METHODS } from '../modules/support/index.js';
 import { NODE_FEDERATION_METHODS } from '../modules/nodes/outbox.js';
 import { NOTIFY_METHODS, resolveBotForPoint, sanitizeBotForUi } from '../modules/notify/index.js';
 import { INVITE_METHODS } from './access/invites.js';
-import { projectPluginDataClassesSync, importProjectedSeeds, syncRootPluginDataClasses, isRootPluginRelated } from './class/plugin-project.js';
+import {
+    projectPluginDataClassesSync,
+    importProjectedSeeds,
+    syncPluginProjectionForItem,
+    syncInstalledPluginProjection,
+    isPluginContainerNode,
+} from './class/plugin-project.js';
 import { DATA_TYPES } from '../data/classes.js';
 import {
     looksLikeFileId,
@@ -828,15 +834,15 @@ export class $class extends $folder {
             LINKS.reset();
         // Рассылаем WS-уведомление уже после обновления кэшей и DATA, чтобы клиентский reload сразу получил свежие свойства
         this.reset();
-        // Изменение class.js корневого плагина/его классов данных меняет проекцию в корневой раздел классов.
-        if (isRootPluginRelated(this)) {
-            try {
-                await syncRootPluginDataClasses({ rootDir: globalThis.WORK?.real_dir || process.cwd() });
+        // Изменение class.js плагина/его шаблонного класса пересобирает проекцию в контейнере установки
+        // (`$project` или `/USERS`); корневая библиотека `/PLUGINS` сама классы не проецирует.
+        try {
+            const projected = await syncPluginProjectionForItem(this, { rootDir: globalThis.WORK?.real_dir || process.cwd() });
+            if (projected)
                 globalThis.WORK?.reset?.();
-            }
-            catch (err) {
-                console.warn('[plugins] проекция классов после сохранения:', String(err?.message || err));
-            }
+        }
+        catch (err) {
+            console.warn('[plugins] проекция классов после сохранения:', String(err?.message || err));
         }
 
         return true;
@@ -1190,10 +1196,11 @@ export class $class extends $folder {
                 this.DATA.moduleStatus = st.status;
                 this.DATA.moduleStatusReason = st.reason;
             }
-            // Активность корневого плагина `/PLUGINS` меняет состав проекции его `$data`-классов в корневой раздел `/CLASSES`.
-            if (this.$parent?.DATA?.modulesContainer === true) {
+            // Активность копии плагина в контейнере установки (`$project` / `/USERS`) пересобирает
+            // его проекцию классов; корневая библиотека `/PLUGINS` классы не проецирует.
+            if (isPluginContainerNode(this.$parent)) {
                 try {
-                    await syncRootPluginDataClasses({ rootDir });
+                    await syncInstalledPluginProjection(this, { rootDir });
                     globalThis.WORK?.reset?.();
                 }
                 catch (err) {
@@ -1467,7 +1474,15 @@ export class $class extends $folder {
         if (clash)
             throw new Error(`create: узел с именем «${id}» уже существует («${clash}»): имена соседних узлов уникальны без учёта регистра`);
 
-        const inProject = this.path === '/PROJECTS' || String(this.path || '').startsWith('/PROJECTS/');
+        let containerNode = null;
+        for (let cur = this; cur; cur = cur.$parent || cur.parent) {
+            if (cur.DATA?.isProject === true || cur.DATA?.usersContainer === true) {
+                containerNode = cur;
+                break;
+            }
+        }
+        const inProject = Boolean(containerNode)
+            || Boolean(this.DATA?.archiveType && type === this.DATA.archiveType);
         const modsRootAbs = path.resolve(globalThis.WORK?.real_dir || process.cwd(), 'PLUGINS');
         const explicitAncestor = typeof p.ancestor === 'string' ? p.ancestor.trim() : '';
         let srcModEntry = null;
@@ -1584,25 +1599,20 @@ export class $class extends $folder {
             const targetDir = path.join(this.real_dir, id);
             if (isModuleType(type) && srcModDir && fs.existsSync(srcModDir)) {
                 scaffoldModuleTreeSync(srcModDir, targetDir, srcModAnc);
-                let projectNode = this;
-                for (let cur = this; cur; cur = cur.$parent) {
-                    if (cur.DATA?.isProject === true) {
-                        projectNode = cur;
-                        break;
-                    }
-                }
-                const projPath = String(projectNode?.path || '').replace(/\/+$/, '');
+                const targetContainer = containerNode || this;
+                const containerPath = String(targetContainer?.path || '').replace(/\/+$/, '');
                 const pluginDir = targetDir;
-                if (projPath && fs.existsSync(pluginDir)) {
+                if (containerPath && fs.existsSync(pluginDir)) {
                     const projected = projectPluginDataClassesSync({
-                        projectDir: projectNode.real_dir,
-                        projectPath: projPath,
+                        projectDir: targetContainer.real_dir,
+                        projectPath: containerPath,
                         pluginId: id,
                         pluginDir,
                         rootDir: globalThis.WORK?.real_dir || process.cwd(),
                     });
                     await importProjectedSeeds({
-                        projectPath: projPath,
+                        projectPath: containerPath,
+                        dataBasePath: targetContainer.DATA?.usersContainer === true ? '' : containerPath,
                         classes: projected.classes,
                         sessionUid: this.constructor.resolveUid(p) || '',
                     }).catch(() => 0);
@@ -1693,15 +1703,6 @@ export class $class extends $folder {
             }
         }
         markClassesDirty();
-        if (this.DATA?.modulesContainer === true && isModuleType(type)) {
-            try {
-                await syncRootPluginDataClasses({ rootDir: globalThis.WORK?.real_dir || process.cwd() });
-                globalThis.WORK?.reset?.();
-            }
-            catch (err) {
-                console.warn('[plugins] проекция классов после создания плагина:', String(err?.message || err));
-            }
-        }
         return log;
     }
 
