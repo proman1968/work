@@ -366,10 +366,13 @@ test('5. Сквозной цикл Маркетплейса WORK: seed ODANT, pu
         assert.equal(statusNoLic.licenseMissing, true);
         fs.writeFileSync(licPath, licBackup, 'utf-8');
 
-        // 5.8. Бесплатное обновление модуля покупателем без потери #secret/class.js
+        // 5.8. Бесплатное обновление модуля покупателем без потери #secret/class.js и состояния disabled
         const buyerSecretDir = path.join(bought.targetDir, '$module', '#secret');
         fs.mkdirSync(buyerSecretDir, { recursive: true });
         fs.writeFileSync(path.join(buyerSecretDir, 'class.js'), 'export default { "botToken": "keep-me" };\n', 'utf-8');
+        const boughtClassFile = path.join(bought.targetDir, '$module', 'class.js');
+        const boughtClassRaw = fs.readFileSync(boughtClassFile, 'utf-8');
+        fs.writeFileSync(boughtClassFile, boughtClassRaw.replace(/export\s+default\s*\{/, 'export default {\n  disabled: true,'), 'utf-8');
 
         fs.writeFileSync(path.join(authorModDir, '$module', 'readme.md'), '# СуперБот v1.0.2 (обновление)\n', 'utf-8');
         await pushModuleToMarketplace({
@@ -388,6 +391,7 @@ test('5. Сквозной цикл Маркетплейса WORK: seed ODANT, pu
         assert.equal(upd.version, '1.0.2');
         assert.ok(fs.readFileSync(path.join(bought.targetDir, '$module', 'readme.md'), 'utf-8').includes('1.0.2'));
         assert.ok(fs.readFileSync(path.join(buyerSecretDir, 'class.js'), 'utf-8').includes('keep-me'));
+        assert.match(fs.readFileSync(boughtClassFile, 'utf-8'), /disabled\s*:\s*true/, 'обновление из Маркетплейса сохраняет disabled: true выключенной копии');
         assert.equal(hub.getWalletBalance('ACC-BUYER'), 500, 'Обновление уже купленного модуля бесплатно');
 
         // 5.9. Вывод в фиат из work-wallet и сторно при отклонении

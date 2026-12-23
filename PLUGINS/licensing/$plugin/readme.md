@@ -4,7 +4,7 @@
 Не входит в клиентский дистрибутив (`excludeFromDistro: true`, `licensingHub: true`), по умолчанию отключён (`disabled: true`).
 
 ## Что обслуживает
-- **Личный кабинет `$user`:** вкладка **«Мои серверы»** (`$plugin/$folder/$class/$structure/$user/handlers/pages/form/my-servers/`) и её методы (`client_my_servers`, `client_server_*`, `client_profile`, `client_ticket_create`). `client_my_servers` отдаёт сервер вместе с полями лицензии для второго слоя; операторские методы поддержки требуют права записи. Методы `client_my_licenses`, `client_my_tickets` и `client_ticket_reply` остаются в API для внешних клиентов.
+- **Личный кабинет `$user`:** субформа **«Мои серверы»** в «Поддержке» `$user` (`$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-servers/`) и её методы (`client_my_servers`, `client_server_*`, `client_profile`, `client_ticket_create`). `client_my_servers` отдаёт сервер вместе с полями лицензии для второго слоя; операторские методы поддержки требуют права записи. Методы `client_my_licenses`, `client_my_tickets` и `client_ticket_reply` остаются в API для внешних клиентов.
 - **Лицензии и синхронизация:** `/api/license/*` (`WORK-LIC-v1`, `WORK-LIC-FILE-v1`, `sync`, `sync-by-token`, `send-login-code`, `send-system-email`).
 - **Каталог, оферта, расчёт:** `/api/catalog`, `/api/oferta`, `/api/quote`.
 - **Заказы и платежи:** `/api/orders/*`, `/api/payments/yookassa/webhook`, `/pay/sandbox/:orderId`, `/api/orders/wallet-topup`.

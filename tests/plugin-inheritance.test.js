@@ -66,14 +66,20 @@ before(async () => {
     write('$server/class.js', `export default { label: 'WORK', '#security': { BOSS: '${ADMIN}' } }`);
     for (const p of ['$server/$folder', '$server/$folder/$class', '$server/$folder/$file'])
         write(p + '/class.js', 'export default {}');
-    write('$server/$folder/$class/$structure/class.js', 'export default { isStructure: true }');
+    write('$server/$folder/$class/$structure/class.js', 'export default { isStructure: true, iconSize: "large" }');
     write('$server/$folder/$class/$structure/$project/class.js', 'export default { isProject: true, db: true }');
     write('$server/$folder/$class/$structure/$role/class.js', 'export default { isRole: true }');
     write('$server/$folder/$class/$data/class.js', 'export default {}');
     write('$server/$folder/$class/$data/$catalog/class.js', 'export default { label: "Справочник" }');
     write('$server/$folder/$class/$structure/$server/class.js', 'export default { label: "Сервер" }');
-    write('$server/$folder/$class/$plugin/class.js', 'export default { label: "Плагин" }');
+    write('$server/$folder/$class/$plugin/class.js', 'export default { label: "Плагин", iconSize: "medium" }');
     write('$server/$folder/$class/$handler/class.js', 'export default { label: "Обработчик" }');
+    // Базовая форма и её более специфичное переопределение на $server: шаблонный слой плагина
+    // не должен перекрывать унаследованной копией более специфичный слой типа точки.
+    write('$server/$folder/$class/$structure/handlers/pages/form/base-form/$handler/class.js',
+        formHandler('Базовая форма'));
+    write('$server/$folder/$class/$structure/$server/handlers/pages/form/base-form/$handler/class.js',
+        `export default { label: 'Серверная форма', allowUse: true };\n`);
     for (const uid of [ADMIN, U1])
         write(`USERS/${uid}/$user/class.js`, `export default { label: '${uid}' }`);
 
@@ -145,6 +151,9 @@ describe('слои активных плагинов', () => {
         assert.ok(active, 'форма active-form из активного /PLUGINS/ActiveP видна на корне WORK');
         assert.equal(active.pluginPath, '/PLUGINS/ActiveP', 'форма помечена pluginPath плагина-источника');
         assert.equal(active.group, 'plugins', 'формы плагинов идут единой группой plugins');
+        const baseForm = nodes.find(n => n.id === 'base-form');
+        assert.equal(baseForm?.label, 'Серверная форма', 'шаблонный слой плагина не перекрывает более специфичный слой $server');
+        assert.ok(!baseForm?.pluginPath, 'базовая форма точки не получает pluginPath плагина');
         assert.ok(!nodes.some(n => n.id === 'sleep-form'), 'выключенный /PLUGINS/SleepP не даёт форм на корне');
         assert.ok(!nodes.some(n => n.id === 'own-form'), 'плагин проекта не действует на корне WORK');
     });
@@ -204,6 +213,17 @@ describe('слои активных плагинов', () => {
         // На корне WORK тип тоже доступен (активный /PLUGINS/NewTypes)
         const rootChain = await $class.resolveTypeChain(WORK, '$custom');
         assert.deepEqual(rootChain, ['$class', '$data', '$catalog', '$custom']);
+    });
+
+    it('метаданные плагина берутся из мета-класса $plugin: шаблонные ветки $folder/$class/$structure не переопределяют iconSize/isStructure', async () => {
+        const active = await WORK.get_item('/PLUGINS/ActiveP');
+        const info = await active.info();
+        assert.equal(info.iconSize, 'medium', 'iconSize: medium из $server/.../$plugin/class.js сохраняется');
+        assert.notEqual(info.isStructure, true, 'плагин не становится структурой из-за шаблонной ветки $structure');
+        const copy = await WORK.get_item('/PROJECTS/P/CopySleep');
+        const copyInfo = await copy.info();
+        assert.equal(copyInfo.iconSize, 'medium', 'копия плагина с ancestor сохраняет iconSize: medium');
+        assert.notEqual(copyInfo.isStructure, true, 'шаблонная ветка оригинала не делает копию структурой');
     });
 
     it('ai/: навыки и инструкции из $plugin/$folder/.../ai наследуются через ~, корень $plugin/ai/ — нет', async () => {
@@ -307,4 +327,5 @@ describe('слои активных плагинов', () => {
             fs.writeFileSync(roleFile, roleOrig, 'utf-8');
         }
     });
+
 });

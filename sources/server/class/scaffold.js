@@ -106,6 +106,110 @@ export function inspectTopLevelClassScript(txt) {
     }
 }
 
+const TOP_LEVEL_DISABLE_MARKERS = new Set(['disabled', 'enabled', 'blocked']);
+
+function findTopLevelExportObject(source) {
+    let ast;
+    try {
+        ast = parseJsAst(source, { sourceType: 'module', errorRecovery: false });
+    }
+    catch (err) {
+        return { error: new Error('class.js: не удалось разобрать скрипт: ' + (err?.message || err)) };
+    }
+    const exp = (ast?.program?.body || []).find(n => n.type === 'ExportDefaultDeclaration');
+    let decl = exp?.declaration;
+    while (decl && (decl.type === 'ParenthesizedExpression' || decl.type === 'TSAsExpression'))
+        decl = decl.expression;
+    if (!decl || decl.type !== 'ObjectExpression')
+        return { error: new Error('class.js: верхнеуровневый export default должен быть объектом { ... }') };
+    return { decl };
+}
+
+function topLevelPropKey(prop) {
+    return prop.key?.type === 'Identifier'
+        ? prop.key.name
+        : (prop.key?.type === 'StringLiteral' ? prop.key.value : '');
+}
+
+function removeTopLevelRanges(source, ranges) {
+    if (!ranges.length)
+        return source;
+    let out = source;
+    ranges.sort((a, b) => b[0] - a[0]);
+    for (const [start0, end0] of ranges) {
+        const lineStart = out.lastIndexOf('\n', start0 - 1) + 1;
+        const lineEndIdx = out.indexOf('\n', end0);
+        const lineEnd = lineEndIdx < 0 ? out.length : lineEndIdx;
+        const before = out.slice(lineStart, start0).trim();
+        const after = out.slice(end0, lineEnd).replace(/^\s*,?\s*/, '');
+        if (!before && !after) {
+            const cutEnd = lineEndIdx < 0 ? out.length : lineEndIdx + 1;
+            out = out.slice(0, lineStart) + out.slice(cutEnd);
+            continue;
+        }
+        let end = end0;
+        while (end < out.length && /[ \t]/.test(out[end]))
+            end++;
+        if (out[end] === ',')
+            end++;
+        out = out.slice(0, start0) + out.slice(end);
+    }
+    return out;
+}
+
+/**
+ * Нормализовать верхнеуровневые маркеры активности (`disabled`/`enabled`/`blocked`)
+ * в `export default { ... }` текста `class.js`. При `strict` бросает явную ошибку,
+ * если скрипт не разбирается или `export default` не является объектом.
+ */
+export function patchTopLevelClassDisabled(source, disabled, { strict = false } = {}) {
+    if (typeof source !== 'string' || !source) {
+        if (strict)
+            throw new Error('class.js: пустой скрипт');
+        return source;
+    }
+    const parsed = findTopLevelExportObject(source);
+    if (parsed.error) {
+        if (strict)
+            throw parsed.error;
+        return source;
+    }
+    const ranges = [];
+    for (const prop of parsed.decl.properties || []) {
+        if (prop.type !== 'ObjectProperty' || prop.computed)
+            continue;
+        if (TOP_LEVEL_DISABLE_MARKERS.has(topLevelPropKey(prop)))
+            ranges.push([prop.start, prop.end]);
+    }
+    const out = removeTopLevelRanges(source, ranges);
+    if (!disabled)
+        return out;
+    const nextParsed = findTopLevelExportObject(out);
+    if (nextParsed.error) {
+        if (strict)
+            throw nextParsed.error;
+        return source;
+    }
+    const pos = nextParsed.decl.start + 1;
+    const eol = out.includes('\r\n') ? '\r\n' : '\n';
+    const after = out.slice(pos);
+    const indent = after.match(/^\r?\n([ \t]*)/)?.[1] || '    ';
+    return out.slice(0, pos) + `${eol}${indent}disabled: true,` + out.slice(pos);
+}
+
+/**
+ * Убрать верхнеуровневые признаки деактивации (`disabled: true`, `enabled: false`, `blocked: true`)
+ * из `export default { ... }` текста `class.js`. Комментарии, импорты и вложенные свойства не затрагиваются.
+ */
+export function stripTopLevelPluginDisable(source, opts = {}) {
+    return patchTopLevelClassDisabled(source, false, opts);
+}
+
+/** Восстановить верхнеуровневый `disabled: true` в тексте `class.js` (обновление существующей выключенной копии). */
+export function setTopLevelPluginDisabled(source, opts = {}) {
+    return patchTopLevelClassDisabled(source, true, opts);
+}
+
 function parseOwnClassProps(txt) {
     const inspect = inspectTopLevelClassScript(txt);
     const boolOf = (key) => {

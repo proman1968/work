@@ -22,6 +22,8 @@ import { dataStore, markClassesDirty, resolveBasePath } from '../../data/api.js'
 import * as WORKPLACES from '../access/workplaces.js';
 import { isSealed, seal, open } from '../../host/secret-box.js';
 import { isModuleType } from './module-status.js';
+import { isPluginTypeName } from './plugin-layers.js';
+import { inspectTopLevelClassScript, setTopLevelPluginDisabled, stripTopLevelPluginDisable } from './scaffold.js';
 
 export const CLASS_ARCHIVE_MANIFEST = '.work-class-archive.json';
 export const SECRETS_ENC_FILE = '.work-secrets.enc';
@@ -653,6 +655,15 @@ export const classArchiveMethods = {
 
         const targetDir = this.dir;
         const backupDir = `${targetDir}.backup-${Date.now()}`;
+        let hadPluginDisabled = false;
+        if (applyCode && isPluginTypeName(this.type) && this.type) {
+            const oldClassFile = path.join(targetDir, this.type, 'class.js');
+            try {
+                if (fs.existsSync(oldClassFile))
+                    hadPluginDisabled = inspectTopLevelClassScript(fs.readFileSync(oldClassFile, 'utf-8')).disabled === true;
+            }
+            catch { hadPluginDisabled = false; }
+        }
         if (this.type === '$project' && applyData)
             await closeBaseDb(this.path);
 
@@ -716,6 +727,18 @@ export const classArchiveMethods = {
                     }
                     fs.writeFileSync(dest, outContent, 'utf-8');
                     written++;
+                }
+            }
+
+            // Обновление существующей копии сохраняет состояние активности цели (`disabled`),
+            // даже если в архиве плагин был активен или выключен иначе.
+            if (applyCode && isPluginTypeName(this.type) && this.type) {
+                const nextClassFile = path.join(targetDir, this.type, 'class.js');
+                if (fs.existsSync(nextClassFile)) {
+                    let nextText = stripTopLevelPluginDisable(fs.readFileSync(nextClassFile, 'utf-8'));
+                    if (hadPluginDisabled)
+                        nextText = setTopLevelPluginDisabled(nextText);
+                    fs.writeFileSync(nextClassFile, nextText, 'utf-8');
                 }
             }
 
@@ -843,6 +866,19 @@ export const classArchiveMethods = {
                 }
             }
 
+            // Установка плагина из архива — это явное подключение в точке: верхнеуровневый
+            // disabled:true из исходной библиотеки/архива не переносим в новую копию.
+            if (isPluginTypeName(info.archiveType)) {
+                const metaName = fs.readdirSync(targetDir, { withFileTypes: true })
+                    .find(e => e.isDirectory() && isPluginTypeName(e.name))?.name || '';
+                const pluginClassFile = metaName ? path.join(targetDir, metaName, 'class.js') : '';
+                if (pluginClassFile && fs.existsSync(pluginClassFile)) {
+                    const rawClass = fs.readFileSync(pluginClassFile, 'utf-8');
+                    const nextClass = stripTopLevelPluginDisable(rawClass);
+                    if (nextClass !== rawClass)
+                        fs.writeFileSync(pluginClassFile, nextClass, 'utf-8');
+                }
+            }
             container.reset?.();
             if (container !== this)
                 this.reset?.();
@@ -867,6 +903,11 @@ export const classArchiveMethods = {
             catch (err) {
                 console.warn('[plugins] проекция классов из архива:', String(err?.message || err));
             }
+            try {
+                const { broadcastNodeChanged } = await import('../../host/websocket.js');
+                broadcastNodeChanged(container.path || '/');
+            }
+            catch { /* вне сервера/без сокетов */ }
             return { ok: true, id: nodeName, path: createdPath, type: info.archiveType, filesCount: written };
         }
         catch (err) {

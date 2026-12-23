@@ -2123,6 +2123,7 @@ ODA({is: 'oda-tree-node',
                             path: `${baseShort}#cat:${cat}`,
                             label: cat,
                             isCategoryGroup: true,
+                            expanded: true,
                             items: list,
                             DATA: { label: cat, hasItems: true, treeChildCount: list.length },
                         });

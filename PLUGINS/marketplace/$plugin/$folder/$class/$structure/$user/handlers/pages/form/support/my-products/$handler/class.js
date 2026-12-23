@@ -7,7 +7,7 @@ export default {
     label: 'Мои товары',
     description: 'Мои публикации в Маркетплейсе и мои покупки/подписки',
     icon: 'carbon:store',
-    order: 30,
+    order: 40,
     async allowUse($context, params) {
         if (!$context?.id || $context?.DATA?.usersContainer)
             return false;

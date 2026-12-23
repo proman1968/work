@@ -2,9 +2,14 @@ export default {
   label: 'Обращения в поддержку',
   description: 'История обращений пользователя в службу поддержки, статусы, аналитика и ИИ-анализ',
   icon: 'icons:help',
-  order: 45,
-  allowUse($context) {
-    return !$context?.DATA?.usersContainer;
+  order: 15,
+  async allowUse($context, params) {
+    if (!$context?.id || $context?.DATA?.usersContainer)
+      return false;
+    const uid = $context?.constructor?.resolveUid?.(params) || params?.session?.uid || '';
+    if (uid && $context.id === uid)
+      return true;
+    return Boolean(await globalThis.WORK?._isWorkBoss?.(params).catch(() => false));
   },
   component: {
     template: /* html */`

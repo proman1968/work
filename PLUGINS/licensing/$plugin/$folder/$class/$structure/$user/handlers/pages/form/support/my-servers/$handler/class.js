@@ -9,7 +9,7 @@ export default {
     label: 'Мои серверы',
     description: 'Серверы и лицензии пользователя: привязка устройств, токен подключения и поддержка',
     icon: 'carbon:bare-metal-server',
-    order: 10,
+    order: 20,
     async allowUse($context, params) {
         if (!$context?.id || $context?.DATA?.usersContainer)
             return false;

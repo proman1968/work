@@ -15,6 +15,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import AdmZip from 'adm-zip';
 import { $server } from '../sources/server/server.js';
 import { resetMergeCaches } from '../sources/server/folder.js';
 import { invoke } from '../sources/server/access/gateway.js';
@@ -78,9 +79,25 @@ before(async () => {
     write('PLUGINS/PluginA/Серверы/$catalog/seed.json', JSON.stringify([
         { id: 'SEED-SRV-1', author: ADMIN, owner: ADMIN, body: { name: 'Стартовый сервер' } },
     ]));
-    // Личная вкладка плагина для `$user` (проверяем наследование слоёв через /USERS)
-    write('PLUGINS/PluginA/$plugin/$folder/$class/$structure/$user/handlers/pages/form/my-servers/$handler/class.js',
-        `export default { label: 'Мои серверы', order: 10 };`);
+    // Личная субформа плагина для `$user` (проверяем наследование слоёв через /USERS)
+    write('PLUGINS/PluginA/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-servers/$handler/class.js',
+        `export default { label: 'Мои серверы', order: 20 };`);
+
+    // Legacy-маркеры активности для проверки нормализации set_enabled.
+    write('PLUGINS/PluginLegacy/$plugin/class.js', `export default { label: 'Legacy', enabled: false, blocked: true };\n`);
+
+    // Плагин с импортами и верхнеуровневой функцией для регрессии set_enabled (патч class.js без потери кода)
+    write('PLUGINS/PluginC/$plugin/class.js', `import fs from 'node:fs';
+function resolveClientAccountId(params = {}) {
+    return 'ACC-' + String(params?.session?.uid || 'anonymous') + ':' + Boolean(fs);
+}
+export default {
+    label: 'PluginC',
+    async client_profile(params = {}) {
+        return { ok: true, accountId: resolveClientAccountId(params) };
+    },
+};
+`);
 
     write('PLUGINS/PluginB/$plugin/class.js', `export default { label: 'PluginB', order: 20 }`);
     write('PLUGINS/PluginB/Документы/$catalog/class.js', `export default { label: 'Документы', METADATA: { FIELDS: [{ id: 'title' }] } }`);
@@ -142,7 +159,49 @@ describe('контейнер /USERS: плагины, проекция класс
         const handlers = [];
         const walk = (n) => { if (!n) return; if (n.id) handlers.push(n.id); for (const ch of n.items || []) walk(ch); };
         walk(await userNode.handlers({ path: '//form', session: as(U1).session }));
-        assert.ok(handlers.includes('my-servers'), 'личная вкладка плагина видна в ЛК $user');
+        assert.ok(handlers.includes('my-servers'), 'личная субформа плагина видна в «Поддержке» $user');
+    });
+
+    it('set_enabled патчит только disabled в class.js, сохраняя импорты и верхнеуровневые функции', async () => {
+        const plugin = await WORK.get_item('/PLUGINS/PluginC');
+        const file = path.join(tmp, 'PLUGINS/PluginC/$plugin/class.js');
+        const off = await invoke(plugin, 'set_enabled', { disabled: true, ...as(ADMIN) });
+        assert.equal(off.disabled, true);
+        const disabledSrc = fs.readFileSync(file, 'utf-8');
+        assert.match(disabledSrc, /^import fs from 'node:fs';/m, 'import сохранён');
+        assert.match(disabledSrc, /function resolveClientAccountId/, 'верхнеуровневая функция сохранена');
+        assert.match(disabledSrc, /\bdisabled\s*:\s*true\b/, 'disabled: true добавлен');
+        assert.match(disabledSrc, /async client_profile/, 'метод компонента/класса сохранён');
+        const on = await invoke(plugin, 'set_enabled', { disabled: false, ...as(ADMIN) });
+        assert.equal(on.disabled, false);
+        const enabledSrc = fs.readFileSync(file, 'utf-8');
+        assert.doesNotMatch(enabledSrc, /\bdisabled\s*:\s*true\b/, 'disabled: true убран');
+        assert.match(enabledSrc, /^import fs from 'node:fs';/m, 'import сохранён после включения');
+        assert.match(enabledSrc, /function resolveClientAccountId/, 'функция сохранена после включения');
+        assert.doesNotMatch(enabledSrc, /\bdisabled\b/, 'после включения признак disabled отсутствует');
+        const mod = await import(pathToFileURL(file).href + '?set-enabled=' + Date.now());
+        const res = await mod.default.client_profile({ session: { uid: ADMIN } });
+        assert.equal(res.accountId, `ACC-${ADMIN}:true`, 'метод использует сохранённую функцию и импорт');
+    });
+
+    it('set_enabled нормализует legacy enabled:false/blocked:true и явно отклоняет не-объектный export default', async () => {
+        const plugin = await WORK.get_item('/PLUGINS/PluginLegacy');
+        const file = path.join(tmp, 'PLUGINS/PluginLegacy/$plugin/class.js');
+        const on = await invoke(plugin, 'set_enabled', { disabled: false, ...as(ADMIN) });
+        assert.equal(on.disabled, false);
+        let src = fs.readFileSync(file, 'utf-8');
+        assert.doesNotMatch(src, /\b(?:enabled|blocked)\b/, 'legacy-маркеры удалены при включении');
+        const off = await invoke(plugin, 'set_enabled', { disabled: true, ...as(ADMIN) });
+        assert.equal(off.disabled, true);
+        src = fs.readFileSync(file, 'utf-8');
+        assert.match(src, /\bdisabled\s*:\s*true\b/, 'верхнеуровневый disabled: true записан');
+        fs.writeFileSync(file, `export default class Legacy {}\n`, 'utf-8');
+        try {
+            await assert.rejects(() => invoke(plugin, 'set_enabled', { disabled: false, ...as(ADMIN) }), /export default/);
+        }
+        finally {
+            fs.writeFileSync(file, src, 'utf-8');
+        }
     });
 
     it('общая матрица LINKS на /USERS открывает класс всем $user и работает вместе с byOwner', async () => {
@@ -258,5 +317,141 @@ describe('контейнер /USERS: плагины, проекция класс
         const synced = await syncUsersPluginProjections({ rootDir: tmp });
         assert.ok(synced.classes.some(c => c.path === '/USERS/Документы'), 'класс пересобран при синхронизации');
         assert.ok(fs.existsSync(path.join(tmp, 'USERS', 'Документы', '$catalog', 'class.js')));
+    });
+
+    it('распространение и установка плагина из архива не переносят disabled: true', async () => {
+        const srcDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-dist-plugin-'));
+        try {
+            fs.mkdirSync(path.join(srcDir, '$plugin'), { recursive: true });
+            fs.writeFileSync(path.join(srcDir, '$plugin', 'class.js'), `export default { label: 'Dist', disabled: true }\n`, 'utf-8');
+            const { packModuleZip, packModuleBundle } = await import('../sources/modules/marketplace/index.js');
+            const packed = packModuleZip(srcDir, { moduleId: 'Dist', version: '1.0.0', label: 'Dist', folderName: 'Dist' });
+            const zipCls = new AdmZip(packed.zipBuffer).readAsText('$plugin/class.js');
+            assert.equal(/\bdisabled\s*:\s*true\b/.test(zipCls), false, 'дистрибутивный архив не содержит disabled: true');
+            const bundle = packModuleBundle(srcDir, { moduleId: 'Dist', version: '1.0.0', label: 'Dist', folderName: 'Dist' });
+            const bundleCls = (bundle.bundleObj?.files || []).find(f => f.path === '$plugin/class.js');
+            assert.ok(bundleCls, 'в gzip-бандле есть корневой class.js');
+            const bundleText = Buffer.from(bundleCls.contentBase64, 'base64').toString('utf-8');
+            assert.equal(/\bdisabled\s*:\s*true\b/.test(bundleText), false, 'бандл плагина не содержит disabled: true');
+
+            const users = await WORK.get_item('/USERS');
+            const res = await users.create_from_archive({
+                session: as(ADMIN).session,
+                post: packed.zipBuffer,
+                filename: packed.archiveFilename,
+                name: 'DistFromArchive',
+            });
+            assert.equal(res.ok, true);
+            resetMergeCaches();
+            markClassesDirty();
+            const created = await WORK.get_item('/USERS/DistFromArchive');
+            assert.ok(created, 'плагин из архива создан');
+            assert.notEqual(created.DATA?.disabled, true, 'установленный из архива плагин активен');
+            const installedCls = fs.readFileSync(path.join(tmp, 'USERS', 'DistFromArchive', '$plugin', 'class.js'), 'utf-8');
+            assert.equal(/\bdisabled\s*:\s*true\b/.test(installedCls), false, 'в class.js установленной копии нет disabled: true');
+
+            // Старый/сторонний архив с disabled: true тоже устанавливается активной копией;
+            // контейнеры получают серверное WS-уведомление { path } даже без подписки сокета.
+            const rawZip = new AdmZip();
+            rawZip.addFile('.work-class-archive.json', Buffer.from(JSON.stringify({ format: 'work-class-archive', version: 1, type: '$plugin', id: 'DistRaw' })));
+            rawZip.addFile('$plugin/class.js', Buffer.from(`export default { label: 'DistRaw', disabled: true }\n`, 'utf-8'));
+            const prevSessions = $server.sessions;
+            const wsMessages = [];
+            $server.sessions = {
+                test: {
+                    uid: ADMIN,
+                    sockets: { s1: { ws: { readyState: 1, send(msg) { wsMessages.push(JSON.parse(msg)); } } } },
+                },
+            };
+            let resRaw;
+            try {
+                resRaw = await users.create_from_archive({
+                    session: as(ADMIN).session,
+                    post: rawZip.toBuffer(),
+                    filename: 'DistRaw.$plugin',
+                    name: 'DistRawFromArchive',
+                });
+            }
+            finally {
+                $server.sessions = prevSessions;
+            }
+            assert.equal(resRaw.ok, true);
+            assert.ok(wsMessages.some(m => m?.path === '/USERS'), 'после создания из архива отправлено WS-событие обновления контейнера');
+            resetMergeCaches();
+            markClassesDirty();
+            const rawCreated = await WORK.get_item('/USERS/DistRawFromArchive');
+            assert.notEqual(rawCreated?.DATA?.disabled, true, 'архив с disabled: true устанавливается активным');
+            const rawCls = fs.readFileSync(path.join(tmp, 'USERS', 'DistRawFromArchive', '$plugin', 'class.js'), 'utf-8');
+            assert.equal(/\bdisabled\s*:\s*true\b/.test(rawCls), false, 'create_from_archive очищает disabled: true в class.js');
+        }
+        finally {
+            fs.rmSync(srcDir, { recursive: true, force: true });
+        }
+    });
+
+    it('экспорт и обновление существующей копии сохраняют disabled, а новая установка активна', async () => {
+        const makeZip = (label, disabled) => {
+            const zip = new AdmZip();
+            zip.addFile('.work-class-archive.json', Buffer.from(JSON.stringify({ format: 'work-class-archive', version: 1, type: '$plugin', id: 'StateP' })));
+            zip.addFile('$plugin/class.js', Buffer.from(`export default { label: '${label}', disabled: ${disabled ? 'true' : 'false'} }\n`, 'utf-8'));
+            return zip.toBuffer();
+        };
+        const disabledSrc = await WORK.get_item('/PLUGINS/PluginA');
+        const exported = await disabledSrc.export_class({ session: as(ADMIN).session, includeSecrets: false, includeData: false });
+        assert.match(new AdmZip(exported).readAsText('$plugin/class.js'), /disabled\s*:\s*true/, 'резервный экспорт сохраняет disabled');
+
+        const users = await WORK.get_item('/USERS');
+        const created = await users.create_from_archive({
+            session: as(ADMIN).session,
+            post: makeZip('StateP v1', true),
+            filename: 'StateP.$plugin',
+            name: 'StateP',
+        });
+        assert.equal(created.ok, true);
+        resetMergeCaches();
+        markClassesDirty();
+        let node = await WORK.get_item('/USERS/StateP');
+        assert.notEqual(node?.DATA?.disabled, true, 'новая установка из архива активна');
+
+        await invoke(node, 'set_enabled', { disabled: true, ...as(ADMIN) });
+        resetMergeCaches();
+        markClassesDirty();
+        await node.update_from_archive({
+            session: as(ADMIN).session,
+            post: makeZip('StateP v2', false),
+            filename: 'StateP.$plugin',
+            applyCode: true,
+            applyChildren: false,
+        });
+        resetMergeCaches();
+        markClassesDirty();
+        node = await WORK.get_item('/USERS/StateP');
+        assert.equal(node?.DATA?.disabled, true, 'выключенная копия остаётся выключенной после update_from_archive');
+        const clsDisabled = fs.readFileSync(path.join(tmp, 'USERS', 'StateP', '$plugin', 'class.js'), 'utf-8');
+        assert.match(clsDisabled, /disabled\s*:\s*true/, 'update_from_archive сохраняет disabled: true');
+        assert.match(clsDisabled, /StateP v2/, 'код класса обновлён из архива');
+
+        await users.create_from_archive({
+            session: as(ADMIN).session,
+            post: makeZip('StateActive v1', false),
+            filename: 'StateActive.$plugin',
+            name: 'StateActive',
+        });
+        resetMergeCaches();
+        markClassesDirty();
+        let activeNode = await WORK.get_item('/USERS/StateActive');
+        await activeNode.update_from_archive({
+            session: as(ADMIN).session,
+            post: makeZip('StateActive v2', true),
+            filename: 'StateActive.$plugin',
+            applyCode: true,
+            applyChildren: false,
+        });
+        resetMergeCaches();
+        markClassesDirty();
+        activeNode = await WORK.get_item('/USERS/StateActive');
+        assert.notEqual(activeNode?.DATA?.disabled, true, 'активная копия остаётся активной после update_from_archive');
+        const activeCls = fs.readFileSync(path.join(tmp, 'USERS', 'StateActive', '$plugin', 'class.js'), 'utf-8');
+        assert.equal(/\bdisabled\s*:\s*true\b/.test(activeCls), false, 'для активной цели disabled: true из архива снят');
     });
 });

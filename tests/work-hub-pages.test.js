@@ -102,7 +102,7 @@ before(async () => {
         filter: (src) => !/[\\/]#system(?:[\\/]|$)/.test(src),
     });
     fs.cpSync(path.join(ROOT, 'PLUGINS', '$domain'), path.join(tmp, 'PLUGINS', '$domain'), { recursive: true });
-    for (const plugin of ['landing', 'licensing', 'billing', 'marketplace', 'support', 'nodes_registry'])
+    for (const plugin of ['landing', 'licensing', 'billing', 'marketplace', 'support', 'nodes_registry', 'Office'])
         copyPlugin(plugin);
     fs.mkdirSync(path.join(tmp, 'USERS', '$user'), { recursive: true });
     fs.copyFileSync(path.join(ROOT, 'USERS', '$user', 'class.js'), path.join(tmp, 'USERS', '$user', 'class.js'));
@@ -224,19 +224,35 @@ test('3. Публичная витрина pages/marketplace на $server и API
     assert.equal(JSON.parse(api.text()).ok, true);
 });
 
-test('4. Личный кабинет $user: вкладки my-servers, my-wallet, my-products и штатная «Поддержка»; «Админка» — только на $server для BOSS', async () => {
+test('4. Личный кабинет $user: единая «Поддержка» (tickets, analytics, my-servers, my-wallet, my-products) и вкладки Office; «Админка» — только на $server для BOSS', async () => {
     const clientSess = { session: { uid: CLIENT, principal: { kind: 'user', id: CLIENT } } };
     const bossSess = { session: { uid: BOSS, principal: { kind: 'user', id: BOSS } } };
     const userNode = await WORK.get_item(`/USERS/${CLIENT}`);
     assert.ok(userNode, 'узел пользователя существует');
     const formTree = await userNode.handlers({ path: '//form', session: clientSess.session });
-    for (const tab of ['my-servers', 'my-wallet', 'my-products', 'support'])
-        assert.ok(findNode(formTree, tab), `в ЛК $user есть вкладка ${tab}`);
+    const support = findNode(formTree, 'support');
+    assert.ok(support, 'в ЛК $user есть единая вкладка «Поддержка»');
+    assert.equal(support.layout, 'sidebar', '«Поддержка» — контейнер с боковым меню');
+    assert.notEqual(support.hidden, true, '«Поддержка» видна в шапке формы $user');
+    assert.equal(support.pluginPath || '', '', 'контейнер «Поддержка» — штатный слой $user');
+    const supportTabs = (support.items || []).map(i => i.id);
+    assert.deepEqual(supportTabs, ['tickets', 'analytics', 'my-servers', 'my-wallet', 'my-products'], 'порядок субформ «Поддержки»: tickets → analytics → плагины');
+    for (const tab of ['tickets', 'analytics', 'my-servers', 'my-wallet', 'my-products'])
+        assert.ok(findNode(support, tab), `в «Поддержке» есть субформа ${tab}`);
     assert.equal(findNode(formTree, 'admin'), null, 'Админка не показывается в ЛК пользователя');
     for (const [viewId, id] of [['my-servers', 'licensing'], ['my-wallet', 'billing'], ['my-products', 'marketplace']]) {
-        const path = findNode(formTree, viewId)?.pluginPath || '';
+        const path = findNode(support, viewId)?.pluginPath || '';
         assert.ok(path === `/PLUGINS/${id}` || path === `/USERS/${id}`, `${viewId} приходит из плагина ${id} (${path})`);
     }
+    for (const tab of ['calendar', 'email']) {
+        const node = findNode(formTree, tab);
+        assert.ok(node, `в ЛК $user есть вкладка ${tab} от активного плагина Office`);
+        assert.equal(node.pluginPath, '/PLUGINS/Office', `${tab} приходит из плагина Office`);
+    }
+    const bossView = await userNode.handlers({ path: '//form', session: bossSess.session });
+    const bossSupport = findNode(bossView, 'support');
+    assert.ok(bossSupport, 'BOSS корня видит «Поддержку» на чужом $user');
+    assert.deepEqual((bossSupport.items || []).map(i => i.id), ['analytics'], 'на чужом $user BOSS видит только аналитику обращений');
 
     const rootTree = await WORK.handlers({ path: '//form', role: 'BOSS', session: bossSess.session });
     const admin = findNode(rootTree, 'admin');

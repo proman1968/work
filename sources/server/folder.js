@@ -12,7 +12,7 @@ import { assertNotMemory } from './memory-mark.js';
 import { markClassesDirty, classObjectCount } from '../data/api.js';
 import { isModuleType } from './class/module-status.js';
 import { roleMetaNameSync, readOwnAncestorSync, readMetaClassPropsSync, resetScaffoldCaches } from './class/scaffold.js';
-import { activePluginsStateFor, effectivePluginDisabled, isInsidePlugin, isPluginItem, isPluginTypeName, isPluginLayersTarget, isProjectNode, isRoleNode, isServerNode, isUserNode, isUsersContainerNode, pluginFoldersForLevel, pluginLayersVersion, resetPluginLayersCache } from './class/plugin-layers.js';
+import { activePluginsStateFor, effectivePluginDisabled, isInsidePlugin, isPluginItem, isPluginLayersTarget, isProjectNode, isRoleNode, isServerNode, isUserNode, isUsersContainerNode, pluginFoldersForLevel, pluginLayersVersion, resetPluginLayersCache } from './class/plugin-layers.js';
 import {
     nextClassVersion,
     inspectTopLevelVersion,
@@ -23,6 +23,41 @@ import {
 
 function readOwnTypeRefsSync(metaRealDir) {
     return readMetaClassPropsSync(metaRealDir).typeRefs || [];
+}
+
+/** Происхождение слоя `~`: шаблонная ветка активного плагина (`plugin-template`) и её `pluginPath`. */
+const LAYER_PROVENANCE = new WeakMap();
+
+function markPluginLayerOrigin(folder, plugin) {
+    if (!folder || typeof folder !== 'object')
+        return;
+    LAYER_PROVENANCE.set(folder, {
+        kind: 'plugin-template',
+        pluginPath: String(plugin?.path || ''),
+    });
+}
+
+function layerOriginOf(node) {
+    const seen = new Set();
+    const queue = [node];
+    let hops = 0;
+    while (queue.length && hops < 48) {
+        const cur = queue.shift();
+        hops++;
+        if (!cur || typeof cur !== 'object' || seen.has(cur))
+            continue;
+        seen.add(cur);
+        const origin = LAYER_PROVENANCE.get(cur);
+        if (origin)
+            return origin;
+        if (cur.parent)
+            queue.push(cur.parent);
+        if (cur.inherit_source)
+            queue.push(cur.inherit_source);
+        if (cur.real_source)
+            queue.push(cur.real_source);
+    }
+    return null;
 }
 
 /**
@@ -315,7 +350,12 @@ export class $folder extends $item{
         const layers = await this._tilde_layers();
         const files = [];
         const seenDirs = new Set();
+        // Шаблонные ветки плагина описывают типы точки установки (формы, страницы, субформы),
+        // но не метаданные самого плагина: их class.js не должен переопределять мета-класс `$plugin`.
+        const targetIsPlugin = isPluginItem(this);
         for (const layer of layers) {
+            if (targetIsPlugin && layerOriginOf(layer)?.kind === 'plugin-template')
+                continue;
             for (let cur = layer; cur; cur = await cur.inherit_ancestor) {
                 const real = cur.real_source || cur;
                 const own = (real._collect_own?.() || []).find(f => f.id === 'class.js');
@@ -491,16 +531,8 @@ export class $folder extends $item{
         // (текущему типу): raw ~ может отдавать слои файлов в обратном порядке.
         const layerInfos = [];
         const layerByKey = new Map();
-        // Источник слоя-плагина: WORK-путь экземпляра плагина (например `/PLUGINS/billing`).
-        const pluginOfLayerDir = (dir) => {
-            let s = String(dir || '').replace(/\\/g, '/').trim();
-            s = s.replace(/^\.?\//, '');
-            const segs = s.split('/');
-            const i = segs.findIndex(seg => isPluginTypeName(seg));
-            if (i <= 0)
-                return '';
-            return '/' + segs.slice(0, i).join('/');
-        };
+        // Источник слоя-плагина — из происхождения слоя `~` (WORK-путь экземпляра плагина).
+        const pluginPathOfLayer = (el) => layerOriginOf(el)?.pluginPath || '';
         for (const el of tree.filter(Boolean)) {
             const key = layerKeyOf(el, layerInfos.length);
             if (!key || layerByKey.has(key))
@@ -531,25 +563,23 @@ export class $folder extends $item{
                 cur = next;
             }
         }
-        const layerDepth = new Map();
-        const depthOfLayer = (key, stack = new Set()) => {
-            if (layerDepth.has(key))
-                return layerDepth.get(key);
-            if (stack.has(key))
-                return 0;
-            stack.add(key);
-            let depth = 0;
-            const info = layerByKey.get(key);
-            for (const dep of info?.deps || []) {
-                if (layerByKey.has(dep))
-                    depth = Math.max(depth, depthOfLayer(dep, stack) + 1);
+        // Топологический порядок по зависимостям inherit_ancestor с сохранением исходного порядка
+        // независимых слоёв (слой точки остаётся сильнее плагинов, даже если у него нет явной
+        // зависимости на базовый тип в списке handlers).
+        const orderedLayerInfos = [];
+        const pendingLayers = [...layerInfos].sort((a, b) => a.origIndex - b.origIndex);
+        const placedLayerKeys = new Set();
+        while (pendingLayers.length) {
+            const idx = pendingLayers.findIndex(info =>
+                [...info.deps].every(dep => !layerByKey.has(dep) || placedLayerKeys.has(dep)));
+            if (idx < 0) {
+                orderedLayerInfos.push(...pendingLayers);
+                break;
             }
-            stack.delete(key);
-            layerDepth.set(key, depth);
-            return depth;
-        };
-        const orderedLayerInfos = [...layerInfos].sort((a, b) =>
-            (depthOfLayer(a.key) - depthOfLayer(b.key)) || (a.origIndex - b.origIndex));
+            const [info] = pendingLayers.splice(idx, 1);
+            placedLayerKeys.add(info.key);
+            orderedLayerInfos.push(info);
+        }
         const layerElements = orderedLayerInfos.map(info => info.el);
         // Слой, в цепочку inherit_ancestor которого входят более слабые слои, уже включает их children.
         // Все слои хендлеров сводятся deepCollapseTree: «сильный» слой может переопределять
@@ -564,7 +594,7 @@ export class $folder extends $item{
         let lastLayerKey = '';
         let firstPluginLayerIndex = Number.MAX_SAFE_INTEGER;
         layerElements.forEach((el, index) => {
-            if (pluginOfLayerDir(el?.real_dir) && index < firstPluginLayerIndex)
+            if (pluginPathOfLayer(el) && index < firstPluginLayerIndex)
                 firstPluginLayerIndex = index;
         });
         const layerHasMeta = (dir) => {
@@ -579,7 +609,7 @@ export class $folder extends $item{
             const rootDir = el?.real_dir;
             if (!rootDir)
                 return;
-            const layerPluginPath = pluginOfLayerDir(rootDir);
+            const layerPluginPath = pluginPathOfLayer(el);
             const markDeclared = (rel) => {
                 const prev = declarationMap.get(rel);
                 if (!prev)
@@ -629,11 +659,17 @@ export class $folder extends $item{
                 }
             }
         };
-        tree = await Promise.all(tree.filter(Boolean).map(el => {
+        tree = await Promise.all(tree.filter(Boolean).map(async el => {
             // Слой из активного плагина (форма/субформа): `disabled` исходного плагина не гасит
             // узел в точке установки — активность уже определена резолвером слоёв плагинов.
-            const fromPlugin = Boolean(pluginOfLayerDir(el?.real_dir)) || Boolean(isInsidePlugin(el));
-            return el.info(fromPlugin ? { ...mergeParams, _ignorePluginParents: true } : mergeParams);
+            // Шаблонный слой отдаёт только собственные (физические) хендлеры, без унаследованных
+            // копий базовых типов, иначе они перекрывали бы более специфичные слои точки.
+            const origin = layerOriginOf(el);
+            const fromPlugin = Boolean(origin) || Boolean(isInsidePlugin(el));
+            const layerParams = fromPlugin ? { ...mergeParams, _ignorePluginParents: true } : mergeParams;
+            if (origin?.kind === 'plugin-template')
+                layerParams._ownLayerOnly = true;
+            return el.info(layerParams);
         }));
         const deepCollapseTree = (list) => {
             if (!list) return;
@@ -1352,6 +1388,11 @@ export class $folder extends $item{
                 }
                 return out;
             };
+            const collectPluginLayers = (levelNode) => pluginFoldersForLevel(this, levelNode, steps, {
+                collectOwnBranch,
+                activeEntries,
+                onFolder: (folder, { plugin } = {}) => markPluginLayerOrigin(folder, plugin),
+            });
             // Сам плагин на себе видит все ветки своего `$folder/$class/...` (страницы, формы,
             // субформы), объявленные для структуры установки: в качестве слоёв — папки-типы
             // с собственным содержимым (handlers/ai/class.js), не только по steps типа `$plugin`.
@@ -1490,10 +1531,10 @@ export class $folder extends $item{
                 for (const parAnc of await resolveAncChain(par))
                     folders.push(...await collectOwnBranch(parAnc, steps));
                 if ((isProjectLevel || isUsersLevel) && structural)
-                    folders.push(...await pluginFoldersForLevel(this, par, steps, { collectOwnBranch, activeEntries }));
+                    folders.push(...await collectPluginLayers(par));
                 folders.push(...await collectOwnBranch(par, steps));
                 if (isServerLevel && structural)
-                    folders.push(...await pluginFoldersForLevel(this, par, steps, { collectOwnBranch, activeEntries }));
+                    folders.push(...await collectPluginLayers(par));
             }
 
             // 3. Продолжаемый оригинал ancestor (от дальнего к ближнему: его собственная ветка $folder + meta_folder)
@@ -1637,11 +1678,11 @@ export class $folder extends $item{
             if (this === globalThis.WORK) {
                 folders.push(...await collectOwnBranch(this, steps));
                 if (structural)
-                    folders.push(...await pluginFoldersForLevel(this, this, steps, { collectOwnBranch, activeEntries }));
+                    folders.push(...await collectPluginLayers(this));
             }
             else {
                 if (!isInsidePlugin(this) && (isProjectNode(this) || isUsersContainerNode(this)) && structural)
-                    folders.push(...await pluginFoldersForLevel(this, this, steps, { collectOwnBranch, activeEntries }));
+                    folders.push(...await collectPluginLayers(this));
                 folders.push(...await collectOwnBranch(this, steps));
                 if (isPluginItem(this))
                     folders.push(...await collectPluginOwnBranches(this));
@@ -1737,6 +1778,14 @@ export class $folder extends $item{
         return allowed instanceof Set && allowed.size === 0;
     }
 
+    /** Прямой дочерний класс корня WORK (раздел среды) — стиль определяется положением, а не флагами в старом class.js. */
+    _isDirectRootClass() {
+        const parent = this.parent;
+        if (!parent || parent.parent != null || (parent.path || '') !== '')
+            return false;
+        return this instanceof FS.$class && !this.isMetaFolder;
+    }
+
     /** Прямой корневой контейнер (раздел среды) под корнем WORK по метаданным класса. */
     _isRootContainerSection() {
         const parent = this.parent;
@@ -1754,7 +1803,7 @@ export class $folder extends $item{
         const d = this.DATA || {};
         if (d.rootSection === false)
             return false;
-        return d.rootSection === true || this.rootSection === true || this._isRootContainerSection();
+        return d.rootSection === true || this.rootSection === true || this._isRootContainerSection() || this._isDirectRootClass();
     }
 
     _hasShowTreeCountFlag() {
@@ -1763,7 +1812,13 @@ export class $folder extends $item{
             return false;
         if (d.showTreeCount === true || this.showTreeCount === true)
             return true;
-        return d.rootSection === undefined && this._isRootContainerSection();
+        return d.rootSection === undefined && (this._isRootContainerSection() || this._isDirectRootClass());
+    }
+
+    /** Узел скрыт в главном дереве (явно `hiddenInTree` или контейнер с `dataClassesContainer`). */
+    _isHiddenInTree() {
+        const d = this.DATA || {};
+        return d.hiddenInTree === true || d.dataClassesContainer === true;
     }
 
     _applyTreeSectionInfo(out) {
@@ -1773,13 +1828,21 @@ export class $folder extends $item{
             out.rootSection = true;
         if (this._hasShowTreeCountFlag())
             out.showTreeCount = true;
+        // Старый раздел классов данных (/CLASSES с dataClassesContainer:true) больше не показываем
+        // в главном дереве; файлы и объекты в work.db не трогаем.
+        if (this._isHiddenInTree() || out.dataClassesContainer === true)
+            out.hiddenInTree = true;
         return out;
     }
 
     _filterMainTreeItems(items) {
         if (!Array.isArray(items) || !items.length)
             return items || [];
-        const visible = items.filter(it => it && it.DATA?.hiddenInTree !== true);
+        // hiddenInTree скрывает узел в главном дереве (файлы и данные при этом не удаляются).
+        const isHidden = (it) => typeof it?._isHiddenInTree === 'function'
+            ? it._isHiddenInTree()
+            : (it?.DATA?.hiddenInTree === true || it?.DATA?.dataClassesContainer === true);
+        const visible = items.filter(it => it && !isHidden(it));
         const allowed = this._mainTreeAllowedTypes();
         if (!allowed) {
             if (!this.parent || this.type === '$folder')
@@ -1825,6 +1888,8 @@ export class $folder extends $item{
         if (!['items', 'entries', 'files', 'folders', 'children'].includes(p.items))
             throw new Error('info: недопустимый список «' + p.items + '»');
         let items = (isMainTree && this._isMainTreeLeaf()) ? [] : await this[p.items];
+        if (p?._ownLayerOnly)
+            items = items.filter(i => i && !i.inherit_source);
         // снаружи — только видимое субъекту (вложенные уровни — тем же фильтром; для $handler фильтр роли/allowUse работает всегда)
         if (p.session || items.some(i => i instanceof FS.$handler))
             items = await (await import('./access/gateway.js')).visibleOnly(items, p);
@@ -1849,10 +1914,14 @@ export class $folder extends $item{
         const flat = Object.assign({}, p, {deep: 0});
         items = items.map(i => (p.branch === 'classes' && !(i instanceof FS.$class)) ? i.info(flat) : i.info(p));
         items = await Promise.all(items);
+        // Скрытые в главном дереве узлы (hiddenInTree, в т.ч. старый корень dataClassesContainer)
+        // отфильтровываем после сборки info, когда флаг уже вычислен из class.js.
+        if (isMainTree)
+            items = items.filter(it => it && it.hiddenInTree !== true);
         const out = Object.assign({}, data, {[p.items]: items, hasItems: own});
         if (isMainTree) {
             out.mainTree = true;
-            out.treeChildCount = childCount;
+            out.treeChildCount = items.length;
         }
         return this._applyTreeSectionInfo(out);
     }

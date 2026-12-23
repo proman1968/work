@@ -294,6 +294,20 @@ export function broadcastNodeDeleted(nodePath, parentPath = '/') {
     }
 }
 
+/** Разослать активным сессиям событие обновления узла/контейнера дерева (без проверки подписки). */
+export function broadcastNodeChanged(nodePath) {
+    const clean = String(nodePath || '').replace(/\/+$/, '') || '/';
+    const raw = JSON.stringify({ type: 'node.changed', path: clean });
+    for (const session of allSessions()) {
+        if (!session?.uid)
+            continue;
+        for (const sock of Object.values(session.sockets || {})) {
+            if (sock?.ws?.readyState === 1)
+                sock.ws.send(raw);
+        }
+    }
+}
+
 export function onWebSocketConnect(ws, request) {
     // F24: чужой origin — не подключаемся вовсе (ни подписки, ни экран компьютера)
     if (!sameOrigin(request)) {

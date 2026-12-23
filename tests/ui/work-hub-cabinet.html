@@ -72,7 +72,7 @@ await test('work-subview-container: передаёт pluginSource из pluginPat
 });
 
 await test('my-servers: лицензия открывается вторым слоем внутри «Моих серверов» (через pluginSource)', async () => {
-    const mod = (await import('/PLUGINS/licensing/$plugin/$folder/$class/$structure/$user/handlers/pages/form/my-servers/$handler/class.js')).default;
+    const mod = (await import('/PLUGINS/licensing/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-servers/$handler/class.js')).default;
     const comp = mod.component;
     const proto = Object.defineProperties(Object.create(Object.getPrototypeOf(comp)), Object.getOwnPropertyDescriptors(comp));
     proto.is = 'test-my-servers';
@@ -134,7 +134,7 @@ await test('my-servers: лицензия открывается вторым с�
 });
 
 await test('my-wallet: кошелёк и обращение в поддержку через pluginSource (billing)', async () => {
-    const mod = (await import('/PLUGINS/billing/$plugin/$folder/$class/$structure/$user/handlers/pages/form/my-wallet/$handler/class.js')).default;
+    const mod = (await import('/PLUGINS/billing/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-wallet/$handler/class.js')).default;
     const comp = mod.component;
     const proto = Object.defineProperties(Object.create(Object.getPrototypeOf(comp)), Object.getOwnPropertyDescriptors(comp));
     proto.is = 'test-my-wallet';

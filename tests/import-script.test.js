@@ -16,7 +16,7 @@ ODA({ is: 'x' });`;
     });
 
     it('loads calendar handler class.js without resolve error', async () => {
-        const path = './$server/$folder/$class/$structure/handlers/pages/form/calendar/$handler/class.js';
+        const path = './PLUGINS/Office/$plugin/$folder/$class/$structure/handlers/pages/form/calendar/$handler/class.js';
         const script = fs.readFileSync(path, 'utf8');
         const data = await CORE.$folder.importScript(script);
         assert.equal(data.icon, 'enterprise:calendar');

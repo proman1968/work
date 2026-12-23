@@ -151,6 +151,8 @@ describe('флаги строки дерева', () => {
         write('MODULES/Telegram/$module/class.js', `export default { label: 'Telegram', mainTreeChildren: [] }`);
         write('MODULES/Telegram/note.txt', 'x');
 
+        write('CLASSES/$domain/class.js', `export default { label: 'Классы', rootSection: true, dataClassesContainer: true, allowTypes: '$catalog' }`);
+        write('CLASSES/Справочники/$catalog/class.js', `export default { label: 'Справочники' }`);
         write('MODELS/$domain/class.js', `export default { label: 'Модели', icon: 'carbon:machine-learning-model', mainTreeChildren: ['$provider'] }`);
         write('MODELS/Local/$provider/class.js', `export default { label: 'Local', mainTreeChildren: ['$ai'] }`);
         write('MODELS/Local/Qwen/$ai/class.js', `export default { label: 'Qwen', mainTreeChildren: [] }`);
@@ -168,7 +170,12 @@ describe('флаги строки дерева', () => {
         assert.equal(usersMain.showTreeCount, true, 'USERS получает showTreeCount: true');
         assert.equal(typeof usersMain.treeChildCount, 'number', 'USERS получает treeChildCount');
         const nodesMain = rootMain.items.find(i => i.id === 'NODES');
-        assert.equal(nodesMain.rootSection, undefined, 'обычный NODES без isNodesContainer не становится rootSection');
+        assert.equal(nodesMain.rootSection, true, 'прямой класс корня (NODES) получает rootSection: true по положению');
+        assert.equal(nodesMain.showTreeCount, true, 'прямой класс корня получает счётчик даже без флагов в старом class.js');
+        assert.equal(rootIds.includes('CLASSES'), false, 'legacy /CLASSES скрыт из главного дерева');
+        assert.ok(await WORK.get_item('/CLASSES'), 'legacy /CLASSES и его файлы не удаляются');
+        const rootCount = await WORK._treeChildCount({ tree: 'main' });
+        assert.equal(rootCount, rootIds.length, 'счётчик главного дерева не учитывает скрытый legacy /CLASSES');
         const systemMain = rootMain.items.find(i => i.id === 'SYSTEM');
         assert.equal(systemMain?.rootSection, true, 'SYSTEM — корневой раздел');
         assert.equal(systemMain?.showTreeCount, true, 'SYSTEM показывает счётчик');

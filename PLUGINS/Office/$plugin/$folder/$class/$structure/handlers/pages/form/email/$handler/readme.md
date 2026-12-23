@@ -6,7 +6,7 @@ Page-handler почты класса: три колонки (входящие / 
 
 ## 2. Зачем это нужно
 
-Один экран переписки организации: список из логов класса, отправка через `save_file` → `outbound.eml` → SMTP-триггер, приём — метод `refresh` (IMAP). Секреты ящиков — `email.json`.
+Один экран переписки организации: список из логов класса, отправка через `save_file` → `outbound.eml` → SMTP-триггер, приём — метод `mail_refresh` (IMAP, ядро `sources/server/class/mail-calendar.js`). Секреты ящиков — `email.json`.
 
 ## 3. Как это работает
 
@@ -17,13 +17,12 @@ Page-handler почты класса: три колонки (входящие / 
 - Написать — поле «От» (список ящиков, по умолчанию первый), проверка «Кому», `outbound.eml` в `folder: <address>` с `uid`. Триггер `$eml` / `on_save` отправляет и сохраняет новую версию со `status: sent | failed` (+ `error`); в «Исходящих» — последняя версия по `uid`.
 - Ответить — `Re: тема`, «Кому» = отправитель, «От» = ящик письма, цитата тела, `inReplyTo` = `messageId`.
 - Живое обновление — `listen('changed')` на `$item` и папке логов, отписка в `detached`.
-- Обновить — `$handler.fetch('refresh')`. Настройки — `showSettings` (общий тулбар handler), `read_secret` / `save_secret` (`email.json`).
+- Обновить — `$item.fetch('mail_refresh')`. Настройки — `showSettings` (общий тулбар handler), `read_secret` / `save_secret` (`email.json`).
 
 ## 4. Из чего это состоит
 
-- [`$handler/email.js`](/$server/$folder/$class/$structure/handlers/pages/form/email/$handler/email.js/~/handlers/pages/form/) — форма, колонки, день, просмотр/compose/ответ, диалог ящиков
-- [`$handler/class.js`](/$server/$folder/$class/$structure/handlers/pages/form/email/$handler/class.js/~/handlers/pages/form/) — `showSettings`
-- [`refresh`](/$server/$folder/$class/$structure/handlers/pages/form/email/$handler/methods/refresh/$method/class.js/~/handlers/pages/form/) — IMAP-синхронизация в `.eml` + лог
+- [`$handler/class.js`](/PLUGINS/Office/$plugin/$folder/$class/$structure/handlers/pages/form/email/$handler/class.js/~/handlers/pages/form/) — форма, колонки, день, просмотр/compose/ответ, диалог ящиков, `showSettings`
+- IMAP-синхронизация в `.eml` + лог — ядро [`mail-calendar.js`](/sources/server/class/mail-calendar.js) (`mailRefresh`)
 - [`on_save (.eml)`](/$server/$folder/$file/$eml/triggers/on_save/$trigger/class.js/~/handlers/pages/form/) — SMTP для `outbound.eml`
 
 ## 5. В каком это состоянии
@@ -31,8 +30,9 @@ Page-handler почты класса: три колонки (входящие / 
 - ✅ три колонки, загрузка через `logs`, изолированный HTML
 - ✅ compose с выбором ящика, ответ, статусы `pending` / `sent` / `failed`
 - ✅ настройки ящиков в `#system/`
-- ❌ вложения, IMAP-папки кроме inbox/outbox/trash
+- ✅ IMAP-синхронизация папок inbox/outbox/trash через ядро `mail_refresh`
+- ❌ вложения, пересылка, пометка прочитанных
 
 ## 6. Дальнейшие планы
 
-- Вложения, пересылка, пометка прочитанных
+- Вложения и пересылка

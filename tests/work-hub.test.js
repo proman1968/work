@@ -62,9 +62,9 @@ test('1. Плагины сервера поддержки — в /PLUGINS, по 
     for (const rel of [
         'PLUGINS/landing/$plugin/$folder/$class/$structure/$server/handlers/pages/landing/$handler/class.js',
         'PLUGINS/marketplace/$plugin/$folder/$class/$structure/$server/handlers/pages/marketplace/$handler/class.js',
-        'PLUGINS/licensing/$plugin/$folder/$class/$structure/$user/handlers/pages/form/my-servers/$handler/class.js',
-        'PLUGINS/billing/$plugin/$folder/$class/$structure/$user/handlers/pages/form/my-wallet/$handler/class.js',
-        'PLUGINS/marketplace/$plugin/$folder/$class/$structure/$user/handlers/pages/form/my-products/$handler/class.js',
+        'PLUGINS/licensing/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-servers/$handler/class.js',
+        'PLUGINS/billing/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-wallet/$handler/class.js',
+        'PLUGINS/marketplace/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-products/$handler/class.js',
     ]) {
         assert.ok(fs.existsSync(path.join(ROOT, ...rel.split('/'))), `нет файла ${rel}`);
     }
@@ -250,7 +250,45 @@ test('5. Упаковка: роль без #security, модель с переч
     }
 });
 
-test('6. Реестр серверов NODES: регистрация, видимость, аттестация и handshake', async () => {
+test('6. Единая «Поддержка» $user и офисный плагин Office: структура, порядок и активность по умолчанию', () => {
+    const supportBase = path.join(ROOT, '$server/$folder/$class/$structure/$user/handlers/pages/form/support');
+    const containerSrc = fs.readFileSync(path.join(supportBase, '$handler/class.js'), 'utf-8');
+    assert.match(containerSrc, /layout:\s*'sidebar'/, 'form/support — контейнер с боковым меню');
+    assert.doesNotMatch(containerSrc, /\bhidden\s*:\s*true\b/, 'form/support виден в шапке $user');
+    assert.match(fs.readFileSync(path.join(supportBase, 'tickets/$handler/class.js'), 'utf-8'), /\border:\s*10\b/, 'tickets — первая вкладка (order 10)');
+    assert.match(fs.readFileSync(path.join(supportBase, 'analytics/$handler/class.js'), 'utf-8'), /\border:\s*15\b/, 'analytics — вторая вкладка (order 15)');
+    assert.equal(fs.existsSync(path.join(ROOT, '$server/$folder/$class/$structure/$user/handlers/pages/form/system/support')), false, 'старая папка system/support удалена');
+    for (const [rel, order] of [
+        ['PLUGINS/licensing/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-servers/$handler/class.js', 20],
+        ['PLUGINS/billing/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-wallet/$handler/class.js', 30],
+        ['PLUGINS/marketplace/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-products/$handler/class.js', 40],
+    ]) {
+        const src = fs.readFileSync(path.join(ROOT, ...rel.split('/')), 'utf-8');
+        assert.match(src, new RegExp(`\\border:\\s*${order}\\b`), `${rel}: order ${order}`);
+    }
+
+    const officeClass = fs.readFileSync(path.join(ROOT, 'PLUGINS/Office/$plugin/class.js'), 'utf-8');
+    assert.match(officeClass, /\blabel:\s*'Офис'/);
+    assert.match(officeClass, /\bcategory:\s*'Офис'/);
+    assert.match(officeClass, /\bicon:\s*'carbon:calendar'/);
+    assert.match(officeClass, /\bexcludeFromDistro:\s*true/);
+    assert.doesNotMatch(officeClass, /\bdisabled\s*:\s*true\b/, 'Office активен по умолчанию');
+    for (const rel of [
+        'PLUGINS/Office/$plugin/$folder/$class/$structure/handlers/pages/form/calendar/$handler/class.js',
+        'PLUGINS/Office/$plugin/$folder/$class/$structure/handlers/pages/form/email/$handler/class.js',
+        'PLUGINS/Office/$plugin/$folder/$class/$structure/$user/handlers/pages/form/calendar/$handler/class.js',
+        'PLUGINS/Office/$plugin/$folder/$class/$structure/$user/handlers/pages/form/email/$handler/class.js',
+    ]) {
+        assert.ok(fs.existsSync(path.join(ROOT, ...rel.split('/'))), `Office: есть ${rel}`);
+    }
+    assert.equal(fs.existsSync(path.join(ROOT, '$server/$folder/$class/$structure/handlers/pages/form/calendar')), false, 'calendar перенесён из ядра в Office');
+    assert.equal(fs.existsSync(path.join(ROOT, '$server/$folder/$class/$structure/handlers/pages/form/email')), false, 'email перенесён из ядра в Office');
+    const mailCore = fs.readFileSync(path.join(ROOT, 'sources/server/class/mail-calendar.js'), 'utf-8');
+    assert.doesNotMatch(mailCore, /\$server\/\$folder\/\$class\/\$structure\/handlers\/pages\/form\/email/, 'mailRefresh без жёсткого пути старой формы');
+    assert.match(mailCore, /import\('imapflow'\)/, 'IMAP-движок перенесён в ядро mail-calendar.js');
+});
+
+test('7. Реестр серверов NODES: регистрация, видимость, аттестация и handshake', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-support-nodes-'));
     try {
         const hub = createNodesRegistryHub({ dataDir: tmp });

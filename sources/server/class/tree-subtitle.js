@@ -312,7 +312,10 @@ export async function serverTreeSubtitle(node, params = {}) {
             }
             catch { /* оставляем исходный список */ }
         }
-        items = (items || []).filter(it => it && it.DATA?.hiddenInTree !== true && it.id && it.id[0] !== '$');
+        const isHidden = (it) => typeof it?._isHiddenInTree === 'function'
+            ? it._isHiddenInTree()
+            : (it?.DATA?.hiddenInTree === true || it?.DATA?.dataClassesContainer === true);
+        items = (items || []).filter(it => it && !isHidden(it) && it.id && it.id[0] !== '$');
         total += items.length;
         if (!noun && d.treeCountNoun && typeof d.treeCountNoun === 'object')
             noun = d.treeCountNoun;

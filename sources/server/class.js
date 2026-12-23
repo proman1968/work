@@ -68,6 +68,8 @@ import {
     roleMetaNameSync,
     readMetaClassPropsSync,
     inspectTopLevelClassScript,
+    stripTopLevelPluginDisable,
+    setTopLevelPluginDisabled,
 } from './class/scaffold.js';
 import {
     buildBasePassportClassJs,
@@ -1130,23 +1132,28 @@ export class $class extends $folder {
         }
 
         const ownFile = path.join(this.real_dir, this.type, 'class.js');
-        let ownObj = {};
+        let raw = '';
         if (fs.existsSync(ownFile)) {
-            try {
-                const raw = fs.readFileSync(ownFile, 'utf-8');
-                ownObj = (await this.constructor.importScript(raw, this.path)) || {};
-            }
-            catch { ownObj = {}; }
+            try { raw = fs.readFileSync(ownFile, 'utf-8'); }
+            catch { raw = ''; }
         }
-        if (!ownObj.label && this.DATA?.label && !this.DATA?.isUser && !(this.DATA?.fallbackLabelToId && !this._hasOwnOrAncestorLabelSync()))
-            ownObj.label = this.DATA.label;
-        delete ownObj.blocked;
-        delete ownObj.enabled;
-        if (nextDisabled)
-            ownObj.disabled = true;
-        else
-            delete ownObj.disabled;
-        const post = 'export default ' + this.constructor.toScript(ownObj) + '\n';
+        let post;
+        if (raw.trim()) {
+            // Патчим только верхнеуровневый `disabled` в исходном тексте class.js:
+            // импорты, верхнеуровневые функции, комментарии и методы сохраняются.
+            let next = stripTopLevelPluginDisable(raw, { strict: true });
+            if (nextDisabled)
+                next = setTopLevelPluginDisabled(next, { strict: true });
+            post = next;
+        }
+        else {
+            const ownObj = {};
+            if (this.DATA?.label && !this.DATA?.isUser && !(this.DATA?.fallbackLabelToId && !this._hasOwnOrAncestorLabelSync()))
+                ownObj.label = this.DATA.label;
+            if (nextDisabled)
+                ownObj.disabled = true;
+            post = 'export default ' + this.constructor.toScript(ownObj) + '\n';
+        }
         await this.meta_folder.save_file({
             ...params,
             role: $class.ROLES.BOSS,

@@ -98,8 +98,8 @@ await test('единые статусы: Принято, В работе, Гот
     eq(sp.statusLabel('queued'), 'Ожидает отправки');
 });
 
-await test('суб-форма $user/system/support и модуль Поддержка/support-desk регистрируются без ошибок', async () => {
-    const userSupportMod = (await import('/$server/$folder/$class/$structure/$user/handlers/pages/form/system/support/$handler/class.js')).default;
+await test('суб-форма $user/support/analytics и модуль Поддержка/support-desk регистрируются без ошибок', async () => {
+    const userSupportMod = (await import('/$server/$folder/$class/$structure/$user/handlers/pages/form/support/analytics/$handler/class.js')).default;
     assert(userSupportMod.label === 'Обращения в поддержку', 'метаданные формы пользователя на месте');
     if (!customElements.get('test-user-support-view')) {
         ODA(Object.defineProperties({ is: 'test-user-support-view' }, Object.getOwnPropertyDescriptors(userSupportMod.component)));

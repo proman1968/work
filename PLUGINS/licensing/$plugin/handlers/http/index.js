@@ -1,7 +1,7 @@
 /**
  * HTTP-обработчик плагина «Лицензирование и поддержка WORK» (`licensing`).
  * Обслуживает API лицензий, заказов, ЮKassa, франшиз, поддержки и ботов через единый экземпляр хранилища.
- * Личный кабинет пользователя собирается из профильных плагинов в `$user` (`form/my-servers`).
+ * Личный кабинет пользователя собирается из профильных плагинов в `$user` (`form/support/my-servers`).
  */
 import path from 'node:path';
 import { createWorkSupportHub } from '../../lib/http-router.js';

@@ -22,7 +22,7 @@
 - штатный клиент лицензирования и каталога плагинов (установка/обновление в один клик с сервера поддержки + ручная офлайн-установка `.zip` на `$class`).
 
 ### 1.2. Хранение исходников плагинов в git
-- Все прикладные плагины (`1C`, `Ozon`, `Telegram`, `content-factory` и др.) и шесть корневых плагинов сервера поддержки (`landing`, `licensing`, `billing`, `marketplace`, `support`, `nodes_registry`) **остаются в git-репозитории** для удобной разработки и синхронизации между машинами разработчика (по умолчанию с `disabled: true`).
+- Все прикладные плагины (`1C`, `Ozon`, `Telegram`, `content-factory` и др.) и шесть корневых плагинов сервера поддержки (`landing`, `licensing`, `billing`, `marketplace`, `support`, `nodes_registry`) **остаются в git-репозитории** для удобной разработки и синхронизации между машинами разработчика (по умолчанию с `disabled: true`; в распространяемых архивах и при установке новой копии из архива/Маркетплейса `disabled: true` не переносится — установленная копия активна; обновление существующей копии сохраняет её состояние).
 - Исключение всех дочерних `$plugin` из клиентской поставки обеспечивается:
   - правилами `isExcludedFromDistro()` и `collectDistroEntriesSync()` в `sources/server/class/distro.js`;
   - файлом `.npmignore` (исключает `PLUGINS/*/` с `!PLUGINS/$domain/**`, `license-server/`, `tests/`, служебные каталоги разработки);
@@ -59,7 +59,7 @@
 
 - **Гость на `/`** получает публичную `$handler`-страницу `pages/landing` корня `$server` (плагин `PLUGINS/landing`), если плагин активен; при отсутствии страницы — обычный экран входа WORK. Авторизованный пользователь с `/` идёт в WORK; пользователь без назначений (`isUnassigned`) сразу открывает свой личный кабинет `$user` (`/USERS/<uid>`).
 - **Публичная витрина Маркетплейса** — `$handler`-страница `pages/marketplace` корня `$server` (`PLUGINS/marketplace`, `public: true`), открывается с лендинга.
-- **Личный кабинет** — узел `$user`; активные корневые плагины добавляют личные вкладки `my-servers`, `my-wallet`, `my-products` (только данные текущего пользователя); штатная вкладка «Поддержка» — в ядре. Портальной роли `Клиент` и `portalPath` нет.
+- **Личный кабинет** — узел `$user`; штатная «Поддержка» — единый контейнер `form/support` (`layout: 'sidebar'`) с субформами `tickets` («Обращения», владелец) и `analytics` (владелец или `BOSS` корня); активные корневые плагины добавляют в неё личные субформы `my-servers`, `my-wallet`, `my-products` (только данные текущего пользователя, владелец). Базовые формы `$structure` — «Чат», «Поиск», «Система»; «Календарь» и «Почта» поставляет активный по умолчанию плагин `PLUGINS/Office` (как и остальные `/PLUGINS/*`, в базовый клиентский пакет `odant-work` не входит). Портальной роли `Клиент` и `portalPath` нет.
 - **API плагинов** (`/api/license`, `/api/orders`, `/api/payments`, `/api/auth`, `/api/cabinet`, `/api/catalog`, `/api/quote`, `/api/oferta`, `/api/partners`, `/api/billing`, `/api/wallet`, `/api/marketplace`, `/api/support`, `/api/tickets`, `/api/bots`, `/api/remote-relay`, `/api/agent`, `/api/network`, `/pay/sandbox`) подключаются универсальными маршрутами `#system/http-routes.json` (`host: '*'`, `isolateSession: false`) методами `*_activate_routes` плагинов; адреса хаба для клиентских инсталляций задаются `WORK_LICENSE_HUB_URL` / `WORK_MARKETPLACE_HUB_URL` или привязкой токена владельца.
 - **Классы данных** плагинов, явно подключённых копией-наследником в `/USERS` (контейнер пользователей), проецируются в корень `/USERS` через `types` на шаблоны копии; объекты хранятся в корневой `.data/work.db`, доступ пользователей задаёт общая матрица `#security.LINKS` контейнера `/USERS` (с `byOwner`).
 
@@ -95,7 +95,7 @@
 
 ### 5.2. `PLUGINS/licensing` («Лицензирование и поддержка WORK», корневой плагин)
 Объединяет прежний плагин службы поддержки (федерация `work-node/2`, SLA, удалённый экран, доставка обновлений) и полный боевой контур `license-server/`:
-- **Публичный лендинг и ЛК:** публичная страница лендинга `$plugin/$folder/$class/$structure/$server/handlers/pages/landing/` (`public: true`, плагин `landing`) с ресурсами в `$handler/assets/`; вкладка «Мои серверы» — прямо в личном кабинете `$user` (`$plugin/$folder/$class/$structure/$user/handlers/pages/form/my-servers/`); личные вкладки «Мой кошелёк» и «Мои товары» поставляют `billing` и `marketplace`.
+- **Публичный лендинг и ЛК:** публичная страница лендинга `$plugin/$folder/$class/$structure/$server/handlers/pages/landing/` (`public: true`, плагин `landing`) с ресурсами в `$handler/assets/`; субформа «Мои серверы» — в «Поддержке» личного кабинета `$user` (`$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-servers/`); субформы «Мой кошелёк» и «Мои товары» поставляют `billing` и `marketplace`.
 - **Классы данных (`$catalog`):** «Серверы», «Лицензии», «Заказы» принадлежат `licensing`; «Обращения» — `support`; «Каталог модулей» и «Покупки и лицензии» — `marketplace`; счета и операции — `billing`; при подключении копии плагина в `/USERS` его классы проецируются в `/USERS` (объекты — в корневой `.data/work.db`).
 - **Криптография и миграция:** приватный ключ ЦС (`authority-key.json`, Ed25519) хранится в закрытой `#system/` плагина; реализована разовая миграция из боевого `store.json` (`scripts/migrate-license-store.mjs` и метод `support_migrate_legacy_store`) с проверкой целостности подписей.
 - **Замена легаси-модулей:**
@@ -127,7 +127,7 @@
 
 ## 7. Скрипты выкладки и публикации
 
-- `scripts/export-support-plugins.mjs` — собирает готовые `.zip` с информативными именами (`<slug>-v<version>-nosecrets.$plugin`) для переноса на сервер поддержки; по умолчанию — шесть корневых плагинов (`landing`, `licensing`, `billing`, `marketplace`, `support`, `nodes_registry`), дополнительные (например, `content-factory`) — через `--plugins`.
+- `scripts/export-support-plugins.mjs` — собирает готовые `.zip` с информативными именами (`<slug>-v<version>-nosecrets.$plugin`) для переноса на сервер поддержки; по умолчанию — шесть корневых плагинов сервера поддержки (`landing`, `licensing`, `billing`, `marketplace`, `support`, `nodes_registry`) и офисный плагин `Office`, дополнительные (например, `content-factory`) — через `--plugins`.
 - `scripts/publish-plugins-to-market.mjs` — публикует локальные прикладные плагины из `PLUGINS/` в Маркетплейс сервера поддержки на общих основаниях (поддерживает `--dry-run`).
 - `scripts/migrate-license-store.mjs` — разовая миграция `store.json` + `authority-key.json` старого `license-server/` в данные `PLUGINS/licensing`.
 

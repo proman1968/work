@@ -896,7 +896,7 @@ export async function getActivePlugin(node, ref) {
  * Использует переданные колбэки `_tilde_layers` (`collectOwnBranch`), чтобы не дублировать
  * логику обхода веток `$folder`.
  */
-export async function pluginFoldersForLevel(target, levelNode, steps, { collectOwnBranch, activeEntries } = {}) {
+export async function pluginFoldersForLevel(target, levelNode, steps, { collectOwnBranch, activeEntries, onFolder } = {}) {
     if (!target || !levelNode || isInsidePlugin(target) || typeof collectOwnBranch !== 'function')
         return [];
     const entries = Array.isArray(activeEntries) ? activeEntries : await activePluginsFor(target);
@@ -904,8 +904,14 @@ export async function pluginFoldersForLevel(target, levelNode, steps, { collectO
     const mine = entries.filter(e => e.levelNode === levelNode || e.levelPath === wantedLevel);
     const out = [];
     for (const entry of mine) {
-        for (const p of await pluginAncestorChain(entry.plugin))
-            out.push(...await collectOwnBranch(p, steps));
+        for (const p of await pluginAncestorChain(entry.plugin)) {
+            const own = await collectOwnBranch(p, steps);
+            for (const folder of own) {
+                if (typeof onFolder === 'function')
+                    onFolder(folder, { plugin: p, entry });
+                out.push(folder);
+            }
+        }
     }
     return out;
 }

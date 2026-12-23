@@ -7,7 +7,7 @@ export default {
     label: 'Мой кошелёк',
     description: 'Баланс work-wallet, операции, пополнения, выводы и подписки пользователя',
     icon: 'carbon:wallet',
-    order: 20,
+    order: 30,
     async allowUse($context, params) {
         if (!$context?.id || $context?.DATA?.usersContainer)
             return false;

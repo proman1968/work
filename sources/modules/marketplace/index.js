@@ -30,6 +30,8 @@ import {
     CLASS_ARCHIVE_MANIFEST,
     buildArchiveFilename,
 } from '../../server/class/archive.js';
+import { isPluginTypeName } from '../../server/class/plugin-layers.js';
+import { inspectTopLevelClassScript, setTopLevelPluginDisabled, stripTopLevelPluginDisable } from '../../server/class/scaffold.js';
 import { downloadFileWithRange, hashFileSha256 } from './streaming.js';
 import {
     MARKETPLACE_ITEM_KINDS,
@@ -606,9 +608,31 @@ export function collectModuleFiles(moduleDir, { includeWeights = false } = {}) {
     return { included, excluded };
 }
 
+/**
+ * Для распространяемого плагина убираем верхнеуровневый disabled:true из корневого class.js:
+ * в архиве/пакете плагин активен по умолчанию, выключается уже после установки в точке.
+ */
+function stripPluginDisabledFromIncluded(included, metaDir) {
+    if (!isPluginTypeName(metaDir))
+        return included;
+    const rootClassRel = `${metaDir}/class.js`;
+    return (included || []).map(f => {
+        if (!f || f.path !== rootClassRel)
+            return f;
+        const rawText = f.buffer.toString('utf-8');
+        const text = stripTopLevelPluginDisable(rawText);
+        if (text === rawText)
+            return f;
+        const buffer = Buffer.from(text, 'utf-8');
+        return { ...f, buffer, size: buffer.length, sha256: crypto.createHash('sha256').update(buffer).digest('hex') };
+    });
+}
+
 /** Упаковать директорию модуля в детерминированный gzip-бандл с контрольными суммами. */
 export function packModuleBundle(moduleDir, meta = {}) {
-    const { included, excluded } = collectModuleFiles(moduleDir);
+    const { included: rawIncluded, excluded } = collectModuleFiles(moduleDir);
+    const metaDir = findMetaDirName(moduleDir) || '';
+    const included = stripPluginDisabledFromIncluded(rawIncluded, metaDir);
     if (!included.length)
         throw new Error('Директория модуля пуста — нечего упаковывать');
     const files = included.map(f => ({
@@ -665,6 +689,8 @@ export function packModuleZip(moduleDir, meta = {}) {
     const excluded = raw.excluded;
     if (!included.length)
         throw new Error('Директория модуля пуста — нечего упаковывать');
+    const metaDir = findMetaDirName(moduleDir) || '';
+    included = stripPluginDisabledFromIncluded(included, metaDir);
     if (kind === 'role') {
         included = included
             .filter(f => !/(^|\/)ai\/memory\.md$/i.test(f.path) && !/(^|\/)delegations\.json$/i.test(f.path))
@@ -679,7 +705,6 @@ export function packModuleZip(moduleDir, meta = {}) {
     const validation = validateKindPackage(kind, included);
     if (!validation.ok && (kind === 'skill' || kind === 'agent'))
         throw new Error(validation.errors.join('; '));
-    const metaDir = findMetaDirName(moduleDir) || '';
     const folderName = String(meta.folderName || path.basename(moduleDir));
     const version = String(meta.version ?? '1.0.0');
     const weightFiles = kind === 'model'
@@ -834,6 +859,8 @@ export function unpackModuleBundle(gzipInput, targetDir, {
     preserveSecrets = true,
     patchMarketplaceMeta = null,
     protectLocalChanges = false,
+    stripPluginDisabled = false,
+    preserveExistingPluginDisabled = false,
 } = {}) {
     const rawBuf = Buffer.isBuffer(gzipInput)
         ? gzipInput
@@ -843,6 +870,18 @@ export function unpackModuleBundle(gzipInput, targetDir, {
     fs.mkdirSync(absTarget, { recursive: true });
     const written = [];
     const preserved = [];
+    let existingPluginDisabled = false;
+    if (preserveExistingPluginDisabled) {
+        const existingMeta = findMetaDirName(absTarget);
+        if (existingMeta && isPluginTypeName(existingMeta)) {
+            const existingClass = path.join(absTarget, existingMeta, 'class.js');
+            try {
+                existingPluginDisabled = fs.existsSync(existingClass)
+                    && inspectTopLevelClassScript(fs.readFileSync(existingClass, 'utf-8')).disabled === true;
+            }
+            catch { existingPluginDisabled = false; }
+        }
+    }
     const existingHashes = protectLocalChanges ? readExistingMarketplaceHashesSync(absTarget) : {};
     const shouldPreserveLocal = (rel, dest, buf) => {
         if (!protectLocalChanges || !fs.existsSync(dest))
@@ -969,6 +1008,22 @@ export function unpackModuleBundle(gzipInput, targetDir, {
                     fs.writeFileSync(clsFile, imports + serializeClassObject(obj), 'utf-8');
                 }
             }
+        }
+    }
+
+    // Состояние активности плагина: свежая установка снимает disabled:true из пакета;
+    // обновление существующей копии сохраняет её состояние (включая выключенную BOSS-ом).
+    const pluginMeta = findMetaDirName(absTarget);
+    if (pluginMeta && isPluginTypeName(pluginMeta) && (stripPluginDisabled || preserveExistingPluginDisabled)) {
+        const clsFile = path.join(absTarget, pluginMeta, 'class.js');
+        const classPreserved = preserved.some(p => p === `${pluginMeta}/class.js` || p.endsWith(`/${pluginMeta}/class.js`));
+        if (fs.existsSync(clsFile) && !classPreserved) {
+            const raw = fs.readFileSync(clsFile, 'utf-8');
+            let next = stripTopLevelPluginDisable(raw);
+            if (preserveExistingPluginDisabled && existingPluginDisabled)
+                next = setTopLevelPluginDisabled(next);
+            if (next !== raw)
+                fs.writeFileSync(clsFile, next, 'utf-8');
         }
     }
 
@@ -1591,6 +1646,7 @@ export async function buyAndInstallModule({
     const targetDir = installDir;
     const unpacked = unpackModuleBundle(bundleBase64, targetDir, {
         preserveSecrets: true,
+        stripPluginDisabled: true,
         patchMarketplaceMeta: {
             moduleId,
             version: meta.version || '1.0.0',
@@ -1747,6 +1803,7 @@ export async function updateInstalledModule({
     const unpacked = unpackModuleBundle(dl.bundleBase64, targetDir, {
         preserveSecrets: true,
         protectLocalChanges: protect,
+        preserveExistingPluginDisabled: true,
         patchMarketplaceMeta: {
             moduleId,
             version: meta.version || dl.version || '1.0.0',
