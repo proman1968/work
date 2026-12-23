@@ -265,8 +265,13 @@ export function openBrowser(url) {
     catch { /* ignore */ }
 }
 
+// Запас под прокси-браузер /_web/: входящий URL до 8192 символов в худшем случае (3-байтовые UTF-8,
+// encodeURIComponent даёт до 9 символов на символ) занимает ~74 КБ; плюс заголовки браузера — 128 КБ.
+// Стандартных 16 КБ мало: иначе 431 приходит раньше обработчика прокси и не даёт вернуть понятную 400.
+export const MAX_HTTP_HEADER_SIZE = 128 * 1024;
+
 export function startServers(requestHandler) {
-    const httpServer = http.createServer(requestHandler);
+    const httpServer = http.createServer({ maxHeaderSize: MAX_HTTP_HEADER_SIZE }, requestHandler);
     httpServer.on('error', (err) => onListenError(PORT, err));
     httpServer.listen({ port: PORT }, () => {
         console.log(`Server running at ${LOCAL_ORIGIN}/`);
@@ -281,6 +286,8 @@ export function startServers(requestHandler) {
                 key: fs.readFileSync(process.env.WORK_TLS_KEY),
                 cert: fs.readFileSync(process.env.WORK_TLS_CERT),
                 allowHTTP1: true,
+                maxHeaderSize: MAX_HTTP_HEADER_SIZE,
+                maxHeaderListSize: MAX_HTTP_HEADER_SIZE,
             };
             delete process.env.WORK_TLS_CERT;
             delete process.env.WORK_TLS_KEY;

@@ -38,9 +38,49 @@ function getHttpsCaBundle() {
 const DEFAULTS = { maxBytes: 20 * 1024 * 1024, timeoutMs: 20_000, maxRedirects: 3 };
 
 /** Заголовки, которые всегда снимаются при уходе на другой origin. */
-const ALWAYS_SENSITIVE = ['authorization', 'cookie', 'proxy-authorization'];
+export const SENSITIVE_REDIRECT_HEADERS = ['authorization', 'cookie', 'proxy-authorization'];
 /** Служебные заголовки соединения: выставляет сам транспорт, вызывающий их не задаёт. */
 const HOP_HEADERS = new Set(['host', 'content-length', 'transfer-encoding', 'connection', 'upgrade', 'te', 'trailer', 'keep-alive', 'proxy-connection']);
+
+/**
+ * Политика ручного перехода по 3xx для guardedRequest и прокси-браузера:
+ *  - 307/308 с телом на другой origin запрещены;
+ *  - прочие 3xx превращают не-GET/HEAD в GET без тела и content-type;
+ *  - при смене origin снимаются чувствительные заголовки.
+ * @param {object} p
+ * @param {number} p.status
+ * @param {boolean} p.crossOrigin
+ * @param {string} p.nextOrigin
+ * @param {string} p.method
+ * @param {boolean} p.hasBody
+ * @param {object} [p.headers]
+ * @param {Iterable<string>} [p.sensitiveHeaders] дополнительные заголовки подключения
+ * @returns {{method: string, dropBody: boolean, dropHeaders: string[]}}
+ */
+export function planRedirectHop({ status, crossOrigin, nextOrigin, method, hasBody, headers, sensitiveHeaders }) {
+    let nextMethod = String(method || 'GET').toUpperCase();
+    let dropBody = false;
+    const dropHeaders = [];
+    const sensitive = new Set([...SENSITIVE_REDIRECT_HEADERS, ...(sensitiveHeaders || [])].map(h => String(h).toLowerCase()));
+    if (status === 307 || status === 308) {
+        if (hasBody && crossOrigin)
+            throw new Error('Перенаправление на другой адрес (' + nextOrigin + ') для запроса с телом отклонено — повторите запрос по новому адресу явно');
+    }
+    else if (nextMethod !== 'GET' && nextMethod !== 'HEAD') {
+        nextMethod = 'GET';
+        dropBody = true;
+        for (const k of Object.keys(headers || {}))
+            if (String(k).toLowerCase() === 'content-type')
+                dropHeaders.push(k);
+    }
+    if (crossOrigin) {
+        for (const k of Object.keys(headers || {})) {
+            if (sensitive.has(String(k).toLowerCase()) && !dropHeaders.includes(k))
+                dropHeaders.push(k);
+        }
+    }
+    return { method: nextMethod, dropBody, dropHeaders };
+}
 
 /** Адрес недопустим для исходящих запросов по пользовательскому URL. */
 export function isPrivateAddress(ip) {
@@ -142,7 +182,6 @@ export async function guardedRequest(raw, opts = {}) {
     let method = String(opts.method || 'GET').toUpperCase();
     let body = opts.body == null ? null : Buffer.from(opts.body);
     const headers = { 'user-agent': 'WORK/1.0', 'accept-encoding': 'identity', ...cleanHeaders(opts.headers) };
-    const sensitive = new Set([...ALWAYS_SENSITIVE, ...(opts.sensitiveHeaders || []).map(h => String(h).toLowerCase())]);
     let target = raw;
     for (let hop = 0; hop <= maxRedirects; hop++) {
         opts.signal?.throwIfAborted();
@@ -220,19 +259,20 @@ export async function guardedRequest(raw, opts = {}) {
                 throw new Error('Некорректный адрес перенаправления');
             }
             const crossOrigin = next.origin !== url.origin;
-            if (res.status === 307 || res.status === 308) {
-                if (body && crossOrigin)
-                    throw new Error('Перенаправление на другой адрес (' + next.origin + ') для запроса с телом отклонено — повторите запрос по новому адресу явно');
-            }
-            else if (method !== 'GET' && method !== 'HEAD') {
-                method = 'GET';
+            const plan = planRedirectHop({
+                status: res.status,
+                crossOrigin,
+                nextOrigin: next.origin,
+                method,
+                hasBody: Boolean(body),
+                headers,
+                sensitiveHeaders: opts.sensitiveHeaders,
+            });
+            method = plan.method;
+            if (plan.dropBody)
                 body = null;
-                delete headers['content-type'];
-            }
-            if (crossOrigin)
-                for (const k of Object.keys(headers))
-                    if (sensitive.has(k))
-                        delete headers[k];
+            for (const k of plan.dropHeaders)
+                delete headers[k];
             target = next.href;
             continue;
         }

@@ -20,6 +20,8 @@ import { browserTools } from '../sources/modules/agent/tools/browser.js';
 import { sandboxTools } from '../sources/modules/agent/tools/sandbox.js';
 import {
     assertPublicPageUrl,
+    assertProxyUrlBudget,
+    maskUrlForDiagnostics,
     ensureProxySession,
     proxyUrlOf,
     handleWebProxyHttp,
@@ -214,6 +216,8 @@ it('прокси HTTP-обработчик /_web/<token>/: блокирует п
         });
         assert.equal(optRes.status, 204);
         assert.equal(optRes.headers.get('access-control-allow-origin'), '*', 'CORS preflight для opaque origin разрешён');
+        assert.match(optRes.headers.get('access-control-allow-headers') || '', /X-CSRF-Token/i, 'SPA/CSRF-заголовки разрешены в preflight');
+        assert.match(optRes.headers.get('access-control-allow-headers') || '', /X-XSRF-Token/i, 'SPA/CSRF-заголовки разрешены в preflight');
 
         const otherOpt = await fetch(`http://127.0.0.1:${fullPort}/`, {
             method: 'OPTIONS',
@@ -224,6 +228,328 @@ it('прокси HTTP-обработчик /_web/<token>/: блокирует п
     }
     finally {
         await new Promise(r => fullSrv.close(r));
+    }
+});
+
+it('прокси: лимиты URL 8192/16384, длинные OAuth2-редиректы (до 15), диагностика без query и SPA/CSRF-заголовки', async () => {
+    // assertPublicPageUrl: входящий лимит 8192 (старый 2048 снят), в ошибке — маскированный URL без query-значений
+    const longOk = 'https://example.com/?q=' + 'a'.repeat(2100);
+    assert.equal(assertPublicPageUrl(longOk), longOk);
+    const exact = 'https://example.com/' + 'a'.repeat(8192 - 'https://example.com/'.length);
+    assert.equal(exact.length, 8192);
+    assert.equal(assertPublicPageUrl(exact), exact);
+    assert.throws(
+        () => assertPublicPageUrl('https://example.com/path?token=SECRET_QUERY_VALUE&pad=' + 'a'.repeat(8200)),
+        err => /адрес слишком длинный/.test(err.message)
+            && /https:\/\/example\.com\/path\?…/.test(err.message)
+            && /лимита 8192/.test(err.message)
+            && !err.message.includes('SECRET_QUERY_VALUE')
+    );
+    // Бюджет после encodeURIComponent: не-ASCII URL упирается в него раньше, чем в лимит символов
+    assert.equal(assertProxyUrlBudget('https://example.com/' + 'a'.repeat(100)), 'https://example.com/' + 'a'.repeat(100));
+    assert.throws(() => assertProxyUrlBudget('https://example.com/path?q=' + 'я'.repeat(2000)), /после кодирования/);
+    // Маскировка: длинные сегменты пути, query и hash не попадают в диагностику
+    const masked = maskUrlForDiagnostics('https://account.garant.ru/reset/SUPER_SECRET_PATH_TOKEN_1234567890?login_challenge=SECRET_QUERY#SECRET_FRAG');
+    assert.match(masked, /^https:\/\/account\.garant\.ru\/reset\/…\?…#…$/);
+    assert.ok(!masked.includes('SECRET'));
+    assert.equal(maskUrlForDiagnostics('https://account.garant.ru/login?x=1'), 'https://account.garant.ru/login?…');
+    assert.equal(maskUrlForDiagnostics('https://account.garant.ru/auth/oauth2/redirect'), 'https://account.garant.ru/auth/oauth2/redirect');
+    assert.ok(!maskUrlForDiagnostics('не url #SECRET_FRAG').includes('SECRET_FRAG'), 'hash маскируется и у невалидного URL');
+    const maskedBadUser = maskUrlForDiagnostics('https://user:SECRET_PASS@bad host/path?q=1');
+    assert.ok(!maskedBadUser.includes('SECRET_PASS') && !maskedBadUser.includes('user:'), 'userinfo маскируется и у невалидного URL');
+    assert.match(maskedBadUser, /^https:\/\/…@bad host\/path\?…$/);
+
+    const echoes = [];
+    let extPort = 0;
+    const extSrv = http.createServer(async (req, res) => {
+        const u = new URL(req.url, 'http://x');
+        const p = u.pathname;
+        const otherBase = `http://other.test:${extPort}`;
+        if (p === '/garant-start') {
+            res.writeHead(303, { Location: '/oauth2/auth' });
+            return res.end();
+        }
+        if (p === '/oauth2/auth') {
+            res.writeHead(302, { Location: '/login?login_challenge=' + 'x'.repeat(2300) });
+            return res.end();
+        }
+        if (p === '/login') {
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+            return res.end('<html><body><h1>Экран входа</h1></body></html>');
+        }
+        if (p === '/chain') {
+            const left = Number(u.searchParams.get('left') || 0);
+            if (left > 0) {
+                res.writeHead(302, { Location: '/chain?left=' + (left - 1) });
+                return res.end();
+            }
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+            return res.end('<html><body>chain-ok</body></html>');
+        }
+        if (p === '/long-base') {
+            res.writeHead(302, { Location: '/' + 'a'.repeat(15000) });
+            return res.end();
+        }
+        if (p === '/' + 'a'.repeat(15000)) {
+            res.writeHead(302, { Location: '?pad2=' + 'b'.repeat(1500) });
+            return res.end();
+        }
+        if (p === '/redirect-long-final') {
+            res.writeHead(302, { Location: '/' + 'a'.repeat(8240) });
+            return res.end();
+        }
+        if (p === '/' + 'a'.repeat(8240)) {
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+            return res.end('<html><body><h1>Длинный финальный адрес</h1></body></html>');
+        }
+        if (p === '/long-final-encoded') {
+            res.writeHead(302, { Location: '/final?pad=' + encodeURIComponent('я'.repeat(1100)) });
+            return res.end();
+        }
+        if (p === '/same-307') {
+            res.writeHead(307, { Location: '/echo-headers' });
+            return res.end();
+        }
+        if (p === '/cross-302') {
+            res.writeHead(302, { Location: otherBase + '/echo-headers' });
+            return res.end();
+        }
+        if (p === '/cross-303') {
+            res.writeHead(303, { Location: otherBase + '/echo-headers' });
+            return res.end();
+        }
+        if (p === '/cross-307') {
+            res.writeHead(307, { Location: otherBase + '/echo-headers' });
+            return res.end();
+        }
+        if (p === '/cross-308') {
+            res.writeHead(308, { Location: otherBase + '/echo-headers' });
+            return res.end();
+        }
+        if (p === '/echo-headers') {
+            const chunks = [];
+            for await (const c of req) chunks.push(c);
+            echoes.push({
+                host: req.headers.host,
+                method: req.method,
+                headers: { ...req.headers },
+                body: Buffer.concat(chunks).toString('utf-8'),
+            });
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            return res.end(JSON.stringify({ ok: true }));
+        }
+        res.writeHead(404);
+        res.end();
+    });
+    await new Promise(r => extSrv.listen(0, '127.0.0.1', r));
+    extPort = extSrv.address().port;
+
+    const netOpts = {
+        lookup: async () => [{ address: '127.0.0.1', family: 4 }],
+        isPrivate: ip => ip === '10.0.0.1',
+    };
+    const sess = ensureProxySession({ uid: 'uLongProxy', taskPath: '/T_LONG_PROXY' });
+    const readBody = async (req) => {
+        const chunks = [];
+        for await (const c of req) chunks.push(c);
+        return Buffer.concat(chunks);
+    };
+    // http-server.js поднимает maxHeaderSize до 128 КБ, чтобы длинный ?u= в худшем случае (3-байтовые UTF-8)
+    // доходил до обработчика прокси и получал понятный 400, а не 431 от Node
+    const { MAX_HTTP_HEADER_SIZE } = await import('../sources/host/http-server.js');
+    assert.ok(MAX_HTTP_HEADER_SIZE >= 8192 * 9 + 8 * 1024, 'заголовок с длинным ?u= влезает в лимит сервера');
+    const proxySrv = http.createServer({ maxHeaderSize: MAX_HTTP_HEADER_SIZE }, async (req, res) => {
+        const handled = await handleWebProxyHttp(req, res, readBody, { netOpts });
+        if (!handled) {
+            res.writeHead(404);
+            res.end();
+        }
+    });
+    await new Promise(r => proxySrv.listen(0, '127.0.0.1', r));
+    const proxyPort = proxySrv.address().port;
+    const open = (target, init) => fetch(`http://127.0.0.1:${proxyPort}${proxyUrlOf(sess.token, target)}`, init);
+
+    try {
+        // OAuth2-цепочка: 303 → 302 на /login с login_challenge (2246+ символов, раньше падало на лимите 2048)
+        const rGarant = await open(`http://example.test:${extPort}/garant-start`);
+        assert.equal(rGarant.status, 200, 'длинный Location-редирект OAuth2 не должен падать');
+        assert.match(await rGarant.text(), /Экран входа/);
+
+        // Цепочка из 15 редиректов проходит, из 16 — «Слишком много перенаправлений»
+        const rChain15 = await open(`http://example.test:${extPort}/chain?left=15`);
+        assert.equal(rChain15.status, 200);
+        assert.match(await rChain15.text(), /chain-ok/);
+        const rChain16 = await open(`http://example.test:${extPort}/chain?left=16`);
+        assert.equal(rChain16.status, 502);
+        assert.match(await rChain16.text(), /Слишком много перенаправлений/);
+
+        // Входящий URL 5000 символов (было > 2048) проходит; > 8192 — 400
+        const midUrl = `http://example.test:${extPort}/login?pad=` + 'a'.repeat(5000);
+        const rMid = await open(midUrl);
+        assert.equal(rMid.status, 200, 'входящий URL длиннее 2048 символов проходит');
+        const tooLongIn = `http://example.test:${extPort}/login?pad=` + 'a'.repeat(8300);
+        const rTooLongIn = await open(tooLongIn);
+        assert.equal(rTooLongIn.status, 400);
+        assert.match(await rTooLongIn.text(), /адрес слишком длинный/);
+
+        // Худший случай не-ASCII URL: 7900 3-байтовых символов (CJK) после encodeURIComponent дают ~71 КБ —
+        // доходит до прокси (maxHeaderSize 128 КБ) и получает понятный 400 «после кодирования», а не 431 от Node
+        const hugeNonAscii = `http://example.test:${extPort}/login?pad=` + '中'.repeat(7900);
+        const rHugeNonAscii = await open(hugeNonAscii);
+        assert.equal(rHugeNonAscii.status, 400);
+        assert.match(await rHugeNonAscii.text(), /адрес слишком длинный после кодирования/);
+
+        // Финальный URL после редиректа длиннее входящего лимита 8192, но в пределах 16384 и бюджета кодирования:
+        // HTTP-обработчик отдаёт страницу, а повторный серверный DOM-fallback (snapshot/reload/handoff) принимает
+        // этот URL и обновляет состояние задачи без «адрес слишком длинный» на лимите 8192
+        const rLongFinalOk = await open(`http://example.test:${extPort}/redirect-long-final`, {
+            headers: { 'sec-fetch-dest': 'document', 'sec-fetch-mode': 'navigate' },
+        });
+        assert.equal(rLongFinalOk.status, 200);
+        assert.match(await rLongFinalOk.text(), /Длинный финальный адрес/);
+        const longFinalUrl = decodeURIComponent(rLongFinalOk.headers.get('x-work-proxy-url'));
+        assert.ok(longFinalUrl.length > 8192 && longFinalUrl.length <= 16384, `длина финального URL ${longFinalUrl.length}`);
+        assert.equal(getTaskBrowserState('uLongProxy', '/T_LONG_PROXY')?.url, longFinalUrl, 'длинный финальный URL сохранён в состоянии задачи');
+        // Повторное открытие сохранённого длинного URL (reload/переоткрытие вкладки) допускается до лимита редиректа
+        const rLongReopen = await fetch(`http://127.0.0.1:${proxyPort}${proxyUrlOf(sess.token, longFinalUrl)}`, {
+            headers: { 'sec-fetch-dest': 'document', 'sec-fetch-mode': 'navigate' },
+        });
+        assert.equal(rLongReopen.status, 200, 'повторный вход по сохранённому URL длиннее 8192 не даёт 400');
+        assert.match(await rLongReopen.text(), /Длинный финальный адрес/);
+        const domLong = await fetchDomFallback('uLongProxy', longFinalUrl, { netOpts });
+        assert.equal(domLong.url, longFinalUrl);
+        assert.match(domLong.text, /Длинный финальный адрес/);
+        // А вот финальный URL после редиректа сверх бюджета кодирования отклоняется и в DOM-fallback
+        await assert.rejects(
+            () => fetchDomFallback('uLongProxy', `http://example.test:${extPort}/long-final-encoded`, { netOpts }),
+            /адрес слишком длинный после кодирования/
+        );
+
+        // Конечный URL после редиректа > бюджета кодирования: 502 с понятной ошибкой
+        const rLongFinal = await open(`http://example.test:${extPort}/long-final-encoded`);
+        assert.equal(rLongFinal.status, 502);
+        assert.match(await rLongFinal.text(), /адрес слишком длинный после кодирования/);
+
+        // Внутренний Location-редирект > 16384: 502, показан реальный упавший хоп без query-значений/длинных сегментов
+        const rTooLongRedirect = await open(`http://example.test:${extPort}/long-base?secret=INCOMING_SECRET`);
+        assert.equal(rTooLongRedirect.status, 502);
+        const errHtml = await rTooLongRedirect.text();
+        assert.match(errHtml, /адрес слишком длинный/);
+        assert.match(errHtml, /больше лимита 16384/);
+        assert.match(errHtml, new RegExp(`http://example\\.test:${extPort}/…`), 'показан реальный упавший хоп, а не исходный /long-base');
+        assert.ok(!errHtml.includes('a'.repeat(100)), 'длинный путь упавшего хопа не утёк в заглушку');
+        assert.ok(!errHtml.includes('b'.repeat(100)), 'query-значение упавшего хопа не утекло в заглушку');
+        assert.ok(!errHtml.includes('INCOMING_SECRET'), 'query исходного URL не утекло в скрипт-мост заглушки');
+        assert.match(errHtml, /"targetUrl":""/, 'в мост заглушки не передаётся даже замаскированный URL (не перетирает состояние «…»)');
+
+        // SPA/CSRF-заголовки и Origin исходного документа на POST; Origin/Cookie/Referer WORK не пробрасываются
+        const rPost = await open(`http://example.test:${extPort}/echo-headers`, {
+            method: 'POST',
+            headers: {
+                'content-type': 'application/json',
+                'x-requested-with': 'XMLHttpRequest',
+                'x-csrf-token': 'csrf-1',
+                'x-xsrf-token': 'xsrf-1',
+                origin: 'https://work.local',
+                cookie: 'ssid=work-session',
+                referer: 'https://work.local/task/1',
+            },
+            body: '{"a":1}',
+        });
+        assert.equal(rPost.status, 200);
+        let e = echoes[echoes.length - 1];
+        assert.equal(e.headers['x-requested-with'], 'XMLHttpRequest');
+        assert.equal(e.headers['x-csrf-token'], 'csrf-1');
+        assert.equal(e.headers['x-xsrf-token'], 'xsrf-1');
+        assert.equal(e.headers.origin, `http://example.test:${extPort}`, 'подставлен Origin исходного документа');
+        assert.ok(!String(e.headers.cookie || '').includes('work-session'), 'cookie WORK не проброшен');
+        assert.equal(e.headers.referer, undefined, 'referer WORK не проброшен');
+
+        // XHR HTML-фрагмент с другого origin не меняет документный origin для синтетического Origin
+        const rDoc = await open(`http://example.test:${extPort}/login`, {
+            headers: { 'sec-fetch-dest': 'document', 'sec-fetch-mode': 'navigate' },
+        });
+        assert.equal(rDoc.status, 200);
+        const rXhrOther = await open(`http://other.test:${extPort}/login`, {
+            headers: { 'sec-fetch-dest': 'empty', 'sec-fetch-mode': 'cors' },
+        });
+        assert.equal(rXhrOther.status, 200);
+        const rPostAfterXhr = await open(`http://example.test:${extPort}/echo-headers`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: '{"x":1}',
+        });
+        assert.equal(rPostAfterXhr.status, 200);
+        e = echoes[echoes.length - 1];
+        assert.equal(e.host, `example.test:${extPort}`);
+        assert.equal(e.headers.origin, `http://example.test:${extPort}`, 'HTML XHR с другого origin не сменил документный Origin');
+
+        // Кросс-доменные 302/303 снимают CSRF/SPA-заголовки (как net-guard)
+        for (const cs of [302, 303]) {
+            const rCross = await open(`http://example.test:${extPort}/cross-${cs}`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json', 'x-requested-with': 'XMLHttpRequest', 'x-csrf-token': `csrf-${cs}`, 'x-xsrf-token': `xsrf-${cs}` },
+                body: '{"c":1}',
+            });
+            assert.equal(rCross.status, 200);
+            e = echoes[echoes.length - 1];
+            assert.equal(e.host, `other.test:${extPort}`);
+            assert.equal(e.method, 'GET', `${cs} превращает POST в GET`);
+            assert.equal(e.headers['x-csrf-token'], undefined, `CSRF-заголовок не ушёл на чужой домен (${cs})`);
+            assert.equal(e.headers['x-xsrf-token'], undefined, `XSRF-заголовок не ушёл на чужой домен (${cs})`);
+            assert.equal(e.headers['x-requested-with'], undefined, `X-Requested-With не ушёл на чужой домен (${cs})`);
+            assert.equal(e.headers.origin, undefined, `на кросс-домен не уходит подменённый Origin (${cs})`);
+            assert.ok(!String(e.headers.cookie || '').includes('work-session'), 'cookie WORK не проброшен');
+        }
+
+        // Кросс-доменные 307/308 с телом отклоняются (как net-guard)
+        for (const cs of [307, 308]) {
+            const beforeCross = echoes.length;
+            const rCross = await open(`http://example.test:${extPort}/cross-${cs}`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json', 'x-csrf-token': `csrf-${cs}` },
+                body: '{"d":1}',
+            });
+            assert.equal(rCross.status, 502);
+            assert.match(await rCross.text(), /другой адрес.*запроса с телом/);
+            assert.equal(echoes.length, beforeCross, `запрос с телом на чужой домен не отправлен (${cs})`);
+        }
+
+        // Кросс-доменные 307/308 без тела сохраняют метод, но не уносят CSRF и синтетический Origin
+        for (const cs of [307, 308]) {
+            for (const method of ['POST', 'DELETE']) {
+                const rCrossEmpty = await open(`http://example.test:${extPort}/cross-${cs}`, {
+                    method,
+                    headers: { 'x-csrf-token': `c-${cs}-${method}` },
+                });
+                assert.equal(rCrossEmpty.status, 200, `кросс-доменный ${cs} ${method} без тела не отклоняется`);
+                e = echoes[echoes.length - 1];
+                assert.equal(e.host, `other.test:${extPort}`);
+                assert.equal(e.method, method);
+                assert.equal(e.body, '');
+                assert.equal(e.headers['x-csrf-token'], undefined, `CSRF не ушёл при ${cs} ${method} без тела`);
+                assert.equal(e.headers.origin, undefined, `Origin не вернулся на кросс-доменном ${cs} ${method} без тела`);
+            }
+        }
+
+        // Одноимённый 307 сохраняет метод, тело, CSRF-заголовки и Origin исходного документа
+        const rSame307 = await open(`http://example.test:${extPort}/same-307`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-csrf-token': 'c-same' },
+            body: '{"e":1}',
+        });
+        assert.equal(rSame307.status, 200);
+        e = echoes[echoes.length - 1];
+        assert.equal(e.host, `example.test:${extPort}`);
+        assert.equal(e.method, 'POST');
+        assert.equal(e.body, '{"e":1}');
+        assert.equal(e.headers['x-csrf-token'], 'c-same');
+        assert.equal(e.headers.origin, `http://example.test:${extPort}`, 'Origin исходного документа');
+    }
+    finally {
+        await new Promise(r => proxySrv.close(r));
+        await new Promise(r => extSrv.close(r));
+        clearUserCookies('uLongProxy');
     }
 });
 

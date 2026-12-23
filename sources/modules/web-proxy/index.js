@@ -8,16 +8,31 @@
  */
 import { randomBytes } from 'node:crypto';
 import { parseHTML } from 'linkedom';
-import { guardedRequest } from '../../host/net-guard.js';
+import { guardedRequest, planRedirectHop } from '../../host/net-guard.js';
 import { buildBridgeScript } from './bridge-script.js';
 import { log } from '../agent/log.js';
 import { decodeHttpBuffer, encodeInCharset, charsetFromContentType } from '../../host/charset.js';
 
 const MAX_PROXY_BYTES = 15 * 1024 * 1024;
 const PROXY_TIMEOUT_MS = 25_000;
-const MAX_REDIRECTS = 6;
+// Входящий URL (?u=..., browser_open, connect.js): максимум 8192 символа.
+const MAX_URL_LENGTH = 8192;
+// Серверные Location-редиректы не проходят через ?u=, поэтому допускаем более длинные OAuth2/OIDC-адреса.
+const MAX_REDIRECT_URL_LENGTH = 16384;
+// Бюджет закодированного target URL в ?u=... (10 КБ): request line + заголовки браузера укладываются
+// в maxHeaderSize сервера (128 КБ в http-server.js) и не дают 431 до обработчика.
+const MAX_ENCODED_URL_LENGTH = 10240;
+// Цепочка OAuth2/OIDC (сайт → redirect → IdP → login → callback → целевая) бывает длиннее 6 переходов.
+const MAX_REDIRECTS = 15;
 const PROXY_TTL_MS = 12 * 60 * 60 * 1000;
 const MAX_PROXY_SESSIONS = 500;
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const FORWARD_REQUEST_HEADERS = ['content-type', 'accept', 'x-requested-with', 'x-csrf-token', 'x-xsrf-token'];
+// Дополнительные заголовки прокси-браузера, снимаемые при уходе на другой origin
+// (общие authorization/cookie/proxy-authorization снимает planRedirectHop из net-guard).
+const SENSITIVE_PROXY_HEADERS = [
+    'x-requested-with', 'x-csrf-token', 'x-xsrf-token', 'origin', 'referer',
+];
 
 /** Сессии прокси-токенов: token -> { token, uid, taskPath, bridgeSecret, lastUrl, lastTitle, createdAt } */
 const PROXY_BY_TOKEN = new Map();
@@ -59,18 +74,87 @@ function gcProxyState(now = Date.now()) {
     }
 }
 
-export function assertPublicPageUrl(raw) {
+function originOfUrl(raw) {
+    try {
+        const u = new URL(String(raw || ''));
+        return (u.protocol === 'http:' || u.protocol === 'https:') ? u.origin : '';
+    }
+    catch {
+        return '';
+    }
+}
+
+function markFailedUrl(err, url) {
+    if (err && typeof err === 'object') {
+        try {
+            Object.defineProperty(err, 'failedUrl', { value: url, enumerable: false, configurable: true });
+        }
+        catch { /* ignore */ }
+    }
+    return err;
+}
+
+/**
+ * Безопасный для логов/ошибок вид URL: origin + усечённый путь, query/hash и длинные сегменты пути скрыты
+ * (OAuth-callback/токены в пути не попадают в лог и HTML ошибки).
+ */
+export function maskUrlForDiagnostics(raw) {
+    const s = String(raw || '');
+    let shown;
+    try {
+        const u = new URL(s);
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+            shown = `${u.protocol}…`;
+        }
+        else {
+            const segs = u.pathname.split('/').filter(Boolean).slice(0, 4)
+                .map(seg => seg.length > 24 ? '…' : seg);
+            shown = `${u.origin}/${segs.join('/')}`
+                + (u.search && u.search.length > 1 ? '?…' : '')
+                + (u.hash && u.hash.length > 1 ? '#…' : '');
+        }
+    }
+    catch {
+        const q = s.indexOf('?');
+        const h = s.indexOf('#');
+        let cut = s.length;
+        if (q >= 0) cut = Math.min(cut, q);
+        if (h >= 0) cut = Math.min(cut, h);
+        const head = s.slice(0, cut).replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/i, '$1…@');
+        shown = head + (q >= 0 ? '?…' : '') + (h >= 0 ? '#…' : '');
+    }
+    return shown.length > 160 ? shown.slice(0, 159) + '…' : shown;
+}
+
+/** Бюджет длины target URL после encodeURIComponent (для ?u=... и заголовка X-Work-Proxy-Url). */
+export function assertProxyUrlBudget(raw) {
+    const s = String(raw || '');
+    const encodedLength = encodeURIComponent(s).length;
+    if (encodedLength > MAX_ENCODED_URL_LENGTH)
+        throw new Error(`адрес слишком длинный после кодирования (${maskUrlForDiagnostics(s)}): ${encodedLength} больше лимита ${MAX_ENCODED_URL_LENGTH}`);
+    return s;
+}
+
+function escapeHtml(raw) {
+    return String(raw ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+export function assertPublicPageUrl(raw, { maxLength = MAX_URL_LENGTH } = {}) {
     const s = String(raw || '').trim();
     if (!s)
         throw new Error('нужен адрес страницы (http/https)');
-    if (s.length > 2048)
-        throw new Error('адрес слишком длинный');
+    if (maxLength > 0 && s.length > maxLength)
+        throw new Error(`адрес слишком длинный (${maskUrlForDiagnostics(s)}): длина ${s.length} больше лимита ${maxLength}`);
     let url;
     try {
         url = new URL(s);
     }
     catch {
-        throw new Error('недопустимый адрес: ' + s.slice(0, 120));
+        throw new Error('недопустимый адрес: ' + maskUrlForDiagnostics(s).slice(0, 120));
     }
     if (url.protocol !== 'http:' && url.protocol !== 'https:')
         throw new Error('разрешены только http и https, получено: ' + url.protocol);
@@ -247,7 +331,10 @@ export function getCookieHeader(uid, reqUrl) {
 export async function proxyFetchWithJar(uid, rawUrl, opts = {}) {
     let method = String(opts.method || 'GET').toUpperCase();
     let body = opts.body ?? undefined;
-    let target = assertPublicPageUrl(rawUrl);
+    let target = assertPublicPageUrl(rawUrl, { maxLength: opts.maxUrlLength || MAX_URL_LENGTH });
+    // Origin исходного документа (страницы в iframe): на кросс-доменном редиректе не подменяем его
+    // origin'ом целевого домена, иначе обходится CSRF-проверка Origin на принимающей стороне.
+    let syntheticOrigin = originOfUrl(opts.origin) || new URL(target).origin;
     const extraHeaders = { ...(opts.headers || {}) };
     const netOpts = opts.netOpts || {};
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -259,6 +346,10 @@ export async function proxyFetchWithJar(uid, rawUrl, opts = {}) {
             ...extraHeaders,
             ...(cookieHdr ? { cookie: cookieHdr } : {}),
         };
+        // SPA-авторизация проверяет Origin на мутирующих запросах: подставляем origin исходного документа,
+        // никогда не пробрасывая Origin/Cookie самого WORK.
+        if (MUTATING_METHODS.has(method) && syntheticOrigin)
+            headers.origin = syntheticOrigin;
         const res = await guardedRequest(target, {
             method,
             headers,
@@ -279,12 +370,39 @@ export async function proxyFetchWithJar(uid, rawUrl, opts = {}) {
             catch {
                 throw new Error('Некорректный адрес перенаправления');
             }
-            assertPublicPageUrl(next.href);
-            if (res.status !== 307 && res.status !== 308 && method !== 'GET' && method !== 'HEAD') {
-                method = 'GET';
-                body = undefined;
-                delete extraHeaders['content-type'];
+            try {
+                assertPublicPageUrl(next.href, { maxLength: MAX_REDIRECT_URL_LENGTH });
             }
+            catch (err) {
+                throw markFailedUrl(err, next.href);
+            }
+            const crossOrigin = next.origin !== new URL(target).origin;
+            // Общая с net-guard политика 3xx: 307/308 с телом на другой origin — отказ,
+            // смена origin снимает чувствительные заголовки, 301/302/303+ иначе переводят в GET.
+            let plan;
+            try {
+                plan = planRedirectHop({
+                    status: res.status,
+                    crossOrigin,
+                    nextOrigin: next.origin,
+                    method,
+                    hasBody: Boolean(body && body.length),
+                    headers: extraHeaders,
+                    sensitiveHeaders: SENSITIVE_PROXY_HEADERS,
+                });
+            }
+            catch (err) {
+                throw markFailedUrl(err, next.href);
+            }
+            method = plan.method;
+            if (plan.dropBody)
+                body = undefined;
+            for (const k of plan.dropHeaders)
+                delete extraHeaders[k];
+            // Синтетический Origin — тоже снятый на кросс-доменном переходе заголовок (как в net-guard):
+            // не подставляем его заново, в т.ч. на сохраняющем метод 307/308 без тела.
+            if (crossOrigin)
+                syntheticOrigin = '';
             target = next.href;
             continue;
         }
@@ -420,16 +538,24 @@ export async function handleWebProxyHttp(request, response, readBody, opts = {})
         response.writeHead(204, {
             'Access-Control-Allow-Origin': '*',
             'Access-Control-Allow-Methods': 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS',
-            'Access-Control-Allow-Headers': 'Content-Type, Accept, X-Requested-With',
+            'Access-Control-Allow-Headers': 'Content-Type, Accept, X-Requested-With, X-CSRF-Token, X-XSRF-Token',
             'X-Content-Type-Options': 'nosniff',
         });
         response.end();
         return true;
     }
     let targetUrl;
+    let maxUrlLength = MAX_URL_LENGTH;
     try {
-        targetUrl = parseRawUrlFromProxyRequest(rawReqUrl, token, sess, request.headers?.referer);
-        targetUrl = assertPublicPageUrl(targetUrl);
+        const rawTarget = parseRawUrlFromProxyRequest(rawReqUrl, token, sess, request.headers?.referer);
+        // Прямой пользовательский ?u= ограничен 8192; повторное открытие уже разрешённого сервером
+        // URL (длинный OAuth2-редирект из состояния задачи/сессии) допускается до лимита редиректа.
+        const savedUrl = (sess.taskPath ? getTaskBrowserState(sess.uid, sess.taskPath)?.url : '') || sess.lastUrl || '';
+        const repeatEntry = Boolean(savedUrl && String(rawTarget || '').trim() === savedUrl);
+        if (repeatEntry)
+            maxUrlLength = MAX_REDIRECT_URL_LENGTH;
+        targetUrl = assertPublicPageUrl(rawTarget, { maxLength: maxUrlLength });
+        assertProxyUrlBudget(targetUrl);
     }
     catch (err) {
         response.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
@@ -457,18 +583,28 @@ export async function handleWebProxyHttp(request, response, readBody, opts = {})
                 reqBody = encodeInCharset(reqBody.toString('utf-8'), targetCharset);
         }
         const fwdHeaders = {};
-        if (request.headers['content-type'])
-            fwdHeaders['content-type'] = request.headers['content-type'];
-        if (request.headers['accept'])
-            fwdHeaders['accept'] = request.headers['accept'];
+        for (const name of FORWARD_REQUEST_HEADERS) {
+            const val = request.headers[name];
+            if (val == null || val === '')
+                continue;
+            fwdHeaders[name] = Array.isArray(val) ? val.join(', ') : String(val);
+        }
 
         const res = await proxyFetchWithJar(sess.uid, targetUrl, {
             method,
             headers: fwdHeaders,
             body: reqBody,
+            origin: originOfUrl(sess.lastUrl) || originOfUrl(targetUrl),
+            maxUrlLength,
             netOpts: opts.netOpts,
         });
         const finalUrl = res.finalUrl || targetUrl;
+        try {
+            assertProxyUrlBudget(finalUrl);
+        }
+        catch (err) {
+            throw markFailedUrl(err, finalUrl);
+        }
         const ct = String(res.headers['content-type'] || 'application/octet-stream');
         const outHeaders = {
             'X-Content-Type-Options': 'nosniff',
@@ -485,23 +621,25 @@ export async function handleWebProxyHttp(request, response, readBody, opts = {})
 
         let payload = res.body;
         if (/text\/html|application\/xhtml\+xml/i.test(ct)) {
-            sess.lastUrl = finalUrl;
             const decoded = decodeHttpBuffer(res.body, ct, { html: true });
             const html = decoded.text;
             sess.charset = decoded.charset || 'utf-8';
             const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
             const title = titleMatch ? titleMatch[1].replace(/\s+/g, ' ').trim() : '';
-            if (title)
-                sess.lastTitle = title;
-            if (sess.taskPath && isTopDocument) {
-                TASK_BROWSER_STATE.set(stateKeyOf(sess.uid, sess.taskPath), {
-                    url: finalUrl,
-                    title: title || sess.lastTitle || pageHost(finalUrl),
-                    proxyUrl: proxyUrlOf(sess.token, finalUrl),
-                    token: sess.token,
-                    bridgeSecret: sess.bridgeSecret,
-                    updatedAt: Date.now(),
-                });
+            if (isTopDocument) {
+                sess.lastUrl = finalUrl;
+                if (title)
+                    sess.lastTitle = title;
+                if (sess.taskPath) {
+                    TASK_BROWSER_STATE.set(stateKeyOf(sess.uid, sess.taskPath), {
+                        url: finalUrl,
+                        title: title || sess.lastTitle || pageHost(finalUrl),
+                        proxyUrl: proxyUrlOf(sess.token, finalUrl),
+                        token: sess.token,
+                        bridgeSecret: sess.bridgeSecret,
+                        updatedAt: Date.now(),
+                    });
+                }
             }
             const rewritten = rewriteHtmlForProxy(html, {
                 token: sess.token,
@@ -533,15 +671,19 @@ export async function handleWebProxyHttp(request, response, readBody, opts = {})
         response.end(method === 'HEAD' ? undefined : payload);
     }
     catch (err) {
-        log.warn('web-proxy.http', targetUrl, err?.message || err);
         const msg = String(err?.message || err);
+        const failedUrl = err?.failedUrl || targetUrl;
+        const safeUrl = maskUrlForDiagnostics(failedUrl);
+        log.warn('web-proxy.http', safeUrl, msg);
         const code = /внутренняя сеть|недопустимый/i.test(msg) ? 403 : 502;
-        const escaped = msg.replace(/</g, '&lt;');
-        const escapedUrl = String(targetUrl || '').replace(/</g, '&lt;');
+        const escaped = escapeHtml(msg);
+        const escapedUrl = escapeHtml(safeUrl);
         const errorHtml = `<!doctype html><html><head><meta charset="utf-8"><title>Не удалось загрузить страницу</title></head><body style="font-family:sans-serif;padding:24px;color:#334155"><h3>Не удалось загрузить страницу</h3><p>${escaped}</p><p style="font-size:12px;opacity:.75">${escapedUrl}</p></body></html>`;
         const rewritten = rewriteHtmlForProxy(errorHtml, {
             token: sess.token,
-            targetUrl,
+            // В скрипт-мост не передаём ни сырой, ни замаскированный URL: иначе UI/browser_ping
+            // сохранят «…»-заглушку в состоянии задачи; в тексте ошибки уже есть безопасный вид.
+            targetUrl: '',
             bridgeSecret: sess.bridgeSecret,
             status: code,
             proxyError: msg,
@@ -612,9 +754,16 @@ export function extractDomSnapshotFromHtml(html, finalUrl) {
 }
 
 export async function fetchDomFallback(uid, targetUrl, opts = {}) {
-    const res = await proxyFetchWithJar(uid, targetUrl, { netOpts: opts.netOpts, signal: opts.signal });
+    // Повторный серверный запрос идёт по уже разрешённому URL (в т.ч. после длинного редиректа),
+    // поэтому символический лимит — как у Location-редиректа, а бюджет ?u=... проверяется до и после.
+    const startUrl = assertProxyUrlBudget(assertPublicPageUrl(targetUrl, { maxLength: MAX_REDIRECT_URL_LENGTH }));
+    const res = await proxyFetchWithJar(uid, startUrl, {
+        netOpts: opts.netOpts,
+        signal: opts.signal,
+        maxUrlLength: MAX_REDIRECT_URL_LENGTH,
+    });
     const status = Number(res.status) || 0;
-    const finalUrl = res.finalUrl || targetUrl;
+    const finalUrl = assertProxyUrlBudget(res.finalUrl || startUrl);
     const ct = String(res.headers['content-type'] || '');
     const decoded = decodeHttpBuffer(res.body, ct, { html: /html/i.test(ct) });
     const raw = decoded.text;

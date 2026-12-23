@@ -21,6 +21,7 @@ import { urlCarriesData } from '../taint.js';
 import * as USER_SECRETS from '../user-secrets.js';
 import {
     assertPublicPageUrl,
+    assertProxyUrlBudget,
     pageHost,
     ensureProxySession,
     proxyUrlOf,
@@ -86,7 +87,7 @@ export const browserTools = [
             required: ['url'],
         },
         async run(args, ctx) {
-            const href = assertPublicPageUrl(args?.url);
+            const href = assertProxyUrlBudget(assertPublicPageUrl(args?.url));
             const uid = uidOf(ctx);
             const tp = taskPathOf(ctx);
             const sess = ensureProxySession({ uid, taskPath: tp });
