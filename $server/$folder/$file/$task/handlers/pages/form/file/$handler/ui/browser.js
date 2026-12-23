@@ -126,6 +126,7 @@ ODA({ is: 'microchat-browser',
     notice: '',
     _lastSyncedUrl: '',
     _frameLoadedFor: '',
+    _navEpoch: 0,
     _pingTimer: null,
     _readyWaiters: null,
     _rpcWaiters: null,
@@ -238,8 +239,15 @@ ODA({ is: 'microchat-browser',
                 }
             }
         }
-        if (d.type === 'work:browser-ready' || d.type === 'work:browser-nav') {
+        if (d.type === 'work:browser-nav') {
             this._sendPing();
+            return;
+        }
+        if (d.type === 'work:browser-navigating' || d.type === 'work:browser-ready') {
+            this._navEpoch = (this._navEpoch || 0) + 1;
+            // Снимок, отправленный старому документу, не вернётся после перехода/перезагрузки —
+            // разрешаем его как «страница переходит», чтобы хост сразу повторил снимок на новой странице.
+            this._abortPendingSnapshots();
             if (d.type === 'work:browser-ready') {
                 this._frameLoadedFor = this.frameSrc || '';
                 if (this._readyWaiters?.length) {
@@ -249,6 +257,7 @@ ODA({ is: 'microchat-browser',
                         w.resolve(true);
                     }
                 }
+                this._sendPing();
             }
             return;
         }
@@ -291,6 +300,57 @@ ODA({ is: 'microchat-browser',
             (this._readyWaiters ??= []).push(entry);
         });
     },
+    _abortPendingSnapshots() {
+        if (!this._rpcWaiters?.size)
+            return;
+        for (const [id, w] of [...this._rpcWaiters.entries()]) {
+            if (w.op !== 'snapshot')
+                continue;
+            this._rpcWaiters.delete(id);
+            clearTimeout(w.timer);
+            w.resolve({ ok: false, navigated: true, error: 'страница переходит' });
+        }
+    },
+    _looksLikeLoading(snap) {
+        const text = String(snap?.text || '').trim();
+        if (!text)
+            return true;
+        const refs = Number(snap?.refsCount) || 0;
+        return refs === 0 && text.length < 120
+            && /^(?:loading|загрузк|подождите|please wait|initializing)\b/i.test(text);
+    },
+    /** Снимок после открытия: переживаем автосабмит/цепочку редиректов и отрисовку SPA. */
+    async _snapshotStable(timeoutMs = 9000) {
+        const deadline = Date.now() + Math.max(1000, timeoutMs);
+        let lastOk = null;
+        let lastRes = null;
+        while (Date.now() < deadline) {
+            const epoch = this._navEpoch || 0;
+            const left = Math.max(600, deadline - Date.now());
+            const res = await this._callFrame('snapshot', {}, Math.min(3500, left));
+            lastRes = res;
+            if (res?.ok && res.result) {
+                lastOk = res;
+                const snap = res.result;
+                const status = Number(snap.status) || 0;
+                const error = String(snap.error || '').trim();
+                if (error || status >= 400)
+                    return res;
+                if (!this._looksLikeLoading(snap))
+                    return res;
+            }
+            if (Date.now() >= deadline)
+                break;
+            const navigated = Boolean(res?.navigated || (this._navEpoch || 0) !== epoch);
+            if (navigated) {
+                await new Promise(r => setTimeout(r, 180));
+                continue;
+            }
+            // Пустой DOM/заглушка SPA — ждём следующий ready или перерисовку root
+            await new Promise(r => setTimeout(r, 250));
+        }
+        return lastOk || lastRes || await this._callFrame('snapshot', {}, 2000);
+    },
     _callFrame(op, payload = {}, timeoutMs = 5000) {
         const frame = this.$('#proxyFrame');
         const win = frame?.contentWindow;
@@ -301,9 +361,9 @@ ODA({ is: 'microchat-browser',
         return new Promise(resolve => {
             const timer = setTimeout(() => {
                 this._rpcWaiters?.delete(reqId);
-                resolve({ ok: false, error: 'таймаут ответа страницы' });
+                resolve({ ok: false, timedOut: true, error: 'таймаут ответа страницы' });
             }, timeoutMs);
-            (this._rpcWaiters ??= new Map()).set(reqId, { resolve, timer });
+            (this._rpcWaiters ??= new Map()).set(reqId, { resolve, timer, op });
             win.postMessage({ secret, reqId, op, ...payload }, '*');
         });
     },
@@ -312,12 +372,15 @@ ODA({ is: 'microchat-browser',
             return;
         try {
             if (cmd.op === 'open' && cmd.proxyUrl) {
+                const startedAt = Date.now();
                 const targetUrl = cmd.args?.url || this.currentUrl;
                 const alreadyLoaded = Boolean(this._frameLoadedFor && this._frameLoadedFor === cmd.proxyUrl);
                 this._lastSyncedUrl = targetUrl;
                 this.urlInput = targetUrl;
-                if (!alreadyLoaded)
+                if (!alreadyLoaded) {
                     this._frameLoadedFor = '';
+                    this._navEpoch = (this._navEpoch || 0) + 1;
+                }
                 const nextState = {
                     ...(this.shell.browserState || {}),
                     url: targetUrl,
@@ -330,8 +393,9 @@ ODA({ is: 'microchat-browser',
                 else
                     this.shell.browserState = nextState;
                 if (!alreadyLoaded)
-                    await this._waitReady(9000);
-                const snapRes = await this._callFrame('snapshot', {}, 5000);
+                    await this._waitReady(8000);
+                const budgetMs = Math.max(1500, Math.min(9000, 13000 - (Date.now() - startedAt)));
+                const snapRes = await this._snapshotStable(budgetMs);
                 const snap = snapRes?.result;
                 const status = Number(snap?.status) || 0;
                 const proxyError = String(snap?.error || '').trim();

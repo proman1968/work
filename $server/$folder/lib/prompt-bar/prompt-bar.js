@@ -477,6 +477,10 @@ ODA({ is: 'work-prompt-bar',
         },
     },
     aiAvailable: true,
+    aiBlocked: false,
+    aiStatusModel: '',
+    _aiStatusReqSeq: 0,
+    _aiStatusRequestedModel: '',
     aiChecked: false,
     aiReason: '',
     aiStatusCode: '',
@@ -604,18 +608,23 @@ ODA({ is: 'work-prompt-bar',
     async refreshAiStatus({ force = false } = {}) {
         if (typeof WORK?.fetch !== 'function')
             return null;
-        if (this._aiChecking && !force)
+        const requestedModel = String(this.model || '');
+        if (this._aiChecking && !force && this._aiStatusRequestedModel === requestedModel)
             return null;
+        this._aiStatusRequestedModel = requestedModel;
+        const seq = ++this._aiStatusReqSeq;
         this._aiChecking = true;
         try {
             const params = {};
-            if (this.model)
-                params.model = this.model;
+            if (requestedModel)
+                params.model = requestedModel;
             if (force)
                 params.force = '1';
             const st = await WORK.fetch('/', 'agent_ai_status', params).catch(() => null);
-            if (st && typeof st.available === 'boolean') {
+            if (st && typeof st.available === 'boolean' && seq === this._aiStatusReqSeq) {
                 this.aiAvailable = st.available;
+                this.aiBlocked = st.blocking === true;
+                this.aiStatusModel = requestedModel;
                 this.aiReason = String(st.reason || '');
                 this.aiStatusCode = String(st.code || '');
                 this.aiModelsCount = Number(st.modelsCount) || 0;

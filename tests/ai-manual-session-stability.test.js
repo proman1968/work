@@ -38,15 +38,29 @@ describe('ИИ в ручном режиме, автовосстановлени�
                 init: Promise.resolve(),
                 streamChat: async function* () {},
             };
+            // Встроенная Local-модель с холодным движком: streamChat сам поднимет backend,
+            // поэтому недоступный порт в статусе не должен блокировать запуск задачи.
+            const autoLocalModel = {
+                id: 'LocalModel',
+                path: '/MODELS/TestProv/LocalModel',
+                DATA: { label: 'LocalModel', capabilities: ['chat'], aiActive: true, protocol: 'local', baseUrl: 'http://127.0.0.1:1/v1' },
+                protocol: 'local',
+                baseUrl: 'http://127.0.0.1:1/v1',
+                capabilities: ['chat'],
+                aiActive: true,
+                init: Promise.resolve(),
+                streamChat: async function* () {},
+            };
             const prov = {
                 id: 'TestProv',
                 path: '/MODELS/TestProv',
                 DATA: { label: 'TestProv' },
                 init: Promise.resolve(),
-                items: Promise.resolve([activeModel, disabledModel]),
+                items: Promise.resolve([activeModel, disabledModel, autoLocalModel]),
             };
             activeModel.parent = prov;
             disabledModel.parent = prov;
+            autoLocalModel.parent = prov;
             const modelsContainer = {
                 id: 'MODELS',
                 path: '/MODELS',
@@ -59,6 +73,7 @@ describe('ИИ в ручном режиме, автовосстановлени�
                 ['/MODELS', modelsContainer],
                 ['/MODELS/TestProv/TestModel', activeModel],
                 ['/MODELS/TestProv/OffModel', disabledModel],
+                ['/MODELS/TestProv/LocalModel', autoLocalModel],
             ]);
 
             globalThis.WORK = {
@@ -74,20 +89,23 @@ describe('ИИ в ручном режиме, автовосстановлени�
             // 1. Активная модель доступна
             const ok = await getAiAvailability({ model: '/MODELS/TestProv/TestModel' });
             assert.equal(ok.available, true);
+            assert.equal(ok.blocking, false);
             assert.equal(ok.code, 'ok');
             assert.equal(ok.modelsPath, '/MODELS');
 
-            // 2. Отключённая выбранная модель — красная с явной причиной
+            // 2. Отключённая выбранная модель — красная с явной причиной и блокирует ручной режим
             const dis = await getAiAvailability({ model: '/MODELS/TestProv/OffModel' });
             assert.equal(dis.available, false);
+            assert.equal(dis.blocking, true);
             assert.equal(dis.code, 'model_disabled');
             assert.match(dis.reason, /отключена/i);
 
-            // 3. Runtime-ошибка делает модель недоступной и шлёт WS broadcast
+            // 3. Runtime-ошибка делает модель недоступной и шлёт WS broadcast, но не блокирует запуск
             recordAiRuntimeError('/MODELS/TestProv/TestModel', new Error('401 Invalid API key'));
             assert.ok(broadcastEvents.some(e => e.reason === 'runtime_error'));
             const errSt = await getAiAvailability({ model: '/MODELS/TestProv/TestModel' });
             assert.equal(errSt.available, false);
+            assert.equal(errSt.blocking, false);
             assert.equal(errSt.code, 'runtime_error');
             assert.match(errSt.reason, /401/);
 
@@ -96,11 +114,18 @@ describe('ИИ в ручном режиме, автовосстановлени�
             assert.ok(broadcastEvents.some(e => e.reason === 'recovered'));
             const rec = await getAiAvailability({ model: '/MODELS/TestProv/TestModel' });
             assert.equal(rec.available, true);
+            assert.equal(rec.blocking, false);
+
+            // 4b. Встроенная Local-модель с холодным движком не считается заблокированной
+            const local = await getAiAvailability({ model: '/MODELS/TestProv/LocalModel', force: true });
+            assert.equal(local.available, true);
+            assert.equal(local.blocking, false);
 
             // 5. Нет активных моделей вообще
             prov.items = Promise.resolve([disabledModel]);
             const noAct = await getAiAvailability({});
             assert.equal(noAct.available, false);
+            assert.equal(noAct.blocking, true);
             assert.equal(noAct.code, 'all_disabled');
         }
         finally {
@@ -121,8 +146,12 @@ describe('ИИ в ручном режиме, автовосстановлени�
         assert.ok(chatSrc.includes('<oda-chat id="chat" :$item ::model></oda-chat>'), 'oda-chat всегда смонтирован');
         assert.ok(chatSrc.includes('isManualNoAi'), 'form/chat поддерживает ручное сохранение задачи при недоступном ИИ');
         assert.ok(chatSrc.includes('skip_file_handler = true'), 'form/chat не запускает file_handler агента в ручном режиме');
+        assert.ok(chatSrc.includes('bar.aiBlocked') && chatSrc.includes('freshBar'), 'ручной режим включается только для свежей конфигурационной недоступности ИИ');
+        assert.ok(chatSrc.includes('aiStatusModel'), 'статус ИИ сверяется с выбранной моделью перед созданием задачи');
+        assert.ok(chatSrc.lastIndexOf('await this.refreshAiStatus', chatSrc.indexOf('get formChat')) > chatSrc.indexOf("this.model = path", chatSrc.indexOf('async _hydrateModel')), 'статус ИИ запрашивается после выбора модели');
 
         const barSrc = fs.readFileSync(path.join(ROOT, '$server/$folder/lib/prompt-bar/prompt-bar.js'), 'utf-8');
+        assert.ok(barSrc.includes('aiBlocked'), 'промпт-бар хранит признак конфигурационной блокировки ИИ');
         assert.ok(barSrc.includes(':ai-error="aiUnavailable"'), 'пилюля модели подсвечивается красным при aiUnavailable');
         assert.equal(barSrc.includes('ai-status-popover'), false, 'поповер причины недоступности ИИ удалён');
         assert.equal(barSrc.includes('ИИ недоступен'), false, 'текст «ИИ недоступен» заменён названием модели');
@@ -132,6 +161,8 @@ describe('ИИ в ручном режиме, автовосстановлени�
 
         const panelSrc = fs.readFileSync(path.join(ROOT, '$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/panel.js'), 'utf-8');
         assert.ok(panelSrc.includes('manual: true'), 'панель .task отправляет manual: true при недоступном ИИ');
+        assert.ok(panelSrc.includes('bar.aiBlocked') && panelSrc.includes('freshBar'), 'панель .task не включает manual при временном сбое ИИ');
+        assert.ok(panelSrc.includes("this.status === 'idle'") && panelSrc.includes('hasUser && !hasAssistant'), 'панель .task даёт продолжить idle-задачу без ответа агента');
 
         const consSrc = fs.readFileSync(path.join(ROOT, '$server/$folder/lib/consultant/consultant.js'), 'utf-8');
         assert.equal(consSrc.includes('work-ai-empty-state'), false, 'Консультант не подменяет ввод на work-ai-empty-state');

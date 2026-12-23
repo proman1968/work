@@ -557,6 +557,7 @@ export async function getAiAvailability(opts = {}) {
         defaultModel: defaultModel || active[0]?.path || '',
         modelsPath,
         selectedModel: requestedModel || defaultModel || active[0]?.path || '',
+        blocking: false,
     };
 
     // 1. Если передана конкретная выбранная модель — проверяем её статус (disabled / не настроена / удалена)
@@ -570,6 +571,7 @@ export async function getAiAvailability(opts = {}) {
                 return {
                     ...baseResult,
                     available: false,
+                    blocking: true,
                     code: 'no_models',
                     reason: 'ИИ-модель не подключена. Подключите облачного провайдера или локальную модель в разделе «Модели».',
                 };
@@ -577,6 +579,7 @@ export async function getAiAvailability(opts = {}) {
             return {
                 ...baseResult,
                 available: false,
+                blocking: true,
                 code: 'model_missing',
                 reason: 'Выбранная модель ИИ удалена или недоступна. Выберите другую модель.',
             };
@@ -589,6 +592,7 @@ export async function getAiAvailability(opts = {}) {
             return {
                 ...baseResult,
                 available: false,
+                blocking: true,
                 code: 'model_disabled',
                 reason: 'Выбранная модель ИИ отключена в разделе «Модели».',
             };
@@ -598,6 +602,7 @@ export async function getAiAvailability(opts = {}) {
             return {
                 ...baseResult,
                 available: false,
+                blocking: true,
                 code: 'model_not_configured',
                 reason: stReason || 'Выбранная модель ИИ не настроена (проверьте API-ключ или параметры провайдера).',
             };
@@ -642,6 +647,7 @@ export async function getAiAvailability(opts = {}) {
         return {
             ...baseResult,
             available: false,
+            blocking: true,
             code,
             reason,
         };
@@ -657,13 +663,18 @@ export async function getAiAvailability(opts = {}) {
     }
     const baseUrl = String(inspectedItem?.baseUrl || inspectedItem?.DATA?.baseUrl || '');
     const proto = String(inspectedItem?.protocol || inspectedItem?.DATA?.protocol || '').toLowerCase();
-    const isLocalModel = proto === 'local' || proto === 'halogen' || isLocalBaseUrl(baseUrl);
-    if (isLocalModel && /^https?:\/\//i.test(baseUrl)) {
+    const autoStartLocal = proto === 'local' || proto === 'halogen';
+    const isLocalModel = autoStartLocal || isLocalBaseUrl(baseUrl);
+    // Встроенный Local/Halogen поднимает движок сам при первом ходе (ensureHalogenBackendRunning),
+    // поэтому холодный старт не должен красить модель как недоступную. Внешний локальный сервер
+    // проверяем, но его недоступность тоже не блокирует попытку (blocking: false).
+    if (isLocalModel && !autoStartLocal && /^https?:\/\//i.test(baseUrl)) {
         const probe = await probeLocalProviderReachable(baseUrl, force);
         if (!probe.ok) {
             return {
                 ...baseResult,
                 available: false,
+                blocking: false,
                 code: 'provider_unreachable',
                 reason: probe.error || 'Локальный сервер модели недоступен',
             };
@@ -675,6 +686,7 @@ export async function getAiAvailability(opts = {}) {
         return {
             ...baseResult,
             available: false,
+            blocking: false,
             code: 'runtime_error',
             reason: rtErr,
         };
@@ -683,6 +695,7 @@ export async function getAiAvailability(opts = {}) {
     return {
         ...baseResult,
         available: true,
+        blocking: false,
         code: 'ok',
         reason: '',
     };

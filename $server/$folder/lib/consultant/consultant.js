@@ -286,6 +286,7 @@ ODA({
     uiReady: false,
     aiChecked: false,
     aiAvailable: true,
+    aiBlocked: false,
     aiReason: '',
     aiStatusCode: '',
     aiModelsCount: 0,
@@ -508,6 +509,7 @@ ODA({
         if (!st || typeof st.available !== 'boolean')
             return;
         this.aiAvailable = st.available;
+        this.aiBlocked = st.blocking === true;
         this.aiReason = String(st.reason || '');
         this.aiStatusCode = String(st.code || '');
         this.aiModelsCount = Number(st.modelsCount) || 0;
@@ -690,7 +692,7 @@ ODA({
         this.startNewChat();
         if (!this.aiChecked || !this.aiAvailable)
             await this._hydrateModel();
-        if (this.aiChecked && !this.aiAvailable) {
+        if (this.aiChecked && !this.aiAvailable && this.aiBlocked) {
             this.toast(this._unavailableMessage());
             return null;
         }
@@ -708,9 +710,13 @@ ODA({
         const text = String(this.value ?? '').trim();
         if (!text && !files.length)
             return;
-        if (!this.aiChecked)
+        const model = String(this.model || '');
+        if (!this.aiChecked || !this.aiAvailable || (bar && String(bar.aiStatusModel || '') !== model))
             await this._hydrateModel();
-        if ((this.aiChecked && !this.aiAvailable) || bar?.aiUnavailable) {
+        const blocked = bar && bar.aiChecked && String(bar.aiStatusModel || '') === model
+            ? bar.aiBlocked
+            : this.aiBlocked;
+        if (blocked) {
             this.toast(this._unavailableMessage());
             return;
         }
@@ -722,7 +728,7 @@ ODA({
             this._voice.speaker.cancel('barge');
         }
         const sent = await this._submitQuestion({ text, files, voice: !!this.voiceOn, interrupt: true, spokenText });
-        if (sent === null && this.aiChecked && !this.aiAvailable) {
+        if (sent === null && this.aiBlocked) {
             if (!this.value && text)
                 this.value = text;
             if (!this.files?.length && files.length)
@@ -749,7 +755,7 @@ ODA({
             await ensureConsultantUI();
             this.uiReady = true;
             await this._hydrateModel();
-            if (this.aiChecked && !this.aiAvailable)
+            if (this.aiBlocked)
                 return null;
             const cabinet = await this._getPersonalCabinet();
             if (!cabinet || !(cabinet.DATA?.isUser === true || cabinet.type === '$user'))

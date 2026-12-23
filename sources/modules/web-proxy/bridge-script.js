@@ -90,6 +90,36 @@ export function buildBridgeScript({ token, targetUrl, bridgeSecret, status = 0, 
     } catch (e) {}
   }
 
+  // Форма может отправляться программно (form.submit(), как в OAuth2-трамплинах) —
+  // переписываем action на прокси до нативной отправки и сообщаем хосту о навигации.
+  function rewriteForm(form) {
+    if (!form || !form.getAttribute) return;
+    if (form.getAttribute('target') === '_blank') form.removeAttribute('target');
+    var act = form.getAttribute('action') || currentUrl;
+    if (act && act.indexOf('/_web/' + CFG.token + '/') !== 0) {
+      var p = toProxy(act);
+      if (p && p !== act) form.setAttribute('action', p);
+    }
+  }
+
+  try {
+    var origFormSubmit = HTMLFormElement.prototype.submit;
+    if (typeof origFormSubmit === 'function') {
+      HTMLFormElement.prototype.submit = function() {
+        try {
+          rewriteForm(this);
+          notifyHost('work:browser-navigating', { reason: 'form-submit' });
+        } catch (e) {}
+        return origFormSubmit.apply(this, arguments);
+      };
+    }
+  } catch (e) {}
+
+  try {
+    window.addEventListener('beforeunload', function() { notifyHost('work:browser-navigating', { reason: 'unload' }); });
+    window.addEventListener('pagehide', function() { notifyHost('work:browser-navigating', { reason: 'pagehide' }); });
+  } catch (e) {}
+
   try {
     var origPush = history.pushState && history.pushState.bind(history);
     var origReplace = history.replaceState && history.replaceState.bind(history);
@@ -160,13 +190,9 @@ export function buildBridgeScript({ token, targetUrl, bridgeSecret, status = 0, 
   document.addEventListener('submit', function(ev) {
     try {
       var form = ev.target;
-      if (!form || !form.getAttribute) return;
-      if (form.getAttribute('target') === '_blank') form.removeAttribute('target');
-      var act = form.getAttribute('action') || currentUrl;
-      if (act && act.indexOf('/_web/' + CFG.token + '/') !== 0) {
-        var p = toProxy(act);
-        if (p && p !== act) form.setAttribute('action', p);
-      }
+      rewriteForm(form);
+      if (form && form.getAttribute)
+        notifyHost('work:browser-navigating', { reason: 'form-submit' });
     } catch (e) {}
   }, true);
 

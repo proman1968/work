@@ -726,6 +726,13 @@ export function extractDomSnapshotFromHtml(html, finalUrl) {
         const tag = String(node.tagName || '').toUpperCase();
         if (['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'SVG'].includes(tag))
             return;
+        if (node.hasAttribute?.('hidden'))
+            return;
+        const styleAttr = String(node.getAttribute?.('style') || '');
+        if (/(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/i.test(styleAttr))
+            return;
+        if (tag === 'INPUT' && String(node.getAttribute?.('type') || '').toLowerCase() === 'hidden')
+            return;
         const role = String(node.getAttribute?.('role') || '').toLowerCase();
         if ((tag === 'A' && node.getAttribute?.('href')) || ['BUTTON', 'INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || ['button', 'link'].includes(role)) {
             refIdx++;
@@ -786,10 +793,17 @@ export async function fetchDomFallback(uid, targetUrl, opts = {}) {
 // ── Состояние браузера задачи и RPC к открытому UI (microchat-browser) ────────
 
 export function noteBrowserClientAlive(uidOrTaskPath, maybeTaskPath) {
-    const uid = maybeTaskPath !== undefined ? uidOrTaskPath : 'anon';
-    const tp = maybeTaskPath !== undefined ? maybeTaskPath : uidOrTaskPath;
-    if (tp)
-        ACTIVE_UI_CLIENTS.set(stateKeyOf(uid, tp), Date.now());
+    const uid = String(maybeTaskPath !== undefined ? uidOrTaskPath : 'anon');
+    const tp = String(maybeTaskPath !== undefined ? maybeTaskPath : uidOrTaskPath);
+    if (!tp)
+        return;
+    ACTIVE_UI_CLIENTS.set(stateKeyOf(uid, tp), Date.now());
+    // Вкладка «Браузер» только что смонтировалась: продлеваем ожидание уже отправленной
+    // команды (первый browser_open), чтобы она не ушла в DOM-fallback по короткому таймауту.
+    for (const p of PENDING_RPC.values()) {
+        if (p.uid === uid && p.taskPath === tp && typeof p.onClientAlive === 'function')
+            p.onClientAlive();
+    }
 }
 
 export function isBrowserClientAlive(uidOrTaskPath, maybeTaskPath, maxAgeMs = 45_000) {
@@ -852,20 +866,36 @@ export async function dispatchBrowserRpc(ctx, op, args = {}, { timeoutMs = 8000 
 
     const sess = ensureProxySession({ uid, taskPath });
     const reqId = randomBytes(8).toString('hex');
-    const waitMs = isBrowserClientAlive(uid, taskPath) ? timeoutMs : 1500;
+    const startedAt = Date.now();
+    const activeAtStart = isBrowserClientAlive(uid, taskPath);
+    // Первый browser_open часто открывает вкладку «Браузер» с нуля: короткий стартовый
+    // таймаут, а при появлении вкладки (noteBrowserClientAlive) продлеваем его до полного.
+    const initialWait = activeAtStart ? timeoutMs : (op === 'open' ? Math.min(timeoutMs, 3000) : 1500);
 
     return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-            PENDING_RPC.delete(reqId);
-            resolve({ handledByUi: false });
-        }, waitMs);
-        PENDING_RPC.set(reqId, {
+        const entry = {
             uid,
             taskPath,
-            timer,
+            timer: null,
             resolve: (result) => resolve({ handledByUi: true, result }),
             reject,
-        });
+        };
+        let extended = activeAtStart;
+        const arm = (ms) => {
+            entry.timer = setTimeout(() => {
+                PENDING_RPC.delete(reqId);
+                resolve({ handledByUi: false });
+            }, ms);
+        };
+        entry.onClientAlive = () => {
+            if (extended)
+                return;
+            extended = true;
+            clearTimeout(entry.timer);
+            arm(Math.max(1000, timeoutMs - (Date.now() - startedAt)));
+        };
+        arm(initialWait);
+        PENDING_RPC.set(reqId, entry);
         try {
             emit({
                 field: 'browser_cmd',
@@ -878,7 +908,7 @@ export async function dispatchBrowserRpc(ctx, op, args = {}, { timeoutMs = 8000 
             });
         }
         catch (err) {
-            clearTimeout(timer);
+            clearTimeout(entry.timer);
             PENDING_RPC.delete(reqId);
             reject(err);
         }

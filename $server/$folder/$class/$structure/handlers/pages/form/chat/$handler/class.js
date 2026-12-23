@@ -105,7 +105,9 @@ ODA({
     `,
   aiChecked: false,
   aiAvailable: true,
+  aiBlocked: false,
   aiReason: '',
+  aiStatusCode: '',
   canConfigureModels: false,
   modelsPath: '',
   /** Обобщённый декларативный фильтр канала ленты (пусто = обычная лента без канальных задач). */
@@ -122,7 +124,9 @@ ODA({
       const st = await WORK.fetch('/', 'agent_ai_status', params).catch(() => null);
       if (st && typeof st.available === 'boolean') {
         this.aiAvailable = st.available;
+        this.aiBlocked = st.blocking === true;
         this.aiReason = String(st.reason || '');
+        this.aiStatusCode = String(st.code || '');
         this.canConfigureModels = Boolean(st.canConfigureModels);
         this.modelsPath = st.modelsPath || '';
         this.aiChecked = true;
@@ -213,7 +217,6 @@ ODA({
     const chatModels = typeof WORK?.fetch === 'function'
       ? await WORK.fetch('/', 'agent_chat_models').catch(() => null)
       : null;
-    await this.refreshAiStatus?.();
     const validPaths = Array.isArray(chatModels) ? new Set(chatModels.map(m => m?.path).filter(Boolean)) : null;
     const activePaths = Array.isArray(chatModels)
       ? new Set(chatModels.filter(m => m?.active).map(m => m?.path).filter(Boolean))
@@ -233,6 +236,7 @@ ODA({
     }
     if (userModel) {
       if (this.model !== userModel) this.model = userModel;
+      await this.refreshAiStatus?.();
       return;
     }
     this.model = '';
@@ -252,6 +256,8 @@ ODA({
         setUserPreferredModel(path);
       }
     } catch {}
+    // Статус проверяем уже для выбранной модели, а не для пустого/дефолтного значения.
+    await this.refreshAiStatus?.();
   },
   get formChat() {
     return this;
@@ -2042,6 +2048,7 @@ ODA({
       return;
     if (this.$pdp) {
       this.$pdp.aiAvailable = st.available;
+      this.$pdp.aiBlocked = st.blocking === true;
       this.$pdp.aiReason = String(st.reason || '');
       this.$pdp.canConfigureModels = Boolean(st.canConfigureModels);
       this.$pdp.modelsPath = st.modelsPath || '';
@@ -2061,10 +2068,18 @@ ODA({
     if (!promptTime) promptTime = Date.now();
     const ribbon = this.$('#ribbon');
     const bar = this.$('work-prompt-bar');
-    if (bar && !bar.aiChecked && !this.$pdp?.aiChecked) {
-      await (bar.refreshAiStatus?.() || this.$pdp?.refreshAiStatus?.())?.catch?.(() => {});
-    }
-    const isManualNoAi = Boolean(bar?.aiUnavailable || (this.$pdp?.aiChecked && !this.$pdp?.aiAvailable));
+    const currentModel = String(this.model || '');
+    if (bar && (!bar.aiChecked || String(bar.aiStatusModel || '') !== currentModel))
+      bar.refreshAiStatus?.()?.catch?.(() => {});
+    else if (!bar && !this.$pdp?.aiChecked)
+      this.$pdp?.refreshAiStatus?.()?.catch?.(() => {});
+    // Ручное сохранение без ИИ — только при свежем статусе конфигурационной недоступности
+    // (нет/отключена/не настроена модель). Прежний статус от другой модели и временные сбои
+    // (runtime_error, холодный старт Local) не блокируют запуск: агент попробует выполнить ход.
+    const freshBar = Boolean(bar?.aiChecked && String(bar.aiStatusModel || '') === currentModel);
+    const isManualNoAi = bar
+      ? Boolean(freshBar && bar.aiBlocked)
+      : Boolean(this.$pdp?.aiChecked && this.$pdp?.aiBlocked);
     this.awaitTask = !isManualNoAi;
     this._awaitingLogExpand = false;
     this._awaitTaskPath = '';

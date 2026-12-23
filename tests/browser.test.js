@@ -95,6 +95,15 @@ it('прокси-браузер: валидация URL, rewrite HTML/CSS, Cooki
     assert.match(snap.text, /\[2\] input\(text\) "Имя"/);
     assert.match(snap.text, /\[3\] input\(password\)/);
     assert.ok(!snap.text.includes('secret123'), 'значение пароля не должно попадать в снимок');
+
+    // OAuth2-трамплин (скрытая форма + form.submit()) не должен выглядеть как «одно скрытое поле»
+    const trampoline = `<html><body><form action="https://internet.garant.ru/auth/oauth2/redirect" method="post" style="display: none;"><input type="hidden" name="hash" value=""><span>Скрытый текст</span></form><input type="hidden" name="csrf" value="x"><p>Видимый текст</p></body></html>`;
+    const trapSnap = extractDomSnapshotFromHtml(trampoline, 'https://internet.garant.ru/');
+    assert.ok(!trapSnap.text.includes('input(hidden)'), 'скрытые input не попадают в снимок');
+    assert.ok(!trapSnap.text.includes('Скрытый текст'), 'скрытые узлы не попадают в снимок');
+    assert.match(trapSnap.text, /Видимый текст/);
+    assert.ok(rewritten.includes('HTMLFormElement.prototype.submit'), 'мост перехватывает программный submit формы');
+    assert.ok(rewritten.includes('work:browser-navigating'), 'мост сообщает хосту о начале навигации');
 });
 
 it('прокси HTTP-обработчик /_web/<token>/: блокирует приватные IP и отдаёт переписанную страницу без set-cookie/XFO', async () => {

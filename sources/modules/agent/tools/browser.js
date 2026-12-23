@@ -111,7 +111,8 @@ export const browserTools = [
             });
             // Ошибку UI-браузера (5xx/прокси/таймаут) не глотаем: иначе агент соврал бы «Открыл сайт ✓».
             // Таймаут без живого UI приходит как { handledByUi: false } и уходит в DOM-fallback ниже.
-            const rpc = await dispatchBrowserRpc(ctx, 'open', { url: href }, { timeoutMs: 12000 });
+            // Даём UI время на автосабмит/редиректы и отрисовку SPA (React) до снятия снимка.
+            const rpc = await dispatchBrowserRpc(ctx, 'open', { url: href }, { timeoutMs: 16000 });
             if (rpc.handledByUi) {
                 const snap = rpc.result || {};
                 updateTaskBrowserState(uid, tp, { url: snap.url || href, title: snap.title || '' });

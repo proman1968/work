@@ -29,10 +29,12 @@ ODA({ is: 'microchat-panel',
     $item: null,
     aiChecked: false,
     aiAvailable: true,
+    aiBlocked: false,
     onAiStatusChanged(e) {
         const st = e?.detail;
         if (st && typeof st.available === 'boolean') {
             this.aiAvailable = st.available;
+            this.aiBlocked = st.blocking === true;
             this.aiChecked = true;
         }
     },
@@ -43,7 +45,21 @@ ODA({ is: 'microchat-panel',
     get busy() { return this.status === 'running'; },
     get waiting() { return this.status === 'waiting' ? this.data?.waiting : null; },
     get canContinue() {
-        return !this.busy && !this.waiting && ['stopped', 'error', 'limit'].includes(this.status) && this.data?.items?.length > 0;
+        if (this.busy || this.waiting)
+            return false;
+        const items = Array.isArray(this.data?.items) ? this.data.items : [];
+        if (!items.length)
+            return false;
+        if (['stopped', 'error', 'limit'].includes(this.status))
+            return true;
+        // Задача сохранилась в idle без ответа агента (например, старое ручное сохранение) —
+        // даём запустить её кнопкой «Продолжить», а не оставляем тупик.
+        if (this.status === 'idle') {
+            const hasUser = items.some(i => i?.type === 'user');
+            const hasAssistant = items.some(i => i?.type === 'assistant');
+            return hasUser && !hasAssistant;
+        }
+        return false;
     },
     get placeholder() {
         if (this.waiting?.kind === 'question')
@@ -156,9 +172,13 @@ ODA({ is: 'microchat-panel',
     async dispatch(text, attachments = [], { voice = false, interrupt = false, spokenText } = {}) {
         const shell = findShell(this);
         const bar = this.$('work-prompt-bar');
-        if (!this.aiChecked && bar && !bar.aiChecked)
-            await bar.refreshAiStatus?.().catch?.(() => {});
-        const isManualNoAi = Boolean(bar?.aiUnavailable || (this.aiChecked && !this.aiAvailable));
+        const currentModel = String(bar?.model || this.data?.model || '');
+        if (bar && (!bar.aiChecked || String(bar.aiStatusModel || '') !== currentModel))
+            bar.refreshAiStatus?.().catch?.(() => {});
+        const freshBar = Boolean(bar?.aiChecked && String(bar.aiStatusModel || '') === currentModel);
+        const isManualNoAi = bar
+            ? Boolean(freshBar && bar.aiBlocked)
+            : Boolean(this.aiChecked && this.aiBlocked);
         const location = await resolveClientLocation(150).catch(() => null);
         const body = JSON.stringify({
             prompt: text,
