@@ -425,9 +425,12 @@ export default {
             enabled: true,
             isolateSession: false,
         };
-        const idx = routes.findIndex(r => r.id === entry.id || r.pathPrefix === entry.pathPrefix);
-        if (idx >= 0) routes[idx] = { ...routes[idx], ...entry };
-        else routes.push(entry);
+        for (let i = routes.length - 1; i >= 0; i--) {
+            const r = routes[i];
+            if (r && (r.id === entry.id || r.pathPrefix === entry.pathPrefix))
+                routes.splice(i, 1);
+        }
+        routes.push(entry);
         const saved = await globalThis.WORK.http_routes_save({
             ...params,
             post: { ...cur, routes },

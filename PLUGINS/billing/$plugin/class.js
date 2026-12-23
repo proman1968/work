@@ -237,8 +237,14 @@ export default {
         const cur = await globalThis.WORK.http_routes_get(params);
         const routes = (Array.isArray(cur?.routes) ? [...cur.routes] : []);
         const ensureRoute = (id, pathPrefix) => {
-            const idx = routes.findIndex(r => r.id === id || r.pathPrefix === pathPrefix);
-            const entry = {
+            // Заменяем все прежние записи с тем же id или префиксом (включая точные хосты),
+            // чтобы они не перебивали универсальный маршрут host: '*'
+            for (let i = routes.length - 1; i >= 0; i--) {
+                const r = routes[i];
+                if (r && (r.id === id || r.pathPrefix === pathPrefix))
+                    routes.splice(i, 1);
+            }
+            routes.push({
                 id,
                 host: '*',
                 pathPrefix,
@@ -246,9 +252,7 @@ export default {
                 handler: 'handlers/http/index.js',
                 enabled: true,
                 isolateSession: false,
-            };
-            if (idx >= 0) routes[idx] = { ...routes[idx], ...entry };
-            else routes.push(entry);
+            });
         };
         ensureRoute('billing-api', '/api/billing');
         ensureRoute('wallet-api', '/api/wallet');

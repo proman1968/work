@@ -23,10 +23,15 @@ export default {
         await globalThis.WORK.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
         const cur = await globalThis.WORK.http_routes_get(params);
         const routes = Array.isArray(cur?.routes) ? [...cur.routes] : [];
-        for (const pfx of ['/api/support', '/api/tickets', '/api/bots', '/api/remote-relay', '/api/agent']) {
+        const activatedPrefixes = ['/api/support', '/api/tickets', '/api/bots', '/api/remote-relay', '/api/agent'];
+        for (const pfx of activatedPrefixes) {
             const id = 'support-plugin-' + pfx.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '');
-            const idx = routes.findIndex(r => r.id === id || r.pathPrefix === pfx);
-            const entry = {
+            for (let i = routes.length - 1; i >= 0; i--) {
+                const r = routes[i];
+                if (r && (r.id === id || r.pathPrefix === pfx))
+                    routes.splice(i, 1);
+            }
+            routes.push({
                 id,
                 host: '*',
                 pathPrefix: pfx,
@@ -34,11 +39,9 @@ export default {
                 handler: 'handlers/http/index.js',
                 enabled: true,
                 isolateSession: false,
-            };
-            if (idx >= 0) routes[idx] = { ...routes[idx], ...entry };
-            else routes.push(entry);
+            });
         }
         const saved = await globalThis.WORK.http_routes_save({ ...params, post: { ...cur, routes } });
-        return { ok: true, routes: saved?.routes || routes };
+        return { ok: true, routes: saved?.routes || routes, activatedPrefixes };
     },
 };

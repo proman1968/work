@@ -126,7 +126,7 @@
 
 ## 7. Скрипты выкладки и публикации
 
-- `scripts/export-support-plugins.mjs` — собирает готовые `.zip` с информативными именами (`$plugin-work-market-v...zip`, `$plugin-work-support-v...zip`, `$plugin-content-factory-v...zip`) для переноса на сервер поддержки.
+- `scripts/export-support-plugins.mjs` — собирает готовые `.zip` с информативными именами (`<slug>-v<version>-nosecrets.$plugin`) для переноса на сервер поддержки; по умолчанию — шесть корневых плагинов (`landing`, `licensing`, `billing`, `marketplace`, `support`, `nodes_registry`), дополнительные (например, `content-factory`) — через `--plugins`.
 - `scripts/publish-plugins-to-market.mjs` — публикует локальные прикладные плагины из `PLUGINS/` в Маркетплейс сервера поддержки на общих основаниях (поддерживает `--dry-run`).
 - `scripts/migrate-license-store.mjs` — разовая миграция `store.json` + `authority-key.json` старого `license-server/` в данные `PLUGINS/licensing`.
 

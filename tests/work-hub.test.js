@@ -75,8 +75,13 @@ test('1. Плагины сервера поддержки — в /PLUGINS, по 
     assert.equal(fs.existsSync(path.join(ROOT, 'PLUGINS', 'marketplace', '$plugin', '$folder', '$class', '$structure', '$role')), false);
 });
 
-test('2. Активаторы маршрутов плагинов создают универсальные host:* API-маршруты без прикладных доменов', async () => {
-    let currentRoutes = [];
+test('2. Активаторы маршрутов плагинов создают универсальные host:* API-маршруты без прикладных доменов и заменяют старые дубли', async () => {
+    let currentRoutes = [
+        { id: 'workhub-primary-api-license', host: 'license.odant.org', pathPrefix: '/api/license', target: '/PROJECTS/work_hub/licensing', handler: 'handlers/http/index.js', enabled: true, isolateSession: true },
+        { id: 'workhub-work-api-license', host: 'work.odant.org', pathPrefix: '/api/license', target: '/PROJECTS/work_hub/licensing', handler: 'handlers/http/index.js', enabled: true, isolateSession: true },
+        { id: 'legacy-billing', host: 'license.odant.org', pathPrefix: '/api/billing', target: '/PROJECTS/work_hub/billing', handler: 'handlers/http/index.js', enabled: true, isolateSession: true },
+        { id: 'stale-marketplace', host: 'support.odant.org', pathPrefix: '/api/marketplace', target: '/PROJECTS/work_hub/marketplace', handler: 'handlers/http/index.js', enabled: true, isolateSession: true },
+    ];
     const prevWork = globalThis.WORK;
     globalThis.WORK = {
         assertAccess: async () => true,
@@ -87,18 +92,57 @@ test('2. Активаторы маршрутов плагинов создают
         },
     };
     const load = async rel => (await import(new URL('../' + rel, import.meta.url).href)).default;
-    const ctx = p => ({ path: p, DATA: {}, constructor: { ACCESS_LEVEL: { BOSS: 100 } } });
+    const ctx = (p, extra = {}) => ({ path: p, DATA: {}, constructor: { ACCESS_LEVEL: { BOSS: 100 } }, ...extra });
     try {
         const licensing = await load('PLUGINS/licensing/$plugin/class.js');
         const billing = await load('PLUGINS/billing/$plugin/class.js');
         const marketplace = await load('PLUGINS/marketplace/$plugin/class.js');
         const support = await load('PLUGINS/support/$plugin/class.js');
         const nodes = await load('PLUGINS/nodes_registry/$plugin/class.js');
-        await licensing.support_activate_routes.call(ctx('/PLUGINS/licensing'), {});
+        const supportItem = {
+            path: '/PLUGINS/support',
+            DATA: { supportHubPlugin: true },
+            support_activate_routes: (params) => support.support_activate_routes.call(ctx('/PLUGINS/support'), params),
+        };
+        const licRes = await licensing.support_activate_routes.call(ctx('/PLUGINS/licensing', {
+            $parent: { children: [supportItem] },
+        }), {});
+        assert.ok(Array.isArray(licRes.activatedPrefixes) && licRes.activatedPrefixes.includes('/api/license'));
+        assert.equal(licRes.support?.active, true, 'licensing каскадно активирует активный support');
+        assert.deepEqual(licRes.support?.prefixes, ['/api/support', '/api/tickets', '/api/bots', '/api/remote-relay', '/api/agent']);
         await billing.billing_activate_routes.call(ctx('/PLUGINS/billing'), {});
         await marketplace.hub_activate_routes.call(ctx('/PLUGINS/marketplace'), {});
-        await support.support_activate_routes.call(ctx('/PLUGINS/support'), {});
         await nodes.nodes_registry_activate_routes.call(ctx('/PLUGINS/nodes_registry'), {});
+        const desk = (await import(new URL('../PLUGINS/licensing/$plugin/$folder/$class/$structure/$server/handlers/pages/form/admin/support-desk/$handler/class.js', import.meta.url).href)).default;
+        assert.equal(typeof desk.component.activateRoutes, 'function');
+        assert.match(desk.component.template, /@tap="activateRoutes\(\)"[^>]*>Активировать маршруты/);
+        assert.doesNotMatch(desk.component.activateRoutes.toString(), /\/PLUGINS\/|\/api\//, 'кнопка не знает путь соседнего плагина и список маршрутов');
+        const calls = [];
+        const deskCtx = {
+            busy: false, error: '', notice: '',
+            pluginSource: {
+                fetch: async (m) => {
+                    calls.push('licensing:' + m);
+                    return {
+                        ok: true,
+                        activatedPrefixes: ['/api/license', '/api/auth'],
+                        support: { active: true, prefixes: ['/api/support', '/api/agent'] },
+                    };
+                },
+            },
+        };
+        await desk.component.activateRoutes.call(deskCtx);
+        assert.deepEqual(calls, ['licensing:support_activate_routes']);
+        assert.equal(deskCtx.busy, false);
+        assert.match(deskCtx.notice, /\/api\/license, \/api\/auth, \/api\/support, \/api\/agent/);
+        const deskCtxOff = {
+            busy: false, error: '', notice: '',
+            pluginSource: {
+                fetch: async () => ({ ok: true, activatedPrefixes: ['/api/license'], support: { active: false, prefixes: [] } }),
+            },
+        };
+        await desk.component.activateRoutes.call(deskCtxOff);
+        assert.match(deskCtxOff.notice, /не активен/);
     }
     finally {
         globalThis.WORK = prevWork;
@@ -110,8 +154,12 @@ test('2. Активаторы маршрутов плагинов создают
         assert.ok(String(r.pathPrefix).startsWith('/api/') || String(r.pathPrefix).startsWith('/pay/'), `маршрут ${r.id}: только API/платёжный префикс`);
         assert.equal(r.page, undefined, `маршрут ${r.id}: публичные страницы — не через таблицу маршрутов`);
     }
-    for (const pfx of ['/api/license', '/api/auth', '/api/billing', '/api/wallet', '/api/marketplace', '/api/support', '/api/agent', '/api/network'])
-        assert.ok(currentRoutes.some(r => r.pathPrefix === pfx), `есть маршрут ${pfx}`);
+    for (const pfx of ['/api/license', '/api/auth', '/api/billing', '/api/wallet', '/api/marketplace', '/api/support', '/api/agent', '/api/network']) {
+        const matches = currentRoutes.filter(r => r.pathPrefix === pfx);
+        assert.equal(matches.length, 1, `есть ровно один маршрут ${pfx} (старые дубли заменены)`);
+        assert.equal(matches[0].target.startsWith('/PROJECTS/work_hub'), false, `${pfx}: старый work_hub не остался`);
+    }
+    assert.equal(currentRoutes.some(r => String(r.target || '').startsWith('/PROJECTS/work_hub')), false, 'старые маршруты work_hub полностью заменены');
 });
 
 test('3. Данные licensing: плоская проекция для 6 каталогов и обращений', () => {

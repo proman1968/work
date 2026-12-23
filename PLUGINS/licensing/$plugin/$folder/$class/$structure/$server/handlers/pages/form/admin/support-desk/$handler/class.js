@@ -184,6 +184,7 @@ export default {
         </select>
         <input type="search" class="inp" style="flex:1 1 200px" placeholder="Поиск по номеру, клиенту, тексту…" ::value="query" @input="refresh()">
         <button type="button" class="btn" @tap="refresh()">↻ Обновить</button>
+        <button type="button" class="btn" :disabled="busy" @tap="activateRoutes()">Активировать маршруты</button>
         <button type="button" class="btn" @tap="toggleSettings()">⚙ Настройки ИИ и эскалации</button>
       </div>
 
@@ -212,6 +213,7 @@ export default {
       </div>
 
       <div ~if="error" style="color:#dc2626">{{error}}</div>
+      <div ~if="notice" style="color:#16a34a">{{notice}}</div>
 
       <div ~if="!tickets.length" class="muted" style="padding:24px;text-align:center">
         Обращений в очереди пока нет.
@@ -307,7 +309,9 @@ export default {
     selectedId: '',
     replyText: '',
     sending: false,
+    busy: false,
     error: '',
+    notice: '',
     showSettings: false,
     aiCfg: { enabled: true, autoReply: true, apiUrl: '', apiKey: '', model: '', centralNodeOrigin: '' },
     _mediaCache: {},
@@ -380,6 +384,33 @@ export default {
     openMedia(att) {
       const u = this.mediaUrl(att);
       if (u && att?.kind !== 'video') this.previewUrl = u;
+    },
+    async activateRoutes() {
+      const api = this.pluginSource || this.$item;
+      if (!api?.fetch || this.busy) return;
+      this.busy = true;
+      this.error = '';
+      this.notice = '';
+      try {
+        const res = await api.fetch('support_activate_routes', {}, JSON.stringify({}));
+        const prefixes = Array.isArray(res?.activatedPrefixes) ? res.activatedPrefixes : [];
+        const supportPrefixes = Array.isArray(res?.support?.prefixes) ? res.support.prefixes : [];
+        const all = [...prefixes, ...supportPrefixes];
+        if (all.length)
+          this.notice = `HTTP-маршруты активированы: ${all.join(', ')}.`;
+        else
+          this.notice = 'HTTP-маршруты лицензирования активированы.';
+        if (res?.support?.error)
+          this.notice += ` Маршруты поддержки не активированы: ${res.support.error}`;
+        else if (!res?.support?.active)
+          this.notice += ' Плагин support не активен — его маршруты не активированы.';
+      }
+      catch (err) {
+        this.error = String(err?.message || err);
+      }
+      finally {
+        this.busy = false;
+      }
     },
     async toggleSettings() {
       this.showSettings = !this.showSettings;

@@ -31,6 +31,25 @@ function parsePostPayload(params = {}) {
     return (post && typeof post === 'object' && !Array.isArray(post)) ? { ...params, ...post } : params;
 }
 
+/** Найти активный соседний плагин поддержки в том же контейнере (`/PLUGINS` или проект) по метаданному признаку. */
+async function findSiblingSupportPlugin(modItem) {
+    const container = modItem?.$parent || null;
+    if (!container)
+        return null;
+    try {
+        const kids = (await Promise.resolve(container.children || container.items || []).catch(() => [])) || [];
+        for (const k of kids) {
+            if (!k || k === modItem)
+                continue;
+            await k.init?.catch?.(() => null);
+            if (k.DATA?.supportHubPlugin === true && k.DATA?.disabled !== true && typeof k.support_activate_routes === 'function')
+                return k;
+        }
+    }
+    catch { /* нет доступа */ }
+    return null;
+}
+
 export default {
     label: 'Лицензирование и поддержка WORK',
     version: '1.0.0',
@@ -183,8 +202,14 @@ export default {
         const cur = await globalThis.WORK.http_routes_get(params);
         const routes = (Array.isArray(cur?.routes) ? [...cur.routes] : []);
         const ensureRoute = (id, pathPrefix) => {
-            const idx = routes.findIndex(r => r.id === id || r.pathPrefix === pathPrefix);
-            const entry = {
+            // Заменяем все прежние записи с тем же id или префиксом (включая точные хосты
+            // вроде license.odant.org / work.odant.org, иначе они перебивают universal host: '*')
+            for (let i = routes.length - 1; i >= 0; i--) {
+                const r = routes[i];
+                if (r && (r.id === id || r.pathPrefix === pathPrefix))
+                    routes.splice(i, 1);
+            }
+            routes.push({
                 id,
                 host: '*',
                 pathPrefix,
@@ -192,12 +217,11 @@ export default {
                 handler: 'handlers/http/index.js',
                 enabled: true,
                 isolateSession: false,
-            };
-            if (idx >= 0) routes[idx] = { ...routes[idx], ...entry };
-            else routes.push(entry);
+            });
         };
 
-        for (const pfx of ['/api/license', '/api/orders', '/api/payments', '/api/auth', '/api/cabinet', '/api/catalog', '/api/quote', '/api/oferta', '/api/partners', '/pay/sandbox']) {
+        const activatedPrefixes = ['/api/license', '/api/orders', '/api/payments', '/api/auth', '/api/cabinet', '/api/catalog', '/api/quote', '/api/oferta', '/api/partners', '/pay/sandbox'];
+        for (const pfx of activatedPrefixes) {
             const rid = 'support-' + pfx.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '');
             ensureRoute(rid, pfx);
         }
@@ -206,7 +230,27 @@ export default {
             ...params,
             post: { ...cur, routes },
         });
-        return { ok: true, routes: saved?.routes || routes };
+
+        // Каскадно активируем маршруты соседнего активного плагина support (если он установлен и включён).
+        const support = { active: false, prefixes: [] };
+        try {
+            const supportPlugin = await findSiblingSupportPlugin(this);
+            if (supportPlugin) {
+                const supportRes = await supportPlugin.support_activate_routes(params);
+                support.active = Boolean(supportRes?.ok);
+                support.prefixes = Array.isArray(supportRes?.activatedPrefixes) ? supportRes.activatedPrefixes : [];
+            }
+        }
+        catch (err) {
+            support.error = String(err?.message || err);
+        }
+
+        return {
+            ok: true,
+            routes: saved?.routes || routes,
+            activatedPrefixes,
+            support,
+        };
     },
 
     /** Операторские методы поддержки: только с правом записи в плагин (клиент с read получает отказ; подписанные узлы сети — доверенные). */

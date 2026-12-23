@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /**
  * Сборка переносимых `.zip`-архивов корневых плагинов сервера поддержки (`PLUGINS/<slug>`)
- * и прикладных плагинов `/PLUGINS/<slug>` (например, `content-factory`) в `dist-plugins/`.
+ * в `dist-plugins/`. По умолчанию: landing, licensing, billing, marketplace, support, nodes_registry;
+ * другие прикладные плагины (например, `content-factory`) — через `--plugins`.
  *
  * Использование:
  *   node scripts/export-support-plugins.mjs
- *   node scripts/export-support-plugins.mjs --out ./dist-plugins --plugins licensing,billing,marketplace,content-factory
+ *   node scripts/export-support-plugins.mjs --out ./dist-plugins --plugins landing,licensing,billing,marketplace,support,nodes_registry
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,7 +25,7 @@ const getArg = (flag, fallback) => {
 
 const rootDir = process.cwd();
 const outDir = path.resolve(rootDir, getArg('--out', 'dist-plugins'));
-const pluginList = String(getArg('--plugins', 'licensing,billing,marketplace,content-factory'))
+const pluginList = String(getArg('--plugins', 'landing,licensing,billing,marketplace,support,nodes_registry'))
     .split(',')
     .map(s => s.trim())
     .filter(Boolean);
