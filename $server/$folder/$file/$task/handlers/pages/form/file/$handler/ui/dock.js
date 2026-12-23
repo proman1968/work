@@ -278,7 +278,7 @@ ODA({ is: 'microchat-dock',
         if (item?.id)
             this.select(item.id);
     },
-    select(key) { this.shell?.selectTab(key); },
+    select(key) { this.shell?.selectTab(key, true); },
     tabKey(e, key) {
         if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();

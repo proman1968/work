@@ -79,7 +79,7 @@ export default {
             </div>
             <div class="bottom" vertical no-flex ~if="!missing">
                 <oda-button class="down" ~if="!pinned && !needsHuman" icon="carbon:arrow-down" :icon-size="18" title="К последнему" @tap="toBottom"></oda-button>
-                <oda-button class="down attn" ~if="!pinned && needsHuman" accent-invert icon="carbon:arrow-down" :icon-size="16" label="Агент ждёт вас" title="Перейти к вопросу или разрешению" @tap="toBottom"></oda-button>
+                <oda-button class="down attn" ~if="!pinned && needsHuman && !attentionVisible" accent-invert icon="carbon:arrow-down" :icon-size="16" label="Агент ждёт вас" title="Перейти к вопросу или разрешению" @tap="toBottom"></oda-button>
                 <microchat-todos ~if="showTodos" :todos="data.todos"></microchat-todos>
                 <microchat-voice ~if="voiceOn"></microchat-voice>
                 <microchat-panel :data :$item></microchat-panel>
@@ -105,6 +105,16 @@ export default {
     dockTab: {
       $def: 'context'
     },
+    /** Состояние встроенного браузера (объявлено реактивным, чтобы вкладка и микрочат-браузер обновлялись). */
+    browserState: {
+      $def: null
+    },
+    /** Ожидание действия человека в браузере (баннер во вкладке «Браузер»). */
+    browserHandoff: {
+      $def: null
+    },
+    /** Карточка ожидания уже видна в ленте — плавающая кнопка «Агент ждёт вас» не нужна. */
+    attentionVisible: false,
     resultKey: '',
     resultKeyAt: 0,
     dockWidth: {
@@ -160,8 +170,11 @@ export default {
         this._bu = null;
         this.browserState = null;
         this.browserHandoff = null;
-        this._browserOpenedFor = '';
+        this.attentionVisible = false;
+        this._browserAutoKeys = new Set();
+        this._dockAutoSuppressed = false;
         this._browserRestoreFor = '';
+        this._browserStateSeq = 0;
         this._pendingBrowserCmds = [];
         this.computerState = 'missing';
         this.computerChecked = false;
@@ -648,67 +661,128 @@ export default {
       this.dockOpen = true;
       this.dockTab = 'monitor';
     },
-    _openBrowserOnce() {
+    /**
+     * Автопереключение на вкладку «Браузер»: ровно один раз на событие
+     * (первое обращение к браузеру в задаче / конкретный вызов browser_handoff по callId).
+     * После ручного выбора другой вкладки или закрытия дока больше не дёргает пользователя.
+     */
+    _openBrowserOnce(eventKey = '') {
+      if (this._dockAutoSuppressed) return false;
       const taskKey = this.$item?.path || this.$item?.id || '_';
-      if (this._browserOpenedFor !== taskKey) {
-        this._browserOpenedFor = taskKey;
-        this.dockOpen = true;
-        this.dockTab = 'browser';
-        return;
-      }
-      if (!this.dockOpen) {
-        this.dockOpen = true;
-        this.dockTab = 'browser';
-      }
-      else if (this.dockTab !== 'browser' && this.dockTab === 'context') {
-        this.dockTab = 'browser';
-      }
+      const key = String(eventKey || ('task:' + taskKey));
+      this._browserAutoKeys ??= new Set();
+      if (this._browserAutoKeys.has(key)) return false;
+      this._browserAutoKeys.add(key);
+      // Любое автопереключение закрывает и общий ключ задачи, чтобы последующие
+      // browser_state/browser_cmd не перебивали ручной выбор вкладки.
+      this._browserAutoKeys.add('task:' + taskKey);
+      this.dockOpen = true;
+      this.dockTab = 'browser';
+      this._syncFormHeader?.();
+      return true;
+    },
+    _setBrowserState(patch, { touch = true } = {}) {
+      if (touch) this._browserStateSeq = (this._browserStateSeq || 0) + 1;
+      this.browserState = {
+        ...(this.browserState || {}),
+        ...(patch || {}),
+      };
+      return this.browserState;
+    },
+    /** Применить ответ browser_state, только если в нём есть адрес/прокси (пустой ответ не сдвигает seq). */
+    _applyBrowserStateResponse(res, { url = '', touch = true } = {}) {
+      if (!res || typeof res !== 'object') return this.browserState;
+      const nextUrl = res.url || url || '';
+      const proxyUrl = res.proxyUrl || (res.token && nextUrl
+        ? `/_web/${encodeURIComponent(res.token)}/?u=${encodeURIComponent(nextUrl)}`
+        : '');
+      if (!nextUrl && !proxyUrl) return this.browserState;
+      return this._setBrowserState({
+        ...res,
+        ...(nextUrl ? { url: nextUrl } : {}),
+        ...(proxyUrl ? { proxyUrl } : {}),
+      }, { touch });
     },
     async ensureBrowserSession(url = '') {
       if (!this.$item?.fetch) return null;
+      const seq = this._browserStateSeq || 0;
       try {
         const res = await this.$item.fetch('browser_state', url ? { url } : {});
-        if (res && typeof res === 'object') {
-          const nextUrl = url || res.url || this.browserState?.url || '';
-          const proxyUrl = res.proxyUrl || (res.token && nextUrl
-            ? `/_web/${encodeURIComponent(res.token)}/?u=${encodeURIComponent(nextUrl)}`
-            : (this.browserState?.proxyUrl || ''));
-          this.browserState = {
-            ...(this.browserState || {}),
-            ...res,
-            ...(nextUrl ? { url: nextUrl } : {}),
-            ...(proxyUrl ? { proxyUrl } : {}),
-          };
-          return this.browserState;
-        }
+        // Пока шёл запрос, пришло более свежее состояние (delta browser_state / open) —
+        // не затираем его более ранним ответом.
+        if ((this._browserStateSeq || 0) !== seq) return this.browserState;
+        return this._applyBrowserStateResponse(res, { url });
       }
       catch { /* ignore */ }
       return this.browserState;
     },
-    async openBrowserUrl(url = '') {
-      const st = await this.ensureBrowserSession(url);
-      if (url && st?.token) {
-        this.browserState = {
-          ...(this.browserState || {}),
-          ...st,
-          url,
-          proxyUrl: `/_web/${encodeURIComponent(st.token)}/?u=${encodeURIComponent(url)}`,
-        };
+    /**
+     * Восстановление сессии браузера (открытие вкладки/F5): приоритет — актуальное серверное
+     * состояние TASK_BROWSER_STATE (например, страница, куда пользователь уже перешёл),
+     * и только при его отсутствии — запасной URL из ленты.
+     */
+    async _restoreBrowserSession(fallbackUrl = '') {
+      if (!this.$item?.fetch) return this.browserState;
+      const seq = this._browserStateSeq || 0;
+      try {
+        const res = await this.$item.fetch('browser_state', {});
+        if ((this._browserStateSeq || 0) !== seq) return this.browserState;
+        if (res && typeof res === 'object' && (res.url || res.proxyUrl))
+          return this._applyBrowserStateResponse(res, { url: fallbackUrl });
       }
+      catch { /* ignore */ }
+      if ((this._browserStateSeq || 0) !== seq) return this.browserState;
+      if (fallbackUrl) {
+        // Серверное состояние пустое (например, после перезапуска) — восстанавливаем по URL из ленты.
+        try {
+          const res = await this.$item.fetch('browser_state', { url: fallbackUrl });
+          if ((this._browserStateSeq || 0) !== seq) return this.browserState;
+          return this._applyBrowserStateResponse(res, { url: fallbackUrl });
+        }
+        catch { /* ignore */ }
+      }
+      return this.browserState;
+    },
+    async openBrowserUrl(url = '') {
+      if (!url) return;
+      const seq = this._browserStateSeq || 0;
+      let st = null;
+      if (this.$item?.fetch) {
+        try {
+          const res = await this.$item.fetch('browser_state', { url });
+          if ((this._browserStateSeq || 0) !== seq) return this.browserState;
+          if (res && typeof res === 'object') st = res;
+        }
+        catch { /* ignore */ }
+      }
+      if ((this._browserStateSeq || 0) !== seq) return this.browserState;
+      const token = st?.token || this.browserState?.token || '';
+      if (token) {
+        this._setBrowserState({
+          ...(this.browserState || {}),
+          ...(st || {}),
+          url,
+          proxyUrl: `/_web/${encodeURIComponent(token)}/?u=${encodeURIComponent(url)}`,
+        });
+      }
+      this.$item?.fetch?.('browser_ping', {}, JSON.stringify({ url, title: '' })).catch(() => {});
       this.dockOpen = true;
       this.dockTab = 'browser';
       this._syncFormHeader?.();
+      this._updateAttentionVisible();
+      return this.browserState;
     },
     openBrowserTab(url = '') {
       if (url) {
         this.openBrowserUrl(url);
         return;
       }
-      if (!this.browserState?.proxyUrl && this._bu?.url)
-        this.ensureBrowserSession(this.browserState?.url || this._bu.url);
+      if (!this.browserState?.proxyUrl)
+        this._restoreBrowserSession(this.browserState?.url || this._bu?.url || '');
       this.dockOpen = true;
       this.dockTab = 'browser';
       this._syncFormHeader?.();
+      this._updateAttentionVisible();
     },
     async applyNav(nav) {
       if (!nav || typeof nav !== 'object') return;
@@ -720,7 +794,7 @@ export default {
         this.dockOpen = true;
         this.selectTab(nav.openDockTab);
         if (nav.openDockTab === 'browser' && !this.browserState?.proxyUrl && this._bu?.url)
-          await this.ensureBrowserSession(this.browserState?.url || this._bu.url);
+          await this._restoreBrowserSession(this.browserState?.url || this._bu.url);
       }
     },
     _startPcPoll() {
@@ -739,23 +813,26 @@ export default {
     _onDelta(d) {
       if (!d) return;
       if (d.field === 'browser_state') {
-        this.browserState = {
-          ...(this.browserState || {}),
+        this._setBrowserState({
           url: d.url || this.browserState?.url || '',
           title: d.title || this.browserState?.title || '',
           proxyUrl: d.proxyUrl || this.browserState?.proxyUrl || '',
           token: d.token || this.browserState?.token || '',
           bridgeSecret: d.bridgeSecret || this.browserState?.bridgeSecret || '',
-        };
+        });
         this._openBrowserOnce();
         return;
       }
       if (d.field === 'browser_handoff') {
-        this.browserHandoff = { reason: d.reason || 'нужно ваше вмешательство в браузере', url: d.url || '' };
-        this.dockOpen = true;
-        this.dockTab = 'browser';
-        if (!this.browserState?.proxyUrl && (d.url || this.browserState?.url))
-          this.ensureBrowserSession(d.url || this.browserState?.url);
+        const callId = d.call || d.callId || '';
+        this.browserHandoff = {
+          ...(callId ? { callId } : {}),
+          reason: d.reason || 'нужно ваше вмешательство в браузере',
+          url: d.url || '',
+        };
+        this._openBrowserOnce('handoff:' + (callId || d.url || d.reason || ''));
+        if (!this.browserState?.proxyUrl)
+          this._restoreBrowserSession(d.url || this.browserState?.url || '');
         return;
       }
       if (d.field === 'browser_cmd') {
@@ -869,32 +946,32 @@ export default {
                 if (!prevComputerUsed && this.status === 'running') this._openMonitorOnce();
                 this._checkComputer();
               }
-              if (this.hasBrowser && !this.browserState?.proxyUrl) {
-                const restoreUrl = this.browserState?.url || this._bu?.url || '';
-                const restoreKey = String(this.$item?.path || '') + '|' + restoreUrl;
-                if (restoreUrl && this._browserRestoreFor !== restoreKey) {
-                  this._browserRestoreFor = restoreKey;
-                  this.ensureBrowserSession(restoreUrl);
-                }
-                if (this.status === 'running') this._openBrowserOnce();
-              }
-              if (this.status === 'waiting' && data.waiting?.call) {
-                const wCall = (data.items || []).flatMap(i => i.tools || []).find(t => t.id === data.waiting.call);
-                if (wCall?.name === 'browser_handoff') {
-                  this.browserHandoff = { callId: wCall.id, reason: wCall.args?.reason || 'нужно ваше вмешательство в браузере' };
-                  this.dockOpen = true;
-                  this.dockTab = 'browser';
-                  const handoffUrl = this.browserState?.url || wCall.url || this._bu?.url || '';
-                  if (handoffUrl && !this.browserState?.proxyUrl) {
-                    this._browserRestoreFor = String(this.$item?.path || '') + '|' + handoffUrl;
-                    this.ensureBrowserSession(handoffUrl);
-                  }
-                }
+              const waitingCallId = data.waiting?.call || '';
+              const handoffCall = this.status === 'waiting' && waitingCallId
+                ? (data.items || []).flatMap(i => i.tools || []).find(t => t.id === waitingCallId && t.name === 'browser_handoff')
+                : null;
+              if (handoffCall) {
+                this.browserHandoff = {
+                  callId: handoffCall.id,
+                  reason: handoffCall.args?.reason || 'нужно ваше вмешательство в браузере',
+                  url: handoffCall.browserUrl || handoffCall.args?.url || '',
+                };
+                this._openBrowserOnce('handoff:' + handoffCall.id);
               } else if (this.browserHandoff) {
                 this.browserHandoff = null;
               }
+              if (this.hasBrowser && !this.browserState?.proxyUrl) {
+                const fallbackUrl = this.browserState?.url || handoffCall?.browserUrl || handoffCall?.args?.url || this._bu?.url || '';
+                const restoreKey = String(this.$item?.path || '') + '|' + fallbackUrl;
+                if (this._browserRestoreFor !== restoreKey) {
+                  this._browserRestoreFor = restoreKey;
+                  this._restoreBrowserSession(fallbackUrl);
+                }
+                if (this.status === 'running') this._openBrowserOnce();
+              }
               if (this.starting) this.async(() => this.invalidate?.('starting', 'feedItems', 'activity'), Math.max(50, 20100 - (Date.now() - (+data.created || 0))));
               this._stick();
+              this.async(() => this._updateAttentionVisible(), 60);
               this._voice?.onData(data);
               tries = 0;
             } catch (e) {
@@ -954,6 +1031,40 @@ export default {
       }
       if (files.length && ['context', 'files'].includes(this.dockTab)) this.dockTab = 'files';else this.freshDocs += files.length;
     },
+    /** Карточка ожидания (вопрос/handoff/подтверждение) пересекает видимую область ленты. */
+    _attentionCardVisible(el, viewport) {
+      if (!el) return false;
+      const root = el.__shadowRoot__ || el.shadowRoot;
+      if (el.attention && root) {
+        const ask = root.querySelector?.('.ask');
+        if (ask) {
+          const r = ask.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0 && r.bottom > viewport.top + 2 && r.top < viewport.bottom - 2)
+            return true;
+        }
+      }
+      if (root) for (const ch of root.children || []) if (this._attentionCardVisible(ch, viewport)) return true;
+      for (const ch of el.children || []) if (this._attentionCardVisible(ch, viewport)) return true;
+      return false;
+    },
+    _updateAttentionVisible() {
+      const scroller = this.$('.scroller');
+      if (!scroller) {
+        if (this.attentionVisible) this.attentionVisible = false;
+        return;
+      }
+      const viewport = scroller.getBoundingClientRect();
+      let visible = false;
+      if (viewport.width > 0 && viewport.height > 0) {
+        for (const ch of scroller.children || []) {
+          if (this._attentionCardVisible(ch, viewport)) {
+            visible = true;
+            break;
+          }
+        }
+      }
+      if (this.attentionVisible !== visible) this.attentionVisible = visible;
+    },
     onScroll(e) {
       if (this._sticking) return;
       const el = e.target;
@@ -966,6 +1077,7 @@ export default {
       } else if (movedUp && this.pinned) {
         this.pinned = false;
       }
+      this._updateAttentionVisible();
     },
     /** Прилипание к низу, пока пользователь не отмотал вверх. */
     _stick() {
@@ -1126,18 +1238,24 @@ export default {
       };
     },
     toggleDock(open) {
-      this.dockOpen = open ?? !this.dockOpen;
+      const next = open ?? !this.dockOpen;
+      // Ручное закрытие дока — приоритет пользователя: автопереключение больше не открывает его само.
+      if (!next) this._dockAutoSuppressed = true;
+      this.dockOpen = next;
       if (this.dockOpen) this.freshDocs = 0;
       this._syncFormHeader();
+      this.async(() => this._updateAttentionVisible(), 60);
     },
-    /** Выбор вкладки в правой панели доков. */
-    selectTab(key) {
+    /** Выбор вкладки в правой панели доков. manual — клик пользователя (подавляет автопереключение). */
+    selectTab(key, manual = false) {
       const tab = ['context', 'browser', 'monitor', 'results', 'files'].includes(key) ? key : 'context';
+      if (manual && tab !== 'browser') this._dockAutoSuppressed = true;
       this.dockTab = tab;
       if (this.dockOpen) this.freshDocs = 0;
-      if (tab === 'browser' && !this.browserState?.proxyUrl && this._bu?.url)
-        this.ensureBrowserSession(this.browserState?.url || this._bu.url);
+      if (tab === 'browser' && !this.browserState?.proxyUrl)
+        this._restoreBrowserSession(this.browserState?.url || this._bu?.url || '');
       this._syncFormHeader();
+      this.async(() => this._updateAttentionVisible(), 60);
     },
     /** Открыть указанную вкладку в правой панели доков (повторный клик по активной закрывает док). */
     openDockTab(key) {
@@ -1146,9 +1264,10 @@ export default {
         this.toggleDock(false);
         return;
       }
+      if (tab !== 'browser') this._dockAutoSuppressed = true;
       this.dockTab = tab;
-      if (tab === 'browser' && !this.browserState?.proxyUrl && this._bu?.url)
-        this.ensureBrowserSession(this.browserState?.url || this._bu.url);
+      if (tab === 'browser' && !this.browserState?.proxyUrl)
+        this._restoreBrowserSession(this.browserState?.url || this._bu?.url || '');
       this.toggleDock(true);
     },
     /**

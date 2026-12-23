@@ -347,6 +347,7 @@ ODA({ is: 'microchat-tool',
             .frame { @apply --vertical; gap: 6px; }
             .frame iframe { width: 100%; height: 60vh; min-height: 360px; border: 1px solid var(--subtle-border); border-radius: var(--radius-s); background: var(--content-background); }
             .ask .lnk { color: var(--accent-color); text-decoration: underline; cursor: pointer; }
+            .ask .handoff-compact { @apply --horizontal-center; gap: 6px; font-size: small; @apply --muted; }
             .ask .url { font-family: var(--font-mono); font-size: 12px; word-break: break-all; user-select: all; }
             .ask code { font-family: var(--font-mono); background: var(--code-background); padding: 0 4px; border-radius: 4px; user-select: all; }
             .field label { font-size: x-small; @apply --muted; }
@@ -450,11 +451,16 @@ ODA({ is: 'microchat-tool',
                 <oda-button hide-icon accent-invert label="Взять управление в Мониторе" @tap="takeMonitorControl()"></oda-button>
                 <oda-button hide-icon class="ghost" label="Открыть в отдельном окне" @tap="openComputer()"></oda-button>
             </div>
-            <div class="btns" ~if="!isComputerHandoff">
-                <oda-button hide-icon accent-invert label="Открыть браузер" @tap="openInBrowser()"></oda-button>
+            <div class="handoff-compact" ~if="isBrowserHandoff && browserTabActive">
+                <oda-icon icon="carbon:application-web" :icon-size="14"></oda-icon>
+                <span>Жду вас во вкладке «Браузер» справа →</span>
             </div>
-            <textarea placeholder="Комментарий агенту (необязательно, например: «вход выполнен» или «капча пройдена»)…" ::value="comment" @keydown="onHandoffKey"></textarea>
-            <div class="btns">
+            <div class="btns" ~if="isBrowserHandoff && !browserTabActive">
+                <oda-button hide-icon accent-invert label="Перейти в браузер" @tap="openInBrowser()"></oda-button>
+                <oda-button hide-icon :accent-invert="false" label="Готово, продолжить" :disabled="replyBusy" @tap="finishHandoff()"></oda-button>
+            </div>
+            <textarea ~if="isComputerHandoff" placeholder="Комментарий агенту (необязательно, например: «вход выполнен» или «капча пройдена»)…" ::value="comment" @keydown="onHandoffKey"></textarea>
+            <div class="btns" ~if="isComputerHandoff">
                 <oda-button hide-icon :accent-invert="false" label="Готово, продолжить" :disabled="replyBusy" @tap="finishHandoff()"></oda-button>
             </div>
         </div>
@@ -546,6 +552,14 @@ ODA({ is: 'microchat-tool',
     get isQuestion() { return this.data?.status === 'waiting' && this.data?.name === 'ask_user'; },
     get isHandoff() { return this.data?.status === 'waiting' && (this.data?.name === 'computer_handoff' || this.data?.name === 'browser_handoff'); },
     get isComputerHandoff() { return this.data?.name === 'computer_handoff'; },
+    get isBrowserHandoff() { return this.data?.name === 'browser_handoff'; },
+    /** Вкладка «Браузер» уже открыта и активна — форма ответа живёт в баннере над браузером. */
+    get browserTabActive() {
+        if (!this.isBrowserHandoff)
+            return false;
+        const sh = findShell(this);
+        return Boolean(sh?.dockOpen && sh?.dockTab === 'browser');
+    },
     get handoffTitle() {
         return this.isComputerHandoff
             ? 'Компьютер (песочница) ждёт вашего управления'
@@ -563,9 +577,12 @@ ODA({ is: 'microchat-tool',
     },
     openInBrowser() {
         const sh = findShell(this);
-        if (typeof sh?.openBrowserTab === 'function')
-            sh.openBrowserTab(this.browserUrl);
-        else if (this.browserUrl)
+        if (typeof sh?.openBrowserTab === 'function') {
+            // У handoff не откатываем браузер на стартовый URL: показываем текущую страницу пользователя.
+            sh.openBrowserTab(this.isHandoff ? '' : this.browserUrl);
+            return;
+        }
+        if (this.browserUrl)
             window.open(this.browserUrl, '_blank');
     },
     openUrl(u) { window.open(u, '_blank'); },
@@ -769,7 +786,10 @@ ODA({ is: 'microchat-tool',
             if (this.isComputerHandoff)
                 await shell.setComputerControl?.('agent');
             const text = String(this.comment || '').trim() || 'Готово, управление возвращено — продолжай.';
-            await shell.reply(this.data.id, { content: text });
+            const callId = shell.data?.waiting?.call || this.data?.id;
+            if (this.isBrowserHandoff)
+                shell.browserHandoff = null;
+            await shell.reply(callId, { content: text });
         }
         finally {
             this.replyBusy = false;

@@ -62,7 +62,9 @@ function pageScope(_args, ctx) {
 function fmtSnapshot(snap) {
     if (!snap || typeof snap !== 'object')
         return String(snap ?? '');
-    const body = 'Страница: ' + (snap.title || '(без названия)') + ' — ' + (snap.url || '') + '\n' + (snap.text || '');
+    const status = Number(snap.status) || 0;
+    const statusNote = status >= 400 ? ' (HTTP ' + status + ')' : '';
+    const body = 'Страница: ' + (snap.title || '(без названия)') + ' — ' + (snap.url || '') + statusNote + '\n' + (snap.text || '');
     const authHint = /(капча|captcha|я не робот|не робот|esia|госуслуг|войти по|вход в систему|авторизац|пароль|password|two-factor|2fa|код из смс)/i.test(body)
         ? '\n\n[Подсказка: обнаружена форма входа, 2FA или капча — не подбирай капчу/логин сам, передай управление человеку через browser_handoff!]'
         : '';
@@ -106,9 +108,11 @@ export const browserTools = [
                 token: sess.token,
                 bridgeSecret: sess.bridgeSecret,
             });
-            const rpc = await dispatchBrowserRpc(ctx, 'open', { url: href }, { timeoutMs: 12000 }).catch(() => ({ handledByUi: false }));
-            if (rpc.handledByUi && rpc.result) {
-                const snap = rpc.result;
+            // Ошибку UI-браузера (5xx/прокси/таймаут) не глотаем: иначе агент соврал бы «Открыл сайт ✓».
+            // Таймаут без живого UI приходит как { handledByUi: false } и уходит в DOM-fallback ниже.
+            const rpc = await dispatchBrowserRpc(ctx, 'open', { url: href }, { timeoutMs: 12000 });
+            if (rpc.handledByUi) {
+                const snap = rpc.result || {};
                 updateTaskBrowserState(uid, tp, { url: snap.url || href, title: snap.title || '' });
                 return fmtSnapshot(snap);
             }
@@ -276,7 +280,7 @@ export const browserTools = [
                 entry.browserUrl = st.url;
             if (typeof host?.wait !== 'function')
                 return 'Человек недоступен (автономный запуск): вмешательство в браузер (' + reason + ') невозможно.';
-            host.emit?.({ field: 'browser_handoff', reason, url: st?.url || '' });
+            host.emit?.({ field: 'browser_handoff', reason, url: st?.url || '', call: entry.id });
             entry.status = 'waiting';
             await host.save();
             const res = await host.wait({

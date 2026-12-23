@@ -69,18 +69,58 @@ const browserHandoffEntry = {
     browserUrl: 'https://example.com/login',
 };
 
-await test('browser_handoff: карточка ожидания показывает кнопку «Открыть браузер» и «Готово, продолжить»', async () => {
+await test('browser_handoff: при скрытой вкладке «Браузер» карточка показывает «Перейти в браузер» и «Готово, продолжить» без дубля поля комментария', async () => {
     const el = mount(browserHandoffEntry);
     try {
         const ask = await waitFor(() => el.$$('.ask').find(a => a.textContent.includes('Браузер ждёт вашего действия')), 'карточка handoff');
         const text = ask.textContent;
         assert(text.includes('Пройдите капчу'), 'причина: ' + text);
         const labels = el.$$('oda-button').map(b => b.getAttribute('label')).filter(Boolean);
-        assert(labels.includes('Открыть браузер'), 'кнопка Открыть браузер: ' + labels.join('|'));
+        assert(labels.includes('Перейти в браузер'), 'кнопка Перейти в браузер: ' + labels.join('|'));
         assert(labels.includes('Готово, продолжить'), 'кнопка Готово, продолжить: ' + labels.join('|'));
+        assert(!labels.includes('Открыть браузер'), 'старой кнопки «Открыть браузер» нет: ' + labels.join('|'));
+        eq(el.$$('textarea').length, 0, 'в браузерной карточке нет поля комментария (оно в баннере браузера)');
     }
     finally {
         el.remove();
+    }
+});
+
+ODA({
+    is: 'test-handoff-shell',
+    __microchatShell: true,
+    template: '<slot></slot>',
+    dockOpen: true,
+    dockTab: 'browser',
+});
+await ODA.waitReg('test-handoff-shell');
+
+await test('browser_handoff: при открытой вкладке «Браузер» карточка в ленте сворачивается в компактный статус и реактивно переключается', async () => {
+    const wrap = document.createElement('test-handoff-shell');
+    const el = document.createElement('microchat-tool');
+    el.data = browserHandoffEntry;
+    wrap.appendChild(el);
+    document.body.appendChild(wrap);
+    try {
+        const status = await waitFor(() => el.$$('.handoff-compact').find(n => n.textContent.includes('Жду вас во вкладке «Браузер» справа')), 'компактный статус handoff');
+        const labels = el.$$('oda-button').map(b => b.getAttribute('label')).filter(Boolean);
+        assert(!labels.includes('Перейти в браузер'), 'кнопки перехода нет: ' + labels.join('|'));
+        assert(!labels.includes('Готово, продолжить'), 'дубля кнопки завершения нет: ' + labels.join('|'));
+        eq(el.$$('textarea').length, 0, 'поля комментария нет');
+        assert(status, 'компактный статус показан');
+        // Ручной уход с вкладки «Браузер» — в ленте появляются кнопки
+        wrap.dockTab = 'context';
+        await waitFor(() => el.$$('oda-button').some(b => b.getAttribute('label') === 'Перейти в браузер'), 'карточка показала «Перейти в браузер» при уходе с вкладки');
+        eq(el.$$('textarea').length, 0, 'поле комментария по-прежнему только в баннере');
+        // Возврат на «Браузер» — снова компактный статус
+        wrap.dockTab = 'browser';
+        await waitFor(() => el.$$('.handoff-compact').length > 0, 'карточка вернулась в компактный статус');
+        // Закрытие дока — снова кнопки
+        wrap.dockOpen = false;
+        await waitFor(() => el.$$('oda-button').some(b => b.getAttribute('label') === 'Перейти в браузер'), 'карточка показала кнопки при закрытом доке');
+    }
+    finally {
+        wrap.remove();
     }
 });
 

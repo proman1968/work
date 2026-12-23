@@ -163,7 +163,9 @@ ODA({ is: 'microchat-browser',
         }
         if (this.shell) {
             this.shell._browserView = this;
-            this.shell.ensureBrowserSession?.(this.currentUrl);
+            // Серверное состояние авторитетнее клиентского кэша: при F5 во время handoff
+            // возвращаем страницу, на которой остановился пользователь, а не стартовый URL.
+            this.shell.ensureBrowserSession?.();
             if (this.shell._pendingBrowserCmds?.length) {
                 const pending = this.shell._pendingBrowserCmds.splice(0);
                 for (const c of pending)
@@ -223,12 +225,16 @@ ODA({ is: 'microchat-browser',
                 // но сохраняем proxyUrl — смена src перезагрузила бы страницу.
                 // Состояние без proxyUrl не сохраняем: иначе адресная строка есть, а вьюпорт пуст.
                 if (prev.proxyUrl) {
-                    this.shell.browserState = {
+                    const next = {
                         ...prev,
                         url: d.url,
                         ...(d.title ? { title: d.title } : {}),
                         proxyUrl: prev.proxyUrl,
                     };
+                    if (typeof this.shell._setBrowserState === 'function')
+                        this.shell._setBrowserState(next);
+                    else
+                        this.shell.browserState = next;
                 }
             }
         }
@@ -312,21 +318,30 @@ ODA({ is: 'microchat-browser',
                 this.urlInput = targetUrl;
                 if (!alreadyLoaded)
                     this._frameLoadedFor = '';
-                this.shell.browserState = {
+                const nextState = {
                     ...(this.shell.browserState || {}),
                     url: targetUrl,
                     proxyUrl: cmd.proxyUrl,
                     token: cmd.token || this.shell.browserState?.token,
                     bridgeSecret: cmd.bridgeSecret || this.shell.browserState?.bridgeSecret,
                 };
+                if (typeof this.shell._setBrowserState === 'function')
+                    this.shell._setBrowserState(nextState);
+                else
+                    this.shell.browserState = nextState;
                 if (!alreadyLoaded)
                     await this._waitReady(9000);
                 const snapRes = await this._callFrame('snapshot', {}, 5000);
+                const snap = snapRes?.result;
+                const status = Number(snap?.status) || 0;
+                const proxyError = String(snap?.error || '').trim();
+                const failed = !snapRes?.ok || Boolean(proxyError) || status >= 500;
+                const failText = snapRes?.error || proxyError || (status >= 500 ? 'сайт ответил ошибкой HTTP ' + status : 'не удалось открыть страницу');
                 await this.shell.$item.fetch('browser_rpc', {}, JSON.stringify({
                     reqId: cmd.reqId,
-                    ok: Boolean(snapRes?.ok),
-                    result: snapRes?.result,
-                    error: snapRes?.error,
+                    ok: !failed,
+                    result: failed ? undefined : snap,
+                    error: failed ? failText : undefined,
                     url: snapRes?.url || targetUrl,
                     title: snapRes?.title || '',
                 }));

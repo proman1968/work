@@ -8,7 +8,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { parseHTML } from 'linkedom';
-import { guardedRequest, resolvePublicUrl } from '../../host/net-guard.js';
+import { guardedRequest } from '../../host/net-guard.js';
 import { buildBridgeScript } from './bridge-script.js';
 import { log } from '../agent/log.js';
 import { decodeHttpBuffer, encodeInCharset, charsetFromContentType } from '../../host/charset.js';
@@ -251,7 +251,6 @@ export async function proxyFetchWithJar(uid, rawUrl, opts = {}) {
     const extraHeaders = { ...(opts.headers || {}) };
     const netOpts = opts.netOpts || {};
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-        await resolvePublicUrl(target, netOpts);
         const cookieHdr = getCookieHeader(uid, target);
         const headers = {
             'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
@@ -266,7 +265,7 @@ export async function proxyFetchWithJar(uid, rawUrl, opts = {}) {
             body,
             maxBytes: opts.maxBytes || MAX_PROXY_BYTES,
             timeoutMs: opts.timeoutMs || PROXY_TIMEOUT_MS,
-            maxRedirects: 0,
+            followRedirects: false,
             signal: opts.signal,
             ...netOpts,
         });
@@ -333,7 +332,7 @@ export function rewriteCssUrls(css, token, baseUrl) {
     });
 }
 
-export function rewriteHtmlForProxy(html, { token, targetUrl, bridgeSecret }) {
+export function rewriteHtmlForProxy(html, { token, targetUrl, bridgeSecret, status = 0, proxyError = '' }) {
     let s = String(html || '');
     // Срезаем meta CSP/X-Frame-Options и integrity/nonce
     s = s.replace(/<meta\b[^>]*http-equiv\s*=\s*["']?(?:content-security-policy|x-frame-options)["']?[^>]*>/gi, '');
@@ -359,7 +358,7 @@ export function rewriteHtmlForProxy(html, { token, targetUrl, bridgeSecret }) {
     // Убираем target="_blank" чтобы клики оставались внутри песочницы
     s = s.replace(/\btarget\s*=\s*["']?_blank["']?/gi, 'target="_self"');
 
-    const bridgeTag = buildBridgeScript({ token, targetUrl, bridgeSecret });
+    const bridgeTag = buildBridgeScript({ token, targetUrl, bridgeSecret, status, proxyError });
     if (/<head\b[^>]*>/i.test(s))
         return s.replace(/<head\b[^>]*>/i, m => m + '\n' + bridgeTag);
     if (/<html\b[^>]*>/i.test(s))
@@ -440,6 +439,13 @@ export async function handleWebProxyHttp(request, response, readBody, opts = {})
 
     try {
         const method = String(request.method || 'GET').toUpperCase();
+        // Состояние задачи (текущий URL/заголовок) обновляем только по навигации документа в iframe,
+        // а не по XHR/fetch-запросам страницы, возвращающим HTML-фрагменты.
+        const fetchDest = String(request.headers?.['sec-fetch-dest'] || '').toLowerCase();
+        const fetchMode = String(request.headers?.['sec-fetch-mode'] || '').toLowerCase();
+        const isTopDocument = fetchDest
+            ? ['document', 'iframe', 'frame'].includes(fetchDest)
+            : (!fetchMode || fetchMode === 'navigate');
         let reqBody;
         const reqCt = String(request.headers['content-type'] || '');
         // Браузер отправляет форму в UTF-8 (страница уже отдана с charset=utf-8),
@@ -487,7 +493,7 @@ export async function handleWebProxyHttp(request, response, readBody, opts = {})
             const title = titleMatch ? titleMatch[1].replace(/\s+/g, ' ').trim() : '';
             if (title)
                 sess.lastTitle = title;
-            if (sess.taskPath) {
+            if (sess.taskPath && isTopDocument) {
                 TASK_BROWSER_STATE.set(stateKeyOf(sess.uid, sess.taskPath), {
                     url: finalUrl,
                     title: title || sess.lastTitle || pageHost(finalUrl),
@@ -501,6 +507,7 @@ export async function handleWebProxyHttp(request, response, readBody, opts = {})
                 token: sess.token,
                 targetUrl: finalUrl,
                 bridgeSecret: sess.bridgeSecret,
+                status: res.status || 200,
             });
             payload = Buffer.from(rewritten, 'utf-8');
             outHeaders['content-type'] = 'text/html; charset=utf-8';
@@ -529,8 +536,18 @@ export async function handleWebProxyHttp(request, response, readBody, opts = {})
         log.warn('web-proxy.http', targetUrl, err?.message || err);
         const msg = String(err?.message || err);
         const code = /внутренняя сеть|недопустимый/i.test(msg) ? 403 : 502;
-        response.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
-        response.end(`<!doctype html><meta charset="utf-8"><body style="font-family:sans-serif;padding:24px;color:#334155"><h3>Не удалось загрузить страницу</h3><p>${msg.replace(/</g, '&lt;')}</p><p style="font-size:12px;opacity:.75">${targetUrl.replace(/</g, '&lt;')}</p></body>`);
+        const escaped = msg.replace(/</g, '&lt;');
+        const escapedUrl = String(targetUrl || '').replace(/</g, '&lt;');
+        const errorHtml = `<!doctype html><html><head><meta charset="utf-8"><title>Не удалось загрузить страницу</title></head><body style="font-family:sans-serif;padding:24px;color:#334155"><h3>Не удалось загрузить страницу</h3><p>${escaped}</p><p style="font-size:12px;opacity:.75">${escapedUrl}</p></body></html>`;
+        const rewritten = rewriteHtmlForProxy(errorHtml, {
+            token: sess.token,
+            targetUrl,
+            bridgeSecret: sess.bridgeSecret,
+            status: code,
+            proxyError: msg,
+        });
+        response.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' });
+        response.end(rewritten);
     }
     return true;
 }
@@ -596,19 +613,25 @@ export function extractDomSnapshotFromHtml(html, finalUrl) {
 
 export async function fetchDomFallback(uid, targetUrl, opts = {}) {
     const res = await proxyFetchWithJar(uid, targetUrl, { netOpts: opts.netOpts, signal: opts.signal });
+    const status = Number(res.status) || 0;
     const finalUrl = res.finalUrl || targetUrl;
     const ct = String(res.headers['content-type'] || '');
     const decoded = decodeHttpBuffer(res.body, ct, { html: /html/i.test(ct) });
     const raw = decoded.text;
+    if (status >= 500) {
+        const snippet = raw.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+        throw new Error('Сайт ответил ошибкой HTTP ' + status + (snippet ? ': ' + snippet : ''));
+    }
     if (!/html/i.test(ct)) {
         return {
             title: pageHost(finalUrl),
             url: finalUrl,
             text: raw.slice(0, 15000),
             refsCount: 0,
+            status,
         };
     }
-    return extractDomSnapshotFromHtml(raw, finalUrl);
+    return { ...extractDomSnapshotFromHtml(raw, finalUrl), status };
 }
 
 // ── Состояние браузера задачи и RPC к открытому UI (microchat-browser) ────────

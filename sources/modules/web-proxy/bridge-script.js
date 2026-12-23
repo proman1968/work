@@ -10,11 +10,13 @@
  *  - двусторонний обмен с родительским UI (microchat-browser) строго по postMessage с secret.
  */
 
-export function buildBridgeScript({ token, targetUrl, bridgeSecret }) {
+export function buildBridgeScript({ token, targetUrl, bridgeSecret, status = 0, proxyError = '' }) {
     const cfgJson = JSON.stringify({
         token: String(token || ''),
         targetUrl: String(targetUrl || ''),
         secret: String(bridgeSecret || ''),
+        status: Number(status) || 0,
+        proxyError: String(proxyError || ''),
     }).replace(/</g, '\\u003c');
 
     return `<script data-work-proxy-bridge="1">
@@ -265,7 +267,9 @@ export function buildBridgeScript({ token, targetUrl, bridgeSecret }) {
       title: document.title || '',
       url: currentUrl,
       text: lines.join('\\n'),
-      refsCount: refMap.length
+      refsCount: refMap.length,
+      status: CFG.status || 0,
+      error: CFG.proxyError || ''
     };
   }
 

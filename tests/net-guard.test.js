@@ -121,6 +121,15 @@ describe('guardedRequest: редиректы и заголовки автори�
     it('петля и лимит редиректов', async () => {
         await assert.rejects(guardedRequest(at('a.test', '/loop'), { ...seams(), maxRedirects: 3 }), /Слишком много перенаправлений/);
     });
+
+    it('followRedirects: false возвращает первый 3xx как есть (ручные редиректы прокси)', async () => {
+        calls.length = 0;
+        const res = await guardedRequest(at('a.test', '/r/302?to=' + encodeURIComponent(at('b.test', '/echo'))), { ...seams(), followRedirects: false });
+        assert.equal(res.status, 302);
+        assert.equal(res.headers.location, at('b.test', '/echo'));
+        assert.equal(res.redirects, 0);
+        assert.deepEqual(calls, ['a.test'], 'переход на другой адрес не выполнялся');
+    });
 });
 
 describe('guardedRequest: адрес, DNS и заголовки', () => {

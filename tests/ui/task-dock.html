@@ -59,12 +59,12 @@ function body(over = {}) {
     };
 }
 
-function fakeTask(data) {
+function fakeTask(data, fetchImpl) {
     const t = new EventTarget();
     Object.assign(t, {
         id: '1791000000001.U1.task', path: '/BASE/USER/task/2026-10-08/1791000000001.U1.task', ext: 'task', type: '$file', name: 'task',
         async load() { return JSON.stringify(data); },
-        async fetch() { return { ok: true }; },
+        async fetch(method, q, body) { return fetchImpl ? fetchImpl(method, q, body) : { ok: true }; },
         async get_item() { return null; },
     });
     return t;
@@ -79,7 +79,7 @@ window.fetch = (url, opts) => {
         return Promise.resolve({ ok: true, json: async () => ({ state: 'missing', control: 'agent' }) });
     return realFetch(url, opts);
 };
-async function mountShell(data) {
+async function mountShell(data, opts = {}) {
     WORK.get_item = async (p) => {
         const n = new EventTarget();
         const name = String(p).split('/').pop();
@@ -91,7 +91,7 @@ async function mountShell(data) {
     shell.dockOpen = true;
     document.body.appendChild(shell);
     await sleep(100);
-    shell.$item = fakeTask(data);
+    shell.$item = fakeTask(data, opts.fetch);
     await waitFor(() => shell.data, 'данные задачи');
     await waitFor(() => shell.$('microchat-dock')?.$('.tabs'), 'доки');
     return shell;
@@ -277,6 +277,135 @@ await test('новая задача из чата: «Запускаю агент
         assert(shell.starting, 'starting');
                 eq(shell.feedItems[0].content, 'Сделай отчёт');
         eq(shell.activity?.text, 'Запускаю агента…');
+    }
+    finally { shell.remove(); WORK.get_item = realGetItem; }
+});
+
+await test('browser_handoff: автопереключение на «Браузер» один раз, ручной выбор «Контекст»/«Файлы» не сбрасывается', async () => {
+    const handoffTool = {
+        id: 'h1', name: 'browser_handoff', status: 'waiting',
+        args: { reason: 'Войдите в аккаунт' }, browserUrl: 'https://example.com/login',
+    };
+    const data = {
+        name: 'Гарант', status: 'waiting', created: Date.now() - 60000, results: [],
+        waiting: { call: 'h1' },
+        items: [
+            { id: 'u1', type: 'user', time: 1, content: 'зайди' },
+            { id: 'a1', type: 'assistant', time: 2, durationMs: 100, content: '', tools: [handoffTool] },
+        ],
+    };
+    const shell = await mountShell(data);
+    try {
+        await waitFor(() => shell.dockOpen === true && shell.dockTab === 'browser', 'автооткрытие браузера на handoff');
+        shell.selectTab('context', true);
+        await sleep(120);
+        eq(shell.dockTab, 'context', 'ручной выбор «Контекст»');
+        shell.$item.dispatchEvent(new CustomEvent('changed'));
+        await sleep(250);
+        eq(shell.dockTab, 'context', 'повторное чтение задачи не возвращает на «Браузер»');
+        shell._onDelta({ field: 'browser_state', url: 'https://example.com/next', proxyUrl: '/_web/tok1/?u=' + encodeURIComponent('https://example.com/next'), token: 'tok1', bridgeSecret: 'bs1' });
+        await sleep(120);
+        eq(shell.dockTab, 'context', 'browser_state после ручного выбора не переключает вкладку');
+        shell._onDelta({ field: 'browser_cmd', reqId: 'r1', op: 'snapshot', args: {} });
+        await sleep(120);
+        eq(shell.dockTab, 'context', 'browser_cmd после ручного выбора не переключает вкладку');
+        shell.openDockTab('files');
+        await sleep(120);
+        eq(shell.dockTab, 'files', 'ручной выбор «Файлы»');
+        shell.$item.dispatchEvent(new CustomEvent('changed'));
+        await sleep(250);
+        eq(shell.dockTab, 'files', '«Файлы» не сбрасываются обратно на «Браузер»');
+        shell.toggleDock(false);
+        await sleep(100);
+        shell._onDelta({ field: 'browser_handoff', call: 'h-new', reason: 'Нужно войти' });
+        await sleep(120);
+        eq(shell.dockOpen, false, 'закрытый док не открывается сам после нового handoff');
+    }
+    finally { shell.remove(); WORK.get_item = realGetItem; }
+});
+
+await test('browser_state delta: вкладка «Браузер» получает новый URL и перезагружает iframe', async () => {
+    const data = {
+        name: 'Браузер', status: 'idle', created: Date.now() - 60000, results: [],
+        items: [
+            { id: 'u1', type: 'user', time: 1, content: 'открой' },
+            { id: 'a1', type: 'assistant', time: 2, durationMs: 100, content: '', tools: [
+                { id: 'o1', name: 'browser_open', status: 'ok', args: { url: 'https://example.com/old' } },
+            ] },
+        ],
+    };
+    const shell = await mountShell(data, {
+        fetch: async (m) => m === 'browser_state' ? { token: 'tok', bridgeSecret: 'bs', url: '', proxyUrl: '' } : { ok: true },
+    });
+    try {
+        await waitFor(() => shell.$('microchat-dock')?.tabs?.some(t => t.id === 'browser'), 'вкладка Браузер');
+        shell.selectTab('browser');
+        const br = await waitFor(() => shell.$('microchat-dock')?.$('microchat-browser'), 'microchat-browser');
+        const nextUrl = 'https://example.com/next';
+        const nextProxy = '/_web/tok1/?u=' + encodeURIComponent(nextUrl);
+        shell._onDelta({ field: 'browser_state', url: nextUrl, proxyUrl: nextProxy, token: 'tok1', bridgeSecret: 'bs1' });
+        const frame = await waitFor(() => {
+            const f = br.$('#proxyFrame');
+            return f && String(f.getAttribute('src') || '').includes(encodeURIComponent(nextUrl)) ? f : null;
+        }, 'iframe перешёл на новый URL');
+        assert(frame, 'iframe src обновлён');
+        eq(shell.dockTab, 'browser', 'остались на вкладке Браузер');
+    }
+    finally { shell.remove(); WORK.get_item = realGetItem; }
+});
+
+await test('плавающая кнопка «Агент ждёт вас» скрыта, пока карточка ожидания видна в ленте', async () => {
+    const askTool = { id: 'ask1', name: 'ask_user', status: 'waiting', args: { question: 'Продолжить?' } };
+    const data = {
+        name: 'Вопрос', status: 'waiting', created: Date.now() - 60000, results: [],
+        waiting: { call: 'ask1' },
+        items: [
+            { id: 'u1', type: 'user', time: 1, content: 'спроси' },
+            { id: 'a1', type: 'assistant', time: 2, durationMs: 100, content: '', tools: [askTool] },
+        ],
+    };
+    const shell = await mountShell(data);
+    try {
+        await waitFor(() => shell.attentionVisible === true, 'карточка ожидания видна в ленте → attentionVisible');
+        shell.pinned = false;
+        await sleep(160);
+        eq(Boolean(shell.$('.down.attn')), false, 'плавающей кнопки «Агент ждёт вас» нет, пока карточка видна');
+    }
+    finally { shell.remove(); WORK.get_item = realGetItem; }
+});
+
+await test('F5 во время handoff: восстанавливается текущая страница пользователя из состояния сервера, а не стартовый URL', async () => {
+    const startUrl = 'https://example.com/login';
+    const currentUrl = 'https://example.com/dashboard';
+    const fetchCalls = [];
+    const browserStateFetch = async (method, q) => {
+        if (method === 'browser_state') {
+            fetchCalls.push({ method, q });
+            const url = (q && typeof q === 'object' && q.url) ? q.url : currentUrl;
+            return {
+                token: 'tok1', bridgeSecret: 'bs1', url,
+                title: 'Кабинет',
+                proxyUrl: '/_web/tok1/?u=' + encodeURIComponent(url),
+            };
+        }
+        return { ok: true };
+    };
+    const data = {
+        name: 'Гарант', status: 'waiting', created: Date.now() - 60000, results: [],
+        waiting: { call: 'h2' },
+        items: [
+            { id: 'u1', type: 'user', time: 1, content: 'зайди' },
+            { id: 'a1', type: 'assistant', time: 2, durationMs: 100, content: '', tools: [
+                { id: 'o1', name: 'browser_open', status: 'ok', args: { url: startUrl } },
+                { id: 'h2', name: 'browser_handoff', status: 'waiting', args: { reason: 'Готово?' }, browserUrl: startUrl },
+            ] },
+        ],
+    };
+    const shell = await mountShell(data, { fetch: browserStateFetch });
+    try {
+        await waitFor(() => shell.browserState?.url === currentUrl, 'восстановлен текущий URL пользователя (а не стартовый login)');
+        assert(shell.browserState.proxyUrl.includes(encodeURIComponent(currentUrl)), 'proxyUrl указывает на текущую страницу: ' + shell.browserState.proxyUrl);
+        eq(fetchCalls[0]?.q?.url, undefined, 'browser_state запрошен без подмены стартового URL');
     }
     finally { shell.remove(); WORK.get_item = realGetItem; }
 });

@@ -133,11 +133,12 @@ function decodeBody(buf, encoding, maxBytes) {
  * @param {string|Buffer} [opts.body]
  * @param {string[]} [opts.sensitiveHeaders] заголовки подключения: снимаются при уходе на другой origin
  * @param {number} [opts.maxBytes] @param {number} [opts.timeoutMs] (на один переход) @param {number} [opts.maxRedirects]
+ * @param {boolean} [opts.followRedirects=true] false — вернуть первый 3xx-ответ как есть (ручные редиректы вызывающего)
  * @param {AbortSignal} [opts.signal]
  * @returns {Promise<{status: number, headers: object, body: Buffer, url: string, redirects: number}>}
  */
 export async function guardedRequest(raw, opts = {}) {
-    const { maxBytes, timeoutMs, maxRedirects } = { ...DEFAULTS, ...opts };
+    const { maxBytes, timeoutMs, maxRedirects, followRedirects = true } = { ...DEFAULTS, ...opts };
     let method = String(opts.method || 'GET').toUpperCase();
     let body = opts.body == null ? null : Buffer.from(opts.body);
     const headers = { 'user-agent': 'WORK/1.0', 'accept-encoding': 'identity', ...cleanHeaders(opts.headers) };
@@ -210,7 +211,7 @@ export async function guardedRequest(raw, opts = {}) {
             req.end();
         });
         const location = res.headers.location;
-        if (res.status >= 300 && res.status < 400 && location) {
+        if (followRedirects && res.status >= 300 && res.status < 400 && location) {
             let next;
             try {
                 next = new URL(location, url);

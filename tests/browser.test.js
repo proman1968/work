@@ -29,6 +29,8 @@ import {
     getCookieHeader,
     clearUserCookies,
     extractDomSnapshotFromHtml,
+    fetchDomFallback,
+    getTaskBrowserState,
     resolveBrowserRpc,
 } from '../sources/modules/web-proxy/index.js';
 import { fakeDocker } from './helpers/fake-docker.js';
@@ -95,6 +97,23 @@ it('прокси-браузер: валидация URL, rewrite HTML/CSS, Cooki
 
 it('прокси HTTP-обработчик /_web/<token>/: блокирует приватные IP и отдаёт переписанную страницу без set-cookie/XFO', async () => {
     const extSrv = http.createServer((req, res) => {
+        const path = new URL(req.url, 'http://x').pathname;
+        if (path === '/redirect') {
+            res.writeHead(302, { Location: '/landing', 'Set-Cookie': 'hop=1; Path=/; HttpOnly' });
+            return res.end();
+        }
+        if (path === '/loop') {
+            res.writeHead(302, { Location: '/loop' });
+            return res.end();
+        }
+        if (path === '/error500') {
+            res.writeHead(500, { 'Content-Type': 'text/html; charset=utf-8' });
+            return res.end('<html><body>Ошибка сервера</body></html>');
+        }
+        if (path === '/notfound') {
+            res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
+            return res.end('<html><body>Нет страницы</body></html>');
+        }
         res.writeHead(200, {
             'Content-Type': 'text/html; charset=utf-8',
             'X-Frame-Options': 'DENY',
@@ -106,15 +125,14 @@ it('прокси HTTP-обработчик /_web/<token>/: блокирует п
     await new Promise(r => extSrv.listen(0, '127.0.0.1', r));
     const extPort = extSrv.address().port;
 
+    const netOpts = {
+        lookup: async () => [{ address: '127.0.0.1', family: 4 }],
+        // В тесте подменяем isPrivate только для тестового домена example.test, но настоящий 10.0.0.1 остаётся приватным
+        isPrivate: ip => ip === '10.0.0.1',
+    };
     const sess = ensureProxySession({ uid: 'uProxy', taskPath: '/T_PROXY' });
     const proxySrv = http.createServer(async (req, res) => {
-        const handled = await handleWebProxyHttp(req, res, undefined, {
-            netOpts: {
-                lookup: async () => [{ address: '127.0.0.1', family: 4 }],
-                // В тесте подменяем isPrivate только для тестового домена example.test, но настоящий 10.0.0.1 остаётся приватным
-                isPrivate: ip => ip === '10.0.0.1',
-            },
-        });
+        const handled = await handleWebProxyHttp(req, res, undefined, { netOpts });
         if (!handled) {
             res.writeHead(404);
             res.end();
@@ -134,6 +152,45 @@ it('прокси HTTP-обработчик /_web/<token>/: блокирует п
         assert.match(body, /Привет прокси/);
         assert.match(body, /data-work-proxy-bridge="1"/);
         assert.match(getCookieHeader('uProxy', target), /ext_sid=xyz/, 'cookie сохранён в серверном jar');
+
+        // Навигация документа в iframe (Sec-Fetch-Dest: iframe, Mode: navigate) обновляет состояние задачи
+        const frameTarget = `http://example.test:${extPort}/frame`;
+        const rFrame = await fetch(`http://127.0.0.1:${proxyPort}${proxyUrlOf(sess.token, frameTarget)}`, {
+            headers: { 'sec-fetch-dest': 'iframe', 'sec-fetch-mode': 'navigate' },
+        });
+        assert.equal(rFrame.status, 200);
+        assert.equal(getTaskBrowserState('uProxy', '/T_PROXY')?.url, frameTarget, 'iframe-навигация обновила URL задачи');
+
+        // XHR/fetch страницы за HTML-фрагментом (Sec-Fetch-Dest: empty) не перетирает URL задачи
+        const landingUrl = `http://example.test:${extPort}/landing`;
+        const rXhr = await fetch(`http://127.0.0.1:${proxyPort}${proxyUrlOf(sess.token, landingUrl)}`, {
+            headers: { 'sec-fetch-dest': 'empty', 'sec-fetch-mode': 'cors' },
+        });
+        assert.equal(rXhr.status, 200);
+        assert.equal(getTaskBrowserState('uProxy', '/T_PROXY')?.url, frameTarget, 'XHR-фрагмент не сменил URL задачи');
+
+        // 302-редирект: прокси идёт по нему вручную, сохраняя Set-Cookie с промежуточного хопа
+        const redirTarget = `http://example.test:${extPort}/redirect`;
+        const rRedir = await fetch(`http://127.0.0.1:${proxyPort}${proxyUrlOf(sess.token, redirTarget)}`);
+        assert.equal(rRedir.status, 200, 'редирект сайта не должен падать «Слишком много перенаправлений»');
+        assert.equal(rRedir.headers.get('x-work-proxy-url'), encodeURIComponent(`http://example.test:${extPort}/landing`));
+        assert.match(await rRedir.text(), /Привет прокси/);
+        assert.match(getCookieHeader('uProxy', redirTarget), /hop=1/, 'cookie промежуточного редиректа сохранён');
+
+        // Реальная петля редиректов: 502-страница с мостом и статусом/ошибкой для снимка
+        const rLoop = await fetch(`http://127.0.0.1:${proxyPort}${proxyUrlOf(sess.token, `http://example.test:${extPort}/loop`)}`);
+        assert.equal(rLoop.status, 502);
+        const loopBody = await rLoop.text();
+        assert.match(loopBody, /Слишком много перенаправлений/);
+        assert.match(loopBody, /data-work-proxy-bridge="1"/, 'страница ошибки тоже с мостом для снимка');
+        assert.match(loopBody, /"status":502/);
+        assert.match(loopBody, /"proxyError":"Слишком много перенаправлений"/);
+
+        // DOM-fallback: 404 — открытая страница со статусом; 5xx — ошибка открытия
+        const fb404 = await fetchDomFallback('uProxy', `http://example.test:${extPort}/notfound`, { netOpts });
+        assert.equal(fb404.status, 404);
+        assert.match(fb404.text, /Нет страницы/);
+        await assert.rejects(fetchDomFallback('uProxy', `http://example.test:${extPort}/error500`, { netOpts }), /HTTP 500/);
 
         // 10.0.0.1 должен быть заблокирован (403)
         const rPriv = await fetch(`http://127.0.0.1:${proxyPort}${proxyUrlOf(sess.token, 'http://10.0.0.1/admin')}`);
@@ -208,6 +265,23 @@ it('инструменты browser_*: open -> RPC в UI, click/type/select и р
     assert.match(await t('browser_click').run({ ref: 1 }, c), /клик \[1\]/);
     assert.match(await t('browser_type').run({ ref: 2, text: 'hi' }, c), /ввод в \[2\]/);
     assert.match(await t('browser_select').run({ ref: 3, value: 'a' }, c), /выбрано/);
+});
+
+it('browser_open: ошибка UI-браузера (5xx/прокси) пробрасывается как ошибка инструмента', async () => {
+    const t = name => browserTools.find(x => x.name === name);
+    const uidErr = 'userErr';
+    const cErr = ctx(uidErr, {
+        host: {
+            mode: 'auto',
+            allowed: new Set(),
+            save: async () => {},
+            emit: ev => {
+                if (ev.field === 'browser_cmd' && ev.op === 'open')
+                    setImmediate(() => resolveBrowserRpc(ev.reqId, { ok: false, error: 'HTTP 502: Слишком много перенаправлений', url: 'https://example.com/' }, uidErr));
+            },
+        },
+    });
+    await assert.rejects(t('browser_open').run({ url: 'https://example.com' }, cErr), /HTTP 502/);
 });
 
 it('import/export: roundtrip между деревом и песочницей', async () => {
