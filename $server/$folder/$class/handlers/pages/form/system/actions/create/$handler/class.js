@@ -7,7 +7,8 @@
  *      1) Способ создания (С нуля / Наследование или реестр / Из файла `.<тип>`)
  *      2) Тип элемента (если допустимо > 1 типа)
  *      3) Параметры создания (имя / контакты `$user` / URL `$node` / ответственный `USER` / выбор из списка / загрузка `.<тип>`)
- *  - при создании из файла `<input type="file" accept="...">` фильтрует архивы строго по допустимым `.<тип>` расширениям.
+ *  - при создании из файла `<input type="file" accept="..." multiple>` фильтрует архивы строго по допустимым `.<тип>` расширениям
+ *    и поддерживает выбор нескольких архивов за один раз (каждый создаётся в своём целевом контейнере по типу манифеста).
  */
 
 const sanitizeName = (name = '') => String(name)
@@ -433,30 +434,35 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
                 </div>
             </div>
 
-            <!-- Режим 3: Из файла (.тип) -->
+            <!-- Режим 3: Из файла (.тип), можно выбрать несколько архивов -->
             <div ~if="mode === 'zip'" class="section">
                 <fieldset class="box">
-                    <legend>Файл архива ({{archiveAccept}})</legend>
-                    <input type="file" :accept="archiveAccept" @change="_onArchivePicked($event)">
-                    <div class="hint">Фильтр показывает файлы совместимых типов для текущего узла.</div>
+                    <legend>Файлы архивов ({{archiveAccept}})</legend>
+                    <input type="file" :accept="archiveAccept" multiple @change="_onArchivePicked($event)">
+                    <div class="hint">Можно выбрать один или несколько архивов совместимых типов для текущего узла.</div>
                 </fieldset>
-                <div class="err-box" ~if="archiveError">{{archiveError}}</div>
-                <div class="preview-box" ~if="archivePreview">
-                    <div><b>Тип в архиве:</b> {{archivePreview.type}} · <b>{{archivePreview.label || archivePreview.id}}</b></div>
-                    <div class="hint">Файлов: {{archivePreview.filesCount}}{{archivePreview.hasData ? ' · данные' : ''}}{{archivePreview.hasSecrets ? ' · секреты' : ''}}</div>
-                    <div class="err-box" ~if="!archivePreview.compatibleForCreate">
-                        В текущем узле тип {{archivePreview.type}} создать нельзя.
+                <div class="hint" ~if="archiveInspecting"><oda-icon icon="spinners:3-dots-bounce" icon-size="16"></oda-icon> Проверка архивов…</div>
+                <div class="preview-box" ~if="archiveItems.length">
+                    <div ~for="archiveItems" style="display:flex;flex-direction:column;gap:3px;padding:4px 0;border-bottom:1px solid var(--subtle-border, var(--border-color))">
+                        <div><b>Тип в архиве:</b> {{$for.item.preview?.type || '—'}} · <b>{{$for.item.preview?.label || $for.item.preview?.id || $for.item.file?.name || ''}}</b></div>
+                        <div class="hint">Файл: {{$for.item.file?.name}}</div>
+                        <div class="hint" ~if="$for.item.preview">Файлов: {{$for.item.preview.filesCount}}{{$for.item.preview.hasData ? ' · данные' : ''}}{{$for.item.preview.hasSecrets ? ' · секреты' : ''}}</div>
+                        <div class="err-box" ~if="$for.item.error">{{$for.item.error}}</div>
+                        <div class="err-box" ~if="$for.item.preview && !$for.item.preview.compatibleForCreate">
+                            В текущем узле тип {{$for.item.preview.type}} создать нельзя.
+                        </div>
                     </div>
+                    <div class="hint" ~if="isMultiArchive">Имена создаваемых узлов берутся из манифестов архивов (id).</div>
                 </div>
-                <fieldset ~if="archivePreview" :invalid="_dirty && !cleanName">
+                <fieldset ~if="archivePreview && !isMultiArchive" :invalid="_dirty && !cleanName">
                     <legend>Имя создаваемого узла *</legend>
                     <input type="text" :value="name" @input="_onNameInput($event)" @keydown.stop>
                 </fieldset>
-                <label class="check-row" ~if="archivePreview?.hasSecrets">
+                <label class="check-row" ~if="archiveHasSecrets">
                     <input type="checkbox" :checked="archiveApplySecrets" @change="archiveApplySecrets = $event.target.checked">
                     <span>Импортировать секреты (#system)</span>
                 </label>
-                <fieldset ~if="archivePreview?.hasSecrets && archiveApplySecrets">
+                <fieldset ~if="archiveHasSecrets && archiveApplySecrets">
                     <legend>Пароль от секретов архива *</legend>
                     <input type="password" :value="archiveSecretPassword" placeholder="Пароль шифрования" @input="archiveSecretPassword = $event.target.value" @keydown.stop>
                 </fieldset>
@@ -518,15 +524,24 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
     networkServers: [],
     selectedNetworkServer: null,
 
-    archiveFile: null,
-    archivePreview: null,
+    archiveItems: [],
+    archiveInspecting: false,
     archiveApplySecrets: false,
     archiveSecretPassword: '',
-    archiveError: '',
 
     get archiveAccept() {
         const list = (this.specs || []).map(s => s?.type).filter(Boolean);
         return list.length ? list.map(t => '.' + t).join(',') : '.zip';
+    },
+    get isMultiArchive() {
+        return (this.archiveItems || []).length > 1;
+    },
+    get archivePreview() {
+        const items = this.archiveItems || [];
+        return items.length === 1 ? (items[0]?.preview || null) : null;
+    },
+    get archiveHasSecrets() {
+        return (this.archiveItems || []).some(it => Boolean(it?.preview?.hasSecrets));
     },
     get eligibleSpecs() {
         const all = Array.isArray(this.specs) ? this.specs : [];
@@ -860,36 +875,52 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
         }
     },
     async _onArchivePicked(e) {
-        this.archiveError = '';
-        this.archivePreview = null;
-        this.archiveFile = null;
-        const file = e?.target?.files?.[0];
-        if (!file) return;
-        this.archiveFile = file;
+        this.archiveItems = [];
+        this.archiveInspecting = false;
+        const files = Array.from(e?.target?.files || []);
+        if (!files.length) return;
         const target = this.$target || this.$item;
         const targetUrl = encodeURI(target?.short || target?.path || '/');
-        const fd = new FormData();
-        fd.append('file', file, file.name);
-        try {
-            const resp = await fetch(`${targetUrl}?inspect_archive`, { method: 'POST', credentials: 'include', body: fd });
-            const res = await resp.json().catch(() => null);
-            if (!resp.ok || res?.error)
-                throw new Error(res?.error || `Ошибка чтения архива (${resp.status})`);
-            this.archivePreview = res;
-            if (res.id) {
-                this._dirty = true;
-                this.name = res.id;
+        const inspectOne = async (file) => {
+            try {
+                const fd = new FormData();
+                fd.append('file', file, file.name);
+                const resp = await fetch(`${targetUrl}?inspect_archive`, { method: 'POST', credentials: 'include', body: fd });
+                const res = await resp.json().catch(() => null);
+                if (!resp.ok || res?.error)
+                    throw new Error(res?.error || `Ошибка чтения архива (${resp.status})`);
+                return { file, preview: res, error: '' };
             }
-            if (res.label)
-                this.customLabel = res.label;
-            if (res.type) {
-                const matchedSpec = (this.specs || []).find(s => s.type === res.type);
-                if (matchedSpec?.container)
-                    this.$target = await resolveTargetForCreate(this.$item, matchedSpec.container);
+            catch (err) {
+                return { file, preview: null, error: String(err?.message || err) };
+            }
+        };
+        this.archiveInspecting = true;
+        try {
+            const items = await Promise.all(files.map(inspectOne));
+            this.archiveItems = items;
+            const single = items.length === 1 ? items[0] : null;
+            if (single?.preview) {
+                const res = single.preview;
+                if (res.id) {
+                    this._dirty = true;
+                    this.name = res.id;
+                }
+                if (res.label)
+                    this.customLabel = res.label;
+                if (res.type) {
+                    const matchedSpec = (this.specs || []).find(s => s.type === res.type);
+                    if (matchedSpec?.container)
+                        this.$target = await resolveTargetForCreate(this.$item, matchedSpec.container);
+                }
+            }
+            else if (items.length > 1) {
+                this.name = '';
+                this.customLabel = '';
             }
         }
-        catch (err) {
-            this.archiveError = String(err?.message || err);
+        finally {
+            this.archiveInspecting = false;
         }
     },
     async loadAllInheritCandidates() {
@@ -1011,32 +1042,84 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
         const joinTarget = (id) => `${targetBase}/${id}`;
 
         if (this.mode === 'zip') {
-            if (!this.archiveFile || !this.archivePreview)
+            const items = Array.isArray(this.archiveItems) ? this.archiveItems : [];
+            if (!items.length)
                 throw new Error(`Выберите файл архива (${this.archiveAccept})`);
-            if (!this.archivePreview.compatibleForCreate)
-                throw new Error(`Тип в архиве (${this.archivePreview.type}) нельзя создать в этом узле`);
-            if (!this.cleanName)
-                throw new Error(EMPTY_NAME_ERROR);
-            const targetUrl = encodeURI(target?.short || target?.path || '/');
-            const qs = new URLSearchParams({
-                name: this.cleanName,
-                applySecrets: String(Boolean(this.archiveApplySecrets)),
-            });
-            if (this.archiveApplySecrets && this.archiveSecretPassword)
-                qs.set('secretPassword', this.archiveSecretPassword);
-            const fd = new FormData();
-            fd.append('file', this.archiveFile, this.archiveFile.name);
-            const resp = await fetch(`${targetUrl}?create_from_archive&${qs.toString()}`, {
-                method: 'POST',
-                credentials: 'include',
-                body: fd,
-            });
-            const res = await resp.json().catch(() => null);
-            if (!resp.ok || res?.error)
-                throw new Error(res?.error || `Ошибка создания из архива (${resp.status})`);
-            target?.reset?.();
-            this.$item?.reset?.();
-            return { result: res, createdPath: res?.path || joinTarget(this.cleanName), parentPath: target?.path || '/' };
+            const single = items.length === 1;
+            const seenNames = new Set();
+            const targetByContainer = new Map();
+            const resolveArchiveTarget = async (container) => {
+                if (!container)
+                    return this.$target || this.$item;
+                if (!targetByContainer.has(container))
+                    targetByContainer.set(container, await resolveTargetForCreate(this.$item, container));
+                return targetByContainer.get(container);
+            };
+            const plan = [];
+            for (const item of items) {
+                const preview = item?.preview;
+                if (item?.error || !preview)
+                    throw new Error(item?.error || `Не удалось прочитать архив ${item?.file?.name || ''}`);
+                if (!preview.compatibleForCreate)
+                    throw new Error(`Тип в архиве (${preview.type}) нельзя создать в этом узле (${item.file?.name || preview.id || ''})`);
+                const rawName = single ? this.cleanName : sanitizeName(preview.id || '');
+                if (!rawName)
+                    throw new Error(single ? EMPTY_NAME_ERROR : `В архиве ${item.file?.name || ''} не указано имя узла`);
+                const nameKey = rawName.toLowerCase();
+                if (seenNames.has(nameKey))
+                    throw new Error(`Архивы содержат одинаковое имя узла: ${rawName}`);
+                seenNames.add(nameKey);
+                if (preview.hasSecrets && this.archiveApplySecrets && !this.archiveSecretPassword)
+                    throw new Error(`Укажите пароль от секретов архива (${item.file?.name || rawName})`);
+                const matchedSpec = (this.specs || []).find(s => s.type === preview.type);
+                const itemTarget = await resolveArchiveTarget(matchedSpec?.container || '');
+                plan.push({ item, preview, rawName, itemTarget });
+            }
+            const results = [];
+            const createdPaths = [];
+            const touchedTargets = new Set();
+            let parentPath = target?.path || '/';
+            try {
+                for (const { item, rawName, itemTarget } of plan) {
+                    const targetUrl = encodeURI(itemTarget?.short || itemTarget?.path || '/');
+                    const qs = new URLSearchParams({
+                        name: rawName,
+                        applySecrets: String(Boolean(this.archiveApplySecrets)),
+                    });
+                    if (this.archiveApplySecrets && this.archiveSecretPassword)
+                        qs.set('secretPassword', this.archiveSecretPassword);
+                    const fd = new FormData();
+                    fd.append('file', item.file, item.file.name);
+                    const resp = await fetch(`${targetUrl}?create_from_archive&${qs.toString()}`, {
+                        method: 'POST',
+                        credentials: 'include',
+                        body: fd,
+                    });
+                    const res = await resp.json().catch(() => null);
+                    if (!resp.ok || res?.error) {
+                        const done = createdPaths.length ? ` Уже создано: ${createdPaths.join(', ')}.` : '';
+                        throw new Error(`${res?.error || `Ошибка создания из архива (${resp.status})`} (${item.file?.name || rawName})${done}`);
+                    }
+                    results.push(res);
+                    const itemBase = (!itemTarget?.path || itemTarget.path === '/') ? '' : String(itemTarget.path).replace(/\/+$/, '');
+                    createdPaths.push(res?.path || `${itemBase}/${rawName}`);
+                    touchedTargets.add(itemTarget);
+                    parentPath = itemTarget?.path || '/';
+                }
+            }
+            finally {
+                for (const t of touchedTargets) {
+                    t?.reset?.();
+                    resetParentCaches(t?.path || '/');
+                }
+                this.$item?.reset?.();
+            }
+            return {
+                result: results.length === 1 ? results[0] : results,
+                createdPath: createdPaths.length === 1 ? createdPaths[0] : '',
+                createdPaths,
+                parentPath,
+            };
         }
 
         if (this.mode === 'second') {
