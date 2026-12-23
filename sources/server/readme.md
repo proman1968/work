@@ -56,7 +56,7 @@ API элементов — это «система команд» для ИИ-а
 
 - `get_item` — по пути; `find_text` — по содержимому (grep); `semantic_search({prompt, k, role, rings, kinds})` — RAG-поиск **от точки** с правами пользователя (модуль `sources/modules/rag`, см. его readme); `query_objects({type, where, limit})` — структурный запрос по объектам `$data` с теми же правами; `rag_status()` / `clear_rag()` (владелец узла) — состояние и сброс индекса поддерева
 - `find_item({name, types_only})` — рекурсивный поиск элемента по имени (внутренняя позиционная форма: `find_item(name, filterFn)`)
-- `_tilde_layers()` — папки-слои `~` (корень → SELF); `~` = их `inherit_children`, RAG строит по ним проекции точки
+- `_tilde_layers()` — папки-слои `~` (корень → SELF); `~` = их `inherit_children` (шаблонный слой активного плагина отдаёт только собственные физические элементы ветки, без виртуальных унаследованных копий базовых узлов), кэш `_collect_tilde()` сверяется с версией слоёв плагинов; RAG строит по ним проекции точки
 
 ### Роли и доступ (канон: `docs/architecture.md`, раздел 4.1; реализация: `access/policy.js`)
 
@@ -66,7 +66,7 @@ API элементов — это «система команд» для ИИ-а
 - **Методы снаружи** — только через шлюз (`access/gateway.js`); новый публичный метод ядра объявляется в `MEMBERS` с уровнем доступа, метод `class.js` — через `ACCESS: {имя: 'public'|'user'|'read'|'call'|'write'|'admin'}` (по умолчанию `call`).
 - **Вложения** (`includes` в `save_message`/`append_log_includes`/`save_file`) — только видимые автору. Имена и `params.folder` нормализуются (`safeRelPath`), итоговый путь проверяется «внутри папки» (`assertInside`).
 - **Производительность дерева**: строка дерева не должна ходить на сервер за мелочами. Сервер кладёт готовые признаки в данные элемента (`info` и списки `@items`). Справка (`readme.md`) открывается из меню хендлером `$folder/handlers/methods/help` через `readme_merged`. `info({deep})` отдаёт `hasItems` и `branch: 'classes'`. Дерево грузит первый слой одним запросом `info?deep=3&branch=classes`, детей при раскрытии берёт через `info?deep=1`. В режиме отладки клиент считает свойства, ушедшие в `_onEmpty` (`WORK.emptyHits`), замер — `node tests/perf/tree-load.mjs [--max=N] [--paths]`.
-- **Кэши и уведомления**: `host/watch.js` реагирует только на код и тексты слоёв (`isCodeChange`; `DATA`, `INDEX`, `history`, `logs` — нет); `reset()` шлёт WebSocket-сообщение подписчикам элемента и его свойств-списков (`isSubscribedTo`); `host/prewarm.js` прогревает 2 верхних уровня классов в фоне после старта (`WORK_PREWARM=0` — выключить, `WORK_PREWARM_LOG=1` — вывести итог).
+- **Кэши и уведомления**: `host/watch.js` реагирует только на код и тексты слоёв (`isCodeChange`; `DATA`, `INDEX`, `history`, `logs` — нет); удаление плагина/его ветки (`$folder.delete`) и внешние правки кода сбрасывают кэши слоёв плагинов и `~`; `reset()` шлёт WebSocket-сообщение подписчикам элемента и его свойств-списков (`isSubscribedTo`); `host/prewarm.js` прогревает 2 верхних уровня классов в фоне после старта (`WORK_PREWARM=0` — выключить, `WORK_PREWARM_LOG=1` — вывести итог).
 
 ### Описание элемента
 

@@ -10,6 +10,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { getPublicOrigin } from './config.js';
 import { findRootSystemFile } from './system-dir.js';
+import { pickTildeSingle } from './tilde-single.js';
 
 const DEFAULT_HANDLER = 'handlers/http/index.js';
 const SAFE_HANDLER_RE = /^[A-Za-z0-9._/-]+\.(?:m?js)$/;
@@ -416,7 +417,8 @@ export async function dispatchModuleHttp(request, response, opts = {}) {
         await resolvedTarget.init?.catch?.(() => null);
         const rawHandler = await resolvedTarget.get_item?.('~/handlers//' + match.route.page).catch(() => null);
         const list = Array.isArray(rawHandler) ? rawHandler : (rawHandler ? [rawHandler] : []);
-        const handlerItem = list.filter(el => el?.type === '$handler').at(-1) || null;
+        const picked = pickTildeSingle(list);
+        const handlerItem = picked?.type === '$handler' ? picked : null;
         if (!handlerItem || typeof rootItem.getIndexForPage !== 'function')
             return { handled: false, match };
         await handlerItem.init?.catch?.(() => null);

@@ -14,6 +14,8 @@ import { $server } from '../server/server.js';
 import * as GATEWAY from '../server/access/gateway.js';
 import { markUpload } from '../server/upload-mark.js';
 import { dispatchModuleHttp, isSessionAllowedForHost } from './http-routes.js';
+import { pickTildeSingle } from './tilde-single.js';
+export { pickTildeSingle } from './tilde-single.js';
 import { rememberTrustedOrigin } from './websocket.js';
 
 /** Активное содержимое из пользовательских зон (html/svg/xml/js) — в песочнице: нельзя исполнить на нашем домене. */
@@ -49,16 +51,6 @@ export function injectWorkLinkBridge(html) {
         + `}catch(err){}})();<\/script>`;
     const idx = src.toLowerCase().lastIndexOf('</body>');
     return idx >= 0 ? src.slice(0, idx) + bridge + src.slice(idx) : src + bridge;
-}
-
-/**
- * Свернуть одноимённые совпадения `~` в один элемент: контейнеры представлений
- * (`handlers/pages/form/` из distributive с видами внутри) тоже зовутся `form`,
- * но хендлерами не являются. Брать последний настоящий $handler, иначе страница
- * формы получает $folder без importView. Без хендлеров — как раньше (.last).
- */
-export function pickTildeSingle(items) {
-    return (items || []).filter(f => f?.type === '$handler').last ?? items.last;
 }
 
 function isLoopback(request) {
@@ -363,7 +355,8 @@ async function findRootPublicPageHandler(rootItem, pageName) {
     try {
         const raw = await rootItem.get_item(`~/handlers/pages/${pageName}`);
         const list = (Array.isArray(raw) ? raw : (raw ? [raw] : [])).filter(Boolean);
-        const handler = list.filter(el => el?.type === '$handler').at(-1) || null;
+        const picked = pickTildeSingle(list);
+        const handler = picked?.type === '$handler' ? picked : null;
         if (!handler)
             return null;
         await handler.init?.catch?.(() => null);

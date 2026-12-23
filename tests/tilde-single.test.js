@@ -25,4 +25,15 @@ describe('pickTildeSingle', () => {
         assert.equal(pickTildeSingle(items), items[1]);
         assert.equal(pickTildeSingle([]), undefined);
     });
+
+    it('предпочитает физический $handler виртуальной унаследованной копии', () => {
+        const own = node('/$server/$folder/$class/$structure/handlers/pages/explorer', '$handler');
+        own.id = 'explorer';
+        const virtual = {
+            ...node('/PLUGINS/Office/$plugin/$folder/$class/$structure/handlers/pages/explorer', '$handler'),
+            id: 'explorer',
+            inherit_source: own,
+        };
+        assert.equal(pickTildeSingle([own, virtual]), own);
+    });
 });

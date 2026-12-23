@@ -269,7 +269,7 @@ export class $file extends $folder{
         if (Object.keys(cache).length >= 128)
             return Promise.resolve(null);
         return cache[key] = new AsyncPromise(async () => {
-            let files = await file.tilde;
+            let files = await file._collect_tilde();
             files = files.filter(f => f.id === 'class.js');
             if (!files.length)
                 return null;

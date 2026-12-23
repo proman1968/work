@@ -60,6 +60,11 @@ function layerOriginOf(node) {
     return null;
 }
 
+/** Узел принадлежит шаблонному слою активного плагина (`plugin-template`). */
+function isPluginTemplateNode(node) {
+    return layerOriginOf(node)?.kind === 'plugin-template';
+}
+
 /**
  * Сброс кэшей сборки class.js (mergeFiles/merges, попарные merge, послойные скрипты типов).
  * Живые инстансы обновляются через reset() в save_file; это — чтобы следующий
@@ -464,6 +469,7 @@ export class $folder extends $item{
             return false;
         const delPath = this.path;
         const parentPath = this.parent?.path || '/';
+        const affectsPluginLayers = isPluginItem(this) || isInsidePlugin(this);
         let pluginProjectionCtx = null;
         try {
             const { findInstalledPluginContext } = await import('./class/plugin-project.js');
@@ -478,6 +484,13 @@ export class $folder extends $item{
         await fsp.rm(this.dir, { recursive: true, force: true });
         globalThis.WORK_RAG?.invalidate?.(this.dir);
         this.parent?.reset();
+        if (affectsPluginLayers) {
+            // Удаление плагина/его ветки меняет слои `~` (формы, страницы, типы, ИИ):
+            // инвалидируем кэши сборки и корня, иначе сервер продолжит отдавать старые пути плагина.
+            resetMergeCaches({ files: [this.dir] });
+            import('./class/module-status.js').then(m => m.clearModulesScanCache?.()).catch(() => {});
+            globalThis.WORK?.reset?.();
+        }
         if (pluginProjectionCtx) {
             try {
                 const { syncInstalledPluginProjection, removePluginProjectionForItem } = await import('./class/plugin-project.js');
@@ -1310,13 +1323,39 @@ export class $folder extends $item{
         });
     }
     async _collect_tilde(p = {}){
-        const folders = await this._tilde_layers(p);
-        let items = folders.map(f=>f.inherit_children);
-        items = await Promise.all(items);
+        const cacheable = !p.inherit && !p._visited && Boolean(this[R]?.cache);
+        const cache = this[R]?.cache;
+        if (!cacheable)
+            return this._build_tilde_items(await this._tilde_layers(p));
+        await this._tilde_layers(p);
+        const layersPromise = cache._tilde_layers;
+        const cacheKey = cache._tilde_layersKey || '';
+        if (cache._tilde_items && cache._tilde_itemsKey === cacheKey)
+            return cache._tilde_items;
+        const folders = await (layersPromise || this._tilde_layers(p));
+        // Слои пересчитаны параллельно, пока мы ждали: собрать по свежим, не кэшируя старые.
+        if (cache._tilde_layers !== layersPromise)
+            return this._collect_tilde(p);
+        const items = await this._build_tilde_items(folders);
+        if (cache._tilde_layers === layersPromise && cache._tilde_layersKey === cacheKey) {
+            cache._tilde_itemsKey = cacheKey;
+            cache._tilde_items = items;
+        }
+        return items;
+    }
+    async _build_tilde_items(folders){
+        // Шаблонный слой плагина отдаёт в `~` только собственные физические элементы:
+        // унаследованные копии базовых узлов (`explorer` и т. п.) — виртуальные прокси
+        // без файлов на диске, которые перекрывали бы настоящие слои точки.
+        const layerItems = (f) => {
+            if (layerOriginOf(f)?.kind === 'plugin-template')
+                return f.sortItems(f._collect_own(), f.inHistory);
+            return f.inherit_children;
+        };
+        let items = await Promise.all((folders || []).map(layerItems));
         items = items.flat();
         items = items.filter(f=>!f.isType);
-        items = items.unique();
-        return items;
+        return items.unique();
     }
     /**
      * Папки-слои `~` в порядке сборки (корень → SELF; SELF — последний).
@@ -1979,7 +2018,7 @@ export class $folder extends $item{
 
     static server_item = true;
     get lib(){
-        return Promise.resolve(this.tilde).then(files => files.find(f=>f.id === 'lib'));
+        return Promise.resolve(this._collect_tilde()).then(files => files.find(f=>f.id === 'lib'));
     }
     get $context(){
         let parent = this.parent;
@@ -2293,6 +2332,14 @@ export class $folder extends $item{
         let step = steps.shift();
         const first_char = step?.[0];
         let result;
+        // Дети узла для обхода `~`: шаблонный слой плагина отдаёт только собственные
+        // физические элементы (без виртуальных унаследованных копий базовых узлов).
+        const childrenFor = async (node) => {
+            if (!$tilde)
+                return node.children;
+            const kids = await node.children;
+            return isPluginTemplateNode(node) ? kids.filter(f => !f.inherit_source) : kids;
+        };
 
         switch (first_char) {
             case undefined:
@@ -2312,7 +2359,7 @@ export class $folder extends $item{
                         folders = folders.filter(f => !f.isMetaFolder);
                         if (!item.isType)
                             folders = folders.filter(f => !f.isType);
-                        folders = folders.map(f => f.children);
+                        folders = folders.map(f => f ? childrenFor(f) : []);
                         folders = await Promise.all(folders);
                         folders = folders.flat().filter(Boolean);
                     }
@@ -2338,7 +2385,7 @@ export class $folder extends $item{
                 if (inherit)
                     result = await item._collect_tilde({ inherit });
                 else
-                    result = await item.tilde;
+                    result = await item._collect_tilde();
                 const next = steps.shift();
                 if (next)
                     result = result.filter(f => f.id === next);
@@ -2347,12 +2394,12 @@ export class $folder extends $item{
             case '@': {
                 result = await item[step.slice(1) || 'inherit_ancestor'];
                 if (result === undefined) {
-                    result = await item.children;
+                    result = await childrenFor(item);
                     result = result.find(f => f.id === step);
                 }
             } break;
             case '*': {
-                result = (await item.children).flat(Infinity).filter(Boolean);
+                result = (await childrenFor(item)).flat(Infinity).filter(Boolean);
                 step = step.slice(1);
                 if (step) {
                     result = result.filter(f => f.id.endsWith(step));
@@ -2381,7 +2428,7 @@ export class $folder extends $item{
                     }
                 }
                 if (!result) {
-                    result = await item.children;
+                    result = await childrenFor(item);
                     result = result.find(f => f.id === step);
                 }
             } break;

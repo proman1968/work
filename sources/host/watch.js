@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { FS } from '../server/index.js';
+import { resetMergeCaches } from '../server/folder.js';
 import { markClassesDirty } from '../data/api.js';
 import { clearModulesScanCache } from '../server/class/module-status.js';
 import { findRootContainersByFlagSync } from '../server/class/scaffold.js';
@@ -58,6 +59,9 @@ export async function invalidateWorkCaches(workPath) {
         if (srv.__merge_pairs__ instanceof Map)
             srv.__merge_pairs__.clear();
     }
+    // Версия слоёв плагинов: внешние правки/удаления в /PLUGINS, $project, /USERS
+    // должны инвалидировать `_tilde_layers` и кэш `~` без рестарта сервера.
+    resetMergeCaches({ files: [] });
     if (norm.startsWith('/' + ROOTS[0])) {
         FS.$file.__ext_scripts__ = Object.create(null);
         FS.$file.__type_data__ = Object.create(null);
@@ -104,6 +108,7 @@ function flush(srv) {
             }
         }
     }
+    resetMergeCaches({ files: [] });
     if (files.some(f => /class\.js$/i.test(f))) {
         if (typeof classRef?.invalidateMergeCaches !== 'function' && srv.__merge_pairs__ instanceof Map)
             srv.__merge_pairs__.clear();
