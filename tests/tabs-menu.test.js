@@ -100,3 +100,81 @@ describe('oda-tabs: меню открытых вкладок', () => {
         assert.deepEqual(values, ['close', 'others', 'right', 'all']);
     });
 });
+
+describe('oda-tabs: группы, fixed-группа и аккордеон', () => {
+    const mountGrouped = (items, focusedIndex = 0) => {
+        const inst = mountTabs(items);
+        inst.allowClose = true;
+        inst.focusedIndex = focusedIndex;
+        inst.collapsedGroups = [];
+        return inst;
+    };
+
+    it('pinned-вкладки — отдельная fixed-группа первой, с иконкой закрепления и без крестика', () => {
+        const inst = mountGrouped([
+            { label: 'Проект', icon: 'carbon:rocket', group: 'structure', groupLabel: 'Структура', groupColor: '#2563eb', groupIcon: 'odant:structure', groupOrder: 10 },
+            { label: 'Закреплённая', icon: 'carbon:image', pinned: true, group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupIcon: 'carbon:document-multiple', groupOrder: 50 },
+        ], 0);
+        inst._collapseOtherGroupsForIndex(0, { force: true });
+        const entries = inst.displayEntries;
+        assert.equal(entries[0].kind, 'group');
+        assert.equal(entries[0].group, '__pinned__');
+        assert.equal(entries[0].fixed, true);
+        assert.equal(entries[0].closable, false);
+        assert.equal(entries[0].icon, 'carbon:pin-filled');
+        assert.equal(entries[0].firstGroup, true);
+        assert.equal(entries[1].kind, 'tab');
+        assert.equal(entries[1].tab.pinned, true);
+        assert.equal(entries[1].inGroup, true);
+        assert.equal(entries[1].groupEnd, true);
+        assert.equal(entries[2].kind, 'group');
+        assert.equal(entries[2].group, 'structure');
+        assert.equal(entries[2].icon, 'odant:structure');
+        assert.equal(entries[2].firstGroup, false);
+        assert.equal(entries[entries.length - 1].kind, 'group-close');
+    });
+
+    it('иконка группы при отсутствии metadata — иконка первой вкладки; свёрнутая показывает count', () => {
+        const inst = mountGrouped([
+            { label: 'Файл', icon: 'icons:document', group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupOrder: 50 },
+            { label: 'Проект', icon: 'carbon:rocket', group: 'structure', groupLabel: 'Структура', groupColor: '#2563eb', groupOrder: 10 },
+        ], 1);
+        inst._collapseOtherGroupsForIndex(1, { force: true });
+        const entries = inst.displayEntries;
+        const filesHeader = entries.find(e => e.kind === 'group' && e.group === 'files');
+        assert.equal(filesHeader.icon, 'icons:document', 'fallback — иконка первой вкладки группы');
+        assert.equal(filesHeader.collapsed, true, 'неактивная группа свёрнута аккордеоном');
+        assert.equal(filesHeader.count, 1);
+        assert.equal(entries.some(e => e.kind === 'tab' && e.tab?.label === 'Файл'), false, 'вкладки свёрнутой группы скрыты');
+    });
+
+    it('раскрытие группы сворачивает остальные, fixed-группа не сворачивается; выбор вкладки закрепляет группу', () => {
+        const inst = mountGrouped([
+            { label: 'Закреплённая', icon: 'carbon:image', pinned: true, group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupOrder: 50 },
+            { label: 'Файл', icon: 'icons:document', group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupOrder: 50 },
+            { label: 'Проект', icon: 'carbon:rocket', group: 'structure', groupLabel: 'Структура', groupColor: '#2563eb', groupOrder: 10 },
+        ], 2);
+        inst._collapseOtherGroupsForIndex(2, { force: true });
+        assert.equal(inst.collapsedGroups.includes('files'), true, 'Файлы свёрнуты при активной Структуре');
+        inst.toggleGroup('files');
+        assert.equal(inst.collapsedGroups.includes('files'), false, 'Файлы раскрыты');
+        assert.equal(inst.collapsedGroups.includes('structure'), true, 'Структура свернулась (аккордеон)');
+        assert.equal(inst.collapsedGroups.includes('__pinned__'), false, 'fixed-группа осталась открытой');
+        inst.toggleGroup('__pinned__');
+        assert.equal(inst.collapsedGroups.includes('__pinned__'), true, 'fixed-группа сворачивается вручную');
+        inst.toggleGroup('structure');
+        assert.equal(inst.collapsedGroups.includes('__pinned__'), true, 'аккордеон не разворачивает fixed-группу');
+        assert.equal(inst.collapsedGroups.includes('files'), true, 'раскрытие Структуры свернуло Файлы');
+    });
+
+    it('крестик группы шлёт group-close только для незакреплённой группы', () => {
+        const inst = mountGrouped([{ label: 'Проект', group: 'structure', groupLabel: 'Структура', groupColor: '#2563eb', order: 10, groupOrder: 10 }], 0);
+        const events = [];
+        inst.dispatchEvent = (ev) => { events.push(ev); };
+        inst.requestCloseGroup('structure');
+        inst.requestCloseGroup('__pinned__');
+        assert.equal(events.length, 1);
+        assert.equal(events[0].type, 'group-close');
+        assert.equal(events[0].detail.group, 'structure');
+    });
+});

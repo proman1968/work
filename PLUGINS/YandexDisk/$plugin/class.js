@@ -3,21 +3,27 @@
  * через официальный REST API `https://cloud-api.yandex.net/v1/disk`.
  *
  * Настройка:
- *  - укажите OAuth-токен Яндекс.Диска в `#secret/yandex_disk.json` (`{ "token": "y0_..." }`)
- *    или в поле `apiKey` модуля `/PLUGINS/YandexDisk`.
+ *  - укажите OAuth-токен Яндекс.Диска в поле `apiKey` модуля `/PLUGINS/YandexDisk`
+ *    (секретное значение хранится в `#system/class.js`).
  */
 const YADISK_API = 'https://cloud-api.yandex.net/v1/disk';
 
 async function resolveYaDiskToken(service) {
+    const direct = String(service?.apiKey || service?.DATA?.apiKey || '').trim();
+    if (direct && !direct.startsWith('secret:'))
+        return direct;
+    try {
+        const cls = await service.read_secret({ filename: 'class.js' });
+        if (cls?.apiKey)
+            return String(cls.apiKey).trim();
+    }
+    catch { /* ignore */ }
     try {
         const sec = await service.read_secret({ filename: 'yandex_disk.json' });
         if (sec?.token || sec?.apiKey)
             return String(sec.token || sec.apiKey).trim();
     }
     catch { /* ignore */ }
-    const direct = String(service?.apiKey || service?.DATA?.apiKey || '').trim();
-    if (direct && !direct.startsWith('secret:'))
-        return direct;
     return '';
 }
 
@@ -26,7 +32,7 @@ async function yaDiskFetch(service, endpoint, { method = 'GET', query = {}, body
     if (!token) {
         return {
             notConfigured: true,
-            hint: 'Укажите OAuth-токен Яндекс.Диска в #secret/yandex_disk.json ({ "token": "y0_..." }) или в поле apiKey модуля /PLUGINS/YandexDisk.',
+            hint: 'Укажите OAuth-токен Яндекс.Диска в поле apiKey в «Свойствах» /PLUGINS/YandexDisk.',
         };
     }
     const base = String(service?.baseUrl || YADISK_API).replace(/\/+$/, '');
@@ -64,7 +70,7 @@ export default {
     METADATA: {
         STATIC: [
             { id: 'baseUrl', type: 'String', placeholder: 'https://cloud-api.yandex.net/v1/disk' },
-            { id: 'apiKey', type: 'String', placeholder: 'OAuth-токен (или #secret/yandex_disk.json)' },
+            { id: 'apiKey', type: 'String', isSecret: true, secret: 'yandex_disk.json#token', placeholder: 'OAuth-токен' },
         ],
     },
 

@@ -6,9 +6,9 @@
                 "lib/mcp-server.js"
             ],
             "env": {
-                "ONEC_URL": "secret?:1c.json#url",
-                "ONEC_LOGIN": "secret?:1c.json#login",
-                "ONEC_PASSWORD": "secret?:1c.json#password"
+                "ONEC_URL": "secret?:class.js#url",
+                "ONEC_LOGIN": "secret?:class.js#login",
+                "ONEC_PASSWORD": "secret?:class.js#password"
             }
         }
     }

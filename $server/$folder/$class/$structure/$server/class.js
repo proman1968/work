@@ -8,17 +8,6 @@ export default {
     mainTreeChildren: null,
     createBossOnly: true,
     allowTypes: '',
-    METADATA: {
-        STATIC: [
-            {
-                id: 'publicUrl',
-                label: 'Публичный URL хоста',
-                type: 'string',
-                placeholder: 'https://work.example.org',
-                description: 'Внешний адрес сервера (origin) для WebSocket, федерации узлов сети и центра лицензирования',
-            },
-        ],
-    },
     ACCESS: {
         distro_info: 'read',
         export_distro: 'read',

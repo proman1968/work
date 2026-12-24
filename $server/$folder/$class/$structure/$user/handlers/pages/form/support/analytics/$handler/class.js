@@ -271,6 +271,20 @@ export default {
         WORK.chatEvents.removeEventListener('support:update', this._onWs);
       }
     },
+    _applyNavFields(nav) {
+      if (nav?.openComposer === true || nav?.composer === 'new' || nav?.action === 'new'
+        || nav?.subView === 'new' || nav?.subView === 'composer')
+        this._pendingComposer = true;
+    },
+    async applyNav(nav = {}) {
+      const sub = String(nav?.subView || nav?.tab || '').trim();
+      const wantsComposer = nav?.openComposer === true || nav?.composer === 'new' || nav?.action === 'new'
+        || sub === 'new' || sub === 'composer' || this._pendingComposer;
+      if (!wantsComposer) return;
+      this._pendingComposer = false;
+      this.openComposer();
+    },
+    _pendingComposer: false,
     statusLabel(st) {
       return { queued: 'Ожидает отправки', open: 'Принято', in_progress: 'В работе', answered: 'Готово', closed: 'Закрыт' }[st] || st || 'Принято';
     },

@@ -62,22 +62,27 @@ test('1. Открытие форм /MODULES и /MODELS/Local: абсолютны
     assert.ok(!formCls.includes('../../../../lib/open-tab.js'));
 });
 
-test('2. Поля METADATA.STATIC с isSecret: true направляются в #secret/class.js', () => {
+test('2. Поля METADATA.STATIC с isSecret: true направляются в #system/class.js', () => {
     const s1 = resolveStaticSecretSpec({ id: 'apiKey', isSecret: true });
     assert.deepEqual(s1, { filename: 'class.js', key: 'apiKey', format: 'js' });
 
     const s2 = resolveStaticSecretSpec({ id: 'token', secret: 'example-conn.json#token' });
-    assert.deepEqual(s2, { filename: 'example-conn.json', key: 'token', format: 'json' });
+    assert.deepEqual(s2, {
+        filename: 'class.js',
+        key: 'token',
+        format: 'js',
+        fallback: { filename: 'example-conn.json', key: 'token', format: 'json' },
+    });
 
     const s3 = resolveStaticSecretSpec({ id: 'baseUrl', type: 'String' });
     assert.equal(s3, null);
 
-    // Проверяем evaluateModuleStatusSync с полем isSecret: true в #secret/class.js
+    // Проверяем evaluateModuleStatusSync с полем isSecret: true в #system/class.js
     const tmp = mkTempDir('work-issecret-');
     try {
         const modDir = path.join(tmp, 'DemoMod');
         const metaDir = path.join(modDir, '$module');
-        fs.mkdirSync(path.join(metaDir, '#secret'), { recursive: true });
+        fs.mkdirSync(path.join(metaDir, '#system'), { recursive: true });
         const mockItem = {
             type: '$module',
             path: '/MODULES/DemoMod',
@@ -95,7 +100,7 @@ test('2. Поля METADATA.STATIC с isSecret: true направляются в 
         assert.match(before.reason, /API ключ/);
 
         fs.writeFileSync(
-            path.join(metaDir, '#secret', 'class.js'),
+            path.join(metaDir, '#system', 'class.js'),
             `export default {\n  "apiKey": "example-secret-value"\n};\n`,
             'utf-8',
         );

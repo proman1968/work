@@ -260,7 +260,7 @@ describe('Местные эксперты узлов: инкапсуляция, 
         assert.ok(fs.existsSync(savedPath), 'файл SKILL.md создан в целевом модуле');
     });
 
-    it('METADATA.STATIC с secret: static_secrets_get и $class.save разделяют секреты в #secret/, не сливая в class.js', async () => {
+    it('METADATA.STATIC с isSecret: static_secrets_get и $class.save хранят секреты в #system/class.js, не изменяя открытый class.js', async () => {
         const mod1c = await WORK.get_item('/PLUGINS/1C');
         const real1cSrc = fs.readFileSync(path.join(ROOT, 'PLUGINS/1C/$plugin/class.js'), 'utf-8');
         fs.writeFileSync(path.join(mod1c.meta_folder.real_dir, 'class.js'), real1cSrc, 'utf-8');
@@ -282,13 +282,14 @@ describe('Местные эксперты узлов: инкапсуляция, 
         });
 
         const afterCls = fs.readFileSync(path.join(mod1c.meta_folder.real_dir, 'class.js'), 'utf-8');
-        assert.equal(afterCls, beforeCls, 'при сохранении только секретных полей class.js не перезаписывается');
-        assert.ok(!afterCls.includes('placeholder-1c-password'), 'пароль не попал в class.js');
+        assert.equal(afterCls, beforeCls, 'при сохранении только секретных полей открытый class.js не перезаписывается');
+        assert.ok(!afterCls.includes('placeholder-1c-password'), 'пароль не попал в открытый class.js');
 
-        const sec = await mod1c.read_secret({ session: { uid: BOSS }, filename: '1c.json' });
+        const sec = await mod1c.read_secret({ session: { uid: BOSS }, filename: 'class.js' });
         assert.equal(sec.url, 'https://1c.example.com/base/odata/standard.odata/', 'URL нормализован при сохранении');
         assert.equal(sec.login, 'Бухгалтер');
         assert.equal(sec.password, 'placeholder-1c-password');
+        assert.equal(fs.existsSync(path.join(mod1c.meta_folder.real_dir, '#system', '1c.json')), false, 'отдельный 1c.json не создаётся');
 
         const got = await mod1c.static_secrets_get({ session: { uid: BOSS } });
         assert.equal(got.values.url, 'https://1c.example.com/base/odata/standard.odata/');

@@ -1435,9 +1435,9 @@ export class $folder extends $item{
                 activeEntries,
                 onFolder: (folder, { plugin } = {}) => markPluginLayerOrigin(folder, plugin),
             });
-            // Сам плагин на себе видит все ветки своего `$folder/$class/...` (страницы, формы,
-            // субформы), объявленные для структуры установки: в качестве слоёв — папки-типы
-            // с собственным содержимым (handlers/ai/class.js), не только по steps типа `$plugin`.
+            // Сам плагин на себе видит содержимое своих веток `$folder/$class/...` (страницы,
+            // формы, субформы, ai/), но как шаблонные слои `plugin-template`: их class.js
+            // не подмешает метаданные типов точки установки (например `$structure/$server`).
             const collectPluginOwnBranches = async (plugin) => {
                 const out = [];
                 const start = plugin?.$folder;
@@ -1466,8 +1466,10 @@ export class $folder extends $item{
                             let cEnts = [];
                             try { cEnts = fs.readdirSync(child.dir, { withFileTypes: true }); }
                             catch { cEnts = []; }
-                            if (cEnts.some(x => x.name[0] !== '$'))
+                            if (cEnts.some(x => x.name[0] !== '$')) {
+                                markPluginLayerOrigin(child, plugin);
                                 out.push(child);
+                            }
                         }
                         if (e.name[0] === '$' && e.name !== '$folder' && e.name !== '$file')
                             await walk(child, depth + 1);

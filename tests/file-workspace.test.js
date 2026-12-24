@@ -25,6 +25,7 @@ describe('файлы: универсальный редактор и групп�
         assert.equal(jsInfo.editorMode, 'javascript', 'для .js включается подсветка javascript');
         assert.equal(jsInfo.workspaceGroup?.key, 'files', '.js попадает в группу Файлы');
         assert.equal(jsInfo.workspaceGroup?.label, 'Файлы', 'подпись группы Файлы из метаданных');
+        assert.equal(jsInfo.workspaceGroup?.icon, 'carbon:document-multiple', 'иконка группы Файлы из метаданных');
         assert.equal(jsInfo.workspaceGroup?.order, 50, 'группа Файлы идёт после Структуры, Данных, Плагинов и Моделей');
         assert.deepEqual(jsInfo.workspaceStack, { key: 'file:js', label: 'Файлы .js', icon: 'files-color:s-js' }, 'стек файла строго по расширению');
         assert.equal(jsInfo.opensInBottomTabs, true, 'файл открывается в нижней вкладке проводника');
@@ -68,6 +69,7 @@ describe('файлы: универсальный редактор и групп�
         const projectInfo = await project.info({ role: 'BOSS' });
         assert.equal(projectInfo.workspaceGroup?.key, 'structure', 'проект попадает в группу Структура');
         assert.equal(projectInfo.workspaceGroup?.label, 'Структура', 'подпись группы Структура из метаданных');
+        assert.equal(projectInfo.workspaceGroup?.icon, 'odant:structure', 'иконка группы Структура из метаданных');
         assert.equal(projectInfo.workspaceGroup?.order, 10, 'Структура — первая группа полосы');
         assert.equal(projectInfo.workspaceStack?.key, 'type:$project', 'стек проектов по системному типу');
         assert.equal(projectInfo.workspaceStack?.label, 'Проекты', 'подпись стека из workspaceStackLabel');
@@ -82,6 +84,7 @@ describe('файлы: универсальный редактор и групп�
         const acc60 = await WORK.get_item('/PLUGINS/Accounting/REGISTER/60');
         const acc60Info = await acc60.info({ role: 'BOSS' });
         assert.equal(acc51Info.workspaceGroup?.key, 'data', 'счёт в группе Данные');
+        assert.equal(acc51Info.workspaceGroup?.icon, 'carbon:data-table', 'иконка группы Данные из метаданных');
         assert.equal(acc51Info.workspaceGroup?.order, 20, 'Данные идут сразу после Структуры');
         assert.equal(regRootInfo.workspaceStack?.key, 'data:/PLUGINS/Accounting/REGISTER', 'корневой журнал — корень ветки данных');
         assert.equal(acc51Info.workspaceStack?.key, regRootInfo.workspaceStack?.key, 'счёт 51 наследует корень журнала');
@@ -106,6 +109,7 @@ describe('файлы: универсальный редактор и групп�
         const pluginInfo = await plugin.info({ role: 'BOSS' });
         assert.equal(pluginInfo.workspaceGroup?.key, 'plugins', 'плагин попадает в группу Плагины');
         assert.equal(pluginInfo.workspaceGroup?.label, 'Плагины', 'подпись группы Плагины');
+        assert.equal(pluginInfo.workspaceGroup?.icon, 'odant:module', 'иконка группы Плагины из метаданных');
         assert.equal(pluginInfo.workspaceGroup?.order, 30, 'Плагины идут после Данных');
         assert.equal(pluginInfo.workspaceStack?.key, 'type:$plugin', 'стек плагинов по системному типу');
         assert.equal(pluginInfo.workspaceStack?.label, 'Плагины', 'подпись стека плагинов');

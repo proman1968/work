@@ -239,6 +239,19 @@ function detectRequiredSecretsSync(item, rootDir) {
                 filesToScan.push(f);
         }
     }
+    // Секретные поля STATIC проверяются отдельно ниже (isStaticFieldFilledSync);
+    // для них read_secret(...) в class.js — это запасной путь чтения старого файла, а не обязательный файл.
+    const statics = Array.isArray(data.METADATA?.STATIC) ? data.METADATA.STATIC : [];
+    const staticSecretIds = new Set(statics.filter(f => f?.isSecret === true || f?.secret).map(f => f.id).filter(Boolean));
+    const fallbackSecretFiles = new Set();
+    for (const f of statics) {
+        if (!f?.secret)
+            continue;
+        const raw = String(f.secret).trim().replace(/^secret\??:/i, '');
+        const fname = raw.split('#')[0]?.trim();
+        if (fname)
+            fallbackSecretFiles.add(fname);
+    }
     for (const f of filesToScan) {
         if (!fs.existsSync(f))
             continue;
@@ -249,12 +262,21 @@ function detectRequiredSecretsSync(item, rootDir) {
                 const txt = fs.readFileSync(f, 'utf-8');
                 const found = [];
                 for (const m of txt.matchAll(/read_secret\s*\(\s*\{\s*filename\s*:\s*['"`]([^'"`]+)['"`]/g)) {
-                    if (m[1])
-                        found.push(m[1].trim());
+                    const fname = String(m[1] || '').trim();
+                    if (!fname)
+                        continue;
+                    if (staticSecretIds.size && fallbackSecretFiles.has(fname))
+                        continue;
+                    found.push(fname);
                 }
                 for (const m of txt.matchAll(/['"`]secret\??:([^'"`]+)['"`]/g)) {
-                    if (m[1])
-                        found.push(m[1].trim());
+                    const spec = String(m[1] || '').trim();
+                    if (!spec)
+                        continue;
+                    const [fname, field] = spec.split('#');
+                    if (staticSecretIds.size && fname === 'class.js' && field && staticSecretIds.has(field))
+                        continue;
+                    found.push(spec);
                 }
                 cached = { mtimeMs: st.mtimeMs, found };
                 _declaredSecretsCache.set(f, cached);
@@ -333,6 +355,43 @@ function hasSecretFileSync(item, filename, rootDir) {
     return false;
 }
 
+function secretKeyStateSync(item, fieldName, rootDir) {
+    const dirs = [];
+    if (item?.meta_folder?.real_dir) {
+        dirs.push(path.join(item.meta_folder.real_dir, '#system'));
+        dirs.push(path.join(item.meta_folder.real_dir, '#secret'));
+    }
+    const sysEntry = resolveSystemModuleEntrySync(rootDir, item);
+    if (sysEntry?.metaDir) {
+        for (const sub of ['#system', '#secret']) {
+            const sysSec = path.join(sysEntry.metaDir, sub);
+            if (!dirs.includes(sysSec))
+                dirs.push(sysSec);
+        }
+    }
+    let present = false;
+    let filled = false;
+    for (const secDir of dirs) {
+        const p = path.join(secDir, 'class.js');
+        if (!fs.existsSync(p))
+            continue;
+        try {
+            const raw = fs.readFileSync(p, 'utf-8').trim();
+            if (!raw)
+                continue;
+            const normalizedRaw = raw.replace(/^export\s+default\s+/i, '').replace(/;\s*$/, '').trim();
+            const obj = JSON.parse(normalizedRaw);
+            if (!obj || typeof obj !== 'object' || !Object.prototype.hasOwnProperty.call(obj, fieldName))
+                continue;
+            present = true;
+            if (obj[fieldName] != null && String(obj[fieldName]).trim() !== '')
+                filled = true;
+        }
+        catch { /* ignore */ }
+    }
+    return { present, filled };
+}
+
 const META_UI_FIELDS = new Set(['label', 'color', 'description', 'icon', 'enabled', 'disabled']);
 
 function normalizeStaticSecretSpec(secret, fieldId) {
@@ -352,13 +411,19 @@ function normalizeStaticSecretSpec(secret, fieldId) {
 function isStaticFieldFilledSync(item, field, rootDir) {
     if (!field?.id)
         return true;
-    if (field.secret) {
-        const spec = normalizeStaticSecretSpec(field.secret, field.id);
-        if (spec)
-            return hasSecretFileSync(item, spec, rootDir);
-    }
-    if (field.isSecret === true) {
-        return hasSecretFileSync(item, `class.js#${field.id}`, rootDir);
+    if (field.secret || field.isSecret === true) {
+        const canonical = secretKeyStateSync(item, field.id, rootDir);
+        if (canonical.present)
+            return canonical.filled;
+        if (field.secret) {
+            const spec = normalizeStaticSecretSpec(field.secret, field.id);
+            if (spec && hasSecretFileSync(item, spec, rootDir))
+                return true;
+        }
+        const openVal = item?.DATA?.[field.id];
+        if (openVal != null && String(openVal).trim() !== '' && !/^secret:/i.test(String(openVal).trim()))
+            return true;
+        return false;
     }
     const v = item?.DATA?.[field.id];
     return v != null && String(v).trim() !== '';

@@ -173,7 +173,7 @@ export default {
           <span ~if="state.ancestor" class="mp-pill" ok>Связан с {{state.ancestor}}</span>
         </div>
         <div class="mp-muted">
-          Секреты (<code>#secret/</code>, поля с <code>isSecret: true</code>), системные файлы (<code>#system/</code>),
+          Секретные поля (<code>isSecret: true</code> в <code>#system/class.js</code>), системные файлы (<code>#system/</code>),
           базы данных и логи исключаются автоматически. В этом проекте сохранится рабочая копия со связью <code>ancestor</code>.
         </div>
 

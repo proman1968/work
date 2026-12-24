@@ -61,14 +61,15 @@ export default {
             <oda-icon icon="spinners:3-dots-bounce" icon-size="16"></oda-icon>
             <span>Загрузка…</span>
         </div>
-        <item-tree ~if="showHandlers" handler-menu hide-files @resize :hide-tops :hide-roots :prefetch-deep="0" expander-order="1" expand-all :$item="handlersRoot" :allow-categories></item-tree>
+        <item-tree ~if="showHandlers" handler-menu hide-files @resize :hide-tops :hide-roots :prefetch-deep="0" expander-order="1" :expand-depth="expandDepth" :$item="handlersRoot"></item-tree>
     `,
     get $context(){
         return this.$item
     },
-    hideRoots: 2,
+    hideRoots: 1,
     hideTops: 1,
-    allowCategories: true,
+    /** Авто-раскрытие только двух уровней: «Формы»/страницы и их прямые дочерние группы; глубже — вручную. */
+    expandDepth: 1,
     path: '',
     customTools: null,
     mode: {
@@ -127,7 +128,7 @@ export default {
             if (seq !== this._handlersSeq)
                 return;
             const stamped = stampContext(root);
-            this.handlersRoot = stamped;
+            this.handlersRoot = this._normalizeMenuRoot(stamped);
             const tree = this.$?.('item-tree');
             if (tree && tree.$item !== stamped)
                 tree.$item = stamped;
@@ -137,6 +138,42 @@ export default {
             if (seq === this._handlersSeq)
                 this._loadingHandlers = false;
         }
+    },
+    /**
+     * Скрывает текстовые категории methods/pages (их строки не показываем), поднимая их
+     * содержимое в один список: между блоками категорий остаётся только внешний разделитель.
+     * В блоке pages `explorer` всегда первый — выше «Формы» и остальных страниц.
+     */
+    _normalizeMenuRoot(root) {
+        if (!root || !Array.isArray(root.items))
+            return root;
+        const flat = [];
+        let hadBlock = false;
+        for (const category of root.items) {
+            const isCategoryFolder = category && category.type === '$folder'
+                && Array.isArray(category.items)
+                && (category.id === 'methods' || category.id === 'pages');
+            if (!isCategoryFolder) {
+                flat.push(category);
+                if (Array.isArray(category?.items) && category.items.length)
+                    hadBlock = true;
+                continue;
+            }
+            const kids = category.items.filter(Boolean);
+            if (!kids.length)
+                continue;
+            if (category.id === 'pages') {
+                const explorerIdx = kids.findIndex(k => k && k.id === 'explorer');
+                if (explorerIdx > 0)
+                    kids.unshift(...kids.splice(explorerIdx, 1));
+            }
+            if (hadBlock)
+                kids[0].__menuCategoryDivider = true;
+            flat.push(...kids);
+            hadBlock = true;
+        }
+        root.items = flat;
+        return root;
     },
     get tools(){
         return this.customTools || this.$item?.tools || [];

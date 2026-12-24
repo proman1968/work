@@ -7,7 +7,7 @@
  *  - find_bank: поиск банка по БИК (через DaData при наличии ключа или через открытый справочник bik-info.ru).
  *
  * При указании бесплатного API-ключа DaData (до 10 000 запросов в день):
- *  - в поле `apiKey` сервиса или в `#secret/dadata.json` (`{ "token": "...", "secret": "..." }`)
+ *  - в секретном поле `apiKey` сервиса (`#system/class.js`)
  *  - работают прямое заполнение карточек организаций/ИП из ЕГРЮЛ/ЕГРИП по ИНН/ОГРН (`find_party`)
  *    и стандартизация адресов с кодом ФИАС/ГАР (`clean_address`).
  */
@@ -93,6 +93,12 @@ async function resolveDadataToken(service) {
     if (direct && !direct.startsWith('secret:'))
         return direct;
     try {
+        const cls = await service.read_secret({ filename: 'class.js' });
+        if (cls?.apiKey)
+            return String(cls.apiKey).trim();
+    }
+    catch { /* ignore */ }
+    try {
         const sec = await service.read_secret({ filename: 'dadata.json' });
         if (sec?.token || sec?.apiKey)
             return String(sec.token || sec.apiKey).trim();
@@ -136,7 +142,7 @@ export default {
     METADATA: {
         STATIC: [
             { id: 'baseUrl', type: 'String', placeholder: 'https://suggestions.dadata.ru/suggestions/api/4_1/rs' },
-            { id: 'apiKey', type: 'String', placeholder: 'API-ключ DaData (или #secret/dadata.json)' },
+            { id: 'apiKey', type: 'String', isSecret: true, secret: 'dadata.json#token', placeholder: 'API-ключ DaData' },
         ],
     },
 
@@ -236,7 +242,7 @@ export default {
             return {
                 query,
                 validation: innCheck || (digitsOnly.length === 13 || digitsOnly.length === 15 ? validateOgrn(digitsOnly) : undefined),
-                hint: 'Контрольная сумма ИНН/ОГРН проверена. Для автоматической загрузки карточки из ЕГРЮЛ/ЕГРИП укажите бесплатный API-ключ DaData.ru в поле apiKey модуля /PLUGINS/DaData или в #secret/dadata.json ({ "token": "..." }).',
+                hint: 'Контрольная сумма ИНН/ОГРН проверена. Для автоматической загрузки карточки из ЕГРЮЛ/ЕГРИП укажите бесплатный API-ключ DaData.ru в секретном поле apiKey модуля /PLUGINS/DaData («Свойства»).',
             };
         }
 

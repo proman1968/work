@@ -85,21 +85,26 @@ export async function mcpEnv(owner, env) {
             const rawSpec = String(secMatch[2] || '').trim();
             const [filename, fieldName] = rawSpec.split('#');
             try {
-                const data = await owner.read_secret({ filename });
                 let value;
-                if (fieldName) {
-                    value = (data && typeof data === 'object') ? data[fieldName] : undefined;
+                if (filename === 'class.js' && fieldName && typeof owner.read_static_secret === 'function') {
+                    value = await owner.read_static_secret({ field: fieldName });
                 }
                 else {
-                    value = typeof data === 'string' ? data
-                        : data?.value ?? data?.token ?? data?.key ?? data?.apiKey ?? null;
+                    const data = await owner.read_secret({ filename });
+                    if (fieldName) {
+                        value = (data && typeof data === 'object') ? data[fieldName] : undefined;
+                    }
+                    else {
+                        value = typeof data === 'string' ? data
+                            : data?.value ?? data?.token ?? data?.key ?? data?.apiKey ?? null;
+                    }
                 }
                 if (value == null || String(value) === '') {
                     if (optional) {
                         vars[k] = '';
                         continue;
                     }
-                    return { error: 'mcp: секрет ' + rawSpec + ' пуст (нужно значение в #secret/' + filename + ')' };
+                    return { error: 'mcp: секрет ' + rawSpec + ' пуст (нужно значение в #system/class.js)' };
                 }
                 vars[k] = String(value);
             }
@@ -108,7 +113,7 @@ export async function mcpEnv(owner, env) {
                     vars[k] = '';
                     continue;
                 }
-                return { error: 'mcp: нет секрета ' + rawSpec + ' (#secret): ' + String(e.message || e) };
+                return { error: 'mcp: нет секрета ' + rawSpec + ' (#system): ' + String(e.message || e) };
             }
         }
         else {

@@ -1,3 +1,7 @@
+const PINNED_GROUP_KEY = '__pinned__';
+const PINNED_GROUP_COLOR = '#f59e0b';
+const PINNED_GROUP_ICON = 'carbon:pin-filled';
+
 ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
     template: /*html*/`
         <style>
@@ -191,7 +195,7 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
     items: {
         $def: [],
         set() {
-            if (this.autoCollapseGroups && this.focusedIndex >= 0)
+            if (this.focusedIndex >= 0)
                 this._collapseOtherGroupsForIndex(this.focusedIndex);
             this.async?.(() => this._refreshOverflow(), 0);
         }
@@ -212,6 +216,7 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
                 key,
                 label: String(raw.label || raw.key || key),
                 color: String(raw.color || ''),
+                icon: String(raw.icon || item?.groupIcon || ''),
                 order: Number.isFinite(order) ? order : 9999,
             };
         }
@@ -224,37 +229,90 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
             key,
             label: String(item?.groupLabel || key),
             color: String(item?.groupColor || ''),
+            icon: String(item?.groupIcon || ''),
             order: Number.isFinite(order) ? order : 9999,
         };
     },
-    /** Видимые записи полосы: закреплённые одиночными слева, разделитель и группы workspaceGroup (чип + вкладки/стеки). */
+    /** Видимые записи полосы: фиксированная группа pinned слева, затем цветные плашки групп workspaceGroup (иконка + вкладки/стеки + крестик группы). */
     get displayEntries() {
         const src = Array.isArray(this.items) ? this.items : [];
-        const hasSpecial = src.some(item => item && (item.pinned || item.kind === 'stack' || item.group || item.groupLabel || item.groupColor || item.groupOrder !== undefined));
+        const hasSpecial = src.some(item => item && (item.pinned || item.kind === 'stack' || item.group || item.groupLabel || item.groupColor || item.groupIcon || item.groupOrder !== undefined));
         if (!hasSpecial)
             return src.map((item, index) => ({ kind: 'tab', tab: item, index, color: item?.groupColor || '' }));
 
         const pinned = [];
         const rest = [];
         src.forEach((item, index) => {
+            if (!item)
+                return;
             const meta = this._itemGroupMeta(item);
             const entry = { item, index, meta };
-            if (item?.pinned)
+            if (item.pinned)
                 pinned.push(entry);
             else
                 rest.push(entry);
         });
+        const weightOf = (item) => item?.kind === 'stack'
+            ? Math.max(1, Number(item?.count) || (Array.isArray(item?.items) ? item.items.length : 1))
+            : 1;
+        const posOf = (len, ti) => len === 1 ? 'only' : (ti === 0 ? 'start' : (ti === len - 1 ? 'end' : 'middle'));
+        const isActiveEntry = (x) => x.index === this.focusedIndex || Boolean(x.item?.active)
+            || (x.item?.kind === 'stack' && Boolean(x.item?.active));
         const rowOf = (x, extra = {}) => ({
             kind: x.item?.kind === 'stack' ? 'stack' : 'tab',
             tab: x.item,
             index: x.index,
             color: x.meta?.color || x.item?.groupColor || '',
-            active: Boolean(x.item?.active) || x.index === this.focusedIndex,
+            active: isActiveEntry(x),
             ...extra,
         });
+        const collapsed = new Set(Array.isArray(this.collapsedGroups) ? this.collapsedGroups : []);
         const out = [];
-        for (const x of pinned)
-            out.push({ kind: 'tab', tab: x.item, index: x.index, color: x.meta?.color || x.item?.groupColor || '' });
+        let groupCount = 0;
+        const pushHeader = (opts) => {
+            out.push({
+                kind: 'group',
+                group: opts.key,
+                label: opts.label || opts.key,
+                icon: opts.icon || 'icons:dashboard',
+                color: opts.color || '',
+                count: opts.count,
+                collapsed: collapsed.has(opts.key),
+                hasActive: Boolean(opts.hasActive),
+                firstGroup: groupCount === 0,
+                fixed: Boolean(opts.fixed),
+                closable: Boolean(opts.closable),
+            });
+            groupCount++;
+        };
+
+        // Фиксированные (pinned) вкладки — отдельная группа, всегда первая; аккордеон её не сворачивает,
+        // массовое закрытие недоступно.
+        if (pinned.length) {
+            const total = pinned.reduce((sum, x) => sum + weightOf(x.item), 0);
+            pushHeader({
+                key: PINNED_GROUP_KEY,
+                label: 'Закреплённые',
+                icon: PINNED_GROUP_ICON,
+                color: PINNED_GROUP_COLOR,
+                count: total,
+                hasActive: pinned.some(isActiveEntry),
+                fixed: true,
+                closable: false,
+            });
+            if (!collapsed.has(PINNED_GROUP_KEY)) {
+                pinned.forEach((x, ti) => {
+                    out.push(rowOf(x, {
+                        color: PINNED_GROUP_COLOR,
+                        group: PINNED_GROUP_KEY,
+                        inGroup: true,
+                        groupPos: posOf(pinned.length, ti),
+                        groupEnd: ti === pinned.length - 1,
+                    }));
+                });
+            }
+        }
+
         const hasGroups = rest.some(x => x.meta?.key);
         if (!hasGroups) {
             if (pinned.length && rest.length)
@@ -265,65 +323,70 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
         }
         const groups = new Map();
         for (const x of rest) {
-            const meta = x.meta || { key: '__default__', label: '', color: '', order: 9999 };
+            const meta = x.meta || { key: '__default__', label: '', color: '', icon: '', order: 9999 };
             let g = groups.get(meta.key);
             if (!g) {
                 g = { ...meta, items: [] };
                 groups.set(meta.key, g);
             }
+            else if (!g.icon && meta.icon) {
+                g.icon = meta.icon;
+            }
             g.items.push(x);
         }
         const groupList = [...groups.values()].sort((a, b) => (Number(a.order) - Number(b.order)) || String(a.label).localeCompare(String(b.label), 'ru'));
-        if (pinned.length && groupList.length)
-            out.push({ kind: 'divider' });
-        const collapsed = new Set(Array.isArray(this.collapsedGroups) ? this.collapsedGroups : []);
-        const weightOf = (item) => item?.kind === 'stack'
-            ? Math.max(1, Number(item?.count) || (Array.isArray(item?.items) ? item.items.length : 1))
-            : 1;
-        for (let gi = 0; gi < groupList.length; gi++) {
-            const g = groupList[gi];
+        for (const g of groupList) {
+            const members = g.items;
+            const total = members.reduce((sum, x) => sum + weightOf(x.item), 0);
+            const fallbackIcon = members.find(x => x.item?.icon)?.item?.icon || 'icons:dashboard';
             const hidden = collapsed.has(g.key);
-            const hasActive = g.items.some(x => x.index === this.focusedIndex || x.item?.active || (x.item?.kind === 'stack' && x.item?.active));
-            const total = g.items.reduce((sum, x) => sum + weightOf(x.item), 0);
-            out.push({
-                kind: 'group',
-                group: g.key,
+            const hasActive = members.some(isActiveEntry);
+            const closable = Boolean(this.allowClose && members.some(x => x.item?.closable !== false));
+            pushHeader({
+                key: g.key,
                 label: g.label || g.key,
+                icon: g.icon || fallbackIcon,
                 color: g.color || '',
                 count: total,
-                collapsed: hidden,
                 hasActive,
-                firstGroup: gi === 0,
+                closable,
             });
             if (hidden)
                 continue;
-            for (let ti = 0; ti < g.items.length; ti++) {
-                const x = g.items[ti];
-                const pos = g.items.length === 1 ? 'only' : (ti === 0 ? 'start' : (ti === g.items.length - 1 ? 'end' : 'middle'));
+            members.forEach((x, ti) => {
                 out.push(rowOf(x, {
                     color: g.color || x.meta?.color || x.item?.groupColor || '',
                     group: g.key,
                     inGroup: true,
-                    groupPos: pos,
+                    groupPos: posOf(members.length, ti),
                 }));
-            }
+            });
+            if (closable)
+                out.push({ kind: 'group-close', group: g.key, label: g.label || g.key, color: g.color || '' });
         }
         return out;
     },
-    _expandGroupForIndex(index) {
-        const item = Array.isArray(this.items) ? this.items[index] : null;
-        const meta = this._itemGroupMeta(item);
-        if (!meta)
-            return;
-        const current = Array.isArray(this.collapsedGroups) ? this.collapsedGroups : [];
-        if (current.includes(meta.key))
-            this.collapsedGroups = current.filter(key => key !== meta.key);
+    _groupKeys() {
+        const src = Array.isArray(this.items) ? this.items : [];
+        const keys = [];
+        const seen = new Set();
+        if (src.some(it => it?.pinned)) {
+            keys.push(PINNED_GROUP_KEY);
+            seen.add(PINNED_GROUP_KEY);
+        }
+        for (const it of src) {
+            if (!it || it.pinned)
+                continue;
+            const meta = this._itemGroupMeta(it);
+            const k = meta?.key || '__default__';
+            if (!seen.has(k)) {
+                seen.add(k);
+                keys.push(k);
+            }
+        }
+        return keys;
     },
     _collapseOtherGroupsForIndex(index, { force = false } = {}) {
-        if (!this.autoCollapseGroups) {
-            this._expandGroupForIndex(index);
-            return;
-        }
         const list = Array.isArray(this.items) ? this.items : [];
         if (index < 0 || index >= list.length)
             return;
@@ -333,6 +396,10 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
         const meta = this._itemGroupMeta(item);
         if (!meta?.key)
             return;
+        const sig = `${meta.key}|${item.url || item.short || item.id || index}`;
+        if (!force && sig === this._lastAutoCollapseSig)
+            return;
+        this._lastAutoCollapseSig = sig;
         const keys = [];
         const seen = new Set();
         for (const it of list) {
@@ -345,17 +412,11 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
                 keys.push(k);
             }
         }
-        if (keys.length < 2) {
-            if (Array.isArray(this.collapsedGroups) && this.collapsedGroups.length)
-                this.collapsedGroups = [];
-            return;
-        }
-        const sig = `${meta.key}|${item.url || item.short || item.id || index}`;
-        if (!force && sig === this._lastAutoCollapseSig)
-            return;
-        this._lastAutoCollapseSig = sig;
-        const next = keys.filter(k => k !== meta.key);
         const prev = Array.isArray(this.collapsedGroups) ? this.collapsedGroups : [];
+        const fixedCollapsed = prev.includes(PINNED_GROUP_KEY);
+        const next = keys.filter(k => k !== meta.key);
+        if (fixedCollapsed && !next.includes(PINNED_GROUP_KEY))
+            next.push(PINNED_GROUP_KEY);
         if (prev.length !== next.length || next.some(k => !prev.includes(k)))
             this.collapsedGroups = next;
     },
@@ -366,9 +427,34 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
         if (!key)
             return;
         const current = Array.isArray(this.collapsedGroups) ? this.collapsedGroups : [];
-        this.collapsedGroups = current.includes(key)
-            ? current.filter(k => k !== key)
-            : [...current, key];
+        if (!current.includes(key)) {
+            this.collapsedGroups = [...current, key];
+            return;
+        }
+        // Раскрытие одной группы сворачивает остальные (аккордеон); fixed-группа сохраняет своё состояние.
+        const keys = this._groupKeys();
+        const next = new Set(current);
+        next.delete(key);
+        for (const k of keys) {
+            if (k === key || k === PINNED_GROUP_KEY)
+                continue;
+            next.add(k);
+        }
+        this.collapsedGroups = [...next];
+    },
+    requestCloseGroup(groupKey, e) {
+        e?.stopPropagation?.();
+        e?.preventDefault?.();
+        const key = String(groupKey || '');
+        if (!key || key === PINNED_GROUP_KEY)
+            return;
+        const evt = new CustomEvent('group-close', {
+            detail: { group: key, event: e },
+            bubbles: true,
+            composed: true,
+            cancelable: true,
+        });
+        this.dispatchEvent(evt);
     },
     _menuEntries() {
         const list = Array.isArray(this.items) ? this.items : [];
@@ -434,8 +520,8 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
         }
         const rect = sc.getBoundingClientRect();
         const els = [...sc.children].filter(el => el?.localName === 'oda-tabs-tab'
-            && el.getAttribute?.('kind') !== 'divider' && el.getAttribute?.('kind') !== 'group'
-            && el.kind !== 'divider' && el.kind !== 'group');
+            && !['divider', 'group', 'group-close'].includes(el.getAttribute?.('kind'))
+            && !['divider', 'group', 'group-close'].includes(el.kind));
         let hidden = 0;
         for (const el of els) {
             const r = el.getBoundingClientRect();
@@ -998,7 +1084,7 @@ ODA({
                 background: color-mix(in srgb, var(--tab-tint, transparent) 18%, transparent);
                 box-shadow: inset 3px 0 0 0 var(--tab-tint, transparent);
             }
-            :host([variant="rail"]:not([in-group]):not([kind="divider"])) {
+            :host([variant="rail"]:not([in-group]):not([kind="divider"]):not([kind="group"]):not([kind="group-close"])) {
                 margin-right: 4px;
             }
             :host([variant="rail"]:hover) {
@@ -1014,78 +1100,77 @@ ODA({
                 box-shadow: inset 3px 0 0 0 var(--tab-tint, transparent), 0 2px 6px var(--shadow-color);
                 font-weight: 700;
             }
+            /* Вкладки группы — просто скруглённые плашки на общей цветной полосе группы (без «направления вверх»). */
             :host([variant="rail"][in-group]) {
                 position: relative;
-                height: 34px;
+                height: 30px;
                 opacity: 1;
-                background: transparent;
+                background: color-mix(in srgb, var(--tab-tint, #64748b) 26%, transparent);
                 box-shadow: none;
                 color: var(--accent-back);
                 fill: var(--accent-back);
                 border-radius: 0;
                 overflow: visible;
             }
-            .group-line {
-                display: none;
-            }
-            :host([variant="rail"][in-group]) .group-line {
-                display: block;
-                position: absolute;
-                top: 0;
-                left: 0;
-                right: 0;
-                height: 2px;
-                background: var(--tab-tint, #64748b);
-                border-radius: 2px 2px 0 0;
-                pointer-events: none;
-                z-index: 1;
-            }
-            :host([variant="rail"][in-group][aria-selected="true"]) .group-line {
-                display: none;
-            }
             :host([variant="rail"][in-group]) .panel {
-                height: 100%;
-                border-radius: 8px;
+                height: calc(100% - 4px);
+                margin: 2px 1px;
+                border-radius: 7px;
                 background: transparent;
                 color: inherit;
                 fill: inherit;
                 box-shadow: none;
                 transition: background-color var(--duration-fast) var(--easing),
-                            color var(--duration-fast) var(--easing);
+                            color var(--duration-fast) var(--easing),
+                            box-shadow var(--duration-fast) var(--easing);
+            }
+            :host([variant="rail"][in-group]:hover) {
+                background: color-mix(in srgb, var(--tab-tint, #64748b) 34%, transparent);
+                box-shadow: none;
+                opacity: 1;
             }
             :host([variant="rail"][in-group]:hover) .panel {
                 background: color-mix(in oklch, var(--accent-back, #fff) 14%, transparent);
             }
             :host([variant="rail"][in-group][aria-selected="true"]) {
+                background: color-mix(in srgb, var(--tab-tint, #64748b) 30%, transparent);
+                color: var(--light-color);
+                fill: var(--light-color);
+                border: none;
+                border-radius: 0;
+                box-shadow: none;
+                font-weight: 700;
+                overflow: visible;
+                opacity: 1;
+            }
+            :host([variant="rail"][in-group][aria-selected="true"]) .panel {
                 background: var(--light-background);
                 color: var(--light-color);
                 fill: var(--light-color);
-                border: 2px solid var(--tab-tint, #64748b);
-                border-top: none;
-                border-radius: 0 0 10px 10px;
+                border-radius: 7px;
                 box-shadow: 0 2px 6px var(--shadow-color);
                 font-weight: 700;
-                overflow: hidden;
             }
-            :host([variant="rail"][in-group][aria-selected="true"]) .panel {
-                background: transparent;
-                color: var(--light-color);
-                fill: var(--light-color);
-                box-shadow: none;
-                font-weight: 700;
+            :host([variant="rail"][in-group][group-end]) {
+                border-radius: 0 9px 9px 0;
             }
             :host([variant="rail"][kind="group"]:not([first-group])) {
                 margin-left: 10px;
             }
             :host([kind="group"]) {
                 flex: 0 0 auto;
-                min-width: 0;
+                min-width: 28px;
                 max-width: none;
-                height: 34px;
-                border-radius: 10px;
+                height: 30px;
+                border-radius: 9px;
                 overflow: visible;
                 opacity: 1;
-                cursor: default;
+                cursor: pointer;
+            }
+            :host([variant="rail"][kind="group"]) {
+                margin-right: 0;
+                background: transparent;
+                box-shadow: none;
             }
             :host([kind="group"]:not([variant="rail"])) {
                 height: 26px;
@@ -1098,6 +1183,34 @@ ODA({
                 background: transparent;
                 box-shadow: none;
                 opacity: 1;
+            }
+            /* Крестик в конце открытой группы — правый скруглённый торец общей плашки. */
+            :host([kind="group-close"]) {
+                flex: 0 0 auto;
+                width: 26px;
+                min-width: 26px;
+                max-width: 26px;
+                height: 30px;
+                margin-right: 0;
+                border-radius: 0 9px 9px 0;
+                background: var(--tab-tint, #64748b);
+                color: #fff;
+                fill: #fff;
+                opacity: 0.94;
+                cursor: pointer;
+                overflow: hidden;
+            }
+            :host([kind="group-close"]:hover) {
+                opacity: 1;
+                background: var(--tab-tint, #64748b);
+                filter: brightness(1.08);
+            }
+            .group-close {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                width: 100%;
+                height: 100%;
             }
             :host([kind="divider"]) {
                 flex: 0 0 auto;
@@ -1121,12 +1234,11 @@ ODA({
             .group-pill {
                 display: flex;
                 align-items: center;
-                align-self: flex-start;
+                justify-content: center;
                 gap: 4px;
-                height: 26px;
-                margin-top: 2px;
-                padding: 0 9px 0 6px;
-                border-radius: 7px;
+                height: 100%;
+                padding: 0 8px;
+                border-radius: 9px;
                 border: 1px solid color-mix(in srgb, var(--tab-tint, #64748b) 70%, #fff 30%);
                 background: var(--tab-tint, #64748b);
                 color: #fff;
@@ -1142,6 +1254,11 @@ ODA({
                 box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
                 transition: filter var(--duration-fast) var(--easing), opacity var(--duration-fast) var(--easing), box-shadow var(--duration-fast) var(--easing);
             }
+            .group-pill:not(.collapsed) {
+                border-radius: 9px 0 0 9px;
+                border-right: none;
+                padding: 0 7px;
+            }
             .group-pill:hover {
                 opacity: 1;
                 filter: brightness(1.1);
@@ -1150,17 +1267,9 @@ ODA({
                 opacity: 1;
                 box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5), 0 1px 3px rgba(0, 0, 0, 0.28);
             }
-            .group-chevron {
+            .group-icon {
                 flex-shrink: 0;
-                opacity: 0.75;
-                transition: transform var(--duration-fast) var(--easing);
-            }
-            .group-pill.collapsed .group-chevron {
-                transform: rotate(-90deg);
-            }
-            .group-label {
-                overflow: hidden;
-                text-overflow: ellipsis;
+                pointer-events: none;
             }
             .group-count {
                 display: inline-flex;
@@ -1175,6 +1284,22 @@ ODA({
                 line-height: 16px;
                 text-align: center;
                 box-sizing: border-box;
+            }
+            .group-cross {
+                display: none;
+                align-items: center;
+                justify-content: center;
+                width: 16px;
+                height: 16px;
+                border-radius: 50%;
+                background: rgba(255, 255, 255, 0.22);
+                cursor: pointer;
+            }
+            .group-pill.collapsed:not(.group-fixed):hover .group-count {
+                display: none;
+            }
+            .group-pill.collapsed:not(.group-fixed):hover .group-cross {
+                display: inline-flex;
             }
             .divider {
                 width: 100%;
@@ -1346,16 +1471,20 @@ ODA({
             }
         </style>
         <div class="group-pill" ~if="isGroup"
-            ~class="{ 'has-active': groupHasActive, collapsed: groupCollapsed }"
-            :title="tooltip"
+            ~class="{ 'has-active': groupHasActive, collapsed: groupCollapsed, 'group-fixed': fixedGroup }"
+            :title="tooltip" :aria-label="tooltip"
             @tap.stop="toggleGroupTap($event)">
-            <oda-icon class="group-chevron" icon="icons:expand-more" :icon-size="13"></oda-icon>
-            <span class="group-label">{{label}}</span>
-            <span class="group-count" ~if="showBadge">{{badgeText}}</span>
+            <oda-icon class="group-icon" :icon="groupIcon" :icon-size="15"></oda-icon>
+            <span class="group-count" ~if="showGroupCount">{{badgeText}}</span>
+            <span class="group-cross" ~if="canCloseGroup" title="Закрыть группу" @tap.stop="closeGroupTap($event)" @pointerdown.stop>
+                <oda-icon icon="icons:close" :icon-size="13"></oda-icon>
+            </span>
+        </div>
+        <div class="group-close" ~if="isGroupClose" :title="groupCloseTitle" :aria-label="groupCloseTitle" @tap.stop="closeGroupTap($event)" @pointerdown.stop>
+            <oda-icon icon="icons:close" :icon-size="14"></oda-icon>
         </div>
         <div class="divider" ~if="isDivider"></div>
-        <div class="group-line" ~if="inGroup"></div>
-        <div class="panel" ~if="!isGroup && !isDivider" :title="tooltip" @tap="focus($event)">
+        <div class="panel" ~if="!isGroup && !isGroupClose && !isDivider" :title="tooltip" @tap="focus($event)">
             <oda-icon class="tab-icon" ~if="hasIcon" :icon="resolvedIcon" :icon-size="resolvedIconSize"></oda-icon>
             <span class="tab-label" ~if="label">{{label}}</span>
             <span class="tab-badge" ~if="showBadge">{{badgeText}}</span>
@@ -1431,6 +1560,20 @@ ODA({
             return Boolean(this.entry?.firstGroup);
         }
     },
+    fixedGroup: {
+        $attr: true,
+        $type: Boolean,
+        get() {
+            return Boolean(this.entry?.fixed);
+        }
+    },
+    groupEnd: {
+        $attr: true,
+        $type: Boolean,
+        get() {
+            return Boolean(this.entry?.groupEnd);
+        }
+    },
     entry: null,
     tint: {
         $def: '',
@@ -1447,17 +1590,32 @@ ODA({
     get isDivider() {
         return this.entry?.kind === 'divider';
     },
+    get isGroupClose() {
+        return this.entry?.kind === 'group-close';
+    },
     get isPinned() {
         return Boolean(this.item?.pinned);
     },
     get showPin() {
-        return this.isPinned && !this.canClose && !this.isGroup && !this.isDivider;
+        return this.isPinned && !this.canClose && !this.isGroup && !this.isGroupClose && !this.isDivider;
     },
     get groupHasActive() {
         return Boolean(this.entry?.hasActive);
     },
     get groupCollapsed() {
         return Boolean(this.entry?.collapsed);
+    },
+    get groupIcon() {
+        return this.entry?.icon || 'icons:dashboard';
+    },
+    get showGroupCount() {
+        return this.isGroup && this.groupCollapsed && Number(this.entry?.count) > 0;
+    },
+    get canCloseGroup() {
+        return Boolean(this.isGroup && !this.fixedGroup && this.entry?.closable);
+    },
+    get groupCloseTitle() {
+        return `Закрыть группу ${this.entry?.label || ''}`.trim();
     },
     get hasIcon() {
         return Boolean(this.resolvedIcon);
@@ -1469,12 +1627,12 @@ ODA({
         return this.host?.compact ? 14 : (this.host?.iconSize || 16);
     },
     get canClose() {
-        if (this.isGroup || this.isDivider)
+        if (this.isGroup || this.isGroupClose || this.isDivider)
             return false;
         return Boolean(this.host?.isTabClosable?.(this.item));
     },
     get isDirty() {
-        return !this.isGroup && !this.isDivider && Boolean(this.item?.dirty);
+        return !this.isGroup && !this.isGroupClose && !this.isDivider && Boolean(this.item?.dirty);
     },
     get label() {
         if (this.isGroup)
@@ -1486,13 +1644,15 @@ ODA({
             const count = Number(this.entry?.count || 0);
             return `${this.label} (${count}) — ${this.groupCollapsed ? 'развернуть' : 'свернуть'}`;
         }
+        if (this.isGroupClose)
+            return this.groupCloseTitle;
         if (this.isDivider)
             return '';
         return this.item?.title || this.label || '';
     },
     get showBadge() {
         if (this.isGroup)
-            return Number(this.entry?.count) > 0;
+            return false;
         const c = this.item?.count;
         return c !== undefined && c !== null && c !== '' && c !== 0 && c !== '0' || Boolean(this.item?.showZeroCount && c === 0);
     },
@@ -1506,11 +1666,11 @@ ODA({
     },
     $listeners: {
         mousedown(e) {
-            if (e.button === 1 && this.canClose && !this.isGroup && !this.isDivider)
+            if (e.button === 1 && this.canClose && !this.isGroup && !this.isGroupClose && !this.isDivider)
                 e.preventDefault();
         },
         auxclick(e) {
-            if (e.button === 1 && this.canClose && !this.isGroup && !this.isDivider) {
+            if (e.button === 1 && this.canClose && !this.isGroup && !this.isGroupClose && !this.isDivider) {
                 e.preventDefault();
                 e.stopPropagation();
                 this.close(e);
@@ -1518,10 +1678,11 @@ ODA({
         },
         contextmenu(e) {
             if (this.isGroup) {
-                this.host?._openGroupContextMenu?.(this.entry?.group, e);
+                if (!this.fixedGroup)
+                    this.host?._openGroupContextMenu?.(this.entry?.group, e);
                 return;
             }
-            if (this.isDivider)
+            if (this.isDivider || this.isGroupClose)
                 return;
             if (this.isStack) {
                 const ev = new CustomEvent('stack-contextmenu', {
@@ -1605,7 +1766,7 @@ ODA({
     index: -1,
     item: null,
     focus(e) {
-        if (this.isGroup || this.isDivider)
+        if (this.isGroup || this.isGroupClose || this.isDivider)
             return;
         if (this.isStack) {
             e?.preventDefault?.();
@@ -1631,9 +1792,16 @@ ODA({
         e?.preventDefault?.();
         this.host?.toggleGroup?.(this.entry?.group, e);
     },
+    closeGroupTap(e) {
+        e?.stopPropagation?.();
+        e?.preventDefault?.();
+        if (this.fixedGroup || !this.entry?.group || this.entry.group === PINNED_GROUP_KEY)
+            return;
+        this.host?.requestCloseGroup?.(this.entry.group, e);
+    },
     close(e) {
         e?.stopPropagation?.();
-        if (this.isGroup || this.isDivider)
+        if (this.isGroup || this.isGroupClose || this.isDivider)
             return;
         this.host?.requestCloseTab?.(this.index, e);
     }

@@ -12,6 +12,7 @@ import { classObjectCount, dataStore, resolveBasePath } from '../../data/api.js'
 import { getClass } from '../../data/classes.js';
 import { FAMILY } from '../../data/schema.js';
 import { isModuleType } from './module-status.js';
+import { structureItemRank } from './structure-order.js';
 
 const ACCESS_DENIED = 'Доступ запрещён';
 
@@ -53,18 +54,23 @@ export function parseStaticSecretSpec(secretProp, fieldId) {
 }
 
 /**
- * Разобрать спецификацию секретного поля METADATA.STATIC:
- * - явный `field.secret` (как `'1c.json#url'` | `true`);
- * - метаданный атрибут `field.isSecret: true` → `#secret/class.js` (`export default { ... }`).
+ * Каноническая спецификация секретного поля METADATA.STATIC:
+ * все секретные статические свойства любого класса хранятся в `<meta>/#system/class.js`
+ * под ключом `field.id`. Старый формат `field.secret` даёт запасной `fallback` —
+ * оттуда значение читается до первого сохранения.
  */
 export function resolveStaticSecretSpec(field) {
     if (!field?.id)
         return null;
-    if (field.secret)
-        return parseStaticSecretSpec(field.secret, field.id);
-    if (field.isSecret === true)
-        return { filename: 'class.js', key: field.id, format: 'js' };
-    return null;
+    if (!field.secret && field.isSecret !== true)
+        return null;
+    const canonical = { filename: 'class.js', key: field.id, format: 'js' };
+    if (field.secret) {
+        const oldSpec = parseStaticSecretSpec(field.secret, field.id);
+        if (oldSpec)
+            return { ...canonical, fallback: oldSpec };
+    }
+    return canonical;
 }
 
 const DEFAULT_LINK_ICONS = {
@@ -799,14 +805,14 @@ export const classSecurityMethods = {
 
     /**
      * Цепочки ссылок для дерева `explorer`:
-     * - у `$role`: эффективные (суженные сверху вниз) делегированные модули и классы;
-     * - у `$project` (для `BOSS`): все активные классы данных и модули проекта.
+     * - у `$role`: эффективные (суженные сверху вниз) делегированные рабочие классы;
+     * - у `$project` (для `BOSS`): все активные рабочие классы проекта.
      */
     async link_tree(params = {}) {
         if (!(await this._isStructure()))
             return [];
         await this.init;
-        // Личный кабинет `$user`: доступные классы и плагины — из общей матрицы LINKS контейнера пользователей.
+        // Личный кабинет `$user`: доступные рабочие классы — из общей матрицы LINKS контейнера пользователей.
         if (this.DATA?.isUser === true && this.DATA?.usersContainer !== true) {
             let container = null;
             for (let p = this.$parent; p instanceof FS.$class; p = p.$parent) {
@@ -830,7 +836,7 @@ export const classSecurityMethods = {
                         target = target.at(-1);
                 }
                 catch { target = null; }
-                if (target && (isModuleType(target.type) || LINKS.isInsidePluginItem(target)))
+                if (target && !LINKS.isAllowedLinkTarget(target))
                     continue;
                 eff.set(l.id, { access: l.access, via: [container.path] });
             }
@@ -854,6 +860,15 @@ export const classSecurityMethods = {
             const chain = await LINKS.roleLinksChain(this);
             const effective = WORKPLACES.effectiveLinksForChain(chain);
             for (const l of effective) {
+                let target = null;
+                try {
+                    target = await globalThis.WORK?.get_item(l.id).catch(() => null);
+                    if (Array.isArray(target))
+                        target = target.at(-1);
+                }
+                catch { target = null; }
+                if (target && !LINKS.isAllowedLinkTarget(target))
+                    continue;
                 add(l.id, l.access, [this.path], {
                     ownAccess: l.ownAccess,
                     parentAccess: l.parentAccess,
@@ -877,7 +892,7 @@ export const classSecurityMethods = {
     },
 
     /**
-     * Дерево всех классов данных и модулей проекта (для UI делегирования `staff` и витрины `$project`).
+     * Дерево рабочих классов проекта (для UI делегирования `staff` и витрины `$project`).
      * Для дочерней `$role` ограничивается эффективным деревом её родительской `$role`.
      */
     async _delegatableSourceTree(params = {}) {
@@ -904,13 +919,14 @@ export const classSecurityMethods = {
             }
         }
         const roots = [];
-        const onlyWorkingClasses = proj?.DATA?.usersContainer === true;
         const collectKids = async (node, maxAccess = 'delete') => {
             // В LINKS контейнера /USERS попадают только рабочие классы: плагины и их шаблоны не включаем.
+
             const items = ((await node.items) || []).filter(c => c instanceof FS.$class
                 && !LINKS.NO_LINK_TYPES.has(c.type)
                 && !c.DATA?.isStructure
-                && (!onlyWorkingClasses || !isModuleType(c.type)));
+                && !isModuleType(c.type)
+                && !LINKS.isInsidePluginItem(c));
             const out = [];
             for (const child of items) {
                 await child.init?.catch?.(() => {});
@@ -927,10 +943,12 @@ export const classSecurityMethods = {
                     color: child.DATA?.color || '',
                     type: child.type || '',
                     access: maxAccess,
+                    rank: structureItemRank(child),
                     children,
                 });
             }
-            out.sort((a, b) => String(a.label).localeCompare(String(b.label), 'ru'));
+            out.sort((a, b) => (a.rank - b.rank)
+                || String(a.label).localeCompare(String(b.label), 'ru'));
             return out;
         };
         if (proj) {
@@ -1388,15 +1406,7 @@ export const classSecurityMethods = {
                 rawChildren.push(c);
             }
 
-            const sortRank = (c) => {
-                if (c.DATA?.isRole === true) return 0;
-                if (c.DATA?.isProject === true || c.DATA?.isStructure === true) return 1;
-                if (c.DATA?.usersContainer === true) return 2;
-                if (c.DATA?.modulesContainer === true) return 2;
-                if (c.DATA?.container === true) return 3;
-                if (c.DATA?.category !== undefined || c.DATA?.mcp === true || c.DATA?.isModule === true) return 4;
-                return 5;
-            };
+            const sortRank = (c) => structureItemRank(c);
             rawChildren.sort((a, b) => {
                 const ra = sortRank(a);
                 const rb = sortRank(b);
@@ -1500,6 +1510,7 @@ export const classSecurityMethods = {
                 isContainer,
                 isPlugin,
                 isAccessTarget,
+                structureRank: structureItemRank(node),
                 disabled,
                 canManage,
                 canManageDelegate,
@@ -2479,31 +2490,90 @@ export const classSecurityMethods = {
         return saved;
     },
 
+    /** Прочитать одно секретное поле METADATA.STATIC (`isSecret`/`secret`) с fallback на старый файл. */
+    async read_static_secret(params = {}) {
+        const fieldId = String(params.field || params.id || '').trim();
+        if (!fieldId)
+            return '';
+        const curData = (await this.import?.().catch(() => null)) || this.DATA || {};
+        const list = Array.isArray(curData?.METADATA?.STATIC) ? curData.METADATA.STATIC : [];
+        const f = list.find(x => x?.id === fieldId);
+        if (!f) {
+            const cls = await this.read_secret({ ...params, filename: 'class.js' }).catch(() => ({}));
+            const val = cls && typeof cls === 'object' ? cls[fieldId] : '';
+            return val == null ? '' : String(val);
+        }
+        const spec = resolveStaticSecretSpec(f);
+        if (!spec)
+            return '';
+        const classSecrets = await this.read_secret({ ...params, filename: 'class.js' }).catch(() => ({}));
+        const hasOwnKey = Boolean(classSecrets && typeof classSecrets === 'object' && Object.prototype.hasOwnProperty.call(classSecrets, spec.key));
+        let rawVal = hasOwnKey ? classSecrets[spec.key] : '';
+        if (!hasOwnKey && spec.fallback) {
+            const fspec = spec.fallback;
+            const oldSec = await this.read_secret({ ...params, filename: fspec.filename }).catch(() => ({}));
+            if (oldSec && typeof oldSec === 'object') {
+                const keys = [fspec.key, f.alias, 'value', 'token', 'apiKey', 'url', 'webhookUrl'];
+                for (const k of keys) {
+                    if (k && oldSec[k] != null && String(oldSec[k]).trim() !== '') {
+                        rawVal = oldSec[k];
+                        break;
+                    }
+                }
+            }
+            else if (typeof oldSec === 'string' && oldSec) {
+                rawVal = oldSec;
+            }
+        }
+        if ((rawVal == null || rawVal === '') && !hasOwnKey) {
+            const openVal = curData?.[f.id];
+            if (openVal != null && String(openVal).trim() !== '' && !/^secret:/i.test(String(openVal).trim()))
+                rawVal = openVal;
+        }
+        return rawVal == null ? '' : String(rawVal);
+    },
+
     /** Прочитать значения секретных полей METADATA.STATIC для вкладки «Свойства» (только BOSS). */
     async static_secrets_get(params = {}) {
         await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
         const curData = (await this.import?.().catch(() => null)) || this.DATA || {};
         const list = Array.isArray(curData?.METADATA?.STATIC) ? curData.METADATA.STATIC : [];
         const values = {};
+        const classSecrets = await this.read_secret({ ...params, filename: 'class.js' }).catch(() => ({}));
         const fileCache = new Map();
         for (const f of list) {
             const spec = resolveStaticSecretSpec(f);
             if (!spec)
                 continue;
-            if (!fileCache.has(spec.filename)) {
-                let data = {};
-                try {
-                    data = await this.read_secret({ ...params, filename: spec.filename }) || {};
+            const hasOwnKey = Boolean(classSecrets && typeof classSecrets === 'object' && Object.prototype.hasOwnProperty.call(classSecrets, spec.key));
+            let rawVal = hasOwnKey ? classSecrets[spec.key] : '';
+            // Значения, сохранённые до единого хранения STATIC-секретов в #system/class.js.
+            if (!hasOwnKey && spec.fallback) {
+                const fspec = spec.fallback;
+                if (!fileCache.has(fspec.filename)) {
+                    let data = {};
+                    try { data = await this.read_secret({ ...params, filename: fspec.filename }) || {}; }
+                    catch { data = {}; }
+                    fileCache.set(fspec.filename, data);
                 }
-                catch { data = {}; }
-                fileCache.set(spec.filename, data);
+                const sec = fileCache.get(fspec.filename);
+                if (sec && typeof sec === 'object') {
+                    const keys = [fspec.key, f.alias, 'value', 'token', 'apiKey', 'url', 'webhookUrl'];
+                    for (const k of keys) {
+                        if (k && sec[k] != null && String(sec[k]).trim() !== '') {
+                            rawVal = sec[k];
+                            break;
+                        }
+                    }
+                }
+                else if (typeof sec === 'string') {
+                    rawVal = sec;
+                }
             }
-            const sec = fileCache.get(spec.filename);
-            const hasKey = Boolean(sec && typeof sec === 'object' && Object.prototype.hasOwnProperty.call(sec, spec.key));
-            let rawVal = sec && typeof sec === 'object'
-                ? (sec[spec.key] ?? (f.alias ? sec[f.alias] : undefined) ?? '')
-                : (typeof sec === 'string' ? sec : '');
-            if (!hasKey && !rawVal && f.isSecret === true && typeof curData?.[f.id] === 'string' && /^secret:/i.test(curData[f.id].trim())) {
+            if ((rawVal == null || rawVal === '') && !hasOwnKey && typeof curData?.[f.id] === 'string' && !/^secret:/i.test(curData[f.id].trim())) {
+                rawVal = curData[f.id];
+            }
+            if ((rawVal == null || rawVal === '') && typeof curData?.[f.id] === 'string' && /^secret:/i.test(curData[f.id].trim())) {
                 const refSpec = parseStaticSecretSpec(curData[f.id].trim(), f.id);
                 if (refSpec) {
                     if (!fileCache.has(refSpec.filename)) {

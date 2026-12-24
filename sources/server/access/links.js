@@ -29,7 +29,16 @@ export function isInsidePluginItem(item) {
 }
 const isNoLinkNode = (cls) => NO_LINK_TYPES.has(cls?.type) || cls?.DATA?.isStructure === true;
 
-/** Оставить в сохраняемых LINKS контейнера `/USERS` только ссылки на рабочие классы (не на плагины и их шаблоны). */
+/** Допустимая цель LINKS: рабочие классы/группы проекта, не плагины, их шаблоны и структуры. */
+export function isAllowedLinkTarget(item) {
+    if (!item)
+        return true;
+    return !(isModuleType(item.type) || isInsidePluginItem(item) || isNoLinkNode(item));
+}
+
+/**
+ * Оставить в сохраняемых LINKS только ссылки на рабочие классы (не на плагины и их шаблоны).
+ */
 export async function sanitizeLinks(links) {
     const arr = Array.isArray(links) ? links : [];
     if (!arr.length || !globalThis.WORK?.get_item)
@@ -43,7 +52,7 @@ export async function sanitizeLinks(links) {
                 item = item.at(-1);
         }
         catch { item = null; }
-        if (item && (isModuleType(item.type) || isInsidePluginItem(item)))
+        if (item && !isAllowedLinkTarget(item))
             continue;
         out.push(l);
     }

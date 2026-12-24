@@ -1109,7 +1109,7 @@ ODA({is: 'oda-tree-node',
                 opacity: .52;
                 filter: grayscale(1);
             }
-            .node.handler-group-divider {
+            .node.menu-category-divider {
                 border-top: 1px solid var(--border-color, var(--subtle-border));
                 padding-top: 4px;
                 margin-top: 4px;
@@ -1173,7 +1173,7 @@ ODA({is: 'oda-tree-node',
                 padding: 0px;
             }
         </style>
-        <div draggable="true" ~if="hideTops<1" class='node' ~class="{'node-focused': isFocused, 'is-stuck': isStuck, 'is-stuck-bottom': isStuckBottom, 'module-blocked': isModuleBlocked, 'user-offline': isUserOffline, 'handler-group-divider': hasHandlerGroupDivider, 'large-icon-node': isLargeIconNode, 'medium-icon-node': isMediumIconNode, 'root-section-node': isRootSection, 'pinned-root-node': isPinnedRoot}" :style="nodeStickyStyle" :category="isCategory" @tap="onNodeRowTap($event)" @dblclick.stop="onNodeDblClick($event)" @dragstart>
+        <div draggable="true" ~if="hideTops<1" class='node' ~class="{'node-focused': isFocused, 'is-stuck': isStuck, 'is-stuck-bottom': isStuckBottom, 'module-blocked': isModuleBlocked, 'user-offline': isUserOffline, 'menu-category-divider': hasMenuCategoryDivider, 'large-icon-node': isLargeIconNode, 'medium-icon-node': isMediumIconNode, 'root-section-node': isRootSection, 'pinned-root-node': isPinnedRoot}" :style="nodeStickyStyle" :category="isCategory" @tap="onNodeRowTap($event)" @dblclick.stop="onNodeDblClick($event)" @dragstart>
             <oda-icon ~if="hideRoots<1 && !isPinnedRoot" ~show="showExpander" :disabled="!expanderIcon || _loadingChildren" :icon="expanderIcon" :icon-size="expanderIconSize" @tap.stop="expanded = !expanded"></oda-icon>
             <div vertical flex style="min-width: 0; overflow: hidden;">
                 <div horizontal flex style="min-width: 0; overflow: hidden; align-items: center;">
@@ -1351,9 +1351,7 @@ ODA({is: 'oda-tree-node',
         const sz = it.DATA?.iconSize;
         if (sz)
             return sz === 'large';
-        const t = it.type;
-        const isNetServer = t === '$node' && !isRootSectionNode(it);
-        return it instanceof CORE.$user || (it.DATA?.isStructure === true && !it.DATA?.isRole) || t === '$user' || t === '$project' || t === '$structure' || t === '$server' || isNetServer;
+        return false;
     },
     get isMediumIconNode() {
         if (this.$pdp?.compactRows)
@@ -1364,7 +1362,7 @@ ODA({is: 'oda-tree-node',
         const sz = it.DATA?.iconSize;
         if (sz)
             return sz === 'medium';
-        return this.isModule || it.DATA?.isRole === true;
+        return false;
     },
     get rowHeight() {
         if (this.isLargeIconNode)
@@ -1428,21 +1426,13 @@ ODA({is: 'oda-tree-node',
             return false;
         return Boolean(it.isHandlerGroup || it.DATA?.isHandlerGroup || Array.isArray(it.items));
     },
-    get hasHandlerGroupDivider() {
+    get hasMenuCategoryDivider() {
         const it = this.$item;
-        if (!this.$pdp?.handlerMenu || !it || this.isCategory)
+        if (!this.$pdp?.handlerMenu || !it)
             return false;
-        const parentNode = this.host || this.getRootNode?.()?.host;
-        const siblings = parentNode?.$item?.items;
-        if (!Array.isArray(siblings) || siblings.length < 2)
-            return false;
-        const idx = siblings.findIndex(s => s === it || (s?.id && s.id === it.id && s.path === it.path));
-        if (idx <= 0)
-            return false;
-        const prev = siblings[idx - 1];
-        const prevGroup = String(prev?.DATA?.group || prev?.group || 'main');
-        const curGroup = String(it.DATA?.group || it.group || 'main');
-        return prevGroup !== curGroup;
+        // Линии внутри вложенных групп handlers убраны; остаётся только внешний
+        // разделитель между верхними блоками methods/pages (флаг ставит item-menu).
+        return Boolean(it.__menuCategoryDivider || it.DATA?.menuCategoryDivider);
     },
     get isToggleableUser() {
         void this.$pdp?.tree?._userListTick;
@@ -1925,16 +1915,33 @@ ODA({is: 'oda-tree-node',
                 }
             }
             const isUserToggle = it?.type === '$user' || it?.DATA?.isUser === true;
-            this.invalidate?.('_isOwnOrDataBlocked', '_ancestorTreeNodeBlocked', 'isModuleBlocked', 'isCheckboxLocked', 'checked', 'checkboxIcon', 'moduleCheckboxTitle', 'isUserDisabled', 'isUserOnline', 'isUserOffline');
+            const invKeys = ['_isOwnOrDataBlocked', '_ancestorTreeNodeBlocked', 'isModuleBlocked', 'isCheckboxLocked', 'checked', 'checkboxIcon', 'moduleCheckboxTitle', 'isUserDisabled', 'isUserOnline', 'isUserOffline'];
+            const itemPath = String(it?.path || it?.short || '').replace(/\/+$/, '');
+            const affectsNode = (comp) => {
+                if (!comp)
+                    return false;
+                if (comp === this)
+                    return true;
+                const ci = comp.$item;
+                if (!ci || ci === it)
+                    return true;
+                const cp = String(ci.path || ci.short || '').replace(/\/+$/, '');
+                return Boolean(itemPath && itemPath !== '/' && cp && (cp === itemPath || cp.startsWith(itemPath + '/')));
+            };
+            // Точечно обновляем только изменённый узел и его потомков (каскад parentDisabled),
+            // не перерисовывая всё дерево и соседние строки.
             for (const comp of this.$pdp?.tree?._mountedNodes || []) {
-                if (comp && comp !== this) {
-                    comp.invalidate?.('_isOwnOrDataBlocked', '_ancestorTreeNodeBlocked', 'isModuleBlocked', 'isCheckboxLocked', 'checked', 'checkboxIcon', 'moduleCheckboxTitle', 'isUserDisabled', 'isUserOnline', 'isUserOffline');
-                    if (isUserToggle && comp.$item?.DATA?.usersContainer === true)
-                        comp.invalidate?.('items', 'visibleItems');
-                    comp.render?.();
+                const usersContainer = isUserToggle && comp?.$item?.DATA?.usersContainer === true;
+                if (!usersContainer && !affectsNode(comp))
+                    continue;
+                if (usersContainer) {
+                    comp.invalidate?.('items', 'visibleItems');
+                    comp.invalidate?.(...invKeys);
                 }
+                else
+                    comp.invalidate?.(...invKeys);
             }
-            this.render?.();
+            this.invalidate?.(...invKeys);
             it.increaseVersion?.();
             it.fire?.('changed', { statusOnly: true });
             if (isUserToggle) {

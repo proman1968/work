@@ -42,6 +42,13 @@ ODA({
                 flex-shrink: 0;
                 min-width: 0;
             }
+            /* Шапка меню/поповера: воздух вокруг заголовка и зазор до списка; диалоги не трогаем. */
+            :host([popover-type="menu"]) .title,
+            :host([popover-type="dropdown"]) .title {
+                padding: 10px 14px;
+                margin-bottom: 6px;
+                gap: 10px;
+            }
             .title > div {
                 min-width: 0;
             }

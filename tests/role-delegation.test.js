@@ -506,7 +506,7 @@ describe('Новая система делегирования ($role, моно�
             ...as(PROJ_BOSS),
         });
         assert.equal(accounting.DATA?.['#security']?.BOSS, HR_USER, 'BOSS не затёрт при смене LINKS');
-        assert.equal(accounting.DATA?.['#security']?.LINKS?.[0]?.access, 'read', 'LINKS обновлены');
+        assert.equal((accounting.DATA?.['#security']?.LINKS || []).length, 0, 'ссылка на плагин отфильтрована из LINKS роли');
     });
 
     it('10. Автоматическое письмо на email при назначении и снятии BOSS / USER (через релей сервера поддержки)', async () => {

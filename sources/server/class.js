@@ -82,6 +82,7 @@ import { classScriptStatics } from './class/script.js';
 import { activePluginsFor, getActivePlugin, pluginLayersVersion } from './class/plugin-layers.js';
 import { classFeedMethods } from './class/feed.js';
 import { classSecurityMethods, parseStaticSecretSpec, resolveStaticSecretSpec } from './class/security.js';
+import { structureItemRank } from './class/structure-order.js';
 import { classSearchMethods } from './class/search.js';
 import { classArchiveMethods } from './class/archive.js';
 import { workspaceStackOfClassItem } from './class/workspace.js';
@@ -494,6 +495,8 @@ export class $class extends $folder {
             out.licenseMissing = true;
         if (typeof this.DATA?.treeOrder === 'number' && out && typeof out === 'object')
             out.treeOrder = this.DATA.treeOrder;
+        if (out && typeof out === 'object')
+            out.structureRank = structureItemRank(this);
         const workspaceGroup = this.DATA?.workspaceGroup;
         if (workspaceGroup && typeof workspaceGroup === 'object' && out && typeof out === 'object')
             out.workspaceGroup = workspaceGroup;
@@ -707,15 +710,22 @@ export class $class extends $folder {
 
         const curData = (await this.import?.().catch(() => null)) || this.DATA || {};
         this.constructor.validateMetadataExpressionsForSave(incoming?.METADATA, curData?.METADATA);
-        const staticFields = Array.isArray(curData?.METADATA?.STATIC) ? curData.METADATA.STATIC : [];
-        let secretsSaved = false;
+        const staticById = new Map();
+        for (const f of Array.isArray(curData?.METADATA?.STATIC) ? curData.METADATA.STATIC : []) {
+            if (f?.id)
+                staticById.set(f.id, f);
+        }
+        for (const f of Array.isArray(incoming?.METADATA?.STATIC) ? incoming.METADATA.STATIC : []) {
+            if (f?.id)
+                staticById.set(f.id, f);
+        }
+        const staticFields = [...staticById.values()];
+        const systemPatch = {};
         if (incoming && typeof incoming === 'object' && '#security' in incoming) {
-            await this._saveSystemClassPatch({ '#security': incoming['#security'] }, params);
+            systemPatch['#security'] = incoming['#security'];
             delete incoming['#security'];
-            secretsSaved = true;
         }
         if (incoming && typeof incoming === 'object' && staticFields.some(f => f?.secret || f?.isSecret)) {
-            const byFile = new Map();
             for (const f of staticFields) {
                 if (!f?.id || !(f.id in incoming))
                     continue;
@@ -735,32 +745,18 @@ export class $class extends $folder {
                 }
                 if (f.required && !String(val).trim())
                     throw new Error(`Заполните обязательное поле «${f.label || f.id}»`);
-                if (!byFile.has(spec.filename))
-                    byFile.set(spec.filename, { format: spec.format, entries: [] });
-                byFile.get(spec.filename).entries.push({ spec, val });
+                systemPatch[spec.key] = val;
             }
-            for (const [filename, { format, entries }] of byFile.entries()) {
-                let prev = {};
-                try {
-                    prev = await this.read_secret({ ...params, filename }) || {};
-                }
-                catch { prev = {}; }
-                const next = (prev && typeof prev === 'object' && !Array.isArray(prev)) ? { ...prev } : {};
-                for (const { spec, val } of entries)
-                    next[spec.key] = val;
-                const serialized = format === 'js'
-                    ? `export default ${JSON.stringify(next, null, 2)};\n`
-                    : JSON.stringify(next, null, 2);
-                await this.save_secret({ ...params, filename, post: serialized });
-                secretsSaved = true;
+        }
+        let secretsSaved = false;
+        if (Object.keys(systemPatch).length) {
+            await this._saveSystemClassPatch(systemPatch, params);
+            secretsSaved = true;
+            try {
+                const { resetServiceRegistry } = await import('../modules/agent/tools/services.js');
+                resetServiceRegistry?.();
             }
-            if (secretsSaved) {
-                try {
-                    const { resetServiceRegistry } = await import('../modules/agent/tools/services.js');
-                    resetServiceRegistry?.();
-                }
-                catch { /* ignore */ }
-            }
+            catch { /* ignore */ }
         }
 
         const hasNonSecretProps = incoming && typeof incoming === 'object' && Object.keys(incoming).length > 0;

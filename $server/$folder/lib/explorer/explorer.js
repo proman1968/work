@@ -1,4 +1,4 @@
-const DEFAULT_WORKSPACE_GROUP = { key: 'other', label: 'Прочее', color: '#64748b', order: 90 };
+const DEFAULT_WORKSPACE_GROUP = { key: 'other', label: 'Прочее', color: '#64748b', icon: 'icons:dashboard', order: 90 };
 
 if (typeof ODA === 'function' && typeof customElements !== 'undefined' && !customElements.get('work-tabs-popover')) {
     ODA({
@@ -204,7 +204,7 @@ export default {
             <oda-button id="bottomHomeBtn" no-flex icon="icons:home" :icon-size="36" title="Главная"
                 :light="showHexagon" @tap="goHome($event)"
                 style="border-radius: 9px; min-width: 42px; min-height: 42px;"></oda-button>
-            <oda-tabs id="bookmarksBar" flex variant="rail" allow-close
+            <oda-tabs id="bookmarksBar" flex variant="rail" allow-close auto-collapse-groups
                 close-all-label="Закрыть все незакреплённые"
                 :hidden="!hasBookmarks" ~show="hasBookmarks"
                 :items="bookmarkTabItems" :focused-index="bookmarkFocusedIndex"
@@ -218,6 +218,7 @@ export default {
                 @close-all="closeAllBookmarks($event)"
                 @tab-contextmenu="onTabContextMenu($event)"
                 @group-contextmenu="onGroupContextMenu($event)"
+                @group-close="onGroupClose($event)"
                 style="min-width: 0; padding-left: 0; padding-right: 4px;">
             </oda-tabs>
         </div>
@@ -256,6 +257,7 @@ export default {
                 group: meta.key,
                 groupLabel: meta.label,
                 groupColor: meta.color,
+                groupIcon: meta.icon,
                 groupOrder: meta.order,
                 stackKey: stack.key,
                 stackLabel: stack.label,
@@ -332,13 +334,14 @@ export default {
         if (!value)
             return null;
         if (typeof value === 'string')
-            return { key: value, label: value, color: '', order: DEFAULT_WORKSPACE_GROUP.order };
+            return { key: value, label: value, color: '', icon: '', order: DEFAULT_WORKSPACE_GROUP.order };
         if (typeof value === 'object' && value.key) {
             const order = Number(value.order);
             return {
                 key: String(value.key),
                 label: String(value.label || value.key),
                 color: String(value.color || ''),
+                icon: String(value.icon || ''),
                 order: Number.isFinite(order) ? order : DEFAULT_WORKSPACE_GROUP.order,
             };
         }
@@ -357,6 +360,7 @@ export default {
                 key: b.group,
                 label: String(b.groupLabel || b.group),
                 color: String(b.groupColor || DEFAULT_WORKSPACE_GROUP.color),
+                icon: String(b.groupIcon || ''),
                 order: Number.isFinite(order) ? order : DEFAULT_WORKSPACE_GROUP.order,
             };
         }
@@ -408,14 +412,17 @@ export default {
         if (!target || !meta)
             return false;
         const nextOrder = Number(meta.order);
+        const nextIcon = String(meta.icon || '');
         const changed = target.group !== meta.key
             || target.groupLabel !== meta.label
             || target.groupColor !== meta.color
+            || String(target.groupIcon || '') !== nextIcon
             || Number(target.groupOrder) !== nextOrder;
         if (changed) {
             target.group = meta.key;
             target.groupLabel = meta.label;
             target.groupColor = meta.color;
+            target.groupIcon = nextIcon;
             target.groupOrder = nextOrder;
         }
         return changed;
@@ -458,6 +465,7 @@ export default {
                 kind: 'tab',
                 group: meta.key,
                 groupLabel: meta.label,
+                groupIcon: meta.icon || b.groupIcon || '',
                 color: meta.color || b.groupColor,
                 tab: b,
                 active,
@@ -607,7 +615,8 @@ export default {
                     if (userNode) {
                         this._autoOpenedLogin = false;
                         this.visibleMode = 'main';
-                        window.execute?.(userNode, { view: 'support' });
+                        // «?» сразу открывает действие «Новое обращение» (композер субформы поддержки)
+                        window.execute?.(userNode, { view: 'support/analytics/new' });
                     }
                 },
             });
@@ -876,6 +885,7 @@ export default {
                         group: meta.key,
                         groupLabel: meta.label,
                         groupColor: meta.color,
+                        groupIcon: meta.icon,
                         groupOrder: meta.order,
                         stackKey: b.stackKey || '',
                         stackLabel: b.stackLabel || '',
@@ -918,6 +928,7 @@ export default {
                     const meta = this._bookmarkGroupMeta(b);
                     b.groupLabel = meta.label;
                     b.groupColor = meta.color;
+                    b.groupIcon = meta.icon;
                     b.groupOrder = meta.order;
                 }
                 if (!b.stackKey)
@@ -1025,6 +1036,7 @@ export default {
                 entry.group !== meta.key
                 || entry.groupLabel !== meta.label
                 || entry.groupColor !== meta.color
+                || String(entry.groupIcon || '') !== String(meta.icon || '')
                 || Number(entry.groupOrder) !== Number(meta.order)
             ));
             const stackChanged = Boolean(stack && this._applyStackMeta(entry, stack));
@@ -1073,6 +1085,7 @@ export default {
                 group: meta.key,
                 groupLabel: meta.label,
                 groupColor: meta.color,
+                groupIcon: meta.icon,
                 groupOrder: meta.order,
                 pinned: false,
             };
@@ -1089,6 +1102,7 @@ export default {
                 bm.group !== meta.key
                 || bm.groupLabel !== meta.label
                 || bm.groupColor !== meta.color
+                || String(bm.groupIcon || '') !== String(meta.icon || '')
                 || Number(bm.groupOrder) !== Number(meta.order)
             ));
             const stackChanged = Boolean(stack && this._applyStackMeta(bm, stack));
@@ -1424,6 +1438,14 @@ export default {
         e?.stopPropagation?.();
         const detail = e?.detail || {};
         this.openGroupContextMenu(detail.group, detail.event || e);
+    },
+    onGroupClose(e) {
+        e?.preventDefault?.();
+        e?.stopPropagation?.();
+        const detail = e?.detail || {};
+        if (!detail.group)
+            return;
+        this.closeGroup(detail.group, e);
     },
     async openGroupContextMenu(groupKey, e) {
         e?.preventDefault?.();
@@ -2042,6 +2064,7 @@ export default {
                     bm.group !== meta.key
                     || bm.groupLabel !== meta.label
                     || bm.groupColor !== meta.color
+                    || String(bm.groupIcon || '') !== String(meta.icon || '')
                     || Number(bm.groupOrder) !== Number(meta.order)
                 )) {
                     this._applyGroupMeta(bm, meta);

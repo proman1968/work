@@ -2,6 +2,7 @@ export default {
     workspaceStackLabel: 'Узлы сети',
     workspaceStackIcon: 'carbon:network-3',
     abstract: false,
+    iconSize: 'large',
     icon: 'carbon:network-3',
     typeLabel: 'Узел сети',
     createLabel: 'узел сети',

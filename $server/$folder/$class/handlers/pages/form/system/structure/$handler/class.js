@@ -24,6 +24,11 @@ function normPath(p) {
     return s || '/';
 }
 
+function sameJson(a, b) {
+    try { return JSON.stringify(a) === JSON.stringify(b); }
+    catch { return false; }
+}
+
 function resolveLinkInList(links, clsPath) {
     const p = normPath(clsPath);
     let best = null;
@@ -54,17 +59,26 @@ function isExcludedRootBranchItem(c) {
     );
 }
 
-function structureSortRank(c) {
-    if (c?.isCategoryGroup)
-        return 2;
-    const d = c?.DATA || {};
-    if (d.isRole === true) return 0;
-    if (d.isProject === true || d.isStructure === true) return 1;
-    if (d.usersContainer === true) return 2;
-    if (d.modulesContainer === true) return 3;
-    if (d.container === true) return 4;
-    if (d.category !== undefined || d.mcp === true || d.isModule === true) return 5;
-    return 6;
+function structureRankOf(c) {
+    if (!c)
+        return 99;
+    if (c.isCategoryGroup) {
+        const kids = Array.isArray(c.items) ? c.items : [];
+        return kids.length ? Math.min(...kids.map(structureRankOf)) : 6;
+    }
+    const r = Number(c?.DATA?.structureRank ?? c?.structureRank);
+    return Number.isFinite(r) ? r : 6;
+}
+
+function compareStructureItems(a, b) {
+    const ra = structureRankOf(a);
+    const rb = structureRankOf(b);
+    if (ra !== rb)
+        return ra - rb;
+    return String(a?.DATA?.label || a?.label || a?.id || '').localeCompare(
+        String(b?.DATA?.label || b?.label || b?.id || ''),
+        'ru'
+    );
 }
 
 function collectTreePathsAndMeta(nodes, outMap) {
@@ -824,6 +838,7 @@ export default {
                 :host {
                     @apply --vertical;
                     @apply --flex;
+                    position: relative;
                     padding: 14px 18px;
                     gap: 12px;
                     overflow-y: auto;
@@ -831,6 +846,18 @@ export default {
                     color: var(--content-color);
                     font-size: 13px;
                     box-sizing: border-box;
+                }
+                .status-layer {
+                    position: absolute;
+                    top: 10px;
+                    right: 16px;
+                    z-index: 20;
+                    display: flex;
+                    flex-direction: column;
+                    align-items: flex-end;
+                    gap: 6px;
+                    max-width: min(560px, 75%);
+                    pointer-events: none;
                 }
                 .card {
                     @apply --vertical;
@@ -879,6 +906,8 @@ export default {
                     background: rgba(16, 185, 129, 0.12);
                     color: light-dark(#047857, #34d399);
                     flex: none;
+                    pointer-events: auto;
+                    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
                 }
                 .notice.err {
                     background: rgba(239, 68, 68, 0.12);
@@ -893,11 +922,13 @@ export default {
                 }
             </style>
 
-            <div class="notice err" ~if="error">{{error}}</div>
-            <div class="notice" ~if="notice && !error">{{notice}}</div>
-            <div class="sync-bar" ~if="loading || saving">
-                <oda-icon icon="spinners:3-dots-bounce" :icon-size="16"></oda-icon>
-                <span>{{saving ? 'Сохранение…' : 'Обновление прав…'}}</span>
+            <div class="status-layer">
+                <div class="notice err" ~if="error">{{error}}</div>
+                <div class="notice" ~if="notice && !error">{{notice}}</div>
+                <div class="sync-bar" ~if="loading || saving">
+                    <oda-icon icon="spinners:3-dots-bounce" :icon-size="16"></oda-icon>
+                    <span>{{saving ? 'Сохранение…' : 'Обновление прав…'}}</span>
+                </div>
             </div>
 
             <div class="card" ~class="{ grow: !hasRoleLinks }" ~if="$item">
@@ -924,7 +955,7 @@ export default {
 
             <div class="card grow" ~if="hasRoleLinks && roleScopeRootItems.length">
                 <div class="card-head">
-                    <span>Доступ к плагинам и классам (LINKS)</span>
+                    <span>Доступ к рабочим классам (LINKS)</span>
                     <div class="legend">
                         <span><b>R</b> чтение</span>
                         <span><b>W</b> правка</span>
@@ -956,7 +987,12 @@ export default {
                 this._metaByPath = Object.create(null);
                 this._pendingMetaPaths = new Set();
                 if (n) {
-                    this._onChanged ??= () => this.debounce?.('struct-reload', () => this.reload(), 200) ?? this.reload();
+                    this._onChanged ??= (e) => {
+                        const detail = e?.detail?.value;
+                        if (detail && typeof detail === 'object' && (detail.statusOnly || detail.fromStructure))
+                            return;
+                        return this.debounce?.('struct-reload', () => this.reload(), 200) ?? this.reload();
+                    };
                     n.listen?.('changed', this._onChanged);
                     this.reload();
                 }
@@ -969,7 +1005,6 @@ export default {
         saving: false,
         error: '',
         notice: '',
-        rootNode: null,
         allUsers: [],
         rolesInScope: [],
         roleAccess: null,
@@ -1055,16 +1090,7 @@ export default {
                         continue;
                     filtered.push(c);
                 }
-                filtered.sort((a, b) => {
-                    const ra = structureSortRank(a);
-                    const rb = structureSortRank(b);
-                    if (ra !== rb)
-                        return ra - rb;
-                    return String(a.DATA?.label || a.label || a.id || '').localeCompare(
-                        String(b.DATA?.label || b.label || b.id || ''),
-                        'ru'
-                    );
-                });
+                filtered.sort(compareStructureItems);
                 return filtered;
             };
         },
@@ -1092,6 +1118,7 @@ export default {
                     if (allowed.has(normPath(c.short || c.path || '')))
                         out.push(c);
                 }
+                out.sort(compareStructureItems);
                 return out;
             };
         },
@@ -1143,15 +1170,39 @@ export default {
             const m = this.getMeta(p);
             return Boolean(m?.canToggleEnabled);
         },
-        _notifyTreeControls() {
+        _notifyTreeControls(opts = {}) {
+            const { paths = null, linkTree = false, nodes = true } = opts || {};
+            const pathSet = Array.isArray(paths) ? new Set(paths.map(normPath).filter(Boolean)) : null;
+            const matchesPath = (p) => {
+                if (pathSet === null)
+                    return true;
+                if (!pathSet.size)
+                    return false;
+                const np = normPath(p);
+                if (!np)
+                    return false;
+                for (const x of pathSet) {
+                    if (np === x || np.startsWith(x + '/') || x.startsWith(np + '/'))
+                        return true;
+                }
+                return false;
+            };
             for (const ctrl of this._rowControls || []) {
+                if (!matchesPath(ctrl?.itemPath))
+                    continue;
                 ctrl?.invalidate?.('meta', 'isInherited', 'assignedTargetItem', 'inheritedTargetItem', 'userFallbackText', 'delegateRecords', 'visibleDelegations', 'delegateHint');
-                ctrl?.render?.();
             }
+            if (!nodes)
+                return;
             for (const t of this.$$?.('item-tree') || []) {
                 for (const n of t._mountedNodes || []) {
+                    const isLink = Boolean(n?.$pdp?.nodeContext?.onNodeCheckTap);
+                    if (isLink && !linkTree)
+                        continue;
+                    const np = normPath(n?.$item?.path || n?.$item?.short || '');
+                    if (!isLink && !matchesPath(np))
+                        continue;
                     n?.invalidate?.('_customCheckState', 'isCheckableClass', 'showCheckbox', 'checked', 'checkboxIcon', 'isCheckboxLocked', 'moduleCheckboxTitle');
-                    n?.render?.();
                 }
             }
         },
@@ -1240,7 +1291,7 @@ export default {
                     }
                 }
                 this.treeVersion++;
-                this._notifyTreeControls();
+                this._notifyTreeControls({ paths });
                 if (userIdsToPrefetch.size)
                     this._prefetchUsers([...userIdsToPrefetch]);
                 if (structPathsToPrefetch.size)
@@ -1322,7 +1373,7 @@ export default {
                 }
                 if (changed) {
                     this.itemCacheVersion++;
-                    this._notifyTreeControls();
+                    this._notifyTreeControls({ nodes: false });
                 }
             }
             finally {
@@ -1346,7 +1397,7 @@ export default {
                 }
                 if (changed) {
                     this.itemCacheVersion++;
-                    this._notifyTreeControls();
+                    this._notifyTreeControls({ nodes: false });
                 }
             }
             finally {
@@ -1374,13 +1425,19 @@ export default {
                 this.rootNode = root;
                 if (root?.path)
                     this._metaByPath[normPath(root.path)] = root;
-                this.allUsers = Array.isArray(res?.allUsers) ? res.allUsers : [];
-                this.rolesInScope = Array.isArray(res?.rolesInScope) ? res.rolesInScope : [];
-                this.roleAccess = res?.roleAccess || null;
+                const nextAllUsers = Array.isArray(res?.allUsers) ? res.allUsers : [];
+                if (!sameJson(this.allUsers, nextAllUsers))
+                    this.allUsers = nextAllUsers;
+                const nextRoles = Array.isArray(res?.rolesInScope) ? res.rolesInScope : [];
+                if (!sameJson(this.rolesInScope, nextRoles))
+                    this.rolesInScope = nextRoles;
+                const nextRoleAccess = res?.roleAccess || null;
+                if (!sameJson(this.roleAccess, nextRoleAccess))
+                    this.roleAccess = nextRoleAccess;
                 this.treeVersion++;
 
                 // Предзагрузить $user для allUsers и делегированных/назначенных, плюс узлы ролей
-                const uids = new Set(this.allUsers.map(u => u.id).filter(Boolean));
+                const uids = new Set(nextAllUsers.map(u => u.id).filter(Boolean));
                 if (root?.user && !String(root.user).startsWith('/') && root.user !== 'USERS' && root.user !== 'GUESTS')
                     uids.add(root.user);
                 if (root?.effectiveUser?.uid)
@@ -1393,20 +1450,26 @@ export default {
                 }
                 if (uids.size)
                     this._prefetchUsers([...uids]);
-                const rolePaths = this.rolesInScope.map(r => r.path).filter(Boolean);
+                const rolePaths = nextRoles.map(r => r.path).filter(Boolean);
                 if (rolePaths.length)
                     this._prefetchItems(rolePaths);
                 if (root?.user && String(root.user).startsWith('/'))
                     this._prefetchItems([root.user]);
 
-                // Если это $role с LINKS — загрузить ВСЕ корневые $item из parentTree
+                // Если это $role с LINKS — загрузить ВСЕ корневые $item из parentTree.
+                // Если состав корней не изменился, сохраняем прежний массив: ~for не пересоздаёт дерево LINKS.
                 if (this.hasRoleLinks) {
                     const rootPaths = this.roleParentTree.map(r => r?.path).filter(Boolean);
                     const resolvedRoots = (await Promise.all(rootPaths.map(p => this._resolveItem(p).catch(() => null)))).filter(Boolean);
-                    if (seq === this._reloadSeq)
-                        this.roleScopeRootItems = resolvedRoots;
+                    if (seq === this._reloadSeq) {
+                        const prevItems = this.roleScopeRootItems || [];
+                        const sameRoots = prevItems.length === resolvedRoots.length
+                            && prevItems.every((it, idx) => normPath(it?.path || it?.short) === normPath(resolvedRoots[idx]?.path || resolvedRoots[idx]?.short));
+                        if (!sameRoots)
+                            this.roleScopeRootItems = resolvedRoots;
+                    }
                 }
-                else {
+                else if (this.roleScopeRootItems.length) {
                     this.roleScopeRootItems = [];
                 }
 
@@ -1415,7 +1478,7 @@ export default {
                 if (refreshPaths.length) {
                     refreshPaths.forEach(p => this.requestMeta(p, true));
                 }
-                this._notifyTreeControls();
+                this._notifyTreeControls({ paths: root?.path ? [root.path] : [], linkTree: true });
             }
             catch (err) {
                 if (seq === this._reloadSeq)
@@ -1509,7 +1572,7 @@ export default {
                 });
                 target.reset?.();
                 target.increaseVersion?.();
-                target.fire?.('changed');
+                target.fire?.('changed', { statusOnly: true, fromStructure: true });
                 this.notice = summary;
                 await this.reload();
             }
@@ -1579,7 +1642,7 @@ export default {
                 });
                 target.reset?.();
                 target.increaseVersion?.();
-                target.fire?.('changed');
+                target.fire?.('changed', { statusOnly: true, fromStructure: true });
                 this.notice = 'Замещение отозвано.';
                 this._toast('Замещение отозвано.');
                 await this.reload();
@@ -1659,7 +1722,7 @@ export default {
                 });
                 target.reset?.();
                 target.increaseVersion?.();
-                target.fire?.('changed');
+                target.fire?.('changed', { statusOnly: true, fromStructure: true });
                 this.notice = summary;
                 await this.reload();
             }
@@ -1694,11 +1757,11 @@ export default {
                     return;
                 target.reset?.();
                 target.increaseVersion?.();
-                target.fire?.('changed');
+                target.fire?.('changed', { fromStructure: true });
                 if (target !== this.$item) {
                     this.$item?.reset?.();
                     this.$item?.increaseVersion?.();
-                    this.$item?.fire?.('changed');
+                    this.$item?.fire?.('changed', { fromStructure: true });
                 }
                 this.notice = `Создан элемент «${res.label || res.id || ''}»`;
                 await this.reload();

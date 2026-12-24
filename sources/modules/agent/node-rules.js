@@ -2429,7 +2429,9 @@ export async function saveNodeSecurity(storage, params = {}) {
                     throw new Error('В USERS роли назначаются только пользователи (uid)');
             }
         }
-        const links = hasLinksField ? WORKPLACES.normalizeLinks(rawSec.LINKS) : curLinks;
+        const links = hasLinksField
+            ? await sanitizeLinks(WORKPLACES.normalizeLinks(rawSec.LINKS))
+            : curLinks;
         nextSec = {};
         if (canManageUsersOnly) {
             if (curBoss)

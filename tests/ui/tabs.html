@@ -265,40 +265,93 @@ await test('work-form: кнопка #classTreeToggleBtn видна и #formTabsB
     wf.remove();
 });
 
-await test('oda-tabs: группы workspaceGroup — цветные чипы, счётчик со стеками, Chrome-линия и сворачивание', async () => {
+await test('oda-tabs: группы по иконкам на цветной плашке, fixed-группа первая, аккордеон и крестик закрытия группы', async () => {
+    const filesGroup = { group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupIcon: 'carbon:document-multiple', groupOrder: 50 };
+    const structGroup = { group: 'structure', groupLabel: 'Структура', groupColor: '#2563eb', groupIcon: 'odant:structure', groupOrder: 10 };
     const tabs = await makeTabs({
         variant: 'rail',
         allowClose: true,
         items: [
-            { label: 'Файл 1', icon: 'icons:document', kind: 'tab', group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupOrder: 50 },
-            { label: 'Стек .md', icon: 'icons:document', kind: 'stack', count: 3, items: [{ url: '/1' }, { url: '/2' }, { url: '/3' }], group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupOrder: 50 },
-            { label: 'Проект 1', icon: 'carbon:rocket', kind: 'tab', group: 'structure', groupLabel: 'Структура', groupColor: '#2563eb', groupOrder: 10 },
+            { label: 'Закреплённая', icon: 'carbon:image', kind: 'tab', pinned: true, ...filesGroup },
+            { label: 'Файл 1', icon: 'icons:document', kind: 'tab', ...filesGroup },
+            { label: 'Стек .md', icon: 'icons:document', kind: 'stack', count: 3, items: [{ url: '/1' }, { url: '/2' }, { url: '/3' }], ...filesGroup },
+            { label: 'Проект 1', icon: 'carbon:rocket', kind: 'tab', ...structGroup },
         ],
-        focusedIndex: 2,
+        focusedIndex: 3,
     });
     await tick(150);
-    const els = tabs.$$('oda-tabs-tab');
-    eq(els.map(t => t.getAttribute('kind')).join(','), 'group,tab,group,tab,stack', 'группы по возрастанию order: Структура, затем Файлы (вкладка и стек)');
-    const chips = tabs.$$('oda-tabs-tab').filter(t => t.getAttribute('kind') === 'group');
-    eq(chips.map(c => c.$('.group-label').textContent.trim()).join(','), 'Структура,Файлы', 'подписи чипов групп');
-    eq(chips.map(c => c.$('.group-count').textContent.trim()).join(','), '1,4', 'счётчик Файлы учитывает 3 вкладки стека + 1 одиночную');
-    assert(chips[0].hasAttribute('first-group'), 'первая группа помечена first-group');
-    const structTab = els.find(t => t.getAttribute('kind') === 'tab' && t.hasAttribute('in-group'));
-    const fileTab = els.filter(t => t.getAttribute('kind') === 'tab' && t.hasAttribute('in-group') && t !== structTab)[0];
+    const kinds = () => tabs.$$('oda-tabs-tab').map(t => t.getAttribute('kind')).join(',');
+    eq(kinds(), 'group,tab,group,tab,group-close,group', 'fixed-группа первая; активная Структура раскрыта, Файлы свёрнута аккордеоном');
+    let chips = tabs.$$('oda-tabs-tab').filter(t => t.getAttribute('kind') === 'group');
+    eq(chips.length, 3, 'три плашки: fixed-группа, Структура, Файлы');
+    assert(chips[0].hasAttribute('fixed-group'), 'fixed-группа помечена fixed-group');
+    assert(chips[0].hasAttribute('first-group'), 'fixed-группа всегда первая (first-group)');
+    eq(chips[0].$('.group-icon')?.icon, 'carbon:pin-filled', 'у fixed-группы иконка закрепления');
+    assert((chips[0].$('.group-pill')?.getAttribute('title') || '').includes('Закреплённые'), 'подсказка fixed-группы');
+    eq(Boolean(chips[0].$('.group-cross')), false, 'у fixed-группы нет массового закрытия');
+    eq(Boolean(chips[0].$('.group-count')), false, 'у открытой fixed-группы счётчик не показан');
+    assert(!chips[0].nextElementSibling?.$('.group-close'), 'после fixed-группы нет крестика закрытия');
+    const pinnedTab = tabs.$$('oda-tabs-tab').find(t => t.getAttribute('kind') === 'tab' && (t.$('.tab-label')?.textContent || '').includes('Закреплённая'));
+    assert(pinnedTab, 'закреплённая вкладка внутри fixed-группы');
+    eq(pinnedTab.getAttribute('group-pos'), 'only', 'единственная закреплённая — group-pos=only');
+    assert(pinnedTab.hasAttribute('group-end'), 'последняя вкладка fixed-группы закрывает плашку справа');
+    assert(String(pinnedTab.style.getPropertyValue('--tab-tint')).toLowerCase().includes('f59e0b'), 'fixed-группа окрашена цветом закрепления');
+
+    eq(chips[1].$('.group-icon')?.icon, 'odant:structure', 'иконка группы Структура вместо названия');
+    eq(Boolean(chips[1].$('.group-label')), false, 'текстовой подписи группы в плашке нет');
+    eq(Boolean(chips[2].$('.group-icon')), true, 'у свёрнутой группы Файлы есть иконка');
+    eq(chips[2].$('.group-icon')?.icon, 'carbon:document-multiple', 'иконка группы Файлы из workspaceGroup.icon');
+    eq(chips[2].$('.group-count')?.textContent.trim(), '4', 'свёрнутая группа показывает количество (3 вкладки стека + 1)');
+    assert(!!chips[2].$('.group-cross'), 'у свёрнутой закрываемой группы есть крестик для ховера');
+    eq(Boolean(chips[2].$('.group-label')), false, 'у свёрнутой группы тоже иконка вместо названия');
+    const structTab = tabs.$$('oda-tabs-tab').find(t => t.getAttribute('kind') === 'tab' && (t.$('.tab-label')?.textContent || '').includes('Проект 1'));
     assert(!!structTab, 'вкладка внутри группы');
     eq(structTab.getAttribute('aria-selected'), 'true', 'активная вкладка группы');
-    eq(getComputedStyle(structTab).borderBottomWidth, '2px', 'активная вкладка группы обведена снизу');
-    eq(getComputedStyle(structTab).borderTopWidth, '0px', 'сверху активная вкладка группы открыта');
     eq(structTab.getAttribute('group-pos'), 'only', 'единственный элемент группы — group-pos=only');
-    assert(!!fileTab, 'две вкладки/стека в группе Файлы');
-    eq(getComputedStyle(fileTab.$('.group-line')).display, 'block', 'у неактивного элемента группы линия сверху');
-    eq(getComputedStyle(structTab.$('.group-line')).display, 'none', 'у активного элемента группы линия скрыта');
-    // Сворачивание по клику на чип
-    chips[1].$('.group-pill').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
+    eq(Boolean(structTab.$('.group-line')), false, 'линии «направления вверх» у вкладок группы нет');
+    eq(getComputedStyle(structTab).borderTopWidth, '0px', 'сверху активная вкладка группы открыта');
+    eq(getComputedStyle(structTab).borderBottomWidth, '0px', 'активная вкладка — скруглённая плашка без нижней обводки');
+    eq(getComputedStyle(structTab.$('.panel')).borderRadius, '7px', 'вкладка группы — плашка со скруглениями');
+    const closeCap = tabs.$$('oda-tabs-tab').find(t => t.getAttribute('kind') === 'group-close');
+    assert(!!closeCap, 'у открытой группы в конце крестик закрытия всей группы');
+    eq(closeCap.entry?.group, 'structure', 'крестик в конце плашки относится к своей группе');
+
+    // Аккордеон + крестик закрытия группы
+    let closedGroup = '';
+    tabs.addEventListener('group-close', e => { closedGroup = e.detail?.group || ''; });
+    closeCap.$('.group-close').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
+    await tick(60);
+    eq(closedGroup, 'structure', 'клик по крестику группы шлёт group-close с ключом группы');
+
+    // Открытие свёрнутой группы Файлы сворачивает Структуру
+    chips[2].$('.group-pill').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
     await tick(120);
-    eq(tabs.$$('oda-tabs-tab').filter(t => t.getAttribute('kind') === 'group').length, 2, 'чип свёрнутой группы остаётся');
-    eq(tabs.$$('oda-tabs-tab').some(t => t.getAttribute('in-group') !== null && (t.$('.tab-label')?.textContent || '').includes('Файл 1')), false, 'вкладки свёрнутой группы скрыты');
-    eq(chips[1].$('.group-count').textContent.trim(), '4', 'свёрнутая группа сохраняет счётчик');
+    eq(kinds(), 'group,tab,group,group,tab,stack,group-close', 'Файлы открылись, Структура свернулась (аккордеон)');
+    chips = tabs.$$('oda-tabs-tab').filter(t => t.getAttribute('kind') === 'group');
+    eq(chips[1].entry?.collapsed, true, 'Структура свёрнута');
+    eq(chips[2].entry?.collapsed, false, 'Файлы развёрнуты');
+    eq(chips[1].$('.group-count')?.textContent.trim(), '1', 'свёрнутая Структура показывает количество');
+    eq(Boolean(chips[2].$('.group-count')), false, 'у открытой группы счётчик не показан');
+    const fileTab = tabs.$$('oda-tabs-tab').find(t => t.getAttribute('kind') === 'tab' && (t.$('.tab-label')?.textContent || '').includes('Файл 1'));
+    assert(!!fileTab, 'вкладка Файл 1 внутри открытой группы');
+    eq(getComputedStyle(fileTab.$('.panel')).borderRadius, '7px', 'вкладки группы — скруглённые плашки');
+
+    // Fixed-группа сворачивается вручную, но аккордеон её не сворачивает
+    chips[0].$('.group-pill').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
+    await tick(100);
+    chips = tabs.$$('oda-tabs-tab').filter(t => t.getAttribute('kind') === 'group');
+    eq(chips[0].entry?.collapsed, true, 'fixed-группа свернулась вручную');
+    eq(chips[0].$('.group-count')?.textContent.trim(), '1', 'свёрнутая fixed-группа показывает количество');
+    eq(chips[2].entry?.collapsed, false, 'сворачивание fixed-группы не трогает другие группы');
+    chips[2].$('.group-pill').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
+    await tick(100);
+    chips = tabs.$$('oda-tabs-tab').filter(t => t.getAttribute('kind') === 'group');
+    eq(chips[0].entry?.collapsed, true, 'аккордеон при раскрытии другой группы не разворачивает и не сворачивает fixed-группу');
+    chips[0].$('.group-pill').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
+    await tick(100);
+    chips = tabs.$$('oda-tabs-tab').filter(t => t.getAttribute('kind') === 'group');
+    eq(chips[0].entry?.collapsed, false, 'fixed-группа снова развёрнута');
+    eq(chips[1].entry?.collapsed, true, 'раскрытие fixed-группы сворачивает остальные группы');
     tabs.remove();
 });
 

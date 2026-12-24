@@ -4,9 +4,10 @@
  * Дети провайдера — модели $ai; канал для них — meta/$folder/$class/$ai.
  */
 export default {
-    workspaceGroup: { key: 'models', label: 'Модели', color: '#0891b2', order: 40 },
+    workspaceGroup: { key: 'models', label: 'Модели', color: '#0891b2', icon: 'carbon:machine-learning-model', order: 40 },
     workspaceStackLabel: 'Провайдеры ИИ',
     workspaceStackIcon: 'carbon:api',
+    iconSize: 'medium',
     icon: 'carbon:api',
     typeLabel: 'Провайдер ИИ',
     createLabel: 'провайдера ИИ',

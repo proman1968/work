@@ -105,10 +105,25 @@ await test('суб-форма $user/support/analytics и модуль Подде
         ODA(Object.defineProperties({ is: 'test-user-support-view' }, Object.getOwnPropertyDescriptors(userSupportMod.component)));
     }
     await ODA.waitReg('test-user-support-view');
+    const prevFetch = WORK.fetch;
+    WORK.fetch = async (_p, method) => {
+        if (method === 'support_analytics') return { tickets: [], stats: {}, supportNode: null, isBoss: false };
+        if (method === 'support_list') return { ok: true, tickets: [], unreadTotal: 0 };
+        return { ok: true };
+    };
     const el = document.createElement('test-user-support-view');
     document.body.appendChild(el);
-    await waitFor(() => el.$('.toolbar'), 'панель аналитики личного кабинета смонтирована');
-    el.remove();
+    try {
+        await waitFor(() => el.$('.toolbar'), 'панель аналитики личного кабинета смонтирована');
+        eq(el.composerOpen, false, 'по умолчанию композер нового обращения закрыт');
+        await el.applyNav({ subView: 'new' });
+        await waitFor(() => el.composerOpen === true, 'nav новых сообщений открывает композер');
+        await waitFor(() => !!el.$('work-support-panel'), 'композер нового обращения смонтирован');
+    }
+    finally {
+        WORK.fetch = prevFetch;
+        el.remove();
+    }
 
     const deskMod = (await import('/MODULES/Поддержка/$module/handlers/pages/form/support-desk/$handler/class.js')).default;
     assert(deskMod.label === 'Рабочее место поддержки', 'метаданные рабочего места поддержки на месте');
@@ -120,6 +135,60 @@ await test('суб-форма $user/support/analytics и модуль Подде
     document.body.appendChild(dEl);
     await waitFor(() => dEl.$('.kpi-row'), 'рабочее место поддержки смонтировано');
     dEl.remove();
+});
+
+await test('кнопка «?» в explorer открывает действие «Новое обращение» (support/analytics/new)', async () => {
+    const explorerProto = (await import('/$server/$folder/lib/explorer/explorer.js')).default;
+    const prevUid = WORK.uid;
+    const prevUser = WORK.USER;
+    const prevExecute = window.execute;
+    WORK.uid = prevUid || 'U_SUPPORT_HELP';
+    WORK.USER = { id: WORK.uid, type: '$user', path: '/USERS/' + WORK.uid };
+    let called = null;
+    window.execute = async (item, nav) => { called = { item, nav }; };
+    try {
+        const ctx = { showUser: false, showCall: false, _supportUnread: 0, _supportRemotePending: 0, _unassigned: false, visibleMode: 'main' };
+        const buttons = explorerProto._buildLeftButtons.call(ctx);
+        const help = buttons.find(b => b.icon === 'icons:help');
+        assert(!!help, 'кнопка «?» есть в левой панели');
+        await help.click();
+        assert(called && called.item?.type === '$user', '«?» открывает узел пользователя');
+        eq(called.nav?.view, 'support/analytics/new', '«?» сразу передаёт маршрут нового обращения');
+    }
+    finally {
+        window.execute = prevExecute;
+        WORK.USER = prevUser;
+        WORK.uid = prevUid;
+    }
+});
+
+await test('шапка меню/поповера получила padding и зазор до списка; диалоги не затронуты', async () => {
+    await import('/$server/$folder/lib/dialogs/popover/popover.js');
+    await ODA.waitReg('item-popover');
+    const mk = (popoverType) => {
+        const el = document.createElement('item-popover');
+        el.popoverType = popoverType;
+        el.TITLE = { label: 'Проверка шапки' };
+        document.body.appendChild(el);
+        return el;
+    };
+    const menu = mk('menu');
+    const dialog = mk('dialog');
+    try {
+        const mt = await waitFor(() => menu.$('.title'), 'шапка меню отрисована');
+        const dt = await waitFor(() => dialog.$('.title'), 'шапка диалога отрисована');
+        const ms = getComputedStyle(mt);
+        eq(ms.paddingTop, '10px', 'padding-top шапки меню');
+        eq(ms.paddingLeft, '14px', 'padding-left шапки меню');
+        eq(ms.marginBottom, '6px', 'зазор от шапки меню до списка');
+        const ds = getComputedStyle(dt);
+        assert(ds.paddingTop !== '10px' || ds.paddingLeft !== '14px', 'диалог сохраняет старую шапку');
+        eq(ds.marginBottom, '0px', 'у диалога нет дополнительного зазора');
+    }
+    finally {
+        menu.remove();
+        dialog.remove();
+    }
 });
 
 window.__done = true;

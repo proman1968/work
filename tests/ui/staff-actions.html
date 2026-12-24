@@ -34,7 +34,7 @@ async function waitVerFor(fn, label, ms = 2500) {
     throw new Error('не дождались: ' + (typeof label === 'function' ? label() : label));
 }
 
-await test('item-menu отображает не-hidden хендлеры в серверном порядке и скрывает пустые категории', async () => {
+await test('item-menu скрывает текстовые категории methods/pages, ставит explorer первым в pages, разделяет блоки линией и раскрывает 2 уровня', async () => {
     await import('/$server/$folder/lib/menu/menu.js');
     await ODA.waitReg('item-menu');
     const menuEl = document.createElement('item-menu');
@@ -55,17 +55,52 @@ await test('item-menu отображает не-hidden хендлеры в се�
                     },
                     {
                         id: 'pages', label: 'pages', type: '$folder',
-                        items: [{ id: 'form', label: 'Формы', type: '$handler' }],
+                        items: [
+                            {
+                                id: 'form', label: 'Формы', type: '$handler',
+                                items: [{
+                                    id: 'system', label: 'Система', type: '$handler',
+                                    items: [{
+                                        id: 'agent', label: 'Агент', type: '$handler',
+                                        items: [{ id: 'instruction', label: 'Инструкция', type: '$handler' }],
+                                    }],
+                                }],
+                            },
+                            { id: 'explorer', label: 'explorer', type: '$handler' },
+                        ],
                     },
                 ],
             };
         },
     };
-    await waitVerFor(() => menuEl.handlersRoot?.items?.length === 2, 'item-menu загрузил handlersRoot');
-    const menuMethods = menuEl.handlersRoot.items.find(x => x.id === 'methods');
-    eq((menuMethods?.items || []).map(x => x.id).join(','), 'help', 'в меню узла показываются все не-hidden методы в серверном порядке');
+    menuEl.style.cssText = 'display:block;width:280px;height:400px;position:fixed;left:0;top:0;';
+    document.body.appendChild(menuEl);
+    await waitVerFor(() => menuEl.handlersRoot?.items?.length === 3, 'item-menu загрузил плоский список без категорий');
+    eq(menuEl.handlersRoot.items.map(x => x.id).join(','), 'help,explorer,form', 'категории methods/pages скрыты; explorer первый в блоке pages, выше «Формы»');
+    eq(Boolean(menuEl.handlersRoot.items[0].__menuCategoryDivider), false, 'у первого блока разделителя нет');
+    eq(Boolean(menuEl.handlersRoot.items.find(x => x.id === 'explorer')?.__menuCategoryDivider), true, 'начало блока pages отделено внешней линией');
+    eq(Boolean(menuEl.handlersRoot.items.find(x => x.id === 'form')?.__menuCategoryDivider), false, 'внутри блока pages линий нет');
+    const treeEl = await waitVerFor(() => menuEl.$?.('item-tree') || menuEl.querySelector?.('item-tree'), 'item-tree отрисован');
+    eq(treeEl.expandDepth, 1, 'авто-раскрытие только 2 уровней (expand-depth=1)');
+    eq(treeEl.hideRoots, 1, 'дерево меню без категорий (hide-roots=1)');
+    eq(Boolean(treeEl.expandAll), false, 'expand-all отключён');
+    const mounted = () => [...(treeEl._mountedNodes || [])].filter(n => n.isConnected);
+    await waitVerFor(() => mounted().some(n => n.$item?.id === 'form') && mounted().some(n => n.$item?.id === 'explorer'), 'видны узлы help/explorer/form');
+    await waitVerFor(() => mounted().some(n => n.$item?.id === 'system'), '«Формы» раскрыты, видны прямые дочерние группы');
+    const findNode = id => mounted().find(n => n.$item?.id === id);
+    eq(Boolean(findNode('methods')), false, 'строки категории methods в дереве нет');
+    eq(Boolean(findNode('pages')), false, 'строки категории pages в дереве нет');
+    eq(findNode('explorer')?.hasMenuCategoryDivider, true, 'узел-start блока pages получает внешний разделитель');
+    eq(findNode('form')?.hasMenuCategoryDivider, false, 'вложенные строки без разделителя');
+    eq(findNode('system')?.expanded, false, 'прямые дочерние группы свёрнуты (2 уровня)');
+    eq(Boolean(findNode('agent')), false, 'третий уровень не раскрывается автоматически');
+    await (async () => {
+        const sys = findNode('system');
+        sys.expanded = true;
+        await waitVerFor(() => mounted().some(n => n.$item?.id === 'agent'), 'ручное раскрытие «Системы» показывает «Агент»');
+    })();
 
-    // Если в methods нет ни одного видимого хендлера — сама категория methods скрывается
+    // Если в methods нет ни одного видимого хендлера — блок methods исчезает, разделитель не рисуется
     menuEl.$item = {
         path: '/PROJECTS/EmptyMethods',
         ensureRole: async () => {},
@@ -78,7 +113,8 @@ await test('item-menu отображает не-hidden хендлеры в се�
         }),
     };
     await waitVerFor(() => menuEl.handlersRoot?.items?.length === 1, 'пустая категория methods скрыта');
-    eq(menuEl.handlersRoot.items[0].id, 'pages', 'осталась только непустая категория pages');
+    eq(menuEl.handlersRoot.items[0].id, 'form', 'остался только непустой блок pages');
+    eq(Boolean(menuEl.handlersRoot.items[0].__menuCategoryDivider), false, 'без methods внешний разделитель не нужен');
     menuEl.remove();
 });
 
@@ -152,11 +188,11 @@ await test('Система → Структура (form/system/structure): ст�
     const prevUsersByIds = WORK.usersByIds;
     WORK.usersByIds = async (ids) => (ids || []).map(id => (id === 'U1' ? u1 : (id === 'U2' ? u2 : null))).filter(Boolean);
 
-    const buhItem = makeClassNode({ id: 'buh', path: '/PROJECTS/Org/buh', label: 'Бухгалтерия', type: '$role', DATA: { isRole: true, isStructure: true, hasItems: false } });
-    const modItem = makeClassNode({ id: 'Учёт', path: '/PROJECTS/Org/MODULES/Учёт', label: 'Учёт', type: '$plugin', DATA: { isModule: true, hasItems: false } });
+    const buhItem = makeClassNode({ id: 'buh', path: '/PROJECTS/Org/buh', label: 'Бухгалтерия', type: '$role', DATA: { isRole: true, isStructure: true, hasItems: false, iconSize: 'medium' } });
+    const modItem = makeClassNode({ id: 'Учёт', path: '/PROJECTS/Org/MODULES/Учёт', label: 'Учёт', type: '$plugin', DATA: { isModule: true, hasItems: false, iconSize: 'medium' } });
     const orgItem = makeClassNode({
         id: 'Org', path: '/PROJECTS/Org', label: 'Организация', type: '$project',
-        DATA: { isProject: true, isStructure: true, hasItems: true },
+        DATA: { isProject: true, isStructure: true, hasItems: true, iconSize: 'large' },
         children: [buhItem, modItem],
     });
     const metaByPath = {
@@ -293,6 +329,31 @@ await test('Система → Структура (form/system/structure): ст�
         orgItem.fire?.('changed');
         eq(collectNodes(stEl).length, 3, 'при changed дерево Структуры не очищается в пустоту');
         assert(Boolean(controlsOf(orgNode)?.meta), 'при changed метаданные строк сохраняются до ответа сервера (SWR)');
+
+        // Точечное обновление при переключении чекбокса: соседние строки не перерисовываются,
+        // служебная полоса не участвует в потоке (нет «разъезда» формы).
+        eq(getComputedStyle(stEl.$('.status-layer')).position, 'absolute', 'служебные индикаторы выведены из потока');
+        await new Promise(r => setTimeout(r, 180));
+        let buhRenders = 0;
+        const origBuhRender = buhNode.render;
+        buhNode.render = function (...args) { buhRenders++; return origBuhRender.apply(this, args); };
+        try {
+            assert(modNode.isCheckableClass === true, 'модуль распознан как переключаемый класс');
+            assert(modNode.isCheckboxLocked === false, `чекбокс не заблокирован (locked=${modNode.isCheckboxLocked}, blocked=${modNode.isModuleBlocked})`);
+            let fetchCalled = false;
+            const origFetch = modNode.$item.fetch;
+            modNode.$item.fetch = async (method, params = {}) => {
+                if (method === 'set_enabled') { fetchCalled = true; return { enabled: params.enabled, disabled: params.disabled }; }
+                return origFetch?.call(modNode.$item, method, params);
+            };
+            modNode._onCheckboxTap();
+            await new Promise(r => setTimeout(r, 80));
+            assert(fetchCalled, 'нажатие чекбокса вызвало set_enabled');
+            assert(buhRenders === 0, 'соседняя строка роли не перерисовывается при переключении чекбокса');
+        }
+        finally {
+            buhNode.render = origBuhRender;
+        }
 
         // Одиночный клик: строка дочернего узла открывает форму, корень и суффикс-контролы — нет
         stEl.createChild = () => {};

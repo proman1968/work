@@ -4,8 +4,8 @@
  * Работает поверх открытого Node.js MCP-сервера `1c-odata-mcp` через собственный
  * адаптер плагина `lib/mcp-server.js`.
  *
- * 3 обязательных поля подключения (описаны в `METADATA.STATIC` как секретное
- * расширение и хранятся в `#secret/1c.json`):
+ * 3 обязательных поля подключения (описаны в `METADATA.STATIC` как `isSecret: true`,
+ * значения хранятся в `#system/class.js`):
  *   - `url`      — URL базы 1С (в т.ч. ссылка веб-клиента вида `https://1c.example.com/base/ru_RU/`)
  *   - `login`    — логин пользователя 1С (OData)
  *   - `password` — пароль пользователя 1С
@@ -29,7 +29,8 @@ export default {
                 label: 'URL базы 1С',
                 type: 'Url',
                 required: true,
-                secret: 'secret:1c.json#url',
+                isSecret: true,
+                secret: '1c.json#url',
                 placeholder: 'https://1c.example.com/base/ru_RU/',
                 hint: 'При сохранении адрес веб-клиента автоматически приводится к /odata/standard.odata/.',
                 normalize: (v) => {
@@ -46,7 +47,8 @@ export default {
                 label: 'Логин',
                 type: 'String',
                 required: true,
-                secret: 'secret:1c.json#login',
+                isSecret: true,
+                secret: '1c.json#login',
                 placeholder: 'odata.user',
             },
             {
@@ -54,7 +56,8 @@ export default {
                 label: 'Пароль',
                 type: 'Password',
                 required: true,
-                secret: 'secret:1c.json#password',
+                isSecret: true,
+                secret: '1c.json#password',
                 placeholder: 'Пароль пользователя 1С',
             },
         ],
@@ -72,7 +75,11 @@ export default {
         const pathMod = await import('node:path');
         let sec = {};
         try {
-            sec = await this.read_secret({ ...params, filename: '1c.json' }) || {};
+            sec = {
+                url: await this.read_static_secret({ ...params, field: 'url' }),
+                login: await this.read_static_secret({ ...params, field: 'login' }),
+                password: await this.read_static_secret({ ...params, field: 'password' }),
+            };
         }
         catch { sec = {}; }
         const rawMcp = await this.get_item('~/lib/mcp-server.js');

@@ -3,20 +3,27 @@
  *
  * Настройка подключения:
  *  - Создайте в Битрикс24 («Разработчикам» -> «Другое» -> «Входящий вебхук») вебхук с правами `crm` и `task`;
- *  - Сохраните URL вебхука (`https://<портал>.bitrix24.ru/rest/<user>/<код>/`) в `#secret/bitrix24.json`
- *    (`{ "webhookUrl": "https://..." }`) или в поле `baseUrl` модуля `/PLUGINS/Bitrix24`.
+ *  - Сохраните URL вебхука (`https://<портал>.bitrix24.ru/rest/<user>/<код>/`) в поле `baseUrl`
+ *    модуля `/PLUGINS/Bitrix24` (секретное значение хранится в `#system/class.js`).
  */
 
 async function resolveBitrixWebhook(service) {
+    const direct = String(service?.baseUrl || service?.DATA?.baseUrl || '').trim().replace(/\/+$/, '');
+    if (direct && /^https?:\/\/.+\/rest\//i.test(direct))
+        return direct;
+    try {
+        const cls = await service.read_secret({ filename: 'class.js' });
+        const fromClass = String(cls?.baseUrl || '').trim().replace(/\/+$/, '');
+        if (fromClass && /^https?:\/\/.+\/rest\//i.test(fromClass))
+            return fromClass;
+    }
+    catch { /* ignore */ }
     try {
         const sec = await service.read_secret({ filename: 'bitrix24.json' });
         if (sec?.webhookUrl || sec?.url)
             return String(sec.webhookUrl || sec.url).trim().replace(/\/+$/, '');
     }
     catch { /* ignore */ }
-    const direct = String(service?.baseUrl || service?.DATA?.baseUrl || '').trim().replace(/\/+$/, '');
-    if (direct && /^https?:\/\/.+\/rest\//i.test(direct))
-        return direct;
     return '';
 }
 
@@ -25,7 +32,7 @@ async function callBitrix(service, method, payload = {}) {
     if (!webhook) {
         return {
             notConfigured: true,
-            hint: 'Укажите URL входящего вебхука Битрикс24 (https://<портал>.bitrix24.ru/rest/<id>/<код>/) в #secret/bitrix24.json ({ "webhookUrl": "..." }) или в поле baseUrl модуля /PLUGINS/Bitrix24.',
+            hint: 'Укажите URL входящего вебхука Битрикс24 (https://<портал>.bitrix24.ru/rest/<id>/<код>/) в поле baseUrl в «Свойствах» /PLUGINS/Bitrix24.',
         };
     }
     const url = `${webhook}/${method}.json`;
@@ -54,7 +61,7 @@ export default {
     enabled: true,
     METADATA: {
         STATIC: [
-            { id: 'baseUrl', type: 'String', placeholder: 'https://portal.bitrix24.ru/rest/1/code/' },
+            { id: 'baseUrl', type: 'String', isSecret: true, secret: 'bitrix24.json#webhookUrl', placeholder: 'https://portal.bitrix24.ru/rest/1/code/' },
         ],
     },
 

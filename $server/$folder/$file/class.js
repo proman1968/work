@@ -4,7 +4,7 @@ export default {
         form: 'file',
     },
     opensInBottomTabs: true,
-    workspaceGroup: { key: 'files', label: 'Файлы', color: '#d97706', order: 50 },
+    workspaceGroup: { key: 'files', label: 'Файлы', color: '#d97706', icon: 'carbon:document-multiple', order: 50 },
     textExtensions: [
         'js', 'mjs', 'cjs', 'jsx', 'ts', 'tsx', 'mts', 'cts',
         'json', 'json5', 'txt', 'text', 'log',

@@ -743,8 +743,6 @@ export default {
             return 32;
         if (sz === 'small')
             return 24;
-        if (this.isUser || this.isStructureLike)
-            return 48;
         return 24;
     },
     set iconSize(v) {

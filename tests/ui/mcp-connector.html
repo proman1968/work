@@ -61,9 +61,9 @@ const reqItem = {
         return Promise.resolve({
             STATIC: [
                 { id: 'label', label: 'Название', type: 'String', required: true },
-                { id: 'url', label: 'URL базы 1С', type: 'Url', required: true, secret: 'secret:1c.json#url' },
-                { id: 'login', label: 'Логин', type: 'String', required: true, secret: 'secret:1c.json#login' },
-                { id: 'password', label: 'Пароль', type: 'Password', required: true, secret: 'secret:1c.json#password' },
+                { id: 'url', label: 'URL базы 1С', type: 'Url', required: true, isSecret: true },
+                { id: 'login', label: 'Логин', type: 'String', required: true, isSecret: true },
+                { id: 'password', label: 'Пароль', type: 'Password', required: true, isSecret: true },
             ],
         });
     },
