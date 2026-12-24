@@ -20,7 +20,7 @@ function makeTmpTree() {
         fs.mkdirSync(path.dirname(p), { recursive: true });
         fs.writeFileSync(p, content, 'utf-8');
     };
-    w('$server/class.js', `export default { label: 'WORK', '#security': { USER: 'boss' } }`);
+    w('$server/class.js', `export default { label: 'WORK', '#security': { BOSS: 'boss' } }`);
     w('$server/$folder/class.js', `export default {}`);
     w('$server/$folder/$file/class.js', `export default {}`);
     w('$server/$folder/$class/class.js', `export default { label: 'Класс' }`);
@@ -45,7 +45,10 @@ function makeTmpTree() {
     w('PLUGINS/DemoPlug/$plugin/old-handler.txt', 'will-be-removed');
 
     w('PROJECTS/$domain/class.js', `export default { label: 'Проекты', allowTypes: '$project' }`);
-    w('PROJECTS/ProjA/$project/class.js', `export default { label: 'Проект А', '#security': { USER: 'projBoss', DELEGATE: { user: 'deputy' } } }`);
+    w('PROJECTS/ProjA/$project/class.js', `export default { label: 'Проект А', '#security': { BOSS: 'projBoss' } }`);
+    w('PROJECTS/ProjA/$project/#system/delegations.json', JSON.stringify([
+        { id: 'deleg-deputy', user: 'deputy', by: 'projBoss', createdAt: 1 },
+    ], null, 2));
     w('PROJECTS/ProjA/PLUGINS/$domain/class.js', `export default { label: 'Плагины', allowTypes: '$plugin' }`);
     w('PROJECTS/ProjA/PLUGINS/LocalPlug/$plugin/class.js', `export default { label: 'Локальный плагин' }`);
     return dir;
@@ -223,16 +226,16 @@ describe('Универсальный export / update / create_from_archive на 
             const proj = await srv.get_item('/PROJECTS/ProjA');
             await proj.save({
                 session: { uid: 'boss' },
-                post: `{ label: 'Проект А (обновлён)', '#security': { USER: 'projBoss' } }`,
+                post: `{ label: 'Проект А (обновлён)', '#security': { BOSS: 'projBoss' } }`,
             });
             const openRaw = fs.readFileSync(path.join(dir, 'PROJECTS/ProjA/$project/class.js'), 'utf-8');
             const sysRaw = fs.readFileSync(path.join(dir, 'PROJECTS/ProjA/$project/#system/class.js'), 'utf-8');
             assert.ok(!openRaw.includes('#security'), 'в открытом class.js не должно быть #security');
-            assert.ok(sysRaw.includes('#security') && sysRaw.includes('projBoss'), 'в #system/class.js сохранён #security.USER');
+            assert.ok(sysRaw.includes('#security') && sysRaw.includes('projBoss'), 'в #system/class.js сохранён #security.BOSS');
 
             const loaded = await proj.load({ session: { uid: 'boss' } });
             assert.ok(!String(loaded).includes('#security'), 'load() отдаёт только открытый слой class.js');
-            assert.equal(proj.DATA?.['#security']?.USER, 'projBoss', 'серверный DATA подмешивает #security из #system/class.js');
+            assert.equal(proj.DATA?.['#security']?.BOSS, 'projBoss', 'серверный DATA подмешивает #security из #system/class.js');
         }
         finally {
             process.chdir(prevCwd);
