@@ -6,11 +6,15 @@
 await import('/sources/client.js');
 await import('/$server/$folder/lib/tree/tree.js');
 await import('/oda/components/layouts/editor-form/editor-form.js');
+const nodeExplorerDef = (await import('/$server/$folder/lib/node-explorer/node-explorer.js')).default;
 const deleteHandler = (await import('/$server/$folder/handlers/pages/form/system/actions/delete/$handler/class.js')).default;
 
 await ODA.waitReg('item-tree');
 await ODA.waitReg('oda-tree-node');
 await ODA.waitReg('item-node');
+if (!customElements.get('item-node-explorer'))
+    await ODA({ ...nodeExplorerDef, imports: [] }, '/$server/$folder/lib/node-explorer/node-explorer.js');
+await ODA.waitReg('item-node-explorer');
 await ODA.waitReg('oda-editor-form');
 await ODA.waitReg('work-delete-confirm-dialog');
 
@@ -132,7 +136,7 @@ await test('2. Дерево: единые корни со счётчиками, 
     const nodesSec = WORK.__bind({ id: 'NODES', label: 'Сеть', path: '/NODES', short: '/NODES', type: '$node', isNodesContainer: true, hasItems: true, expanded: true }, '/NODES');
     Object.defineProperty(nodesSec, 'items', { value: [net1], configurable: true });
 
-    const plug1 = WORK.__bind({ id: 'Reg', label: 'Регистр', path: '/PLUGINS/Reg', short: '/PLUGINS/Reg', type: '$plugin', category: 'Учёт', hasItems: false }, '/PLUGINS/Reg');
+    const plug1 = WORK.__bind({ id: 'Reg', label: 'Регистр', path: '/PLUGINS/Reg', short: '/PLUGINS/Reg', type: '$plugin', category: 'Учёт', color: 'magenta', hasItems: false }, '/PLUGINS/Reg');
     const plug2 = WORK.__bind({ id: 'Proc', label: 'Процессы', path: '/PLUGINS/Proc', short: '/PLUGINS/Proc', type: '$plugin', category: 'Учёт', hasItems: false }, '/PLUGINS/Proc');
     const plugSec = WORK.__bind({ id: 'PLUGINS', label: 'Плагины', path: '/PLUGINS', short: '/PLUGINS', type: '$domain', rootSection: true, color: 'magenta', groupByCategory: true, hasItems: true, expanded: true }, '/PLUGINS');
     Object.defineProperty(plugSec, 'items', { value: [plug1, plug2], configurable: true });
@@ -179,6 +183,28 @@ await test('2. Дерево: единые корни со счётчиками, 
     // Категория «Учёт» показывает количество (2)
     const catNode = findNode('__cat__:Учёт');
     eq(catNode.$('item-node').treeChildCount, 2, 'категория Учёт показывает 2 элемента');
+
+    // Цветная маркировка классов — только в дереве; вне дерева (шапка/крошки/поповеры) цвет не применяется
+    const regItem = findNode('Reg').$item;
+    const regInode = findNode('Reg').$('item-node');
+    eq(regInode.treeMarking, true, 'строка дерева включает цветную маркировку');
+    eq(regInode.fill, 'magenta', 'в дереве иконка плагина сохраняет цвет класса');
+    eq(regInode.labelColorStyle, 'color: magenta;', 'в дереве лейбл плагина сохраняет цвет класса');
+    const outsideNode = document.createElement('item-node');
+    outsideNode.$item = regItem;
+    document.body.appendChild(outsideNode);
+    const crumb = document.createElement('item-node-explorer');
+    crumb.$item = regItem;
+    document.body.appendChild(crumb);
+    await new Promise(r => setTimeout(r, 60));
+    eq(outsideNode.fill, '', 'вне дерева иконка узла без цветной маркировки');
+    eq(outsideNode.labelColorStyle, '', 'вне дерева лейбл узла без цветной маркировки');
+    const crumbNode = crumb.$('item-node');
+    assert(crumbNode, 'крошка node-explorer содержит item-node');
+    eq(crumbNode.fill, '', 'в крошке шапки иконка без цвета класса');
+    eq(crumbNode.labelColorStyle, '', 'в крошке шапки лейбл без цвета класса');
+    outsideNode.remove();
+    crumb.remove();
 
     // Фокус на узле не рисует box-shadow подчёркивание
     tree.focusedItem = uOn.$item || findNode('u1').$item;

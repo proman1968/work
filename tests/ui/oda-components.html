@@ -59,6 +59,21 @@ await test('oda-text-input: ввод → value-changed, required → ошибк�
     el.remove();
 });
 
+await test('oda-text-input: парольные/секретные поля не автозаполняются браузером (autocomplete="new-password")', async () => {
+    const pwd = await mount('oda-text-input', { inputType: 'password' });
+    eq(pwd.$('.control').getAttribute('autocomplete'), 'new-password', 'пароль → new-password');
+    const secret = await mount('oda-text-input', { field: { id: 'login', type: 'password', isSecret: true } });
+    eq(secret.$('.control').getAttribute('autocomplete'), 'new-password', 'секретное строковое поле (стало password) → new-password');
+    const plain = await mount('oda-text-input', {});
+    eq(plain.$('.control').getAttribute('autocomplete'), 'off', 'обычный текст остаётся off');
+    const explicit = await mount('oda-text-input', { inputType: 'password', autocomplete: 'current-password' });
+    eq(explicit.$('.control').getAttribute('autocomplete'), 'current-password', 'явный autocomplete поля сохраняется');
+    pwd.remove();
+    secret.remove();
+    plain.remove();
+    explicit.remove();
+});
+
 await test('oda-checkbox: state и value синхронны, три состояния', async () => {
     const el = await mount('oda-checkbox', { threeStates: true });
     el.$('input').click();

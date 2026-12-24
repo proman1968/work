@@ -557,7 +557,7 @@ export default {
     },
     get nodeColor() {
         const it = this.$item;
-        if (!it || this.isUser || this.rootSection)
+        if (!it || !this.treeMarking || this.isUser || this.rootSection)
             return '';
         it.__version;
         return String(it.DATA?.color || (('color' in Object(it)) ? it.color : '') || '').trim();
@@ -565,7 +565,7 @@ export default {
     fill: {
         $def: '',
         get() {
-            if (this.rootSection)
+            if (!this.treeMarking || this.rootSection)
                 return '';
             const it = this.$item;
             if (!it || this.isUser)
@@ -754,6 +754,12 @@ export default {
     },
     showStatus: false,
     isExplorer: false,
+    /** Цветная маркировка узла (color) применяется только в строках дерева; вне дерева (шапка, крошки, поповеры) — нейтральный цвет. */
+    treeMarking: {
+        $def: false,
+        $attr: true,
+        $type: Boolean,
+    },
     rawNames: {
         $def: false,
         $attr: true,
