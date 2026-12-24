@@ -95,7 +95,7 @@ ODA({
             :data-secret="(textType === 'password' || field?.isSecret || field?.secret) ? 'true' : null"
             :readonly="isReadonly" :disabled :required="isRequired"
             :minlength="field?.minLength" :maxlength="field?.maxLength" :pattern="pattern || field?.pattern"
-            :autocomplete="autocomplete" :inputmode="inputMode"
+            :autocomplete="effectiveAutocomplete" :inputmode="inputMode"
             @input="onTextInput($this.value)" @keydown="onTextKey($event)">
         <oda-button ~if="textType === 'password'" class="affix" :icon="revealed ? 'icons:visibility-off' : 'icons:visibility'" :icon-size
             title="Показать / скрыть" @tap.stop="revealed = !revealed"></oda-button>
@@ -236,6 +236,11 @@ ODA({
     },
     get nativeType() {
         return this.textType === 'password' && this.revealed ? 'text' : this.textType;
+    },
+    /** Для парольных полей браузер игнорирует autocomplete="off" и подставляет сохранённые логин/пароль сайта; new-password отключает такое автозаполнение. */
+    get effectiveAutocomplete() {
+        const a = this.autocomplete;
+        return (this.textType === 'password' && (!a || a === 'off')) ? 'new-password' : a;
     },
     get inputMode() {
         return { email: 'email', url: 'url', tel: 'tel', search: 'search' }[this.textType] ?? 'text';
