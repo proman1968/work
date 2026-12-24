@@ -26,7 +26,6 @@ const TASK_STATUS_LABELS = Object.freeze({
 const OBJECT_TYPE_LABELS = Object.freeze({
     eml: 'Письмо',
     ics: 'Событие календаря',
-    call: 'Звонок',
     data: 'Запись',
 });
 

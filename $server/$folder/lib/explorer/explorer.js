@@ -187,11 +187,23 @@ export default {
             #bottomBar oda-button#bottomHomeBtn[light] {
                 box-shadow: 0 2px 6px var(--shadow-color);
             }
+            .plugin-overlays {
+                position: absolute;
+                inset: 0;
+                z-index: 20;
+                pointer-events: none;
+            }
+            .plugin-overlays:empty {
+                display: none;
+            }
+            .plugin-overlays > * {
+                pointer-events: auto;
+            }
         </style>
         <item-tree order="0" slot='left-panel' :clean-structure="cleanStructure" :items-selector :show-size show-status show-users allow-focus :hide-roots :hide-tops :execute="mainTreeExecute" :$item="treeRootItem" style="height: 0"></item-tree>
         <item-consultant order="999" slot='left-panel' id="consultant" label="ИИ" icon="bootstrap:robot" :$item hidden style="height: 0"></item-consultant>
         <div flex vertical slot='main' style="overflow: hidden; position: relative;">
-            <call-form ~if="showCall" id="callForm"></call-form>
+            <div id="pluginOverlays" class="plugin-overlays"></div>
             <item-hexagon-layout ~show="showHexagon" flex id="hexagon"></item-hexagon-layout>
             <user-profile flex ~if="showUser" id="profile"></user-profile>
             <div id="formsWrap" flex vertical ~show="showForms" style="z-index: 1; min-height: 0;">
@@ -224,6 +236,9 @@ export default {
         </div>
     `,
     visibleMode: 'main',
+    pluginOverlayActive: false,
+    _pluginOverlayMap: null,
+    _pluginExplorerActions: null,
     cleanStructure: true,
     showSize: false,
     pages: [],
@@ -234,12 +249,12 @@ export default {
             return false;
         if (this.mobile)
             return false;
-        return (Array.isArray(this.bookmarks) && this.bookmarks.length > 0) || this.visibleMode !== 'main';
+        return (Array.isArray(this.bookmarks) && this.bookmarks.length > 0) || this.visibleMode !== 'main' || Boolean(this.pluginOverlayActive);
     },
     get hasBookmarks() {
         if (typeof window !== 'undefined' && window !== window.top)
             return false;
-        return !this.mobile && Array.isArray(this.bookmarks) && this.bookmarks.length > 0 && this.visibleMode === 'main';
+        return !this.mobile && Array.isArray(this.bookmarks) && this.bookmarks.length > 0 && this.visibleMode === 'main' && !this.pluginOverlayActive;
     },
     get bookmarkTabItems() {
         const list = Array.isArray(this.bookmarks) ? this.bookmarks : [];
@@ -486,23 +501,8 @@ export default {
     get hasClosableTabs() {
         return (Array.isArray(this.bookmarks) ? this.bookmarks : []).some(b => b && !b.pinned);
     },
-    get showCall(){
-        return this.visibleMode === 'call';
-    },
-    set showCall(n){
-        this.visibleMode = n ? 'call' : 'main';
-        this._refreshLeftButtons();
-        if (!n) {
-            // RTCCaller.current_call обнуляется уже после закрытия формы звонка —
-            // повторяем пересборку кнопок, чтобы кнопка звонка снова спряталась.
-            this.async(() => this._refreshLeftButtons(), 400);
-            // без load_page(): форма под окном звонка не перезагружается и не мигает
-            this.invalidate?.('showForms', 'showCall', 'hasBottomBar');
-            this.render?.();
-        }
-    },
     get showHexagon(){
-        return this.visibleMode === 'main' && !this.focusedPage;
+        return this.visibleMode === 'main' && !this.focusedPage && !this.pluginOverlayActive;
     },
     get showUser(){
         return this.visibleMode === 'user';
@@ -511,41 +511,73 @@ export default {
         this.visibleMode = n ? 'user' : 'main';
     },
     get showForms(){
-        return !!this.focusedPage && this.visibleMode === 'main';
+        return !!this.focusedPage && this.visibleMode === 'main' && !this.pluginOverlayActive;
     },
-    async begin_call(){
-        this.showCall = true;
-        this.render?.();
-        const existing = this.$('#callForm');
-        if (existing)
-            return existing;
-        // Ждём отрисовку формы через штатный onRender, без опроса DOM по таймеру
-        return new Promise(resolve => {
-            const waiters = (this._callFormWaiters ??= []);
-            let timer = null;
-            const done = (form) => {
-                clearTimeout(timer);
-                resolve(form || null);
-            };
-            timer = setTimeout(() => {
-                const idx = waiters.indexOf(done);
-                if (idx !== -1)
-                    waiters.splice(idx, 1);
-                resolve(this.$('#callForm') || null);
-            }, 4000);
-            waiters.push(done);
-        });
+    _mountPluginOverlays() {
+        const host = this.$?.('#pluginOverlays');
+        if (!host || !this._pluginOverlayMap)
+            return;
+        for (const el of this._pluginOverlayMap.values()) {
+            if (el && el.parentNode !== host)
+                host.appendChild(el);
+        }
     },
     onRender() {
-        const waiters = this._callFormWaiters;
-        if (!waiters?.length)
-            return;
-        const form = this.$('#callForm');
-        if (!form)
-            return;
-        this._callFormWaiters = [];
-        for (const done of waiters)
-            done(form);
+        this._mountPluginOverlays();
+    },
+    /** Общий слот плагина: полноэкранный оверлей в основной области проводника. */
+    setPluginOverlay(id, element) {
+        const key = String(id || '').trim();
+        if (!key || !element || typeof element !== 'object')
+            return null;
+        this._pluginOverlayMap ??= new Map();
+        const prev = this._pluginOverlayMap.get(key);
+        if (prev && prev !== element) {
+            try { prev.remove?.(); } catch { /* ignore */ }
+        }
+        this._pluginOverlayMap.set(key, element);
+        this._mountPluginOverlays();
+        this.pluginOverlayActive = this._pluginOverlayMap.size > 0;
+        this._refreshLeftButtons?.();
+        this.invalidate?.('showForms', 'showHexagon', 'hasBookmarks', 'hasBottomBar');
+        this.render?.();
+        return element;
+    },
+    clearPluginOverlay(id) {
+        const key = String(id || '').trim();
+        const map = this._pluginOverlayMap;
+        if (!map || !key || !map.has(key))
+            return false;
+        const el = map.get(key);
+        map.delete(key);
+        try { el?.remove?.(); } catch { /* ignore */ }
+        this.pluginOverlayActive = map.size > 0;
+        this._refreshLeftButtons?.();
+        this.invalidate?.('showForms', 'showHexagon', 'hasBookmarks', 'hasBottomBar');
+        this.render?.();
+        return true;
+    },
+    getPluginOverlay(id) {
+        return this._pluginOverlayMap?.get(String(id || '').trim()) || null;
+    },
+    /** Динамическое действие плагина в левой панели (например, возврат к активному звонку). */
+    setPluginAction(id, action) {
+        const key = String(id || '').trim();
+        if (!key || !action || typeof action !== 'object')
+            return false;
+        this._pluginExplorerActions ??= new Map();
+        this._pluginExplorerActions.set(key, action);
+        this._refreshLeftButtons?.();
+        return true;
+    },
+    clearPluginAction(id) {
+        const key = String(id || '').trim();
+        const map = this._pluginExplorerActions;
+        if (!map || !key || !map.has(key))
+            return false;
+        map.delete(key);
+        this._refreshLeftButtons?.();
+        return true;
     },
 
     get hexagon() {
@@ -569,19 +601,24 @@ export default {
         const userIcon = typeof user?.icon === 'string' && user.icon ? user.icon : (this._resolvedUserIcon || 'icons:account-circle');
         const userColor = typeof user?.iconColor === 'string' && user.iconColor ? user.iconColor : 'transparent';
         const buttons = [];
-        if (top.RTCCaller?.current_call) {
-            buttons.push({
-                round: true,
-                icon: 'eva:o-phone-call-outline',
-                default: '',
-                title: 'Вернуться к звонку',
-                rainbow: true,
-                errorInvert: false,
-                style: '',
-                click: () => {
-                    this.showCall = true;
-                },
-            });
+        const pluginActions = this._pluginExplorerActions;
+        if (pluginActions?.size) {
+            const list = [...pluginActions.entries()].sort((a, b) =>
+                (Number(a[1]?.order ?? 100) - Number(b[1]?.order ?? 100)) || a[0].localeCompare(b[0]));
+            for (const /** @type {[string, any]} */ [, action] of list) {
+                if (!action || action.visible === false)
+                    continue;
+                buttons.push({
+                    round: action.round !== false,
+                    icon: action.icon || 'icons:action',
+                    default: action.default || '',
+                    title: action.title || action.label || '',
+                    rainbow: Boolean(action.rainbow),
+                    errorInvert: Boolean(action.errorInvert),
+                    style: action.style || '',
+                    click: () => action.click?.({ explorer: this }),
+                });
+            }
         }
         if (WORK?.uid && this._unassigned) {
             buttons.push({

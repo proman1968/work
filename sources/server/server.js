@@ -495,6 +495,72 @@ export class $server extends $class {
         return UP.remove(uid, key);
     }
 
+    /** Клиентские входы активных корневых плагинов (`$plugin/client.js`). */
+    async plugin_clients(params = {}) {
+        const uid = $class.resolveUid(params);
+        if (!uid)
+            throw new Error('Требуется вход');
+        const { activePluginsFor } = await import('./class/plugin-layers.js');
+        const entries = await activePluginsFor(this).catch(() => []);
+        const out = [];
+        for (const entry of entries) {
+            const plugin = entry?.plugin;
+            const metaDir = plugin?.meta_folder?.real_dir || '';
+            if (!plugin || !metaDir || !fs.existsSync(path.join(metaDir, 'client.js')))
+                continue;
+            out.push({
+                id: String(entry.id || plugin.id || ''),
+                label: plugin.label || plugin.id || '',
+                path: plugin.path || '',
+                url: encodeURI(`${plugin.path || ''}/~/client.js`),
+            });
+        }
+        return out;
+    }
+
+    /** Декларативные действия UI из `uiActions` активных корневых плагинов. */
+    async plugin_actions(params = {}) {
+        const uid = $class.resolveUid(params);
+        if (!uid)
+            throw new Error('Требуется вход');
+        const surface = String(params.surface || '').trim();
+        if (!surface)
+            return [];
+        const { activePluginsFor } = await import('./class/plugin-layers.js');
+        const entries = await activePluginsFor(this).catch(() => []);
+        const out = [];
+        for (const entry of entries) {
+            const plugin = entry?.plugin;
+            if (!plugin)
+                continue;
+            try { await plugin.init; } catch { /* слой мог ещё не собраться */ }
+            const defs = plugin.DATA?.uiActions;
+            if (!Array.isArray(defs))
+                continue;
+            for (const def of defs) {
+                if (!def || typeof def !== 'object' || def.enabled === false)
+                    continue;
+                if (String(def.surface || '') !== surface)
+                    continue;
+                const id = String(def.id || '').trim();
+                if (!id)
+                    continue;
+                out.push({
+                    id,
+                    surface,
+                    label: String(def.label || ''),
+                    title: String(def.title || def.label || ''),
+                    icon: String(def.icon || ''),
+                    order: Number(def.order ?? 100),
+                    pluginId: String(entry.id || plugin.id || ''),
+                    pluginPath: plugin.path || '',
+                });
+            }
+        }
+        out.sort((a, b) => (a.order - b.order) || String(a.label).localeCompare(String(b.label), 'ru'));
+        return out;
+    }
+
     get pageHTML() {
         return fs.readFileSync('./sources/page.html', {encoding: 'utf-8'});
     }

@@ -4,7 +4,7 @@
 
 (/**@param {ServiceWorkerGlobalScope} self*/async (self) => {
     const pushHandlers = Object.create(null);
-    const RTCCallerMessageChannel = new BroadcastChannel('RTCCaller-channel');
+    const pluginPushChannels = Object.create(null);
     self.addEventListener('install',
         (event) => {
             self.skipWaiting();
@@ -210,78 +210,74 @@ const OFFLINE_PAGE = `<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"
         console.log('push:', data);
         const tag = data.type;
         switch (data.type) {
-            case 'phone.call': {
-                if (RTCCallerMessageChannel) {
-                    return new Promise(async (resolve, reject) => {
-                        try {
-                            const openedClients = await self.clients.matchAll({ type: 'window' })
-                            const visibleClient = openedClients.find(c => c.visibilityState === 'visible');
-                            if (!visibleClient) {
-                                const message = data.data;
-
-                                if (pushHandlers[tag]) {
-                                    console.warn('pushHandler already exist');
-                                    pushHandlers[tag].remove();
+            case 'plugin.push': {
+                const spec = data.data || {};
+                const channelName = String(data.channel || ('work-plugin-' + (data.pluginId || 'push')));
+                const channel = pluginPushChannels[channelName] ||= new BroadcastChannel(channelName);
+                return new Promise(async (resolve, reject) => {
+                    const timer = setTimeout(() => resolve(false), 5000);
+                    const done = (value) => { clearTimeout(timer); resolve(value); };
+                    try {
+                        const openedClients = await self.clients.matchAll({ type: 'window' });
+                        const visibleClient = openedClients.find(c => c.visibilityState === 'visible');
+                        if (visibleClient) {
+                            done(false);
+                            return;
+                        }
+                        if (pushHandlers[tag]) {
+                            console.warn('pushHandler already exist');
+                            pushHandlers[tag].remove();
+                            done(false);
+                            return;
+                        }
+                        const readyType = String(data.readyType || 'plugin-ready');
+                        const listener = (e) => {
+                            try {
+                                if (e.data?.type !== readyType)
                                     return;
-                                }
-
-                                const pushHandler = {
-                                    messageHandler: (e) => {
-                                        try {
-                                            console.log(e);
-                                            if (e.data.type === 'caller-ready') {
-                                                RTCCallerMessageChannel.removeEventListener('message', pushHandler.messageHandler);
-                                                RTCCallerMessageChannel.postMessage({
-                                                    type: 'phone.call',
-                                                    message
-                                                });
-                                                resolve(true);
-                                            }
-                                        }
-                                        catch (err) {
-                                            reject(err);
-                                        }
-                                    },
-                                    actions: [
-                                        {
-                                            action: 'confirm',
-                                            title: 'принять',
-                                            fn: () => {
-                                                return self.clients.openWindow(`${message.context}/~/handlers/pages/explorer/index.html`);
-                                            }
-                                        },
-                                        {
-                                            action: 'reject',
-                                            title: 'отклонить',
-                                        }
-                                    ],
-                                    remove: () => {
-                                        if (pushHandlers[tag] === pushHandler) {
-                                            delete pushHandlers[tag];
-                                        }
-                                    }
-                                };
-                                pushHandlers[tag] = pushHandler;
-
-                                RTCCallerMessageChannel.addEventListener('message', pushHandler.messageHandler);
-
-                                await self.registration.showNotification('Входящий звонок', {
-                                    tag,
-                                    icon: '/oda/tools/icons/lib/png/favicon.png',
-                                    badge: '/oda/tools/icons/lib/png/favicon.png',
-                                    vibrate: [300, 300, 300, 100, 100, 300, 300, 300, 100],
-                                    actions: pushHandler.actions
+                                if (data.pluginId && e.data?.pluginId && e.data.pluginId !== data.pluginId)
+                                    return;
+                                channel.removeEventListener('message', listener);
+                                channel.postMessage({
+                                    type: 'plugin.push',
+                                    pluginId: data.pluginId || '',
+                                    payload: spec.payload || null,
                                 });
+                                done(true);
                             }
-                            else {
-                                resolve(false);
+                            catch (err) {
+                                clearTimeout(timer);
+                                reject(err);
                             }
-                        }
-                        catch (err) {
-                            reject(err);
-                        }
-                    });
-                }
+                        };
+                        const actions = (Array.isArray(spec.actions) ? spec.actions : []).map(a => ({
+                            action: String(a.action || ''),
+                            title: String(a.title || ''),
+                            ...(a.url ? { fn: () => self.clients.openWindow(a.url) } : {}),
+                        }));
+                        const pushHandler = {
+                            actions,
+                            remove: () => {
+                                try { channel.removeEventListener('message', listener); } catch { /* ignore */ }
+                                if (pushHandlers[tag] === pushHandler)
+                                    delete pushHandlers[tag];
+                            },
+                        };
+                        pushHandlers[tag] = pushHandler;
+                        channel.addEventListener('message', listener);
+                        await self.registration.showNotification(spec.title || 'Входящее уведомление', {
+                            tag,
+                            icon: spec.icon || '/oda/tools/icons/lib/png/favicon.png',
+                            badge: spec.badge || '/oda/tools/icons/lib/png/favicon.png',
+                            vibrate: Array.isArray(spec.vibrate) ? spec.vibrate : [200, 100, 200],
+                            actions,
+                        });
+                    }
+                    catch (err) {
+                        clearTimeout(timer);
+                        reject(err);
+                    }
+                });
             } break;
             default: {
                 // Пуш по задаче не нужен, если эта задача уже на экране (видимая вкладка показывает

@@ -2,8 +2,6 @@ import "../oda/oda.js";
 import "../oda/components/containers/containers.js";
 import * as CORE from "./client/index.js";
 import { Reactor } from "./reactor.js";
-import { RTCCaller } from "./modules/call/call.js";
-window.RTCCaller = RTCCaller;
 class WORK_ServerError extends Error {
     constructor(message, { status = 0, code = '', sessionState = '' } = {}) {
         super(message);
@@ -613,6 +611,7 @@ WORK.login = async function(force = false){
                     }
                     window.explorer?._refreshLeftButtons?.();
                     await WORK.loadUserSettings?.();
+                    WORK.loadPluginClients?.().catch(() => {});
                     WORK.refreshChatUnread?.();
                     if (WORK.wsid && WORK.wsid !== wsidBeforeLogin && typeof WORK.fetch === 'function')
                         (WORK.USER?.fetch ? WORK.USER.fetch('info', { reset: 1 }) : WORK.fetch('/', 'chat_unread_summary')).catch(() => {});
@@ -992,6 +991,7 @@ class WebSocketEvents {
         catch {
             // non-JSON websocket payload — ignore
         }
+        try { WORK.wsEvents?.dispatchEvent?.(new CustomEvent('ws:message', { detail: data })); } catch { /* ignore */ }
         switch(data?.type){
             case 'connect':{
                 WORK.wsid = this.id = data.wsid;
@@ -1041,10 +1041,6 @@ class WebSocketEvents {
             } break;
             case 'auth-changed': {
                 WORK.onAuthChanged(data);
-            } break;
-            case 'phone.call': {
-                if (window === WORK.top)
-                    RTCCaller.onmessage(JSON.parse(data.message))
             } break;
             case 'push':{
                 ODA.showMessage(data.message);
@@ -1249,6 +1245,81 @@ WORK.top = (() => {
     }
     return top;
 })();
+/** Действия UI активных плагинов: декларация приходит с сервера, исполнение — из клиентского входа плагина. */
+WORK.pluginActions = WORK.pluginActions || new Map();
+WORK.registerPluginAction = function(id, handler) {
+    const key = String(id || '').trim();
+    if (!key || !handler)
+        return;
+    WORK.pluginActions.set(key, handler);
+};
+WORK.getPluginActionMeta = function(id, item, ctx) {
+    const handler = WORK.pluginActions?.get?.(String(id || ''));
+    if (!handler)
+        return null;
+    const fn = typeof handler === 'function' ? null : handler.meta;
+    if (typeof fn !== 'function')
+        return null;
+    try { return fn.call(handler, { item, action: handler, form: ctx }) || null; }
+    catch { return null; }
+};
+/** Общие слоты UI для плагинов: оверлей проводника и динамические кнопки левой панели. */
+WORK.ui = WORK.ui || {};
+WORK.ui._explorer = function() {
+    try { return window.explorer || window.top?.explorer || null; } catch { return null; }
+};
+WORK.ui.setOverlay = function(id, element) {
+    const exp = WORK.ui._explorer();
+    if (!exp || typeof exp.setPluginOverlay !== 'function')
+        return false;
+    return exp.setPluginOverlay(id, element) || false;
+};
+WORK.ui.clearOverlay = function(id) {
+    const exp = WORK.ui._explorer();
+    return exp?.clearPluginOverlay?.(id) || false;
+};
+WORK.ui.setExplorerAction = function(id, action) {
+    const exp = WORK.ui._explorer();
+    if (!exp || typeof exp.setPluginAction !== 'function')
+        return false;
+    return exp.setPluginAction(id, action) || false;
+};
+WORK.ui.clearExplorerAction = function(id) {
+    const exp = WORK.ui._explorer();
+    return exp?.clearPluginAction?.(id) || false;
+};
+/** Загрузить клиентские входы активных корневых плагинов (`$plugin/client.js`) в верхнем окне. */
+WORK.loadPluginClients = async function() {
+    if (typeof window === 'undefined' || window !== WORK.top)
+        return [];
+    if (!WORK.uid || typeof WORK.fetch !== 'function')
+        return [];
+    if (WORK._pluginClientsPromise)
+        return WORK._pluginClientsPromise;
+    const promise = (async () => {
+        const list = await WORK.fetch('/', 'plugin_clients');
+        const loaded = [];
+        for (const plugin of Array.isArray(list) ? list : []) {
+            if (!plugin?.url)
+                continue;
+            try {
+                const mod = await import(plugin.url);
+                loaded.push({ ...plugin, module: mod });
+            }
+            catch (err) {
+                console.warn('[plugin client]', plugin.id, err);
+            }
+        }
+        return loaded;
+    })();
+    WORK._pluginClientsPromise = promise;
+    promise.catch(() => {
+        if (WORK._pluginClientsPromise === promise)
+            WORK._pluginClientsPromise = null;
+    });
+    return promise;
+};
+
 if (WORK.top === window) {
     // 9.11: сервис-воркер — при старте (офлайн-экран навигации и установленное приложение PWA),
     // не только при включении уведомлений; без сети регистрация повторится при загрузке онлайн
@@ -1287,7 +1358,7 @@ if (WORK.top === window) {
     setTimeout(() => {
         if (WORK.uid && WORK._pushSyncedUid !== WORK.uid)
             WORK.enableTaskNotifications(false);
-        RTCCaller.init();
+        WORK.loadPluginClients?.().catch(() => {});
     }, 3000);
     WORK.authEvents?.addEventListener('auth', e => {
         if (e.detail?.uid && WORK._pushSyncedUid !== e.detail.uid)

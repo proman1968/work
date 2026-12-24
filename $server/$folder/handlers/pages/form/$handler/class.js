@@ -952,8 +952,11 @@ ODA({
         const seq = ++this._loadSeq;
         if (!item) {
             this.tabs = [];
+            this.pluginHeaderActions = [];
+            this._pluginActionsKey = '';
             return;
         }
+        this._loadPluginActions(item);
         const rawHandler = this.$handler?.[R]?.target || this.$handler;
         const ownItems = rawHandler && Object.prototype.hasOwnProperty.call(rawHandler, 'items') ? rawHandler.items : this.$handler?.DATA?.items;
         let rawItems = null;
@@ -1325,7 +1328,7 @@ ODA({is: 'work-form',
                 margin-right: 4px;
                 flex-shrink: 0;
             }
-            .call-btn {
+            .plugin-action-btn {
                 border-radius: 50%;
                 margin-right: 24px;
                 flex-shrink: 0;
@@ -1395,7 +1398,7 @@ ODA({is: 'work-form',
                 .consultant-btn {
                     margin-right: 0;
                 }
-                .call-btn {
+                .plugin-action-btn {
                     margin-right: 0;
                 }
                 .view-selector {
@@ -1416,10 +1419,10 @@ ODA({is: 'work-form',
                 <div ~if="!ODA.states?.mobileMode && !headerTitle" flex></div>
                 <slot name="top-panel"></slot>
 
-                <div ~if="showConsultantBtn || showCallBtn" class="quick-actions" no-flex horizontal style="gap: 16px; align-items: center; flex-shrink: 0;">
+                <div ~if="showConsultantBtn || (!modal && pluginHeaderActions.length)" class="quick-actions" no-flex horizontal style="gap: 16px; align-items: center; flex-shrink: 0;">
                     <oda-button icon-size="32" ~if="showConsultantBtn" id="consultantBtn" shadow :icon="askingConsultant ? 'spinners:3-dots-bounce' : 'bootstrap:robot'" :disabled="askingConsultant" @tap="askConsultant" title="Спросить агента" info class="consultant-btn"
                         :style="'border-radius: 50%; flex-shrink: 0;'"></oda-button>
-                    <oda-button icon-size="32" ~if="showCallBtn" id="callBtn" shadow :icon="callBtnIcon" @tap="call" :title="callBtnTitle" success class="call-btn"
+                    <oda-button ~for="a in pluginHeaderActions" icon-size="32" shadow :icon="pluginActionIcon(a)" @tap="runPluginAction(a, $event)" :title="pluginActionTitle(a)" success class="plugin-action-btn"
                         :style="'border-radius: 50%; flex-shrink: 0;'"></oda-button>
                 </div>
                 <div ~if="showViewSelector" class="view-selector" no-flex horizontal
@@ -1512,101 +1515,6 @@ ODA({is: 'work-form',
             </div>
         </div>
     `,
-    async call(e) {
-        e?.stopPropagation?.();
-        const cur = this.currentItem || await this.$item;
-        if (!cur)
-            return;
-        const rtc = WORK.top?.RTCCaller || WORK.RTCCaller;
-        if (!rtc)
-            return;
-        const uid = WORK?.uid || '';
-        const isUser = cur.DATA?.isUser === true || cur.isUser === true;
-        const isDisabled = cur.DATA?.disabled === true || cur.DATA?.enabled === false || cur.DATA?.blocked === true;
-        if (isUser) {
-            if (uid && cur.id === uid) {
-                rtc.startRecord(cur);
-                return;
-            }
-            if (isDisabled) {
-                ODA.toast?.('Пользователь отключён', { kind: 'info' });
-                return;
-            }
-            if (this._isUserOnline(cur))
-                rtc.startCall(cur, [cur.id]);
-            else
-                rtc.startRecord(cur, [cur.id]);
-            return;
-        }
-        const candidates = await this._resolveCallCandidates(cur);
-        if (!candidates.length) {
-            // В точке никого нет — сразу записываем видеообращение в историю этой точки.
-            rtc.startRecord(cur);
-            return;
-        }
-        const el = ODA.createComponent('call-users-list', { users: candidates });
-        if (candidates.length === 1)
-            el.selectedUsers = [candidates[0]];
-        const updateEnable = () => {
-            const selected = Array.isArray(el.selectedUsers) ? el.selectedUsers : [];
-            const count = selected.length;
-            const onlineCount = selected.filter(u => this._isUserOnline(u)).length;
-            const host = el.domParent;
-            if (!host) return;
-            if (host.OK) {
-                const label = onlineCount > 0
-                    ? `Позвонить (${count})`
-                    : (count > 0 ? `Записать видео (${count})` : 'Записать видео');
-                const icon = onlineCount > 0 ? 'communication:call' : 'av:videocam';
-                if (host.OK.label !== label || host.OK.icon !== icon)
-                    host.OK = { ...host.OK, label, icon };
-            }
-            if (Array.isArray(host.BUTTONS) && host.BUTTONS.length) {
-                const btn = host.BUTTONS[0];
-                const disabled = count === 0;
-                if (Boolean(btn.disabled) !== disabled)
-                    host.BUTTONS = [{ ...btn, disabled }, ...host.BUTTONS.slice(1)];
-            }
-        };
-        el.addEventListener('changed', updateEnable);
-        try {
-            this.async(() => { updateEnable(); }, 50);
-            const res = await WORK.showDialog(el, {
-                allowClose: true,
-                TITLE: { label: 'Позвонить', icon: 'communication:call' },
-                OK: { label: 'Позвонить', icon: 'communication:call', result: 'ok' },
-                BUTTONS: [{
-                    label: 'Записать видео',
-                    icon: 'av:videocam',
-                    tap: () => el.domParent?.close('record'),
-                }],
-                CANCEL: { label: 'Отмена', icon: 'icons:close' },
-            });
-            const selected = [...(el.selectedUsers || [])];
-            if (res === 'record') {
-                rtc.startRecord(cur, selected.map(u => u.id));
-                return;
-            }
-            if (res === 'ok') {
-                const onlineSelected = selected.filter(u => this._isUserOnline(u));
-                const offlineSelected = selected.filter(u => !this._isUserOnline(u));
-                if (onlineSelected.length)
-                    rtc.startCall(cur, onlineSelected.map(u => u.id), { offline: offlineSelected.map(u => u.id) });
-                else
-                    rtc.startRecord(cur, selected.map(u => u.id));
-            }
-        }
-        catch (err) {
-            if (!(err instanceof WORK.CancelError))
-                console.log(err);
-        }
-        finally {
-            el.removeEventListener('changed', updateEnable);
-        }
-    },
-    _isUserOnline($user) {
-        return Boolean($user?.DATA?.online ?? $user?.online);
-    },
     allowZoom: true,
     hideLeftTabs: true,
     classTreeClosed: false,
@@ -1712,6 +1620,69 @@ ODA({is: 'work-form',
     iconSize: 24,
     standaloneConsultant: false,
     askingConsultant: false,
+    pluginHeaderActions: [],
+    _pluginActionsKey: '',
+    _hostWork() {
+        try {
+            return (typeof window !== 'undefined' && window.top !== window && window.top.WORK) ? window.top.WORK : WORK;
+        }
+        catch { return WORK; }
+    },
+    pluginActionMeta(action) {
+        const host = this._hostWork?.() || WORK;
+        const item = this.currentItem;
+        let extra = null;
+        try { extra = host?.getPluginActionMeta?.(action?.id, item, this); } catch { extra = null; }
+        return { ...(action || {}), ...(extra && typeof extra === 'object' ? extra : null) };
+    },
+    pluginActionIcon(action) {
+        const meta = this.pluginActionMeta(action);
+        return meta.icon || 'icons:action';
+    },
+    pluginActionTitle(action) {
+        const meta = this.pluginActionMeta(action);
+        return meta.title || meta.label || '';
+    },
+    async runPluginAction(action, e) {
+        e?.stopPropagation?.();
+        const host = this._hostWork?.() || WORK;
+        const handler = host?.pluginActions?.get?.(String(action?.id || ''));
+        const fn = typeof handler === 'function' ? handler : handler?.run;
+        if (typeof fn !== 'function') {
+            ODA.toast?.('Действие плагина недоступно', { kind: 'info' });
+            return;
+        }
+        const cur = this.currentItem || await this.$item;
+        try {
+            return await fn.call(handler, { item: cur, action, form: this });
+        }
+        catch (err) {
+            if (!(err instanceof WORK.CancelError))
+                console.warn('[plugin action]', action?.id, err);
+        }
+    },
+    _loadPluginActions(item) {
+        const key = item?.short || item?.path || '';
+        const host = this._hostWork?.() || WORK;
+        if (!key || typeof host?.fetch !== 'function') {
+            this.pluginHeaderActions = [];
+            this._pluginActionsKey = '';
+            return;
+        }
+        if (this._pluginActionsKey === key)
+            return;
+        this._pluginActionsKey = key;
+        host.fetch('/', 'plugin_actions', { surface: 'form-header', path: key })
+            .then(list => {
+                if (this._pluginActionsKey !== key)
+                    return;
+                this.pluginHeaderActions = Array.isArray(list) ? list : [];
+            })
+            .catch(() => {
+                if (this._pluginActionsKey === key)
+                    this.pluginHeaderActions = [];
+            });
+    },
     /**
      * Собрать описание того, что сейчас открыто в форме, для автоматического вопроса ИИ-консультанту.
      */
@@ -2276,46 +2247,6 @@ ODA({is: 'work-form',
         if (!cur || !WORK?.uid)
             return false;
         return (cur.DATA?.isUser === true || cur.isUser === true) && cur.id === WORK.uid;
-    },
-    get callBtnIcon() {
-        return this.isOwnUserPoint ? 'av:videocam' : 'communication:call';
-    },
-    get callBtnTitle() {
-        return this.isOwnUserPoint ? 'Записать видео' : 'Позвонить';
-    },
-    get showCallBtn() {
-        return Boolean(this.currentItem) && !this.modal;
-    },
-    async _resolveCallCandidates(n) {
-        if (!n)
-            return [];
-        const uid = WORK?.uid || '';
-        if (n.DATA?.isUser || n.isUser) {
-            if (n.DATA?.disabled === true || n.DATA?.enabled === false || n.DATA?.blocked === true)
-                return [];
-            return (uid && n.id && n.id !== uid) ? [n] : [];
-        }
-        try {
-            const raw = typeof n.fetch === 'function' ? await n.fetch('call_candidates', {}, {}).catch(() => []) : [];
-            const seen = new Set();
-            const out = [];
-            for (const u of (Array.isArray(raw) ? raw : [])) {
-                const id = u?.id;
-                if (!id || id === uid || seen.has(id))
-                    continue;
-                seen.add(id);
-                out.push(u);
-            }
-            out.sort((a, b) => {
-                const onlineDiff = Number(this._isUserOnline(b)) - Number(this._isUserOnline(a));
-                if (onlineDiff) return onlineDiff;
-                return String(a?.label || a?.DATA?.label || a?.id || '').localeCompare(String(b?.label || b?.DATA?.label || b?.id || ''), 'ru');
-            });
-            return out;
-        }
-        catch {
-            return [];
-        }
     },
     get showConsultantBtn() {
         return Boolean(this.currentItem) && !this.modal;
@@ -3381,235 +3312,5 @@ ODA({is: 'work-form',
                 this.fullScreen = false;
             }
         }
-    }
-});
-
-const _regCallUsersList = typeof WORK === 'function' ? WORK : ODA;
-_regCallUsersList({
-    is: 'call-users-list',
-    imports: typeof WORK === 'function' ? '~/lib//node' : '',
-    template: /*html*/`
-    <style>
-        :host {
-            @apply --vertical;
-            width: min(420px, 92vw);
-            max-height: min(460px, 70vh);
-            overflow: hidden;
-            background: var(--content-background, #ffffff);
-            color: var(--content-color, #0f172a);
-            box-sizing: border-box;
-        }
-        .search-wrap {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            margin: 10px 12px 6px;
-            padding: 6px 10px;
-            border-radius: 10px;
-            border: 1px solid var(--border-color, #cbd5e1);
-            background: var(--subtle-background, #f8fafc);
-            flex-shrink: 0;
-        }
-        .search-wrap input {
-            flex: 1 1 auto;
-            min-width: 0;
-            border: none;
-            outline: none;
-            background: transparent;
-            color: inherit;
-            font: inherit;
-            font-size: 13.5px;
-        }
-        .bar-meta {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            padding: 2px 14px 6px;
-            font-size: 12px;
-            color: var(--muted-color, #64748b);
-            flex-shrink: 0;
-        }
-        .toggle-all {
-            border: none;
-            background: transparent;
-            color: var(--accent-color, #2563eb);
-            font: inherit;
-            font-size: 12px;
-            font-weight: 600;
-            cursor: pointer;
-            padding: 2px 4px;
-            border-radius: 6px;
-        }
-        .toggle-all:hover {
-            background: color-mix(in oklch, var(--accent-color, #2563eb) 10%, transparent);
-        }
-        .users-box {
-            @apply --vertical;
-            flex: 1 1 auto;
-            min-height: 120px;
-            overflow-y: auto;
-            gap: 4px;
-            padding: 4px 12px 12px;
-            box-sizing: border-box;
-        }
-        .user-row {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            padding: 8px 10px;
-            border-radius: 10px;
-            border: 1px solid transparent;
-            cursor: pointer;
-            user-select: none;
-            transition: background-color 0.15s ease, border-color 0.15s ease;
-        }
-        .user-row:hover {
-            background: var(--subtle-background, rgba(148, 163, 184, 0.12));
-        }
-        .user-row[selected] {
-            background: color-mix(in oklch, var(--accent-color, #2563eb) 10%, transparent);
-            border-color: color-mix(in oklch, var(--accent-color, #2563eb) 40%, transparent);
-        }
-        .avatar-wrap {
-            position: relative;
-            flex-shrink: 0;
-            width: 36px;
-            height: 36px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-        .online-dot {
-            flex-shrink: 0;
-            width: 9px;
-            height: 9px;
-            border-radius: 50%;
-            background: #22c55e;
-            box-shadow: 0 0 0 2px color-mix(in oklch, #22c55e 22%, transparent);
-            box-sizing: border-box;
-        }
-        .user-status {
-            flex-shrink: 0;
-            font-size: 11px;
-            color: var(--muted-color, #94a3b8);
-            white-space: nowrap;
-        }
-        .user-status.is-online {
-            color: #16a34a;
-            font-weight: 600;
-        }
-        .user-row {
-            transition: background-color 0.15s ease, border-color 0.15s ease;
-        }
-        .user-info {
-            flex: 1 1 auto;
-            min-width: 0;
-            display: flex;
-            flex-direction: column;
-            gap: 1px;
-        }
-        .user-name {
-            font-size: 13.5px;
-            font-weight: 600;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-        .user-sub {
-            font-size: 11.5px;
-            color: var(--muted-color, #64748b);
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-        .check-ic {
-            flex-shrink: 0;
-            color: var(--muted-color, #94a3b8);
-        }
-        .user-row[selected] .check-ic {
-            color: var(--accent-color, #2563eb);
-        }
-        .empty-msg {
-            padding: 28px 12px;
-            text-align: center;
-            font-size: 13px;
-            color: var(--muted-color, #64748b);
-        }
-    </style>
-    <div class="wrap" style="display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden;">
-        <div ~if="users?.length" class="search-wrap">
-            <oda-icon icon="carbon:search" :icon-size="15" style="opacity: 0.6;"></oda-icon>
-            <input type="search" ::value="filterVal" placeholder="Поиск сотрудника…">
-        </div>
-        <div ~if="users?.length > 1" class="bar-meta">
-            <span>Выбрано: {{selectedUsers.length}} из {{users.length}}</span>
-            <button type="button" class="toggle-all" @tap="toggleAll()">
-                {{selectedUsers.length === users.length ? 'Снять выбор' : 'Выбрать всех'}}
-            </button>
-        </div>
-        <div ~if="users?.length" class="users-box">
-            <div class="user-row" ~for="filteredUsers" @tap="select_user($for.item)" :selected="isSelected($for.item)">
-                <span class="online-dot" ~if="isOnline($for.item)"></span>
-                <item-node compact :interactive="false" :$item="$for.item" :icon-size="36" :subtitle="$for.item.email || $for.item.DATA?.email || ''" flex style="min-width:0;"></item-node>
-                <span class="user-status" ~class="{ 'is-online': isOnline($for.item) }">{{ isOnline($for.item) ? 'в сети' : 'не в сети' }}</span>
-                <oda-icon class="check-ic" :icon="isSelected($for.item) ? 'icons:check-box' : 'icons:check-box-outline-blank'" :icon-size="20"></oda-icon>
-            </div>
-            <div ~if="filteredUsers.length === 0" class="empty-msg">Никого не найдено</div>
-        </div>
-        <div ~if="!users" class="empty-msg"><oda-icon icon="spinners:3-dots-bounce" :icon-size="18"></oda-icon> Загрузка списка…</div>
-        <div ~if="users?.length === 0" class="empty-msg">Нет доступных собеседников</div>
-    </div>
-    `,
-    users: [],
-    filterVal: '',
-    attached() {
-        this._onCallUsersOnline = () => {
-            if (!Array.isArray(this.users))
-                return;
-            this.users = [...this.users];
-            this.render?.();
-        };
-        globalThis.WORK?.authEvents?.addEventListener?.('user-online', this._onCallUsersOnline);
-    },
-    detached() {
-        globalThis.WORK?.authEvents?.removeEventListener?.('user-online', this._onCallUsersOnline);
-        this._onCallUsersOnline = null;
-    },
-    isOnline($user) {
-        return Boolean($user?.DATA?.online ?? $user?.online);
-    },
-    get filteredUsers() {
-        const list = Array.isArray(this.users) ? this.users : [];
-        const q = String(this.filterVal || '').trim().toLowerCase();
-        if (!q)
-            return list;
-        return list.filter(u => {
-            const lbl = String(u?.label || u?.DATA?.label || '').toLowerCase();
-            const eml = String(u?.email || u?.DATA?.email || '').toLowerCase();
-            const id = String(u?.id || '').toLowerCase();
-            return lbl.includes(q) || eml.includes(q) || id.includes(q);
-        });
-    },
-    selectedUsers: [],
-    getIndex($user) {
-        return this.selectedUsers.findIndex(u => u.id === $user.id);
-    },
-    isSelected($user) {
-        return this.getIndex($user) > -1;
-    },
-    select_user($user) {
-        const idx = this.getIndex($user);
-        const next = [...this.selectedUsers];
-        if (idx > -1)
-            next.splice(idx, 1);
-        else
-            next.push($user);
-        this.selectedUsers = next;
-        this.fire('changed');
-    },
-    toggleAll() {
-        const list = Array.isArray(this.users) ? this.users : [];
-        this.selectedUsers = this.selectedUsers.length === list.length ? [] : [...list];
-        this.fire('changed');
     }
 });

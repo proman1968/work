@@ -286,22 +286,6 @@ export class $folder extends $item {
     closeWriteStream(params = {}) {
         return this.fetch('close_write_stream', params);
     }
-    /** Потоковая запись звонка в точку звонка (бинарный чанк MediaRecorder). */
-    callWriteStream(data, params = {}) {
-        const send = (body) => this.fetch('call_stream_write', params, body);
-        if (typeof Blob !== 'undefined' && data instanceof Blob)
-            return data.arrayBuffer().then(buf => send(buf));
-        return send(data);
-    }
-    callCloseStream(params = {}) {
-        return this.fetch('call_stream_close', params);
-    }
-    /** Сигнал WebRTC-звонка в точку звонка (offer/answer/ice-candidate/...). */
-    callSignal(payload, receivers = []) {
-        const list = (Array.isArray(receivers) ? receivers : [receivers]).filter(Boolean);
-        const body = JSON.stringify({ ...(payload || {}), receivers: list });
-        return this.fetch('call_signal', {}, body);
-    }
     async execute(...params) {
         if (window.execute) {
             window.execute(Reactor.activate(this));

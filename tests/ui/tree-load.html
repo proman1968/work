@@ -427,15 +427,13 @@ await test('Проводник: порядок вкладок [контекст,
     layout.remove();
 
     const explorerProto = (await import('/$server/$folder/lib/explorer/explorer.js')).default;
-    top.RTCCaller = top.RTCCaller || {};
-    top.RTCCaller.current_call = null;
-    const btnsIdle = explorerProto._buildLeftButtons.call({ showUser: false, showCall: false });
-    eq(btnsIdle.length, 1, 'без звонка в левой панели 1 кнопка (профиль; Главная перенесена в нижнюю панель)');
-    top.RTCCaller.current_call = { active: true };
-    const btnsCall = explorerProto._buildLeftButtons.call({ showUser: false, showCall: false });
-    eq(btnsCall.length, 2, 'во время звонка в левой панели 2 кнопки');
-    eq(btnsCall[0].icon, 'eva:o-phone-call-outline', 'первая кнопка при звонке — телефон');
-    top.RTCCaller.current_call = null;
+    const btnsIdle = explorerProto._buildLeftButtons.call({ showUser: false });
+    eq(btnsIdle.length, 1, 'без действий плагинов в левой панели 1 кнопка (профиль; Главная перенесена в нижнюю панель)');
+    const pluginActions = new Map([['calls.return', { icon: 'eva:o-phone-call-outline', title: 'Вернуться к звонку', rainbow: true, order: 1, click: () => {} }]]);
+    const btnsAction = explorerProto._buildLeftButtons.call({ showUser: false, _pluginExplorerActions: pluginActions });
+    eq(btnsAction.length, 2, 'динамическое действие плагина добавляет кнопку в левую панель');
+    eq(btnsAction[0].icon, 'eva:o-phone-call-outline', 'первая кнопка — действие плагина');
+    assert(explorerProto.template.includes('id="pluginOverlays"'), 'у проводника есть общий слот оверлеев плагинов');
     assert(explorerProto.template.includes('id="bottomHomeBtn"') && explorerProto.template.includes('icon="icons:home"'), 'кнопка home вынесена в нижнюю панель');
 
     const nodeProto = (await import('/$server/$folder/lib/node/node.js')).default;
@@ -621,10 +619,10 @@ await test('Проводник: порядок вкладок [контекст,
     wf.currentItem = { type: '$project' };
     wf.formViews = [{ id: 'chat' }, { id: 'system' }];
     eq(wf.showConsultantBtn, true, 'кнопка «Спросить агента» доступна на любой обычной форме');
-    eq(wf.showCallBtn, true, 'кнопка «Звонок» доступна на любой обычной форме');
+    eq(Array.isArray(wf.pluginHeaderActions), true, 'у формы есть общий список действий плагинов в шапке');
+    eq(typeof wf.runPluginAction, 'function', 'форма умеет исполнять действия плагинов');
     wf.modal = true;
     eq(wf.showConsultantBtn, false, 'в модальном диалоге кнопка «Спросить агента» скрыта');
-    eq(wf.showCallBtn, false, 'в модальном диалоге кнопка «Звонок» скрыта');
     wf.modal = false;
     wf.currentItem = { type: '$catalog' };
     wf.formViews = [{ id: 'objects' }, { id: 'system' }];
@@ -633,8 +631,6 @@ await test('Проводник: порядок вкладок [контекст,
     WORK.uid = 'u_self';
     wf.currentItem = { id: 'u_self', type: '$user', DATA: { isUser: true } };
     eq(wf.isOwnUserPoint, true, 'свой ЛК распознаётся как личный кабинет');
-    eq(wf.callBtnTitle, 'Записать видео', 'в своём ЛК кнопка «Звонок» превращается в «Записать видео»');
-    eq(wf.callBtnIcon, 'av:videocam', 'иконка кнопки в своём ЛК — видеокамера');
     WORK.uid = prevOwnUid;
     eq('canOpenDataPage' in wf, false, 'кнопка Данные удалена из шапки work-form');
 
@@ -1010,9 +1006,11 @@ await test('Проводник: порядок вкладок [контекст,
         expSim.visibleMode = 'user';
         eq(expSim.showUser, true, 'showUser=true при открытом дереве');
         eq(expSim.showHexagon, false, 'showHexagon=false при visibleMode=user');
-        expSim.visibleMode = 'call';
-        eq(expSim.showCall, true, 'showCall=true при открытом дереве');
-        eq(expSim.showHexagon, false, 'showHexagon=false при visibleMode=call');
+        expSim.visibleMode = 'main';
+        expSim.pluginOverlayActive = true;
+        eq(expSim.hasBookmarks, false, 'оверлей плагина скрывает закладки');
+        eq(expSim.showHexagon, false, 'showHexagon=false при открытом оверлее плагина');
+        expSim.pluginOverlayActive = false;
 
         expEl.remove();
     }
@@ -1033,33 +1031,11 @@ await test('Проводник: порядок вкладок [контекст,
     eq(cons.isUnassignedUser, false, 'назначенный BOSS не является неназначенным');
     cons.remove();
 
-    // 18. Контекстная кнопка звонка и новый диалог выбора собеседников (call-users-list)
-    await import('/$server/$folder/handlers/pages/form/$handler/class.js');
+    // 18. Плагин «Звонки»: общий диалог выбора собеседников (call-users-list)
+    await import('/PLUGINS/Calls/~/client.js');
     await ODA.waitReg('call-users-list');
     await ODA.waitReg('work-form');
-    const prevCallUid = WORK.uid;
     try {
-        WORK.uid = 'u_me';
-        const wf = document.createElement('work-form');
-        const ownCands = await wf._resolveCallCandidates({ id: 'u_me', DATA: { isUser: true } });
-        eq(ownCands.length, 0, 'в своём ЛК кнопка звонка скрыта');
-        const peerNode = { id: 'u_boss', DATA: { isUser: true, label: 'Босс' } };
-        const foreignCands = await wf._resolveCallCandidates(peerNode);
-        eq(foreignCands.length, 1, 'в чужом ЛК собеседник определяется напрямую');
-        const emptyStruct = await wf._resolveCallCandidates({
-            id: 'dept1',
-            DATA: { isStructure: true },
-            fetch: async () => [{ id: 'u_me', label: 'Я' }],
-        });
-        eq(emptyStruct.length, 0, 'в подразделении без других назначений кнопка звонка скрыта');
-        const teamStruct = await wf._resolveCallCandidates({
-            id: 'dept2',
-            DATA: { isStructure: true },
-            fetch: async () => [{ id: 'u_me', label: 'Я' }, { id: 'u_col1', label: 'Анна Иванова', email: 'anna@x', online: true }],
-        });
-        eq(teamStruct.length, 1, 'в подразделении с коллегами в кандидатах только коллеги без себя');
-        wf.remove();
-
         const cul = ODA.createComponent('call-users-list', {
             users: [
                 { id: 'u_col1', label: 'Анна Иванова', email: 'anna@x', online: true },
@@ -1076,8 +1052,8 @@ await test('Проводник: порядок вкладок [контекст,
         eq(cul.selectedUsers.length, 2, 'кнопка Выбрать всех выбирает всех сотрудников');
         cul.remove();
     }
-    finally {
-        WORK.uid = prevCallUid;
+    catch (err) {
+        throw err;
     }
 
     // 19. Отключённый пользователь не показывает зелёную галку online даже при online: true и имеет серый фильтр в дереве

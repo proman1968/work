@@ -10,9 +10,23 @@
  *  - сигналинг (offer/answer/trickle ICE/состояние медиа) идёт через call_signal в точке звонка;
  *  - у каждого участника на карточке — бар с кнопками (закрепить, «Видео-ссылка», исключить).
  */
+const CALL_ASSET_BASE = new URL('.', import.meta.url);
+const callContextPath = (ctx) => String(ctx?.short || ctx?.path || '');
+const callSignalOn = (ctx, payload, receivers = []) => {
+    const list = (Array.isArray(receivers) ? receivers : [receivers]).filter(Boolean);
+    return WORK.fetch(callContextPath(ctx), 'call_signal', {}, JSON.stringify({ ...(payload || {}), receivers: list }));
+};
+const callWriteStreamOn = (ctx, data, params = {}) => {
+    const send = (body) => WORK.fetch(callContextPath(ctx), 'call_stream_write', params, body);
+    if (typeof Blob !== 'undefined' && data instanceof Blob)
+        return data.arrayBuffer().then(send);
+    return send(data);
+};
+const callCloseStreamOn = (ctx, params = {}) => WORK.fetch(callContextPath(ctx), 'call_stream_close', {}, JSON.stringify(params));
+
 export class RTCCaller extends EventTarget {
-    static CALL_SOUND_PATH = '/sources/modules/call/call.mp3';
-    static AWAIT_SOUND_PATH = '/sources/modules/call/await.mp3';
+    static CALL_SOUND_PATH = new URL('./call.mp3', CALL_ASSET_BASE).href;
+    static AWAIT_SOUND_PATH = new URL('./await.mp3', CALL_ASSET_BASE).href;
     static current_call = null;
     static SETTINGS_KEY = 'RTCCaller.settings';
     static RING_TIMEOUT_MS = 60_000;
@@ -238,10 +252,8 @@ export class RTCCaller extends EventTarget {
         }
         catch { /* оставляем исходную точку */ }
         try {
-            if (typeof signalContext?.callSignal === 'function')
-                await signalContext.callSignal(body, list);
-            else if (typeof signalContext?.fetch === 'function')
-                await signalContext.fetch('call_signal', {}, JSON.stringify(body));
+            if (signalContext)
+                await callSignalOn(signalContext, body, list);
         }
         catch (err) {
             console.warn('[call] signal', payload?.type, err?.message || err);
@@ -632,35 +644,47 @@ export class RTCCaller extends EventTarget {
             this._syncForm();
             return this.callForm;
         }
-        const explorer = Array.prototype.find.call(WORK.top.document.body.children, el => typeof el?.begin_call === 'function');
-        if (explorer) {
-            const form = await explorer.begin_call();
-            if (form) this.callForm = form;
-        }
+        const hostWork = WORK.top?.WORK || WORK;
         if (!this.callForm) {
-            if (this._fallbackDialog)
-                return this.callForm;
-            const dialog = ODA.createElement('dialog');
-            dialog.style.cssText = 'padding:0;margin:0;border:none;outline:none;width:100%;height:100%;max-width:100%;max-height:100%;min-width:100%;min-height:100%;background:transparent;';
-            WORK.top.document.body.appendChild(dialog);
-            this._fallbackDialog = dialog;
             const form = ODA.createElement('call-form');
             form.style.width = '100%';
             form.style.height = '100%';
-            dialog.appendChild(form);
-            dialog.oncancel = async (e) => {
-                e.preventDefault();
-                if (RTCCaller.current_call?.isMain) await RTCCaller.endCall();
-                else await RTCCaller.hang();
-                try { dialog.close(); } catch { /* ignore */ }
-            };
-            dialog.onclose = () => {
-                if (this.callForm === form) this.callForm = null;
-                dialog.remove();
-                this._fallbackDialog = null;
-            };
-            dialog.showModal();
-            this.callForm = form;
+            const mounted = hostWork?.ui?.setOverlay?.('calls', form);
+            if (mounted) {
+                this.callForm = form;
+                hostWork.ui.setExplorerAction?.('calls.return', {
+                    icon: 'eva:o-phone-call-outline',
+                    title: 'Вернуться к звонку',
+                    rainbow: true,
+                    order: 1,
+                    click: () => {
+                        const cur = RTCCaller.current_call || this;
+                        cur?.showCallForm?.();
+                    },
+                });
+            }
+            else {
+                if (this._fallbackDialog)
+                    return this.callForm;
+                const dialog = ODA.createElement('dialog');
+                dialog.style.cssText = 'padding:0;margin:0;border:none;outline:none;width:100%;height:100%;max-width:100%;max-height:100%;min-width:100%;min-height:100%;background:transparent;';
+                WORK.top.document.body.appendChild(dialog);
+                this._fallbackDialog = dialog;
+                dialog.appendChild(form);
+                dialog.oncancel = async (e) => {
+                    e.preventDefault();
+                    if (RTCCaller.current_call?.isMain) await RTCCaller.endCall();
+                    else await RTCCaller.hang();
+                    try { dialog.close(); } catch { /* ignore */ }
+                };
+                dialog.onclose = () => {
+                    if (this.callForm === form) this.callForm = null;
+                    dialog.remove();
+                    this._fallbackDialog = null;
+                };
+                dialog.showModal();
+                this.callForm = form;
+            }
         }
         this._syncForm();
         return this.callForm;
@@ -699,16 +723,6 @@ export class RTCCaller extends EventTarget {
                         label: ctxPath,
                         DATA: { label: ctxPath },
                         fetch(method, params = {}, post_data) { return WORK.fetch(ctxPath, method, params, post_data); },
-                        callSignal(payload, receivers = []) {
-                            const list = (Array.isArray(receivers) ? receivers : [receivers]).filter(Boolean);
-                            return WORK.fetch(ctxPath, 'call_signal', {}, JSON.stringify({ ...(payload || {}), receivers: list }));
-                        },
-                        callWriteStream(data, params = {}) {
-                            const send = (body) => WORK.fetch(ctxPath, 'call_stream_write', params, body);
-                            if (typeof Blob !== 'undefined' && data instanceof Blob) return data.arrayBuffer().then(send);
-                            return send(data);
-                        },
-                        callCloseStream(params = {}) { return WORK.fetch(ctxPath, 'call_stream_close', {}, JSON.stringify(params)); },
                     };
                 }
                 const receivers = [...(call_info.receivers || [])];
@@ -858,9 +872,11 @@ export class RTCCaller extends EventTarget {
                 this.callForm.connected = false;
             } catch { /* ignore */ }
         }
-        const formController = Array.prototype.find.call(WORK.top.document.body.children, el => typeof el?.begin_call === 'function');
-        if (formController) {
-            formController.showCall = false;
+        const hostWork = WORK.top?.WORK || WORK;
+        if (hostWork?.ui?.clearOverlay) {
+            hostWork.ui.clearOverlay('calls');
+            hostWork.ui.clearExplorerAction?.('calls.return');
+            this.callForm = null;
         }
         else if (this.callForm?.domParent?.close) {
             try { this.callForm.domParent.close(); } catch { /* ignore */ }
@@ -899,12 +915,12 @@ export class RTCCaller extends EventTarget {
         if (!list.length) return;
         let ctx = null;
         try { ctx = await WORK.get_item(contextPath); } catch { ctx = null; }
-        if (!ctx?.callSignal) {
+        if (!ctx) {
             try { ctx = WORK.USER || await WORK.get_$user(WORK.uid); } catch { ctx = null; }
         }
-        if (!ctx?.callSignal) return;
+        if (!ctx) return;
         try {
-            await ctx.callSignal({ ...(payload || {}), context: contextPath, receivers: list }, list);
+            await callSignalOn(ctx, { ...(payload || {}), context: contextPath, receivers: list }, list);
         }
         catch (err) { console.warn('[call] signal', err?.message || err); }
     }
@@ -1321,9 +1337,12 @@ export class RTCCaller extends EventTarget {
         channel.addEventListener('message', async (event) => {
             const data = event.data || {};
             switch (data.type) {
-                case 'phone.call': {
+                case 'plugin.push': {
                     try {
-                        const logFile = await WORK.get_item(data.message?.log);
+                        const message = data.payload?.message || data.message;
+                        if (!message?.log)
+                            break;
+                        const logFile = await WORK.get_item(message.log);
                         const logFileData = await logFile?.load();
                         const callInfo = JSON.parse(logFileData);
                         callInfo.silent = true;
@@ -1847,12 +1866,12 @@ class Recorder extends EventTarget {
     }
     _queue(blob) {
         const ctx = this.call.callContext;
-        if (!ctx || typeof ctx.callWriteStream !== 'function') return;
+        if (!ctx) return;
         const filename = this.filename;
         const contentType = Recorder.contentTypeOf(this.mimeType);
         this.pending = this.pending.then(async () => {
             try {
-                await ctx.callWriteStream(blob, { filename, contentType });
+                await callWriteStreamOn(ctx, blob, { filename, contentType });
             }
             catch (err) {
                 console.warn('[call] chunk upload', err?.message || err);
@@ -1889,9 +1908,8 @@ class Recorder extends EventTarget {
         const contentType = Recorder.contentTypeOf(this.mimeType);
         let saved = null;
         try {
-            if (ctx && typeof ctx.callCloseStream === 'function') {
-                saved = await ctx.callCloseStream({ filename: this.filename, receivers, contentType });
-            }
+            if (ctx)
+                saved = await callCloseStreamOn(ctx, { filename: this.filename, receivers, contentType });
         }
         catch (err) {
             console.warn('[call] close stream', err?.message || err);

@@ -39,11 +39,32 @@ export default {
             const data = JSON.parse(params.post);
             if (data.type === 'offer') {
                 params.message = {
-                    type: 'phone.call',
+                    type: 'plugin.push',
+                    pluginId: 'calls',
+                    channel: 'RTCCaller-channel',
+                    readyType: 'caller-ready',
                     data: {
-                        log: params.logPath,
-                        context: data.context,
-                        type: data.type,
+                        title: 'Входящий звонок',
+                        tag: 'phone.call',
+                        icon: '/oda/tools/icons/lib/png/favicon.png',
+                        badge: '/oda/tools/icons/lib/png/favicon.png',
+                        vibrate: [300, 300, 300, 100, 100, 300, 300, 300, 100],
+                        actions: [
+                            {
+                                action: 'confirm',
+                                title: 'принять',
+                                url: `${data.context}/~/handlers/pages/explorer/index.html`,
+                            },
+                            { action: 'reject', title: 'отклонить' },
+                        ],
+                        payload: {
+                            type: 'phone.call',
+                            message: {
+                                log: params.logPath,
+                                context: data.context,
+                                type: data.type,
+                            },
+                        },
                     },
                 };
                 WORK.send_push_notification(params);

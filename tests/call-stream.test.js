@@ -27,12 +27,15 @@ before(async () => {
     write('$server/$folder/class.js', 'export default {}');
     write('$server/$folder/$file/class.js', 'export default {}');
     copy('$server/$folder/$class/class.js');
+    copy('$server/$folder/$class/$plugin/class.js');
     copy('$server/$folder/$class/$structure/class.js');
     copy('$server/$folder/$class/$structure/$project/class.js');
     copy('$server/$folder/$class/$structure/$role/class.js');
     copy('$server/$folder/$class/$structure/$user/class.js');
-    copy('$server/$folder/$file/$call/class.js');
-    copy('$server/$folder/$file/$call/triggers/on_save/$trigger/class.js');
+    copy('PLUGINS/Calls/$plugin/class.js');
+    copy('PLUGINS/Calls/$plugin/$folder/class.js');
+    copy('PLUGINS/Calls/$plugin/$folder/$file/$call/class.js');
+    copy('PLUGINS/Calls/$plugin/$folder/$file/$call/triggers/on_save/$trigger/class.js');
     for (const u of ['u_root', 'u_boss', 'u_role', 'u_child', 'u_self', 'u_other'])
         write(`USERS/${u}/$user/class.js`, `export default { label: '${u}' }`);
     write('PROJ/$project/class.js', `export default { label: 'Проект', '#security': { BOSS: 'u_boss' } }`);

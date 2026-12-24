@@ -65,7 +65,7 @@ WORK построен вокруг `$item`.
 Прикладные и тяжелые модули, которые не являются ядром объектной модели.
 
 - `embeddings/` — embeddings/RAG support (локальный движок `sources/modules/office/` и эмбеддинги).
-- `call/` — WebRTC call support.
+- WebRTC-звонки и видеообращения — плагин `PLUGINS/Calls`.
 - `ai-schema.js` — построение схемы методов элемента для ИИ-агента (см. ниже).
 
 В `modules/` не должны попадать базовые helpers ядра.

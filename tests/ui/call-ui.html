@@ -7,7 +7,7 @@
  * UI-тесты звонка и видеообращений: адаптивная форма, карточки участников, бар действий и тогглы «Видео-ссылка».
  */
 await import('/sources/client.js');
-const { RTCCaller } = await import('/sources/modules/call/call.js');
+const { RTCCaller } = await import('/PLUGINS/Calls/~/lib/call.js');
 
 const results = [];
 window.__results = results;
@@ -203,9 +203,9 @@ await test('несостоявшийся звонок: отказ → адрес
     }
 });
 
-await test('кнопка «Звонок» в форме: свой ЛК, чужой ЛК, точка без получателей и диалог выбора', async () => {
-    await import('/$server/$folder/handlers/pages/form/$handler/class.js');
-    await ODA.waitReg('work-form');
+await test('действие плагина «Звонки» в форме: свой ЛК, чужой ЛК, точка без получателей и диалог выбора', async () => {
+    await import('/PLUGINS/Calls/~/client.js');
+    await ODA.waitReg('call-users-list');
     const calls = [];
     const origStartCall = RTCCaller.startCall;
     const origStartRecord = RTCCaller.startRecord;
@@ -214,42 +214,74 @@ await test('кнопка «Звонок» в форме: свой ЛК, чужо
     WORK.uid = 'u_me';
     RTCCaller.startCall = async (ctx, ids, opts) => { calls.push(['call', ctx?.id, ids, opts?.offline || []]); };
     RTCCaller.startRecord = async (ctx, ids) => { calls.push(['record', ctx?.id, ids || []]); };
-    const wf = document.createElement('work-form');
+    const run = (item) => WORK.plugins.calls.handleCallAction({ item });
     try {
-        wf.currentItem = { id: 'u_me', DATA: { isUser: true, label: 'Я' } };
-        await wf.call();
+        await run({ id: 'u_me', DATA: { isUser: true, label: 'Я' } });
         eq(calls.pop(), ['record', 'u_me', []], 'свой ЛК — видеообращение в свой ЛК');
-        wf.currentItem = { id: 'u2', DATA: { isUser: true, online: true, label: 'Онлайн' } };
-        await wf.call();
+        await run({ id: 'u2', DATA: { isUser: true, online: true, label: 'Онлайн' } });
         eq(calls.pop(), ['call', 'u2', ['u2'], []], 'чужой ЛК онлайн — сразу звонок');
-        wf.currentItem = { id: 'u3', DATA: { isUser: true, online: false, label: 'Офлайн' } };
-        await wf.call();
+        await run({ id: 'u3', DATA: { isUser: true, online: false, label: 'Офлайн' } });
         eq(calls.pop(), ['record', 'u3', ['u3']], 'чужой ЛК офлайн — запись видеообращения');
-        wf.currentItem = { id: 'p0', short: '/p0', DATA: { isStructure: true }, fetch: async () => [] };
-        await wf.call();
+        await run({ id: 'p0', short: '/p0', DATA: { isStructure: true }, fetch: async () => [] });
         eq(calls.pop(), ['record', 'p0', []], 'точка без получателей — сразу запись');
         const uA = { id: 'uA', DATA: { isUser: true, online: true, label: 'А' } };
         const uB = { id: 'uB', DATA: { isUser: true, online: false, label: 'Б' } };
-        wf.currentItem = {
+        const point = {
             id: 'p1', short: '/p1', DATA: { isStructure: true },
             fetch: async (m) => { eq(m, 'call_candidates', 'форма запрашивает получателей точки'); return [uA, uB]; },
         };
         WORK.showDialog = async (el) => { el.selectedUsers = [uA, uB]; return 'ok'; };
-        await wf.call();
+        await run(point);
         eq(calls.pop(), ['call', 'p1', ['uA'], ['uB']], 'смешанный выбор: звонок онлайн, офлайн — адресаты');
         WORK.showDialog = async (el) => { el.selectedUsers = [uB]; return 'record'; };
-        await wf.call();
+        await run(point);
         eq(calls.pop(), ['record', 'p1', ['uB']], 'кнопка «Записать видео» в диалоге — запись выбранным');
         WORK.showDialog = async (el) => { el.selectedUsers = [uB]; return 'ok'; };
-        await wf.call();
+        await run(point);
         eq(calls.pop(), ['record', 'p1', ['uB']], 'OK с выбранными только офлайн — запись им');
+        eq(WORK.plugins.calls.actionMeta({ item: { id: 'u_me', DATA: { isUser: true } } }).title, 'Записать видео', 'метаданные действия в своём ЛК');
+        await import('/$server/$folder/handlers/pages/form/$handler/class.js');
+        await ODA.waitReg('work-form');
+        const wf = document.createElement('work-form');
+        const action = { id: 'calls.call', label: 'Позвонить', title: 'Позвонить', icon: 'communication:call' };
+        wf.currentItem = { id: 'u_me', DATA: { isUser: true } };
+        eq(wf.pluginActionIcon(action), 'av:videocam', 'общий механизм шапки берёт иконку действия плагина в своём ЛК');
+        eq(wf.pluginActionTitle(action), 'Записать видео', 'общий механизм шапки берёт подпись действия плагина в своём ЛК');
+        wf.currentItem = { id: 'u2', DATA: { isUser: true, online: true } };
+        eq(wf.pluginActionTitle(action), 'Позвонить', 'в чужом ЛК действие снова «Позвонить»');
+        wf.remove();
     }
     finally {
-        wf.remove();
         RTCCaller.startCall = origStartCall;
         RTCCaller.startRecord = origStartRecord;
         WORK.showDialog = origShowDialog;
         WORK.uid = prevUid;
+    }
+});
+
+await test('выбор получателей звонка (call-users-list) перенесён в плагин', async () => {
+    await import('/PLUGINS/Calls/~/client.js');
+    await ODA.waitReg('call-users-list');
+    const cul = ODA.createComponent('call-users-list', {
+        users: [
+            { id: 'u_col1', label: 'Анна Иванова', email: 'anna@x', online: true },
+            { id: 'u_col2', label: 'Иван Петров', email: 'ivan@x', online: false },
+        ],
+    });
+    document.body.appendChild(cul);
+    await tick(100);
+    try {
+        eq(cul.$$('div.user-row').length, 2, 'список сотрудников отрендерен');
+        cul.filterVal = 'анна';
+        await tick(80);
+        eq(cul.$$('div.user-row').length, 1, 'поиск фильтрует регистронезависимо');
+        cul.filterVal = '';
+        await tick(80);
+        cul.toggleAll();
+        eq(cul.selectedUsers.length, 2, 'Выбрать всех выбирает всех');
+    }
+    finally {
+        cul.remove();
     }
 });
 
