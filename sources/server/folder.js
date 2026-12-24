@@ -12,7 +12,7 @@ import { assertNotMemory } from './memory-mark.js';
 import { markClassesDirty, classObjectCount } from '../data/api.js';
 import { isModuleType } from './class/module-status.js';
 import { roleMetaNameSync, readOwnAncestorSync, readMetaClassPropsSync, resetScaffoldCaches } from './class/scaffold.js';
-import { activePluginsStateFor, effectivePluginDisabled, isInsidePlugin, isPluginItem, isPluginLayersTarget, isProjectNode, isRoleNode, isServerNode, isUserNode, isUsersContainerNode, pluginFoldersForLevel, pluginLayersVersion, resetPluginLayersCache } from './class/plugin-layers.js';
+import { activePluginsStateFor, effectivePluginDisabled, isInsidePlugin, isPluginItem, isPluginLayersTarget, isProjectNode, isRoleNode, isRootLibraryPlugin, isServerNode, isUserNode, isUsersContainerNode, pluginFoldersForLevel, pluginLayersVersion, resetPluginLayersCache } from './class/plugin-layers.js';
 import {
     nextClassVersion,
     inspectTopLevelVersion,
@@ -532,6 +532,22 @@ export class $folder extends $item{
         let tree  = await this.get_item('~/handlers' + p.path);
         if(!Array.isArray(tree))
             tree = [tree]
+        // Узкий механизм действий плагинов: корневой плагин-библиотека получает действия
+        // «Система → Действия» из метапапок активных корневых плагинов (например, «Публиковать» от «Продавца»),
+        // не смешивая остальные слои и формы соседних плагинов.
+        try {
+            if (isPluginItem(this) && isRootLibraryPlugin(this) && String(p.path || '').includes('/form/system/actions')) {
+                const entries = (await activePluginsStateFor(globalThis.WORK)).entries || [];
+                for (const entry of entries) {
+                    if (!entry?.plugin || entry.plugin === this)
+                        continue;
+                    const extra = await entry.plugin.get_item('~/handlers' + p.path).catch(() => null);
+                    for (const el of (Array.isArray(extra) ? extra : [extra]).filter(Boolean))
+                        tree.push(el);
+                }
+            }
+        }
+        catch { /* ignore */ }
         const layerKeyOf = (el, index) => {
             let dir = String(el?.real_dir || el?.path || '').replace(/\\/g, '/').trim();
             dir = dir.replace(/^\.?\//, '');

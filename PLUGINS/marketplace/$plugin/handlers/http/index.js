@@ -5,6 +5,7 @@
  */
 import path from 'node:path';
 import { createMarketplaceHub } from '../../lib/hub.js';
+import { createAiModerationReviewer } from '../../lib/ai-moderation.js';
 
 let cachedHub = null;
 let cachedKey = '';
@@ -45,7 +46,7 @@ async function getHub(targetItem) {
     const dataDir = path.join(metaDir, '#system', 'marketplace');
     const dbPath = resolveHubDbPath(targetItem, rootDir);
     const auth = await resolveLicensingAuthorityKey(targetItem);
-    const key = `${dataDir}|${dbPath}|${auth.publicKey}`;
+    const key = `${dataDir}|${dbPath}|${auth.publicKey}|${targetItem?.DATA?.requireModeration !== false}|${targetItem?.DATA?.autoApproveModeration === true}`;
     if (cachedHub && cachedKey === key)
         return cachedHub;
     cachedHub = createMarketplaceHub({
@@ -55,8 +56,8 @@ async function getHub(targetItem) {
         commissionRate: Number(targetItem?.DATA?.commissionRate ?? 0.30),
         minWithdrawal: Number(targetItem?.DATA?.minWithdrawal ?? 1000),
         requireModeration: targetItem?.DATA?.requireModeration !== false,
-        aiAutoModeration: targetItem?.DATA?.aiAutoModeration !== false,
-        trustedPublishers: targetItem?.DATA?.trustedPublishers || ['ODANT'],
+        autoApproveModeration: targetItem?.DATA?.autoApproveModeration === true,
+        aiReviewer: createAiModerationReviewer(targetItem),
         authorityPrivateKey: auth.privateKey,
         authorityPublicKey: auth.publicKey,
         royaltyHoldDays: Number(targetItem?.DATA?.royaltyHoldDays ?? 14),

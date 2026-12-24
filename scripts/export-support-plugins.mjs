@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Сборка переносимых `.zip`-архивов корневых плагинов сервера поддержки (`PLUGINS/<slug>`)
- * в `dist-plugins/`. По умолчанию: landing, licensing, billing, marketplace, support, nodes_registry, Office;
+ * в `dist-plugins/`. По умолчанию: landing, licensing, billing, marketplace, support, nodes_registry, Seller, Office;
  * другие прикладные плагины (например, `content-factory`) — через `--plugins`.
  *
  * Использование:
@@ -25,7 +25,7 @@ const getArg = (flag, fallback) => {
 
 const rootDir = process.cwd();
 const outDir = path.resolve(rootDir, getArg('--out', 'dist-plugins'));
-const pluginList = String(getArg('--plugins', 'landing,licensing,billing,marketplace,support,nodes_registry,Office'))
+const pluginList = String(getArg('--plugins', 'landing,licensing,billing,marketplace,support,nodes_registry,Seller,Office'))
     .split(',')
     .map(s => s.trim())
     .filter(Boolean);

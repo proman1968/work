@@ -482,8 +482,11 @@ export default {
         return Boolean(this.pluginUpdateInfo?.hasUpdate);
     },
     get pluginIsMarketplaceLinked() {
-        const mp = this.$item?.DATA?.marketplace;
-        return Boolean(mp && mp.moduleId && mp.source !== 'authored');
+        const d = this.$item?.DATA || {};
+        const mp = d.marketplace;
+        if (mp && mp.source === 'authored')
+            return false;
+        return Boolean((mp && mp.moduleId) || d.marketplaceCheckable);
     },
     get pluginVersionClickable() {
         return this.showPluginVersion && this.pluginIsMarketplaceLinked && !this.pluginVersionBusy;

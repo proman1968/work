@@ -285,6 +285,24 @@ export function isUsersContainerNode(item) {
     }
 }
 
+/** Корневой плагин-библиотека (лежит в контейнере модулей, например /PLUGINS/<id>). */
+export function isRootLibraryPlugin(item) {
+    if (!item || !isPluginItem(item))
+        return false;
+    const parent = item.parent || item.$parent;
+    if (!parent)
+        return false;
+    try {
+        if (parent.DATA?.modulesContainer === true)
+            return true;
+        const props = propsOfNode(parent);
+        return props?.modulesContainer === true;
+    }
+    catch {
+        return false;
+    }
+}
+
 /** Узел находится внутри метапапки плагина (включая сам плагин). */
 export function isInsidePlugin(item) {
     const seen = new Set();

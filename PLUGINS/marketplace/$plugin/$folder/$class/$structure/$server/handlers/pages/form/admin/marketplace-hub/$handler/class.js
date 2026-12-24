@@ -1,6 +1,6 @@
 export default {
   label: 'Витрина и биллинг',
-  description: 'Управление витриной Маркетплейса WORK, официальным каталогом ODANT, кошельками work-wallet и заявками на вывод',
+  description: 'Управление витриной Маркетплейса WORK, очередью модерации, кошельками work-wallet и заявками на вывод',
   icon: 'carbon:store',
   order: 5,
   default: true,
@@ -102,10 +102,6 @@ export default {
 
       <div class="hub-bar">
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="hub-btn" primary :disabled="busy" @tap="seedOfficial">
-            <oda-icon icon="carbon:catalog-publish" :size="16"></oda-icon>
-            <span>Загрузить официальный каталог ODANT</span>
-          </button>
           <button class="hub-btn" :disabled="busy" @tap="activateRoutes">
             <oda-icon icon="carbon:api" :size="16"></oda-icon>
             <span>Активировать HTTP-маршрут /api/marketplace</span>
@@ -140,6 +136,35 @@ export default {
           <div class="hub-kpi-val">{{dash.stats.pendingWithdrawals}}</div>
           <div class="hub-kpi-lbl">Заявок на вывод в обработке</div>
         </div>
+      </div>
+
+      <!-- Очередь модерации публикаций -->
+      <div class="hub-card" ~if="dash && (dash.pendingQueue || []).length">
+        <div class="hub-h">
+          <oda-icon icon="carbon:security" :size="18"></oda-icon>
+          <span>Очередь модерации ({{dash.pendingQueue.length}})</span>
+        </div>
+        <table class="hub-tbl">
+          <thead>
+            <tr><th>Модуль</th><th>Версия</th><th>Автор</th><th>Отчёт проверки</th><th>Действия</th></tr>
+          </thead>
+          <tbody>
+            <tr ~for="q in dash.pendingQueue">
+              <td><b>{{q.moduleLabel}}</b><div style="font-size:11px;opacity:.65;">{{q.moduleId}}</div></td>
+              <td>v{{q.version}}</td>
+              <td>{{q.authorName || q.authorAccountId}}</td>
+              <td style="max-width:360px;font-size:11.5px;">
+                <span ~if="q.report">{{q.report.decision}}<span ~if="q.report.reasons && q.report.reasons.length">: {{q.report.reasons.join('; ')}}</span></span>
+                <span ~if="!q.report" style="opacity:.65;">Отчёт ещё не сформирован</span>
+              </td>
+              <td style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button ~if="q.report && q.report.ai && q.report.ai.unavailable" class="hub-btn" :disabled="busy" @tap="aiModerate(q)">ИИ-проверка</button>
+                <button class="hub-btn" primary :disabled="busy" @tap="moderateQueue(q, true)">Одобрить</button>
+                <button class="hub-btn" :disabled="busy" @tap="moderateQueue(q, false)">Отклонить</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
 
       <!-- Витрина модулей -->
@@ -178,7 +203,7 @@ export default {
           </tbody>
         </table>
         <div ~if="!(dash.modules || []).length" style="opacity:.65;font-size:12.5px;">
-          Витрина пока пуста. Нажмите «Загрузить официальный каталог ODANT», чтобы опубликовать вынесенные модули.
+          Витрина пока пуста. Публикации появляются после действия «Публиковать» в плагине «Продавец» и одобрения модерации.
         </div>
       </div>
 
@@ -270,14 +295,37 @@ export default {
         this.loading = false;
       }
     },
-    async seedOfficial() {
+    async activateRoutes() {
       if (!(this.pluginSource || this.$item)?.fetch || this.busy) return;
       this.busy = true;
       this.noticeText = '';
       this.noticeError = false;
       try {
-        const res = await (this.pluginSource || this.$item).fetch('hub_seed_official', {}, JSON.stringify({ defaultPrice: 0 }));
-        this.noticeText = `Официальный каталог ODANT загружен на витрину: опубликовано ${res.seededCount} модулей.`;
+        await (this.pluginSource || this.$item).fetch('hub_activate_routes', {}, JSON.stringify({}));
+        this.noticeText = 'HTTP-маршрут /api/marketplace активирован на корневом сервере (кошелёк /api/wallet обслуживает billing).';
+      }
+      catch (e) {
+        this.noticeError = true;
+        this.noticeText = String(e?.message || e);
+      }
+      finally {
+        this.busy = false;
+      }
+    },
+    async aiModerate(q) {
+      if (!(this.pluginSource || this.$item)?.fetch || this.busy) return;
+      this.busy = true;
+      this.noticeText = '';
+      this.noticeError = false;
+      try {
+        const res = await (this.pluginSource || this.$item).fetch('hub_ai_moderate', {}, JSON.stringify({
+          moduleId: q.moduleId,
+          version: q.version,
+        }));
+        this.noticeError = false;
+        this.noticeText = res?.ai?.approve
+          ? `ИИ-экспертиза версии v${q.version} пройдена: ${res.ai.reason || 'рисков не найдено'}.`
+          : `ИИ-экспертиза: ${res?.ai?.reason || res?.ai?.error || 'риски не подтверждены — оставлено в очереди'}.`;
         await this.loadDashboard();
       }
       catch (e) {
@@ -288,14 +336,29 @@ export default {
         this.busy = false;
       }
     },
-    async activateRoutes() {
+    async moderateQueue(q, approve) {
       if (!(this.pluginSource || this.$item)?.fetch || this.busy) return;
+      let note = '';
+      if (!approve) {
+        const input = window.prompt('Причина отклонения:', 'Не прошло экспертизу');
+        if (input === null) return;
+        note = input;
+      }
       this.busy = true;
       this.noticeText = '';
       this.noticeError = false;
       try {
-        await (this.pluginSource || this.$item).fetch('hub_activate_routes', {}, JSON.stringify({}));
-        this.noticeText = 'HTTP-маршрут /api/marketplace активирован на корневом сервере (кошелёк /api/wallet обслуживает billing).';
+        await (this.pluginSource || this.$item).fetch('hub_moderate_listing', {}, JSON.stringify({
+          moduleId: q.moduleId,
+          version: q.version,
+          approve,
+          note,
+        }));
+        this.noticeError = false;
+        this.noticeText = approve
+          ? `Версия v${q.version} модуля «${q.moduleLabel}» одобрена и опубликована.`
+          : `Версия v${q.version} модуля «${q.moduleLabel}» отклонена.`;
+        await this.loadDashboard();
       }
       catch (e) {
         this.noticeError = true;

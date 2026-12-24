@@ -1972,7 +1972,11 @@ export async function checkPluginsUpdates({
     const targets = installed.filter(m => {
         if (moduleId && m.moduleId !== moduleId && m.id !== moduleId)
             return false;
-        return m.marketplace && (m.marketplace.source === 'purchased' || (m.marketplace.moduleId && m.marketplace.source !== 'authored'));
+        if (m.marketplace && (m.marketplace.source === 'purchased' || (m.marketplace.moduleId && m.marketplace.source !== 'authored')))
+            return true;
+        // Корневые плагины без блока marketplace (например, /PLUGINS/1C) ищем на хабе по ID = slugifyModuleId(folder).
+        const rel = String(m.relPath || m.id || '');
+        return !m.marketplace && rel && !rel.includes('/');
     });
     if (!targets.length)
         return { ok: true, updates: [], checkedAt: Date.now() };

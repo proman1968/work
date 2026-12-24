@@ -12,6 +12,7 @@
  */
 export default {
     excludeFromDistro: true,
+    version: 0,
     category: "Коннекторы",
     mcp: true,
     icon: 'carbon:data-share',

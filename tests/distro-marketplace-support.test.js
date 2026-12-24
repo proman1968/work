@@ -155,7 +155,7 @@ test('3. work-market: единый .zip, kind, премодерация стор
             relPath: 'FreeHelper',
             hubUrl,
             rootDir: indieRoot,
-            overrides: { price: 0, version: '1.1.0', kind: 'plugin' },
+            overrides: { price: 0, version: '1', kind: 'plugin' },
         });
         assert.equal(pushed.ok, true);
         assert.equal(pushed.module.status, 'pending', 'Сторонняя публикация должна попадать в премодерацию');

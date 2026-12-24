@@ -153,12 +153,8 @@ export default {
         mcp_list_tools: 'read',
         mcp_call_tool: 'write',
         mcp_inspect: 'read',
-        marketplace_state: 'write',
         marketplace_check_version: 'read',
         marketplace_self_update: 'admin',
-        marketplace_publish_local: 'admin',
-        marketplace_save_meta: 'admin',
-        marketplace_sync_hub: 'admin',
         plugin_pricing_state: 'write',
         plugin_pricing_save: 'admin',
         plugin_license_state: 'read',
@@ -384,228 +380,7 @@ export default {
         };
     },
 
-    /** Состояние модуля для вкладки «Система → Маркетплейс». */
-    async marketplace_state(params = {}) {
-        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
-        const mpMod = await WORK_MARKETPLACE();
-        const rootMods = await findModulesRoot();
-        const rootPath = rootMods?.path || '';
-        const myPath = String(this.path || '');
-        const isRootModule = Boolean(rootPath && myPath.startsWith(rootPath + '/'));
-        const isProjectModule = !isRootModule;
-        const ownClassFile = this.meta_folder ? `${this.meta_folder.real_dir}/class.js` : '';
-        const ownObj = ownClassFile ? await mpMod.readClassObject(ownClassFile) : {};
-        const relFromRoot = isRootModule ? myPath.slice(rootPath.length + 1) : '';
-        const defaultCategory = isRootModule && relFromRoot.includes('/')
-            ? relFromRoot.split('/')[0]
-            : (this.parent?.DATA?.label || this.parent?.id || '');
-
-        const classVersion = ownObj?.version ?? this.DATA?.version ?? ownObj?.marketplace?.version ?? 0;
-        const meta = mpMod.normalizeMarketplaceMeta(ownObj?.marketplace || this.DATA?.marketplace || {}, {
-            relPath: relFromRoot || this.id,
-            id: this.id,
-            category: defaultCategory,
-            summary: ownObj?.description || this.DATA?.description || '',
-            version: classVersion,
-        });
-        meta.version = String(classVersion);
-
-        const groups = [];
-        if (rootMods) {
-            const kids = (await rootMods.children) || [];
-            for (const c of kids) {
-                await c?.init?.catch?.(() => null);
-                if (c?.DATA?.container === true && c.id && !c.id.startsWith('$'))
-                    groups.push({ id: c.id, label: c.DATA?.label || c.id });
-            }
-        }
-
-        const preview = isProjectModule && this.real_dir
-            ? await mpMod.previewPublishModule(this.real_dir)
-            : null;
-
-        let licenseCheck = { valid: true };
-        if (meta.source === 'purchased' || meta.licenseRequired) {
-            const { checkModuleLicenseSync } = await import(process.cwd() + '/sources/modules/license/index.js').catch(() => ({}));
-            if (typeof checkModuleLicenseSync === 'function')
-                licenseCheck = checkModuleLicenseSync(meta.moduleId, { rootDir: globalThis.WORK?.real_dir || process.cwd() });
-        }
-
-        const pricing = mpMod.normalizePricingPolicy(
-            ownObj?.pricing || ownObj?.marketplace?.pricing || (ownObj?.marketplace?.price !== undefined ? { price: ownObj.marketplace.price } : meta.price),
-            { allowFree: Boolean(meta.official) },
-        );
-        const projectsUsed = await countActiveProjectsWithPlugin(this, params.projectsUsed);
-        const licenseState = mpMod.evaluatePluginLicenseState({
-            pricing,
-            license: licenseCheck?.license || null,
-            projectsUsed,
-            allowFree: Boolean(meta.official),
-        });
-        const authorBlock = ownObj?.author || meta.author || null;
-
-        return {
-            ok: true,
-            path: myPath,
-            id: this.id,
-            label: this.DATA?.label || this.id,
-            version: classVersion,
-            isRootModule,
-            isProjectModule,
-            ancestor: ownObj?.ancestor || this.DATA?.ancestor || '',
-            marketplace: meta,
-            pricing,
-            pricingQuote: mpMod.computePricingQuote(pricing, { projects: Math.max(2, projectsUsed || 2), allowFree: Boolean(meta.official) }),
-            author: authorBlock,
-            authorVerified: authorBlock ? mpMod.verifyPluginAuthorship(authorBlock) : false,
-            isPurchased: meta.source === 'purchased',
-            licenseCheck,
-            licenseState,
-            projectsUsed,
-            preview,
-            groups,
-            hubUrl: mpMod.resolveMarketplaceHubUrl({ rootDir: globalThis.WORK?.real_dir || process.cwd() }),
-        };
-    },
-
-    /** Опубликовать разработанный в проекте модуль в корневой реестр WORK (или обновить версию). */
-    async marketplace_publish_local(params = {}) {
-        // Публикация в корень WORK требует прав владельца корня `/`
-        await globalThis.WORK.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
-        const payload = parsePostPayload(params);
-        const mpMod = await WORK_MARKETPLACE();
-        const rootMods = await findModulesRoot();
-        if (!rootMods?.real_dir)
-            throw new Error('Корневой контейнер модулей не найден');
-        const targetGroup = String(payload.targetGroup || '').trim();
-        const targetId = String(payload.targetId || this.id || '').trim();
-        const result = await mpMod.publishProjectModuleToRoot({
-            projectModuleDir: this.real_dir,
-            modulesRootDir: rootMods.real_dir,
-            modulesRootPath: rootMods.path,
-            targetGroup,
-            targetId,
-            clearStaticValues: payload.clearStaticValues !== false,
-            keepStaticFieldIds: Array.isArray(payload.keepStaticFieldIds) ? payload.keepStaticFieldIds : [],
-            bumpVersion: payload.bumpVersion === true,
-            versionPart: payload.versionPart || 'patch',
-            marketplaceOverrides: {
-                summary: payload.summary,
-                price: payload.price,
-                pricing: payload.pricing,
-                requires: payload.requires,
-                category: targetGroup,
-            },
-        });
-        this.reset?.();
-        rootMods.reset?.();
-        return result;
-    },
-
-    /** Сохранить метаданные продажи модуля (флаг «для продажи», цена, описание, версия). */
-    async marketplace_save_meta(params = {}) {
-        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
-        const payload = parsePostPayload(params);
-        const mpMod = await WORK_MARKETPLACE();
-        const rootMods = await findModulesRoot();
-        const rootPath = rootMods?.path || '';
-        const myPath = String(this.path || '');
-        const isRootModule = Boolean(rootPath && myPath.startsWith(rootPath + '/'));
-        if (!isRootModule && payload.forSale === true)
-            throw new Error('Выставить на продажу можно только модуль, опубликованный в корневом реестре модулей');
-
-        const ownClassFile = this.meta_folder ? `${this.meta_folder.real_dir}/class.js` : '';
-        if (!ownClassFile)
-            throw new Error('Метапапка модуля не найдена');
-        const ownObj = await mpMod.readClassObject(ownClassFile);
-        if (ownObj?.marketplace?.source === 'purchased' && payload.forSale === true)
-            throw new Error('Купленный чужой модуль нельзя выставлять на продажу');
-
-        const relFromRoot = isRootModule ? myPath.slice(rootPath.length + 1) : this.id;
-        const curNumVer = typeof ownObj?.version === 'number' && Number.isFinite(ownObj.version) && ownObj.version >= 0
-            ? Math.trunc(ownObj.version)
-            : (/^\d+$/.test(String(ownObj?.version ?? '').trim()) ? Number(ownObj.version) : null);
-        const nextVer = curNumVer != null ? curNumVer + 1 : 1;
-        const nextMp = mpMod.normalizeMarketplaceMeta({
-            ...(ownObj?.marketplace || {}),
-            forSale: Boolean(payload.forSale),
-            price: payload.price !== undefined ? Number(payload.price) : ownObj?.marketplace?.price,
-            version: String(nextVer),
-            summary: payload.summary !== undefined ? String(payload.summary) : (ownObj?.marketplace?.summary || ownObj?.description || ''),
-            category: payload.category || ownObj?.marketplace?.category || (relFromRoot.includes('/') ? relFromRoot.split('/')[0] : ''),
-            tags: Array.isArray(payload.tags) ? payload.tags : (ownObj?.marketplace?.tags || []),
-            updatedAt: Date.now(),
-        }, {
-            relPath: relFromRoot,
-            id: this.id,
-            allowFree: Boolean(ownObj?.marketplace?.official),
-            version: nextVer,
-        });
-
-        const nextObj = { ...ownObj, version: nextVer, marketplace: nextMp };
-        if (payload.pricing && typeof payload.pricing === 'object')
-            nextObj.pricing = mpMod.normalizePricingPolicy(payload.pricing, { allowFree: Boolean(nextMp.official) });
-        else if (nextObj.pricing && typeof nextObj.pricing === 'object')
-            nextObj.pricing = mpMod.normalizePricingPolicy({ ...nextObj.pricing, price: nextMp.price }, { allowFree: Boolean(nextMp.official) });
-        if (Array.isArray(payload.requires))
-            nextObj.requires = [...new Set(payload.requires.map(r => mpMod.slugifyModuleId(r)).filter(Boolean))];
-        if (nextMp.forSale === true) {
-            nextObj.subIcon = 'carbon:currency';
-            nextObj.subIconColor = '#d97706';
-        }
-        else if (nextObj.subIcon === 'carbon:currency') {
-            delete nextObj.subIcon;
-            delete nextObj.subIconColor;
-        }
-
-        const post = mpMod.serializeClassObject(nextObj);
-        await this.meta_folder.save_file({
-            ...params,
-            role: this.constructor.ROLES.BOSS,
-            filename: 'class.js',
-            post,
-            ignore_save_logs: true,
-            _skipVersionBump: true,
-        });
-        this.reset?.();
-        this.DATA = await this.import();
-        return { ok: true, marketplace: nextMp };
-    },
-
-    /** Отправить (или снять) модуль на витрине центрального Маркетплейса WORK. */
-    async marketplace_sync_hub(params = {}) {
-        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
-        const payload = parsePostPayload(params);
-        const mpMod = await WORK_MARKETPLACE();
-        const rootMods = await findModulesRoot();
-        const rootPath = rootMods?.path || '';
-        const myPath = String(this.path || '');
-        const isRootModule = Boolean(rootPath && myPath.startsWith(rootPath + '/'));
-        if (!isRootModule)
-            throw new Error('Синхронизировать с Маркетплейсом WORK можно только модуль из корневого реестра');
-
-        const relFromRoot = myPath.slice(rootPath.length + 1);
-        const ownClassFile = this.meta_folder ? `${this.meta_folder.real_dir}/class.js` : '';
-        const ownObj = ownClassFile ? await mpMod.readClassObject(ownClassFile) : {};
-        const mp = mpMod.normalizeMarketplaceMeta(ownObj?.marketplace || {}, { relPath: relFromRoot, id: this.id });
-        const hubUrl = payload.hubUrl || '';
-        const rootDir = globalThis.WORK?.real_dir || process.cwd();
-
-        if (mp.forSale) {
-            return mpMod.pushModuleToMarketplace({
-                moduleDir: this.real_dir,
-                relPath: relFromRoot,
-                hubUrl,
-                rootDir,
-                overrides: mp,
-            });
-        }
-        return mpMod.unpublishModuleFromMarketplace({
-            moduleId: mp.moduleId,
-            hubUrl,
-            rootDir,
-        });
-    },
+    /* Публикация и продавцовские операции поставляются плагином «Продавец» (PLUGINS/Seller). */
 
     /** Проверить наличие новой версии этого плагина в маркетплейсе. */
     async marketplace_check_version(params = {}) {
@@ -614,20 +389,24 @@ export default {
         const rootDir = globalThis.WORK?.real_dir || process.cwd();
         const rootMods = await findModulesRoot();
         const modulesRootDir = rootMods?.real_dir || `${rootDir}/PLUGINS`;
-        const mp = this.DATA?.marketplace;
-        const curVer = this.DATA?.version ?? mp?.version ?? 0;
-        if (!mp || !mp.moduleId || mp.source === 'authored')
+        const mp = this.DATA?.marketplace || {};
+        const curVer = this.DATA?.version ?? mp.version ?? 0;
+        const myPath = String(this.path || '');
+        const isRootModule = Boolean(rootMods?.path && myPath.startsWith(rootMods.path + '/'))
+            || this.parent?.DATA?.modulesContainer === true;
+        const moduleId = mp.moduleId || (isRootModule ? mpMod.slugifyModuleId(this.id) : '');
+        if (!moduleId || mp.source === 'authored')
             return { ok: true, hasUpdate: false, version: String(curVer), localOnly: true };
         const res = await mpMod.checkPluginsUpdates({
             modulesRootDir,
             rootDir,
-            moduleId: mp.moduleId,
+            moduleId,
             hubUrl: params.hubUrl || '',
         });
         const entry = res?.updates?.[0] || null;
         return {
             ok: true,
-            moduleId: mp.moduleId,
+            moduleId,
             currentVersion: String(entry?.currentVersion ?? curVer),
             latestVersion: String(entry?.latestVersion ?? curVer),
             hasUpdate: Boolean(entry?.hasUpdate),
@@ -641,19 +420,44 @@ export default {
         await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
         const mpMod = await WORK_MARKETPLACE();
         const rootDir = globalThis.WORK?.real_dir || process.cwd();
-        const mp = this.DATA?.marketplace;
-        if (!mp || !mp.moduleId || mp.source === 'authored')
+        const mp = this.DATA?.marketplace || {};
+        const rootMods = await findModulesRoot();
+        const myPath = String(this.path || '');
+        const isRootModule = Boolean(rootMods?.path && myPath.startsWith(rootMods.path + '/'))
+            || this.parent?.DATA?.modulesContainer === true;
+        const moduleId = mp.moduleId || (isRootModule ? mpMod.slugifyModuleId(this.id) : '');
+        if (!moduleId || mp.source === 'authored')
             throw new Error('Плагин не привязан к маркетплейсу');
-        if (mp.licenseRequired) {
+        let licenseRequired = Boolean(mp.licenseRequired);
+        if (!mp.moduleId) {
+            // Ещё не привязанный корневой плагин можно обновить только если на хабе он принадлежит нашему аккаунту.
+            const cat = await mpMod.fetchMarketplaceCatalog({ hubUrl: params.hubUrl || '', rootDir }).catch(() => null);
+            if (!cat)
+                throw new Error('Каталог Маркетплейса недоступен — обновление невозможно');
+            const remote = (Array.isArray(cat.items) ? cat.items : []).find(x => x.moduleId === moduleId);
+            if (!remote)
+                throw new Error(`Плагин «${moduleId}» не найден в Маркетплейсе`);
+            const licMod = await import(process.cwd() + '/sources/modules/license/index.js').catch(() => ({}));
+            const sysMod = await import(process.cwd() + '/sources/host/system-dir.js').catch(() => ({}));
+            const binding = typeof licMod.loadOwnerTokenBinding === 'function' && typeof sysMod.rootSystemDir === 'function'
+                ? licMod.loadOwnerTokenBinding(sysMod.rootSystemDir(rootDir))
+                : null;
+            const ownAccount = String(binding?.accountId || '').trim();
+            const remoteAuthor = String(remote.authorAccountId || '').trim();
+            if (!ownAccount || !remoteAuthor || ownAccount !== remoteAuthor)
+                throw new Error('Обновление доступно только автору плагина или после привязки к Маркетплейсу');
+            licenseRequired = false;
+        }
+        if (licenseRequired) {
             const { checkModuleLicenseSync } = await import(process.cwd() + '/sources/modules/license/index.js').catch(() => ({}));
             if (typeof checkModuleLicenseSync === 'function') {
-                const lic = checkModuleLicenseSync(mp.moduleId, { rootDir });
+                const lic = checkModuleLicenseSync(moduleId, { rootDir });
                 if (!lic?.valid)
                     throw new Error('Для обновления требуется активная лицензия плагина в маркетплейсе');
             }
         }
         const res = await mpMod.updateInstalledModule({
-            moduleId: mp.moduleId,
+            moduleId,
             targetDir: this.real_dir,
             hubUrl: params.hubUrl || '',
             rootDir,

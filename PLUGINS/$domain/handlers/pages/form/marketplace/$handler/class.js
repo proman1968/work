@@ -269,9 +269,6 @@ export default {
           <button class="mp-tab" :active="activeTab === 'marketplace'" @tap="setTab('marketplace')">
             Маркетплейс WORK ({{catalogItems.length}})
           </button>
-          <button class="mp-tab" :active="activeTab === 'mine'" @tap="setTab('mine')">
-            Мои публикации ({{mySaleItems.length}})
-          </button>
         </div>
 
         <button class="mp-wallet-chip" @tap="walletOpen = !walletOpen" title="Открыть кошелёк work-wallet">
@@ -413,30 +410,6 @@ export default {
           </div>
         </div>
 
-        <!-- Вкладка 3: Мои публикации -->
-        <div ~if="activeTab === 'mine'" class="mp-cards">
-          <div class="mp-card" ~for="m in filteredMine">
-            <div class="mp-card-head">
-              <oda-icon :icon="m.icon || 'odant:module'" :size="24" :fill="m.color || '#7c3aed'"></oda-icon>
-              <div style="flex:1;min-width:0;">
-                <div class="mp-card-title">{{m.label}}</div>
-                <div class="mp-card-sub">{{m.category || 'Корень'}} · v{{m.version}}</div>
-              </div>
-              <span class="mp-badge" gold>
-                <oda-icon icon="carbon:currency" :size="12" fill="#d97706"></oda-icon>
-                {{m.price}} ₽
-              </span>
-            </div>
-            <div class="mp-card-desc">{{m.description || 'Выставлен на продажу в Маркетплейсе WORK'}}</div>
-            <div class="mp-card-foot">
-              <span class="mp-badge" ok>В продаже</span>
-              <button class="mp-btn" @tap="openModule(m, 'system/marketplace')">Настроить цену</button>
-            </div>
-          </div>
-          <div ~if="!loading && !filteredMine.length" style="opacity:.65;font-size:13px;">
-            У вас пока нет модулей с признаком «Для продажи». Разработайте модуль в проекте, опубликуйте его в WORK и включите продажу во вкладке «Система → Маркетплейс».
-          </div>
-        </div>
       </div>
     `,
     $item: {
@@ -467,13 +440,8 @@ export default {
     noticeText: '',
     noticeError: false,
     noticeInfo: false,
-    get mySaleItems() {
-      return (this.installedItems || []).filter(m => m.forSale);
-    },
     get categories() {
-      const src = this.activeTab === 'marketplace'
-        ? this.catalogItems
-        : (this.activeTab === 'mine' ? this.mySaleItems : this.installedItems);
+      const src = this.activeTab === 'marketplace' ? this.catalogItems : this.installedItems;
       return [...new Set((src || []).map(m => m.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'));
     },
     _matches(m) {
@@ -489,9 +457,6 @@ export default {
     },
     get filteredCatalog() {
       return (this.catalogItems || []).filter(m => this._matches(m));
-    },
-    get filteredMine() {
-      return (this.mySaleItems || []).filter(m => this._matches(m));
     },
     setTab(tab) {
       this.activeTab = tab;

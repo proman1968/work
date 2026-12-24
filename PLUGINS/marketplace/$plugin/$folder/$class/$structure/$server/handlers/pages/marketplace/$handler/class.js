@@ -93,7 +93,7 @@ export default {
                     <div class="summary">{{$for.item.summary}}</div>
                     <div class="row">
                         <span class="price">{{Number($for.item.price || 0) === 0 ? 'бесплатно' : Number($for.item.price || 0).toLocaleString('ru-RU') + ' ₽'}}</span>
-                        <span class="tag">{{$for.item.official ? 'ODANT' : ($for.item.authorName || 'автор')}}</span>
+                        <span class="tag">{{$for.item.authorName || 'автор'}}</span>
                     </div>
                 </div>
             </div>

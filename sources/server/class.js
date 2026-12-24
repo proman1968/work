@@ -79,7 +79,7 @@ import {
     seedBaseTemplateDemoData,
 } from './class/base-template.js';
 import { classScriptStatics } from './class/script.js';
-import { activePluginsFor, getActivePlugin, pluginLayersVersion } from './class/plugin-layers.js';
+import { activePluginsFor, getActivePlugin, pluginLayersVersion, isRootLibraryPlugin } from './class/plugin-layers.js';
 import { classFeedMethods } from './class/feed.js';
 import { classSecurityMethods, parseStaticSecretSpec, resolveStaticSecretSpec } from './class/security.js';
 import { structureItemRank } from './class/structure-order.js';
@@ -95,7 +95,7 @@ import {
     scanModulesDirSync,
 } from './class/module-status.js';
 import * as LOGS from './logs.js';
-import { getCachedPluginUpdateInfo } from '../modules/marketplace/index.js';
+import { getCachedPluginUpdateInfo, slugifyModuleId } from '../modules/marketplace/index.js';
 import { runtimeScheduler } from '../modules/agent/runtime-scheduler.js';
 
 export { looksLikeFileId };
@@ -467,12 +467,20 @@ export class $class extends $folder {
             out.subIcon = this.DATA.subIcon;
         if (typeof this.DATA?.subIconColor === 'string' && this.DATA.subIconColor && out && typeof out === 'object')
             out.subIconColor = this.DATA.subIconColor;
-        if (this.DATA?.marketplace && typeof this.DATA.marketplace === 'object' && out && typeof out === 'object') {
-            out.marketplace = this.DATA.marketplace;
-            const mpId = this.DATA.marketplace.moduleId;
-            const upd = mpId && !this.DATA.ownData?.ancestor ? getCachedPluginUpdateInfo(mpId) : null;
+        if (out && typeof out === 'object') {
+            const mpMeta = this.DATA?.marketplace && typeof this.DATA.marketplace === 'object' ? this.DATA.marketplace : null;
+            if (mpMeta)
+                out.marketplace = mpMeta;
+            const isRootPluginNode = isRootLibraryPlugin(this)
+                && !this.DATA?.ownData?.ancestor;
+            if (isRootPluginNode)
+                out.marketplaceCheckable = true;
+            const mpId = mpMeta?.moduleId || (isRootPluginNode ? slugifyModuleId(this.id) : '');
+            const upd = mpId && !this.DATA?.ownData?.ancestor ? getCachedPluginUpdateInfo(mpId) : null;
             if (upd && upd.hasUpdate)
                 out.pluginUpdate = upd;
+            if (mpMeta && mpMeta.moduleId && mpMeta.source !== 'authored')
+                out.marketplaceCheckable = true;
         }
         const ownVer = this.DATA?.ownData?.version;
         const effVer = (ownVer !== undefined && ownVer !== null && ownVer !== '')

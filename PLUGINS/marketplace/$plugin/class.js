@@ -238,7 +238,7 @@ async function getHubInstance(modItem) {
     const dataDir = path.join(metaDir, '#system', 'marketplace');
     const dbPath = resolveHubDbPath(modItem, rootDir);
     const auth = await resolveLicensingAuthorityKey(modItem);
-    const key = `${dataDir}|${dbPath}|${auth.publicKey}`;
+    const key = `${dataDir}|${dbPath}|${auth.publicKey}|${modItem?.DATA?.requireModeration !== false}|${modItem?.DATA?.autoApproveModeration === true}`;
     if (_hubInstances.has(key))
         return _hubInstances.get(key);
     const { pathToFileURL } = await import('node:url');
@@ -249,6 +249,7 @@ async function getHubInstance(modItem) {
     const hubAbs = path.resolve(String(hubFile.real_dir));
     const hubPath = path.extname(hubAbs) ? hubAbs : path.join(hubAbs, hubFile.id || 'hub.js');
     const hubMod = await import(pathToFileURL(hubPath).href);
+    const aiMod = await import(pathToFileURL(path.join(path.dirname(hubPath), 'ai-moderation.js')).href).catch(() => null);
     const inst = hubMod.createMarketplaceHub({
         dataDir,
         dbPath,
@@ -256,8 +257,8 @@ async function getHubInstance(modItem) {
         commissionRate: Number(modItem?.DATA?.commissionRate ?? 0.30),
         minWithdrawal: Number(modItem?.DATA?.minWithdrawal ?? 1000),
         requireModeration: modItem?.DATA?.requireModeration !== false,
-        aiAutoModeration: modItem?.DATA?.aiAutoModeration !== false,
-        trustedPublishers: modItem?.DATA?.trustedPublishers || ['ODANT'],
+        autoApproveModeration: modItem?.DATA?.autoApproveModeration === true,
+        aiReviewer: aiMod?.createAiModerationReviewer ? aiMod.createAiModerationReviewer(modItem) : null,
         authorityPrivateKey: auth.privateKey,
         authorityPublicKey: auth.publicKey,
         royaltyHoldDays: Number(modItem?.DATA?.royaltyHoldDays ?? 14),
@@ -287,7 +288,7 @@ export default {
     disabled: true,
     marketplaceHub: true,
     requireModeration: true,
-    trustedPublishers: 'ODANT',
+    autoApproveModeration: false,
     commissionRate: 0.30,
     minWithdrawal: 1000,
     royaltyHoldDays: 14,
@@ -296,8 +297,8 @@ export default {
     METADATA: {
         STATIC: [
             { id: 'label', label: 'Название', type: 'String' },
-            { id: 'requireModeration', label: 'Премодерация сторонних публикаций', type: 'Boolean', default: true },
-            { id: 'trustedPublishers', label: 'Доверенные издатели (через запятую)', type: 'String', default: 'ODANT' },
+            { id: 'requireModeration', label: 'Модерация публикаций', type: 'Boolean', default: true },
+            { id: 'autoApproveModeration', label: 'Авто-одобрять чистые публикации (автономный режим)', type: 'Boolean', default: false },
             { id: 'commissionRate', label: 'Комиссия платформы (доля, напр. 0.3)', type: 'Number', default: 0.3 },
             { id: 'minWithdrawal', label: 'Минимальная сумма вывода (₽)', type: 'Number', default: 1000 },
             { id: 'royaltyHoldDays', label: 'Холд роялти автора (дней)', type: 'Number', default: 14 },
@@ -307,9 +308,10 @@ export default {
     },
     ACCESS: {
         hub_dashboard: 'admin',
-        hub_seed_official: 'admin',
         hub_update_listing: 'admin',
         hub_moderate_listing: 'admin',
+        hub_ai_moderate: 'admin',
+        hub_publish_from_seller: 'admin',
         hub_wallet_credit: 'admin',
         hub_confirm_topup: 'admin',
         hub_resolve_withdrawal: 'admin',
@@ -326,34 +328,6 @@ export default {
         return hub.getAdminDashboard();
     },
 
-    /** Загрузить официальный каталог прикладных плагинов ODANT в витрину (в едином `.zip`). */
-    async hub_seed_official(params = {}) {
-        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
-        const payload = parsePostPayload(params);
-        const hub = await getHubInstance(this);
-        const rootDir = globalThis.WORK?.real_dir || process.cwd();
-        const kids = (await globalThis.WORK?.children) || [];
-        let modulesRootDir = '';
-        for (const k of kids) {
-            await k?.init?.catch?.(() => null);
-            if (k?.DATA?.modulesContainer === true) {
-                modulesRootDir = k.real_dir;
-                break;
-            }
-        }
-        if (!modulesRootDir)
-            throw new Error('Корневой контейнер плагинов не найден');
-        const extraItems = await collectOfficialSeedItems({ rootDir, work: globalThis.WORK });
-        return hub.seedOfficialCatalog({
-            modulesRootDir,
-            absRepoRoot: rootDir,
-            extraItems,
-            defaultPrice: payload.defaultPrice !== undefined
-                ? Number(payload.defaultPrice)
-                : Number(this.DATA?.defaultPrice ?? 0),
-        });
-    },
-
     /** Обновить цену или статус плагина на витрине (администратор). */
     async hub_update_listing(params = {}) {
         await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
@@ -367,16 +341,72 @@ export default {
         });
     },
 
-    /** Одобрить или отклонить стороннюю публикацию из очереди премодерации. */
+    /** Одобрить или отклонить публикацию/версию из очереди премодерации. */
     async hub_moderate_listing(params = {}) {
         await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
         const payload = parsePostPayload(params);
         const hub = await getHubInstance(this);
         return hub.moderateModule({
             moduleId: payload.moduleId,
+            version: payload.version || '',
             approve: payload.approve !== false,
             note: payload.note || '',
         });
+    },
+
+    /** Повторить ИИ-экспертизу версии в очереди модерации. */
+    async hub_ai_moderate(params = {}) {
+        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
+        const payload = parsePostPayload(params);
+        const hub = await getHubInstance(this);
+        const ver = String(payload.version || '');
+        if (!payload.moduleId || !ver)
+            throw new Error('Укажите moduleId и version');
+        return hub.runAiModeration({ moduleId: payload.moduleId, version: ver });
+    },
+
+    /** Локальная публикация из плагина «Продавец» на этом же хабе (без внешнего HTTP и owk1). */
+    async hub_publish_from_seller(params = {}) {
+        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
+        const payload = parsePostPayload(params);
+        const hub = await getHubInstance(this);
+        let authorAccountId = '';
+        let email = '';
+        try {
+            const who = await resolveClientAccountId(params);
+            authorAccountId = who.accountId;
+            email = who.email || '';
+        }
+        catch { /* профиль не найден — попробуем привязку владельца */ }
+        if (!authorAccountId) {
+            try {
+                const licMod = await import(process.cwd() + '/sources/modules/license/index.js');
+                const sysMod = await import(process.cwd() + '/sources/host/system-dir.js');
+                const rootDir = globalThis.WORK?.real_dir || process.cwd();
+                authorAccountId = String(licMod.loadOwnerTokenBinding(sysMod.rootSystemDir(rootDir))?.accountId || '').trim();
+            }
+            catch { /* ignore */ }
+        }
+        if (!authorAccountId)
+            throw new Error('Не удалось определить аккаунт автора публикации');
+        const published = hub.publishModule({
+            ...payload,
+            authorAccountId,
+            official: false,
+            authorName: payload.authorName || email || authorAccountId,
+            authorNodePubkey: payload.authorNodePubkey || payload.authorSignature?.nodePublicKey || '',
+        });
+        if (published?.status === 'pending' && typeof hub.runAiModeration === 'function') {
+            const aiRes = await hub.runAiModeration({ moduleId: published.module?.moduleId || payload.moduleId, version: published.version || payload.version }).catch(() => null);
+            if (aiRes) {
+                published.ai = aiRes.ai || null;
+                if (aiRes.status) {
+                    published.status = aiRes.status;
+                    if (published.module) published.module.status = aiRes.status;
+                }
+            }
+        }
+        return published;
     },
 
     /** Ручное зачисление средств в work-wallet (по безналичному счёту / от work-support). */
@@ -457,6 +487,8 @@ export default {
             price: Number(m.price || 0),
             version: m.version || '',
             status: m.status || '',
+            moderationNote: m.moderationNote || '',
+            versions: Array.isArray(m.versions) ? m.versions : [],
             salesCount: Number(m.salesCount || 0),
             authorRevenue: Number(m.authorRevenue || 0),
             official: Boolean(m.official),

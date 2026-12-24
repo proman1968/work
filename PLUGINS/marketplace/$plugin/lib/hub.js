@@ -193,10 +193,10 @@ export function createMarketplaceHub({
     authorityKeyFile = '',
     secretFile = '',
     allowAutoGenerateKey = false,
-        aiAutoModeration = false,
     trustedOwnerPublicKey = '',
-    trustedPublishers = ['ODANT'],
     requireModeration = false,
+    autoApproveModeration = false,
+    aiReviewer = null,
     royaltyHoldDays = 0,
     graceDays = 7,
 } = {}) {
@@ -205,12 +205,8 @@ export function createMarketplaceHub({
     const absDataDir = path.resolve(dataDir);
     const bundlesDir = path.join(absDataDir, 'bundles');
     fs.mkdirSync(bundlesDir, { recursive: true });
-    const trustedSet = new Set(
-        (Array.isArray(trustedPublishers) ? trustedPublishers : String(trustedPublishers || '').split(','))
-            .map(s => String(s || '').trim())
-            .filter(Boolean)
-    );
     const moderationEnabled = Boolean(requireModeration);
+    const autoApproveEnabled = Boolean(autoApproveModeration);
 
     const legacyDbFile = path.join(absDataDir, 'marketplace.db');
     const shared = Boolean(dbPath);
@@ -254,6 +250,11 @@ export function createMarketplaceHub({
             bundle_path TEXT NOT NULL,
             size_bytes INTEGER NOT NULL DEFAULT 0,
             file_count INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'active',
+            report_json TEXT DEFAULT '',
+            meta_json TEXT DEFAULT '',
+            moderation_note TEXT DEFAULT '',
+            author_node_pubkey TEXT DEFAULT '',
             created_at INTEGER NOT NULL,
             UNIQUE(module_id, version)
         );
@@ -346,6 +347,32 @@ export function createMarketplaceHub({
         db.exec("ALTER TABLE purchases ADD COLUMN status TEXT NOT NULL DEFAULT 'active'");
     if (!purCols.has('refunded_at'))
         db.exec('ALTER TABLE purchases ADD COLUMN refunded_at INTEGER');
+    const verCols = new Set(db.prepare('PRAGMA table_info(module_versions)').all().map(c => c.name));
+    if (!verCols.has('status'))
+        db.exec("ALTER TABLE module_versions ADD COLUMN status TEXT NOT NULL DEFAULT 'active'");
+    if (!verCols.has('report_json'))
+        db.exec("ALTER TABLE module_versions ADD COLUMN report_json TEXT DEFAULT ''");
+    if (!verCols.has('meta_json'))
+        db.exec("ALTER TABLE module_versions ADD COLUMN meta_json TEXT DEFAULT ''");
+    if (!verCols.has('moderation_note'))
+        db.exec("ALTER TABLE module_versions ADD COLUMN moderation_note TEXT DEFAULT ''");
+    if (!verCols.has('author_node_pubkey'))
+        db.exec("ALTER TABLE module_versions ADD COLUMN author_node_pubkey TEXT DEFAULT ''");
+    // Перенести статус старых pending/rejected-модулей на их версии (миграция прежней схемы).
+    try {
+        db.exec(`
+            UPDATE module_versions
+            SET status = (SELECT m.status FROM modules m WHERE m.module_id = module_versions.module_id)
+            WHERE status = 'active'
+              AND EXISTS (
+                SELECT 1 FROM modules m
+                WHERE m.module_id = module_versions.module_id
+                  AND m.version = module_versions.version
+                  AND m.status IN ('pending', 'rejected')
+              )
+        `);
+    }
+    catch { /* ignore */ }
 
     const keys = resolveHubAuthorityKeys({
         privateKey: authorityPrivateKey,
@@ -726,11 +753,23 @@ export function createMarketplaceHub({
         const cleanId = slugifyModuleId(moduleId || folderName || label);
         const cleanKind = normalizeItemKind(kind);
         const existing = db.prepare('SELECT * FROM modules WHERE module_id = ?').get(cleanId);
-        if (existing && existing.author_account_id !== authorAccountId && !official)
+        if (existing && existing.author_account_id !== authorAccountId)
             throw new Error(`Модуль «${cleanId}» уже опубликован другим автором`);
+        const verStrInput = String(version || '1.0.0');
+        if (moderationEnabled) {
+            if (!/^\d+$/.test(verStrInput))
+                throw new Error('Версия модуля должна быть целым числом');
+            if (existing && Number(verStrInput) <= Number(existing.version))
+                throw new Error(`Версия должна быть больше активной (${existing.version})`);
+            const sameVer = db.prepare('SELECT 1 AS x FROM module_versions WHERE module_id = ? AND version = ?').get(cleanId, verStrInput);
+            if (sameVer)
+                throw new Error(`Версия ${verStrInput} уже публиковалась`);
+        }
 
         const hasPricing = pricing && typeof pricing === 'object' && !Array.isArray(pricing);
         const nextPricing = hasPricing ? normalizePricingPolicy(pricing, { allowFree: Boolean(official) }) : null;
+        if (moderationEnabled && (!authorSignature || typeof authorSignature !== 'object'))
+            throw new Error('Публикация требует подписи автора (authorSignature)');
         if (authorSignature && typeof authorSignature === 'object') {
             if (!verifyPluginAuthorship(authorSignature))
                 throw new Error('Подпись авторства плагина недействительна');
@@ -738,7 +777,30 @@ export function createMarketplaceHub({
                 throw new Error('Подпись авторства относится к другому pluginId');
             if (authorSignature.ownerAccountId && authorSignature.ownerAccountId !== authorAccountId)
                 throw new Error('Подпись авторства выдана на другой аккаунт владельца');
+            if (authorSignature.version && String(authorSignature.version) !== String(version || '1.0.0'))
+                throw new Error('Подпись авторства относится к другой версии');
+            if (authorSignature.pricingHash) {
+                const signedRaw = hasPricing
+                    ? pricing
+                    : (price !== undefined && price !== null && price !== '' ? { price } : {});
+                const expectedPricing = normalizePricingPolicy(signedRaw, { allowFree: false });
+                const expectedHash = crypto.createHash('sha256').update(JSON.stringify(expectedPricing)).digest('hex');
+                if (String(authorSignature.pricingHash) !== expectedHash)
+                    throw new Error('Подпись авторства относится к другому тарифу');
+            }
+            if (existing) {
+                let prevSig = null;
+                try { prevSig = existing.author_signature_json ? JSON.parse(existing.author_signature_json) : null; } catch { prevSig = null; }
+                if (prevSig?.nodePublicKey && authorSignature.nodePublicKey && prevSig.nodePublicKey !== authorSignature.nodePublicKey) {
+                    // Тот же аккаунт-автор выпускает обновление с нового сервера: ключ фиксируется в истории версий.
+                    if (prevSig.ownerAccountId && prevSig.ownerAccountId !== authorAccountId)
+                        throw new Error('Плагин уже подписан другим ключом/аккаунтом');
+                }
+            }
         }
+        const incomingNodePubkey = authorSignature && typeof authorSignature === 'object'
+            ? String(authorSignature.nodePublicKey || authorNodePubkey || '')
+            : String(authorNodePubkey || '');
         const nextRequires = [...new Set((Array.isArray(requires) ? requires : [])
             .map(r => slugifyModuleId(r))
             .filter(Boolean))];
@@ -789,9 +851,9 @@ export function createMarketplaceHub({
             nextWeights.push(entry);
         }
 
-        const isTrusted = Boolean(official || trustedSet.has(authorAccountId));
-        let nextStatus = (moderationEnabled && !isTrusted) ? 'pending' : 'active';
-        if (aiAutoModeration && !isTrusted && moderationEnabled) {
+        let versionStatus = moderationEnabled ? 'pending' : 'active';
+        let moderationReport = null;
+        if (moderationEnabled) {
             let modFiles = [];
             try {
                 if (checked.isZip) {
@@ -810,13 +872,22 @@ export function createMarketplaceHub({
                 files: modFiles,
                 authorSignature,
                 verifySignature: verifyPluginAuthorship,
-                official: Boolean(official),
-                trusted: isTrusted,
+                official: false,
+                trusted: false,
             });
+            moderationReport = {
+                decision: moderation.decision,
+                reasons: moderation.reasons,
+                checks: moderation.checks,
+                serverCode: moderation.serverCode,
+                ai: null,
+                auto: false,
+                at: Date.now(),
+            };
             if (moderation.decision === 'reject')
-                throw new Error('Автомодерация отклонила пакет: ' + moderation.reasons.join('; '));
-            if (moderation.decision === 'approve')
-                nextStatus = 'active';
+                versionStatus = 'rejected';
+            else
+                versionStatus = 'pending';
         }
         const fName = String(folderName || cleanId).replace(/[\\/]+/g, '_');
         const finalArchiveName = String(archiveFilename || buildArchiveFilename({
@@ -841,87 +912,174 @@ export function createMarketplaceHub({
         const weightsJson = nextWeights.length
             ? JSON.stringify(nextWeights)
             : (existing?.weights_json || '[]');
+        const finalStatus = versionStatus;
+        const applyNow = !moderationEnabled || finalStatus === 'active';
+        const note = moderationReport ? String(moderationReport.reasons?.[0] || (moderationReport.decision === 'pending' ? 'Ожидает модерации' : '')) : '';
+        const metaSnapshot = {
+            kind: cleanKind,
+            label: String(label || existing?.label || cleanId),
+            icon: String(icon || existing?.icon || 'odant:module'),
+            color: String(color || existing?.color || ''),
+            category: String(category || existing?.category || ''),
+            summary: String(summary || existing?.summary || ''),
+            tags: Array.isArray(tags) ? tags.map(String) : [],
+            folderName: fName,
+            archiveFilename: finalArchiveName,
+            price: finalPrice,
+            pricing: nextPricing,
+            requires: nextRequires,
+            authorSignature: authorSignature && typeof authorSignature === 'object' ? authorSignature : (() => { try { return existing?.author_signature_json ? JSON.parse(existing.author_signature_json) : null; } catch { return null; } })(),
+            authorName: String(authorName || existing?.author_name || ''),
+            authorNodePubkey: incomingNodePubkey || String(existing?.author_node_pubkey || ''),
+            weights: nextWeights,
+            official: official ? 1 : Number(existing?.official || 0),
+        };
+        const metaJson = JSON.stringify(metaSnapshot);
+        const reportJson = moderationReport ? JSON.stringify(moderationReport) : '';
+        const verStr = String(version || '1.0.0');
 
         db.exec('BEGIN IMMEDIATE');
         try {
-            if (existing) {
+            if (moderationEnabled && !applyNow) {
+                db.prepare("UPDATE module_versions SET status = 'superseded' WHERE module_id = ? AND status = 'pending' AND version <> ?")
+                    .run(cleanId, verStr);
+            }
+            if (applyNow) {
+                if (existing) {
+                    db.prepare(`
+                        UPDATE modules
+                        SET kind = ?, label = ?, icon = ?, color = ?, category = ?, summary = ?, tags_json = ?,
+                            folder_name = ?, archive_filename = ?, author_name = ?, author_node_pubkey = ?, price = ?,
+                            version = ?, bundle_sha256 = ?, official = ?, status = ?, updated_at = ?,
+                            pricing_json = ?, requires_json = ?, author_signature_json = ?, weights_json = ?,
+                            moderation_note = ?
+                        WHERE module_id = ?
+                    `).run(
+                        cleanKind,
+                        metaSnapshot.label,
+                        metaSnapshot.icon,
+                        metaSnapshot.color,
+                        metaSnapshot.category,
+                        metaSnapshot.summary,
+                        tagsJson,
+                        fName,
+                        finalArchiveName,
+                        metaSnapshot.authorName,
+                        metaSnapshot.authorNodePubkey,
+                        finalPrice,
+                        verStr,
+                        checked.bundleSha256,
+                        metaSnapshot.official,
+                        finalStatus,
+                        now,
+                        pricingJson,
+                        requiresJson,
+                        authorSigJson,
+                        weightsJson,
+                        note,
+                        cleanId,
+                    );
+                }
+                else {
+                    db.prepare(`
+                        INSERT INTO modules (
+                            module_id, kind, label, icon, color, category, summary, tags_json, folder_name, archive_filename,
+                            author_account_id, author_name, author_node_pubkey, price, version,
+                            bundle_sha256, official, status, created_at, updated_at,
+                            pricing_json, requires_json, author_signature_json, weights_json, moderation_note
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    `).run(
+                        cleanId,
+                        cleanKind,
+                        metaSnapshot.label,
+                        metaSnapshot.icon,
+                        metaSnapshot.color,
+                        metaSnapshot.category,
+                        metaSnapshot.summary,
+                        tagsJson,
+                        fName,
+                        finalArchiveName,
+                        authorAccountId,
+                        metaSnapshot.authorName,
+                        metaSnapshot.authorNodePubkey,
+                        finalPrice,
+                        verStr,
+                        checked.bundleSha256,
+                        metaSnapshot.official,
+                        finalStatus,
+                        now,
+                        now,
+                        pricingJson,
+                        requiresJson,
+                        authorSigJson,
+                        weightsJson,
+                        note,
+                    );
+                }
                 db.prepare(`
-                    UPDATE modules
-                    SET kind = ?, label = ?, icon = ?, color = ?, category = ?, summary = ?, tags_json = ?,
-                        folder_name = ?, archive_filename = ?, author_name = ?, author_node_pubkey = ?, price = ?,
-                        version = ?, bundle_sha256 = ?, official = ?, status = ?, updated_at = ?,
-                        pricing_json = ?, requires_json = ?, author_signature_json = ?, weights_json = ?
-                    WHERE module_id = ?
-                `).run(
-                    cleanKind,
-                    String(label || existing.label),
-                    String(icon || existing.icon),
-                    String(color || existing.color),
-                    String(category || existing.category),
-                    String(summary || existing.summary),
-                    tagsJson,
-                    fName,
-                    finalArchiveName,
-                    String(authorName || existing.author_name),
-                    String(authorNodePubkey || existing.author_node_pubkey),
-                    finalPrice,
-                    String(version || '1.0.0'),
-                    checked.bundleSha256,
-                    official ? 1 : existing.official,
-                    nextStatus,
-                    now,
-                    pricingJson,
-                    requiresJson,
-                    authorSigJson,
-                    weightsJson,
-                    cleanId,
-                );
+                    INSERT INTO module_versions (module_id, version, bundle_sha256, bundle_path, size_bytes, file_count, status, report_json, meta_json, moderation_note, author_node_pubkey, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(module_id, version) DO UPDATE SET
+                        bundle_sha256 = excluded.bundle_sha256,
+                        bundle_path = excluded.bundle_path,
+                        size_bytes = excluded.size_bytes,
+                        file_count = excluded.file_count,
+                        status = excluded.status,
+                        report_json = excluded.report_json,
+                        meta_json = excluded.meta_json,
+                        moderation_note = excluded.moderation_note,
+                        author_node_pubkey = excluded.author_node_pubkey,
+                        created_at = excluded.created_at
+                `).run(cleanId, verStr, checked.bundleSha256, bundleFile, checked.gzipBuf.length, checked.fileCount, finalStatus, reportJson, metaJson, note, metaSnapshot.authorNodePubkey, now);
             }
             else {
                 db.prepare(`
-                    INSERT INTO modules (
-                        module_id, kind, label, icon, color, category, summary, tags_json, folder_name, archive_filename,
-                        author_account_id, author_name, author_node_pubkey, price, version,
-                        bundle_sha256, official, status, created_at, updated_at,
-                        pricing_json, requires_json, author_signature_json, weights_json
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                `).run(
-                    cleanId,
-                    cleanKind,
-                    String(label || cleanId),
-                    String(icon || 'odant:module'),
-                    String(color || ''),
-                    String(category || ''),
-                    String(summary || ''),
-                    tagsJson,
-                    fName,
-                    finalArchiveName,
-                    authorAccountId,
-                    String(authorName || ''),
-                    String(authorNodePubkey || ''),
-                    finalPrice,
-                    String(version || '1.0.0'),
-                    checked.bundleSha256,
-                    official ? 1 : 0,
-                    nextStatus,
-                    now,
-                    now,
-                    pricingJson,
-                    requiresJson,
-                    authorSigJson,
-                    weightsJson,
-                );
+                    INSERT INTO module_versions (module_id, version, bundle_sha256, bundle_path, size_bytes, file_count, status, report_json, meta_json, moderation_note, author_node_pubkey, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(module_id, version) DO UPDATE SET
+                        bundle_sha256 = excluded.bundle_sha256,
+                        bundle_path = excluded.bundle_path,
+                        size_bytes = excluded.size_bytes,
+                        file_count = excluded.file_count,
+                        status = excluded.status,
+                        report_json = excluded.report_json,
+                        meta_json = excluded.meta_json,
+                        moderation_note = excluded.moderation_note,
+                        author_node_pubkey = excluded.author_node_pubkey,
+                        created_at = excluded.created_at
+                `).run(cleanId, verStr, checked.bundleSha256, bundleFile, checked.gzipBuf.length, checked.fileCount, finalStatus, reportJson, metaJson, note, metaSnapshot.authorNodePubkey, now);
+                if (!existing) {
+                    db.prepare(`
+                        INSERT INTO modules (
+                            module_id, kind, label, icon, color, category, summary, tags_json, folder_name, archive_filename,
+                            author_account_id, author_name, author_node_pubkey, price, version,
+                            bundle_sha256, official, status, created_at, updated_at,
+                            pricing_json, requires_json, author_signature_json, weights_json, moderation_note
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    `).run(
+                        cleanId, cleanKind, metaSnapshot.label, metaSnapshot.icon, metaSnapshot.color, metaSnapshot.category,
+                        metaSnapshot.summary, tagsJson, fName, finalArchiveName, authorAccountId, metaSnapshot.authorName,
+                        metaSnapshot.authorNodePubkey, finalPrice, verStr, checked.bundleSha256, metaSnapshot.official,
+                        finalStatus, now, now, pricingJson, requiresJson, authorSigJson, weightsJson, note,
+                    );
+                }
+                else if (existing.status !== 'active') {
+                    // Ранее неопубликованная заявка (pending/rejected) обновляется на новую поданную версию.
+                    db.prepare(`
+                        UPDATE modules
+                        SET kind = ?, label = ?, icon = ?, color = ?, category = ?, summary = ?, tags_json = ?,
+                            folder_name = ?, archive_filename = ?, author_name = ?, author_node_pubkey = ?, price = ?,
+                            version = ?, bundle_sha256 = ?, official = ?, status = ?, updated_at = ?,
+                            pricing_json = ?, requires_json = ?, author_signature_json = ?, weights_json = ?, moderation_note = ?
+                        WHERE module_id = ?
+                    `).run(
+                        cleanKind, metaSnapshot.label, metaSnapshot.icon, metaSnapshot.color, metaSnapshot.category,
+                        metaSnapshot.summary, tagsJson, fName, finalArchiveName, metaSnapshot.authorName,
+                        metaSnapshot.authorNodePubkey, finalPrice, verStr, checked.bundleSha256, metaSnapshot.official,
+                        finalStatus, now, pricingJson, requiresJson, authorSigJson, weightsJson, note, cleanId,
+                    );
+                }
             }
-            db.prepare(`
-                INSERT INTO module_versions (module_id, version, bundle_sha256, bundle_path, size_bytes, file_count, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(module_id, version) DO UPDATE SET
-                    bundle_sha256 = excluded.bundle_sha256,
-                    bundle_path = excluded.bundle_path,
-                    size_bytes = excluded.size_bytes,
-                    file_count = excluded.file_count,
-                    created_at = excluded.created_at
-            `).run(cleanId, String(version || '1.0.0'), checked.bundleSha256, bundleFile, checked.gzipBuf.length, checked.fileCount, now);
             db.exec('COMMIT');
         }
         catch (err) {
@@ -929,7 +1087,15 @@ export function createMarketplaceHub({
             throw err;
         }
 
-        return { ok: true, module: formatModuleRow(db.prepare('SELECT * FROM modules WHERE module_id = ?').get(cleanId)) };
+        const rowNow = db.prepare('SELECT * FROM modules WHERE module_id = ?').get(cleanId);
+        const moduleOut = formatModuleRow(rowNow);
+        if (!applyNow && existing && existing.status === 'active') {
+            moduleOut.activeVersion = String(existing.version || '');
+            moduleOut.version = verStr;
+            moduleOut.status = finalStatus;
+            moduleOut.moderationNote = note;
+        }
+        return { ok: true, module: moduleOut, version: verStr, status: finalStatus, moderation: moderationReport };
     }
 
     /** Снять модуль с витрины (автор или администратор хаба). */
@@ -967,21 +1133,198 @@ export function createMarketplaceHub({
         return { ok: true, module: formatModuleRow(db.prepare('SELECT * FROM modules WHERE module_id = ?').get(moduleId)) };
     }
 
-    /** Модерация публикации стороннего автора: одобрить (active) или отклонить (rejected). */
-    function moderateModule({ moduleId, approve = true, note = '' }) {
+    /** История версий модуля с отчётами модерации. */
+    function listModuleVersions(moduleId) {
+        const rows = db.prepare('SELECT * FROM module_versions WHERE module_id = ? ORDER BY id DESC').all(moduleId);
+        return rows.map(v => {
+            let report = null;
+            let meta = null;
+            try { report = v.report_json ? JSON.parse(v.report_json) : null; } catch { report = null; }
+            try { meta = v.meta_json ? JSON.parse(v.meta_json) : null; } catch { meta = null; }
+            return {
+                version: v.version,
+                status: v.status || 'active',
+                report,
+                meta,
+                moderationNote: v.moderation_note || '',
+                authorNodePubkey: v.author_node_pubkey || '',
+                createdAt: v.created_at,
+            };
+        });
+    }
+
+    /** Очередь премодерации: версии со статусом pending. */
+    function getPendingModerationQueue() {
+        const rows = db.prepare(`
+            SELECT v.*, m.label AS module_label, m.author_name, m.author_account_id, m.status AS module_status
+            FROM module_versions v
+            JOIN modules m ON m.module_id = v.module_id
+            WHERE v.status = 'pending'
+            ORDER BY v.created_at DESC
+        `).all();
+        return rows.map(v => {
+            let report = null;
+            let meta = null;
+            try { report = v.report_json ? JSON.parse(v.report_json) : null; } catch { report = null; }
+            try { meta = v.meta_json ? JSON.parse(v.meta_json) : null; } catch { meta = null; }
+            return {
+                moduleId: v.module_id,
+                moduleLabel: v.module_label || meta?.label || v.module_id,
+                version: v.version,
+                authorName: v.author_name || v.author_account_id,
+                authorAccountId: v.author_account_id,
+                moduleStatus: v.module_status,
+                report,
+                meta,
+                createdAt: v.created_at,
+            };
+        });
+    }
+
+    /** Извлечь текстовые файлы версии для ИИ-экспертизы (без бинарников и весов). */
+    function extractVersionTextFiles(verRow, { maxFiles = 80, maxBytes = 24000 } = {}) {
+        if (!verRow?.bundle_path || !fs.existsSync(verRow.bundle_path))
+            return [];
+        let entries = [];
+        try {
+            const raw = fs.readFileSync(verRow.bundle_path);
+            if (isZipBuffer(raw)) {
+                const z = new AdmZip(raw);
+                entries = z.getEntries().filter(e => !e.isDirectory).map(e => ({ path: String(e.entryName || '').replace(/\\/g, '/'), buffer: e.getData() }));
+            }
+            else {
+                const parsed = JSON.parse(zlib.gunzipSync(raw).toString('utf-8'));
+                entries = (parsed.files || []).map(f => ({ path: String(f.path || ''), buffer: Buffer.from(String(f.contentBase64 || ''), 'base64') }));
+            }
+        }
+        catch { return []; }
+        const textRe = /\.(js|mjs|cjs|json|md|txt|html|css|yml|yaml|xml|ini|toml|sh|ps1)$/i;
+        let total = 0;
+        const out = [];
+        for (const e of entries) {
+            if (out.length >= maxFiles || total >= maxBytes)
+                break;
+            if (!e.path || e.path.includes('..') || /(^|\/)(#system|#secret)(\/|$)/i.test(e.path))
+                continue;
+            if (!textRe.test(e.path))
+                continue;
+            let text = e.buffer.toString('utf-8');
+            const remain = maxBytes - total;
+            if (text.length > remain)
+                text = text.slice(0, Math.max(0, remain)) + '\n…[обрезано]';
+            total += text.length;
+            out.push({ path: e.path, text });
+        }
+        return out;
+    }
+
+    /** Запустить ИИ-экспертизу версии (безопасность и авторские права); при автономном режиме одобрить чистую. */
+    async function runAiModeration({ moduleId, version, reviewer = aiReviewer } = {}) {
+        const verRow = db.prepare('SELECT * FROM module_versions WHERE module_id = ? AND version = ?').get(moduleId, String(version));
+        if (!verRow)
+            throw new Error('Версия модуля не найдена');
+        let report = null;
+        try { report = verRow.report_json ? JSON.parse(verRow.report_json) : null; } catch { report = null; }
+        if (!report) {
+            report = { decision: 'pending', reasons: [], checks: null, ai: null, auto: false, at: Date.now() };
+        }
+        if (typeof reviewer !== 'function') {
+            report.ai = { skipped: true, reason: 'ИИ-агент модерации не подключён' };
+            db.prepare('UPDATE module_versions SET report_json = ? WHERE id = ?').run(JSON.stringify(report), verRow.id);
+            return { ok: true, skipped: true, status: verRow.status, report };
+        }
+        let ai = null;
+        try {
+            const files = extractVersionTextFiles(verRow);
+            const meta = (() => { try { return verRow.meta_json ? JSON.parse(verRow.meta_json) : null; } catch { return null; } })();
+            ai = await reviewer({ moduleId, version: verRow.version, files, report, meta });
+        }
+        catch (err) {
+            ai = { approve: false, error: String(err?.message || err), unavailable: true };
+        }
+        if (!ai || typeof ai !== 'object')
+            ai = { approve: false, error: 'ИИ-агент не вернул вердикт', unavailable: true };
+        report.ai = ai;
+        db.prepare('UPDATE module_versions SET report_json = ? WHERE id = ?').run(JSON.stringify(report), verRow.id);
+        let nextStatus = verRow.status;
+        if (autoApproveEnabled && verRow.status === 'pending' && ai.approve === true && ai.critical !== true && report.decision !== 'reject') {
+            moderateModule({ moduleId, version: verRow.version, approve: true, note: String(ai.reason || 'Одобрено ИИ-агентом модерации') });
+            nextStatus = 'active';
+        }
+        return { ok: true, status: nextStatus, ai, report };
+    }
+
+    /** Модерация публикации: одобрить (active) или отклонить (rejected) версию. */
+    function moderateModule({ moduleId, approve = true, note = '', version = '' }) {
         const row = db.prepare('SELECT * FROM modules WHERE module_id = ?').get(moduleId);
         if (!row)
             throw new Error('Модуль не найден на витрине');
-        const nextStatus = approve ? 'active' : 'rejected';
-        db.prepare('UPDATE modules SET status = ?, moderation_note = ?, updated_at = ? WHERE module_id = ?')
-            .run(nextStatus, String(note || ''), Date.now(), moduleId);
-        // После 3 одобренных публикаций без нарушений автор получает статус доверенного издателя
-        if (approve && row.author_account_id && !trustedSet.has(row.author_account_id)) {
-            const approved = Number(db.prepare("SELECT COUNT(*) AS n FROM modules WHERE author_account_id = ? AND status = 'active'").get(row.author_account_id)?.n || 0);
-            if (approved >= 3)
-                trustedSet.add(row.author_account_id);
+        const now = Date.now();
+        let verRow = null;
+        if (version)
+            verRow = db.prepare('SELECT * FROM module_versions WHERE module_id = ? AND version = ?').get(moduleId, String(version));
+        if (!verRow)
+            verRow = db.prepare("SELECT * FROM module_versions WHERE module_id = ? AND status IN ('pending','rejected') ORDER BY id DESC LIMIT 1").get(moduleId);
+        if (!verRow) {
+            const nextStatus = approve ? 'active' : 'rejected';
+            db.prepare('UPDATE modules SET status = ?, moderation_note = ?, updated_at = ? WHERE module_id = ?')
+                .run(nextStatus, String(note || ''), now, moduleId);
+            return { ok: true, module: formatModuleRow(db.prepare('SELECT * FROM modules WHERE module_id = ?').get(moduleId)), status: nextStatus };
         }
-        return { ok: true, module: formatModuleRow(db.prepare('SELECT * FROM modules WHERE module_id = ?').get(moduleId)) };
+        if (approve) {
+            let meta = {};
+            try { meta = verRow.meta_json ? JSON.parse(verRow.meta_json) : {}; } catch { meta = {}; }
+            const pricingJson = meta.pricing ? JSON.stringify(meta.pricing) : row.pricing_json;
+            const requiresJson = Array.isArray(meta.requires) ? JSON.stringify(meta.requires) : row.requires_json;
+            const sigJson = meta.authorSignature ? JSON.stringify(meta.authorSignature) : row.author_signature_json;
+            const weightsJson = Array.isArray(meta.weights) ? JSON.stringify(meta.weights) : row.weights_json;
+            const tagsJson = Array.isArray(meta.tags) ? JSON.stringify(meta.tags) : row.tags_json;
+            db.exec('BEGIN IMMEDIATE');
+            try {
+                db.prepare(`
+                    UPDATE modules
+                    SET kind = ?, label = ?, icon = ?, color = ?, category = ?, summary = ?, tags_json = ?,
+                        folder_name = ?, archive_filename = ?, author_name = ?, author_node_pubkey = ?, price = ?,
+                        version = ?, bundle_sha256 = ?, official = ?, status = 'active', updated_at = ?,
+                        pricing_json = ?, requires_json = ?, author_signature_json = ?, weights_json = ?, moderation_note = ?
+                    WHERE module_id = ?
+                `).run(
+                    meta.kind || row.kind,
+                    meta.label || row.label,
+                    meta.icon || row.icon,
+                    meta.color ?? row.color,
+                    meta.category ?? row.category,
+                    meta.summary ?? row.summary,
+                    tagsJson,
+                    meta.folderName || row.folder_name,
+                    meta.archiveFilename || row.archive_filename,
+                    meta.authorName || row.author_name,
+                    meta.authorNodePubkey || verRow.author_node_pubkey || row.author_node_pubkey,
+                    meta.price != null ? Number(meta.price) : row.price,
+                    verRow.version,
+                    verRow.bundle_sha256,
+                    meta.official != null ? Number(meta.official) : row.official,
+                    now,
+                    pricingJson,
+                    requiresJson,
+                    sigJson,
+                    weightsJson,
+                    String(note || ''),
+                    moduleId,
+                );
+                db.prepare("UPDATE module_versions SET status = 'active', moderation_note = ? WHERE id = ?").run(String(note || ''), verRow.id);
+                db.exec('COMMIT');
+            }
+            catch (err) {
+                db.exec('ROLLBACK');
+                throw err;
+            }
+            return { ok: true, version: verRow.version, status: 'active', module: formatModuleRow(db.prepare('SELECT * FROM modules WHERE module_id = ?').get(moduleId)) };
+        }
+        db.prepare("UPDATE module_versions SET status = 'rejected', moderation_note = ? WHERE id = ?").run(String(note || ''), verRow.id);
+        if (row.status !== 'active' && String(row.version) === String(verRow.version))
+            db.prepare("UPDATE modules SET status = 'rejected', moderation_note = ?, updated_at = ? WHERE module_id = ?").run(String(note || ''), now, moduleId);
+        return { ok: true, version: verRow.version, status: 'rejected', module: formatModuleRow(db.prepare('SELECT * FROM modules WHERE module_id = ?').get(moduleId)) };
     }
 
     /** Поиск и листинг витрины Маркетплейса WORK. */
@@ -1013,7 +1356,7 @@ export function createMarketplaceHub({
     function getAuthorStats(authorAccountId) {
         const rows = db.prepare('SELECT * FROM modules WHERE author_account_id = ? ORDER BY updated_at DESC')
             .all(authorAccountId)
-            .map(formatModuleRow);
+            .map(r => ({ ...formatModuleRow(r), versions: listModuleVersions(r.module_id) }));
         return {
             ok: true,
             authorAccountId,
@@ -1515,6 +1858,7 @@ export function createMarketplaceHub({
     /** Сводка администратора центрального Маркетплейса WORK. */
     function getAdminDashboard() {
         const modules = listCatalog({ includeHidden: true }).items;
+        const pendingQueue = getPendingModerationQueue();
         const withdrawals = db.prepare('SELECT * FROM withdrawals ORDER BY created_at DESC LIMIT 100').all().map(w => ({
             withdrawalId: w.withdrawal_id,
             accountId: w.account_id,
@@ -1554,12 +1898,13 @@ export function createMarketplaceHub({
             stats: {
                 totalModules: modules.length,
                 activeModules: modules.filter(m => m.status === 'active').length,
-                pendingModeration: modules.filter(m => m.status === 'pending').length,
+                pendingModeration: new Set([...pendingQueue.map(v => v.moduleId), ...modules.filter(m => m.status === 'pending').map(m => m.moduleId)]).size,
                 totalSales: modules.reduce((s, m) => s + m.salesCount, 0),
                 grossRevenue: modules.reduce((s, m) => s + m.grossRevenue, 0),
                 platformCommission: getPlatformCommissionTotal(),
                 pendingWithdrawals: withdrawals.filter(w => w.status === 'pending').length,
             },
+            pendingQueue,
             modules,
             wallets,
             withdrawals,
@@ -1645,12 +1990,26 @@ export function createMarketplaceHub({
             }
             if (method === 'POST' && pathname === '/api/marketplace/publish') {
                 const auth = authenticateRequest(req.headers, rawBody, { requireOwnerToken: true, allowDevHeaderAccount });
-                return sendJson(200, publishModule({
+                if (!body.authorSignature || typeof body.authorSignature !== 'object')
+                    throw new Error('Публикация требует подписи автора (authorSignature)');
+                if (!verifyPluginAuthorship(body.authorSignature))
+                    throw new Error('Подпись авторства недействительна');
+                const published = publishModule({
                     ...body,
                     authorAccountId: auth.accountId,
+                    official: false,
                     authorName: body.authorName || auth.email || auth.accountId,
-                    authorNodePubkey: auth.nodePubkey,
-                }));
+                    authorNodePubkey: body.authorNodePubkey || body.authorSignature.nodePublicKey || auth.nodePubkey,
+                });
+                if (moderationEnabled && published?.status === 'pending' && typeof aiReviewer === 'function') {
+                    const aiRes = await runAiModeration({ moduleId: published.module?.moduleId || body.moduleId, version: published.version || body.version }).catch(() => null);
+                    if (aiRes) {
+                        published.ai = aiRes.ai || null;
+                        if (aiRes.status) published.status = aiRes.status;
+                        if (published.module) published.module.status = aiRes.status || published.module.status;
+                    }
+                }
+                return sendJson(200, published);
             }
             if (method === 'POST' && pathname === '/api/marketplace/unpublish') {
                 const auth = authenticateRequest(req.headers, rawBody, { requireOwnerToken: true, allowDevHeaderAccount });
@@ -1768,6 +2127,10 @@ export function createMarketplaceHub({
         unpublishModule,
         updateModuleListing,
         moderateModule,
+        runAiModeration,
+        listModuleVersions,
+        getModuleVersions: listModuleVersions,
+        getPendingModerationQueue,
         listCatalog,
         getAuthorStats,
         listUserPurchases,
