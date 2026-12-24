@@ -263,7 +263,7 @@ await test('нижние вкладки: группы Chrome-стиля, сте�
         eq(chipOf(bar, 'data').entry?.collapsed, true, 'Данные свёрнуты аккордеоном (активна Структура)');
         eq(chipOf(bar, 'data').$('.group-count')?.textContent.trim(), '2', 'свёрнутая группа показывает количество');
         eq(chipOf(bar, 'files').$('.group-count')?.textContent.trim(), '4', 'свёрнутая группа Файлы показывает количество');
-        assert(!!chipOf(bar, 'files').$('.group-cross'), 'у свёрнутой закрываемой группы есть крестик на ховер');
+        eq(Boolean(chipOf(bar, 'files').$('.group-cross')), false, 'у свёрнутой группы нет крестика внутри плашки');
 
         // Состав групп: вкладки и стеки внутри своих групп
         eq(projStack.hasAttribute('in-group'), true, 'стек Проекты внутри группы помечен in-group');
@@ -308,7 +308,7 @@ await test('нижние вкладки: группы Chrome-стиля, сте�
         await waitFor(() => !groupMember(bar, 'Фото PNG'), 'вкладки свёрнутой группы скрыты');
         eq(chipOf(bar, 'files').$('.group-count')?.textContent.trim(), '4', 'свёрнутая группа сохраняет счётчик');
         // Связка фиксированных вкладок: у fixed-группы нет крестика закрытия
-        eq(Boolean(chipOf(bar, '__pinned__').$('.group-cross')), false, 'массовое закрытие fixed-группы недоступно');
+        eq(Boolean(chipOf(bar, '__pinned__').$('.group-cross')), false, 'крестика внутри плашки группы нет');
 
         // Клик по стеку открывает вертикальный поповер вверх с осмысленным заголовком, иконкой и крестиком allowClose
         await ensureGroupOpen(bar, 'structure');

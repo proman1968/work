@@ -302,7 +302,10 @@ await test('oda-tabs: группы по иконкам на цветной пл�
     eq(Boolean(chips[2].$('.group-icon')), true, 'у свёрнутой группы Файлы есть иконка');
     eq(chips[2].$('.group-icon')?.icon, 'carbon:document-multiple', 'иконка группы Файлы из workspaceGroup.icon');
     eq(chips[2].$('.group-count')?.textContent.trim(), '4', 'свёрнутая группа показывает количество (3 вкладки стека + 1)');
-    assert(!!chips[2].$('.group-cross'), 'у свёрнутой закрываемой группы есть крестик для ховера');
+    eq(Boolean(chips[2].$('.group-cross')), false, 'у свёрнутой группы нет крестика внутри плашки — закрытие только в конце раскрытой группы');
+    chips[2].$('.group-pill').dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+    eq(chips[2].$('.group-count')?.textContent.trim(), '4', 'при ховере количество у свёрнутой группы остаётся видимым');
+    eq(Boolean(chips[2].$('.group-cross')), false, 'при ховере крестик внутри плашки не появляется');
     eq(Boolean(chips[2].$('.group-label')), false, 'у свёрнутой группы тоже иконка вместо названия');
     const structTab = tabs.$$('oda-tabs-tab').find(t => t.getAttribute('kind') === 'tab' && (t.$('.tab-label')?.textContent || '').includes('Проект 1'));
     assert(!!structTab, 'вкладка внутри группы');

@@ -1286,22 +1286,6 @@ ODA({
                 text-align: center;
                 box-sizing: border-box;
             }
-            .group-cross {
-                display: none;
-                align-items: center;
-                justify-content: center;
-                width: 16px;
-                height: 16px;
-                border-radius: 50%;
-                background: rgba(255, 255, 255, 0.22);
-                cursor: pointer;
-            }
-            .group-pill.collapsed:not(.group-fixed):hover .group-count {
-                display: none;
-            }
-            .group-pill.collapsed:not(.group-fixed):hover .group-cross {
-                display: inline-flex;
-            }
             .divider {
                 width: 100%;
                 height: 100%;
@@ -1477,9 +1461,6 @@ ODA({
             @tap.stop="toggleGroupTap($event)">
             <oda-icon class="group-icon" :icon="groupIcon" :icon-size="15"></oda-icon>
             <span class="group-count" ~if="showGroupCount">{{badgeText}}</span>
-            <span class="group-cross" ~if="canCloseGroup" title="Закрыть группу" @tap.stop="closeGroupTap($event)" @pointerdown.stop>
-                <oda-icon icon="icons:close" :icon-size="13"></oda-icon>
-            </span>
         </div>
         <div class="group-close" ~if="isGroupClose" :title="groupCloseTitle" :aria-label="groupCloseTitle" @tap.stop="closeGroupTap($event)" @pointerdown.stop>
             <oda-icon icon="icons:close" :icon-size="14"></oda-icon>
@@ -1611,9 +1592,6 @@ ODA({
     },
     get showGroupCount() {
         return this.isGroup && this.groupCollapsed && Number(this.entry?.count) > 0;
-    },
-    get canCloseGroup() {
-        return Boolean(this.isGroup && !this.fixedGroup && this.entry?.closable);
     },
     get groupCloseTitle() {
         return `Закрыть группу ${this.entry?.label || ''}`.trim();
