@@ -3,6 +3,7 @@ export default {
     label: 'Покупка модуля',
     icon: 'carbon:shopping-cart',
     objects: true,
+    byOwner: true,
     METADATA: {
         FIELDS: [
             { id: 'moduleId', label: 'Модуль', type: 'String', required: true },

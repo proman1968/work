@@ -3,6 +3,7 @@ export default {
     label: 'Заявки на вывод',
     icon: 'carbon:money',
     objects: true,
+    byOwner: true,
     METADATA: {
         FIELDS: [
             { id: 'withdrawalId', label: 'Номер заявки', type: 'String', required: true },

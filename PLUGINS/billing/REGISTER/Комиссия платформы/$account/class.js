@@ -3,6 +3,7 @@ export default {
     label: 'Комиссия платформы',
     icon: 'carbon:percentage',
     objects: true,
+    byOwner: true,
     METADATA: {
         FIELDS: [
             { id: 'amount', label: 'Комиссия платформы (₽)', type: 'Number' },

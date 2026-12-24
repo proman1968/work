@@ -7,7 +7,7 @@ export default {
     label: "Лендинг WORK",
     title: "ODANT-WORK — учёт, документооборот, процессы и приватный ИИ в одном комплексе",
     description: "ODANT-WORK — программно-аппаратный комплекс на AMD Ryzen™ AI Max+ PRO 495: встроенная система учёта, документооборот, управление процессами, ИИ-консультант и мультиагентная система, работающие полностью внутри контура предприятия.",
-    icon: "carbon:web-services",
+    icon: "carbon:application-web",
     order: 30,
     public: true,
     component: {
@@ -15,6 +15,7 @@ export default {
             '/~/lib/icon/icon.js',
             '/~/lib/user-profile/user-profile.js',
             '/~/lib/dialogs/popover/popover.js',
+            '/~/lib/consultant/consultant.js',
         ],
         template: /* html */`<style>:host { display: block; height: 100vh; height: 100dvh; overflow-y: auto; overflow-x: hidden; }
 /* ODANT-WORK · work.odant.org — стили витрины */
@@ -586,6 +587,29 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .ai-head b { display: block; font-size: 14px; }
 .ai-head span { font-size: 12px; color: var(--ok); }
 .ai-head .icon-btn { margin-left: auto; width: 32px; height: 32px; }
+.ai-guest-pane { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.ai-guest-pane[hidden] { display: none; }
+.ai-consultant-host {
+    flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
+    background: var(--bg-2); color: var(--text);
+}
+.ai-consultant-host[hidden] { display: none; }
+.ai-consultant-host item-consultant {
+    flex: 1 1 auto; width: 100%; height: 100%; min-height: 0;
+    --content-background: var(--panel-solid, var(--bg-2));
+    --content-color: var(--text);
+    --subtle-background: color-mix(in srgb, var(--text) 6%, transparent);
+    --subtle-border: var(--line);
+    --accent-color: var(--brand);
+    --accent-back: #fff;
+    --accent-soft: color-mix(in srgb, var(--brand) 16%, transparent);
+    --muted-color: var(--muted);
+    --warning-soft: rgba(245, 158, 11, .16);
+    --warning-color: #f59e0b;
+    --error-soft: rgba(239, 68, 68, .16);
+    --error-color: #ef4444;
+    --shadow-color: rgba(0, 0, 0, .35);
+}
 .ai-msgs { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
 .msg { max-width: 88%; padding: 11px 14px; border-radius: 16px; font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; word-wrap: break-word; }
 .msg.bot { align-self: flex-start; background: color-mix(in srgb, var(--panel-solid) 85%, transparent); border: 1px solid var(--line); border-bottom-left-radius: 5px; }
@@ -1798,28 +1822,31 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
         </div>
     </div>
 
-    <!-- ИИ-агент лицензионного центра -->
+    <!-- ИИ-консультант WORK -->
     <button class="ai-fab" data-action="ai-toggle" aria-controls="aiDrawer"><img src="./assets/odant-logo.png" alt=""><span class="t">ИИ-агент ODANT</span><span class="live"></span></button>
     <div class="ai-drawer" id="aiDrawer" aria-live="polite">
         <div class="ai-head">
             <img src="./assets/odant-logo.png" alt="">
-            <div><b>ИИ-агент ODANT-WORK</b><span>● в сети</span></div>
+            <div><b>ИИ-агент ODANT-WORK</b><span id="aiHeadStatus">● в сети</span></div>
             <button class="icon-btn" data-action="ai-toggle" aria-label="Закрыть"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12 M18 6L6 18"/></svg></button>
         </div>
-        <div class="ai-msgs" id="aiMessages">
-            <div class="msg bot">Здравствуйте! Я ИИ-агент лицензионного центра ODANT-WORK. Расскажу о комплексе и ИИ-агентах, посчитаю лицензии со скидкой и подберу вакантную франшизу в вашем регионе.</div>
+        <div class="ai-sugg" id="aiSugg">
+            <button type="button" data-ask="Что умеют ИИ-консультант и агенты?">ИИ-агенты</button>
+            <button type="button" data-ask="Рассчитай 25 мест Business">25 мест Business</button>
+            <button type="button" data-ask="Сколько вакантных франшиз в Татарстане?">Франшиза в Татарстане</button>
+            <button type="button" data-ask="Характеристики комплекса">Железо</button>
+            <button type="button" data-ask="Контакты разработчика">Контакты</button>
         </div>
-        <div class="ai-sugg">
-            <button data-ask="Что умеют ИИ-консультант и агенты?">ИИ-агенты</button>
-            <button data-ask="Рассчитай 25 мест Business">25 мест Business</button>
-            <button data-ask="Сколько вакантных франшиз в Татарстане?">Франшиза в Татарстане</button>
-            <button data-ask="Характеристики комплекса">Железо</button>
-            <button data-ask="Контакты разработчика">Контакты</button>
+        <div class="ai-guest-pane" id="aiGuestPane">
+            <div class="ai-msgs" id="aiMessages">
+                <div class="msg bot">Здравствуйте! Я ИИ-консультант ODANT-WORK. Расскажу о комплексе и ИИ-агентах, посчитаю лицензии со скидкой и подберу вакантную франшизу в вашем регионе. Войдите в учётную запись WORK, чтобы продолжить диалог в личном кабинете.</div>
+            </div>
+            <div class="ai-input">
+                <input type="text" id="aiInput" placeholder="Спросите ИИ-консультанта…" autocomplete="off">
+                <button class="btn btn-primary" data-action="ai-send" aria-label="Отправить"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12l16-8-6 16-2-7z"/></svg></button>
+            </div>
         </div>
-        <div class="ai-input">
-            <input type="text" id="aiInput" placeholder="Спросите ИИ-агента…" autocomplete="off">
-            <button class="btn btn-primary" data-action="ai-send" aria-label="Отправить"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12l16-8-6 16-2-7z"/></svg></button>
-        </div>
+        <div class="ai-consultant-host" id="aiConsultantHost" hidden></div>
     </div>`,
         ready() {
             try {

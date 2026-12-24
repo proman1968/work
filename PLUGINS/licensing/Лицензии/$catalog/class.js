@@ -4,6 +4,7 @@ export default {
     icon: 'carbon:certificate',
     description: 'Выпущенные постоянные и временные лицензии WORK (подпись Ed25519)',
     objects: true,
+    byOwner: true,
     METADATA: {
         FIELDS: [
             { id: 'licenseId', label: 'ID лицензии', type: 'String', required: true },

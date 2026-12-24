@@ -7,7 +7,7 @@
 export default {
     excludeFromDistro: true,
     category: "Данные",
-    icon: 'carbon:weather',
+    icon: 'carbon:cloudy',
     label: 'Погода (wttr.in)',
     description: 'Прогноз погоды по городам и координатам России и мира через wttr.in (без ключа)',
 

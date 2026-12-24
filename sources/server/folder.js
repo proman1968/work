@@ -794,6 +794,8 @@ export class $folder extends $item{
                 const isLayoutContainer = Boolean(node.layout && !node.hasExecute);
                 if (isLayoutContainer && (!Array.isArray(node.items) || !node.items.length))
                     return null;
+                if (node.type === '$handler' && !node.hasOwnClassFile && !node.hasExecute && !node.hasComponent && (!Array.isArray(node.items) || !node.items.length))
+                    return null;
                 if (node.type !== '$handler' && (!Array.isArray(node.items) || !node.items.length))
                     return null;
             }

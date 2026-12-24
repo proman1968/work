@@ -60,6 +60,27 @@ function isHostBoundSystemEntry(name) {
     return false;
 }
 
+/**
+ * Удалить опустевшие после синхронизации кода каталоги (например осиротевшие `$handler/`),
+ * не заходя в системные, данные и логовые директории и не выходя за пределы узла.
+ */
+function pruneEmptyCodeDirs(startDir, stopDir) {
+    const root = path.resolve(stopDir);
+    let cur = path.resolve(startDir);
+    const protectedNames = new Set(['logs', 'history', 'DATA', 'INDEX', 'node_modules', '.git', '.svn', '.RAG']);
+    while (cur !== root && cur.startsWith(root + path.sep)) {
+        const name = path.basename(cur);
+        if (!name || name.startsWith('#') || name.startsWith('.') || protectedNames.has(name))
+            break;
+        let entries;
+        try { entries = fs.readdirSync(cur); } catch { break; }
+        if (entries.length)
+            break;
+        try { fs.rmdirSync(cur); } catch { break; }
+        cur = path.dirname(cur);
+    }
+}
+
 function cleanStr(v) {
     return typeof v === 'string' ? v.trim() : '';
 }
@@ -678,10 +699,15 @@ export const classArchiveMethods = {
                         .map(f => f.relPath)
                 );
                 const { codeFiles } = collectNodeFiles(targetDir, { includeChildren: applyChildren, includeMemoryLogs: false, includeSystemDb: false });
+                const changedDirs = new Set();
                 for (const oldF of codeFiles) {
-                    if (!archiveCodePaths.has(oldF.relPath))
+                    if (!archiveCodePaths.has(oldF.relPath)) {
                         fs.rmSync(oldF.fullPath, { force: true });
+                        changedDirs.add(path.dirname(oldF.fullPath));
+                    }
                 }
+                for (const dir of changedDirs)
+                    pruneEmptyCodeDirs(dir, targetDir);
             }
 
             let written = 0;

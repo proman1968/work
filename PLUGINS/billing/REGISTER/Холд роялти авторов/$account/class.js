@@ -3,6 +3,7 @@ export default {
     label: 'Холд роялти авторов',
     icon: 'carbon:locked',
     objects: true,
+    byOwner: true,
     METADATA: {
         FIELDS: [
             { id: 'accountId', label: 'Аккаунт автора', type: 'String', required: true },

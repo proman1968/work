@@ -23,7 +23,7 @@ export default {
         await globalThis.WORK.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
         const cur = await globalThis.WORK.http_routes_get(params);
         const routes = Array.isArray(cur?.routes) ? [...cur.routes] : [];
-        const activatedPrefixes = ['/api/support', '/api/tickets', '/api/bots', '/api/remote-relay', '/api/agent'];
+        const activatedPrefixes = ['/api/support', '/api/tickets', '/api/bots', '/api/remote-relay'];
         for (const pfx of activatedPrefixes) {
             const id = 'support-plugin-' + pfx.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '');
             for (let i = routes.length - 1; i >= 0; i--) {

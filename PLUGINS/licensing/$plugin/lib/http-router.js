@@ -5,8 +5,7 @@
  *  - каталог, оферту, расчёт стоимости (`/api/catalog`, `/api/oferta`, `/api/quote`);
  *  - авторизацию по одноразовому коду Email, сессии и единый Личный кабинет (`/api/auth/*`, `/api/cabinet/*`);
  *  - лицензии и синхронизацию (`/api/license/*`), заказы, ЮKassa, счета и песочницу (`/api/orders/*`, `/api/payments/yookassa/webhook`, `/pay/sandbox/:id`);
- *  - партнёров и франшизу (`/api/partners/*`), поддержку, тикеты, ботов MAX/Telegram/VK и удалённый релей (`/api/support/*`, `/api/tickets/*`, `/api/bots/*`, `/api/remote-relay/*`);
- *  - публичный ИИ-чат `/api/agent/chat` через штатную модель WORK.
+ *  - партнёров и франшизу (`/api/partners/*`), поддержку, тикеты, ботов MAX/Telegram/VK и удалённый релей (`/api/support/*`, `/api/tickets/*`, `/api/bots/*`, `/api/remote-relay/*`).
  *
  * Админка и `/api/admin/*` удалены — управление ведётся штатными формами сервера поддержки.
  * `/api/network/*` обслуживает плагин nodes_registry (без дубля в licensing).
@@ -14,7 +13,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 import {
     PAK_PRODUCT,
     BASE_LICENSE_PRODUCT,
@@ -37,9 +35,6 @@ import { YooKassaService } from './yookassa.js';
 import { SupportBotsHub } from './bots.js';
 import { RemoteSupportRelay } from './remote-relay.js';
 import { renderSandboxPaymentPage } from './landing.js';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const AGENT_MD_FILE = path.resolve(__dirname, '..', 'ai', 'AGENT.md');
 
 function sendJson(res, status, data) {
     res.writeHead(status, {
@@ -200,51 +195,6 @@ async function sendHubSystemEmail({ to, subject, text, title = '', paragraphs = 
         || [safeTitle, ...safeParagraphs, cleanUrl ? `${safeBtnLabel}: ${cleanUrl}` : ''].filter(Boolean).join('\n\n');
     const htmlBody = `<div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:0 auto;padding:20px;border:1px solid #e5e7eb;border-radius:10px"><h2 style="margin:0 0 12px;color:#0f172a">${escapeHtml(safeTitle)}</h2>${safeParagraphs.map(p => `<p style="margin:0 0 10px;color:#1e293b;line-height:1.5">${escapeHtml(p)}</p>`).join('')}${cleanUrl ? `<p style="margin:18px 0"><a href="${escapeHtml(cleanUrl)}" style="display:inline-block;padding:11px 18px;background:#2563eb;color:#fff;text-decoration:none;border-radius:8px;font-weight:600">${escapeHtml(safeBtnLabel)}</a></p><p style="font-size:12px;color:#64748b;word-break:break-all">Прямая ссылка: ${escapeHtml(cleanUrl)}</p>` : ''}${clientName ? `<p style="margin:14px 0 0;font-size:12px;color:#64748b">Сервер: <b>${escapeHtml(clientName)}</b></p>` : ''}<p style="margin:10px 0 0;font-size:12px;color:#64748b">С уважением,<br>${escapeHtml(senderName)}</p></div>`;
     return deliverSmtpEmail({ to, subject: safeSubject, textBody, htmlBody, store, dataDir });
-}
-
-/** Ответ на вопрос посетителя через штатную активную чат-модель WORK. */
-async function answerViaWorkAiAgent(question = '', context = {}) {
-    try {
-        const agentMod = await import('../../../../sources/modules/agent/index.js');
-        const avail = await agentMod.getAiAvailability();
-        if (!avail?.available || !avail.defaultModel) {
-            return {
-                ok: true,
-                aiAvailable: false,
-                reply: 'ИИ-консультант на сервере поддержки сейчас ожидает подключения модели. Оставьте обращение в разделе «Поддержка» или напишите на support@odant.org — мы обязательно ответим.',
-            };
-        }
-        const mItem = await globalThis.WORK?.get_item?.(avail.defaultModel).catch(() => null);
-        if (!mItem || typeof mItem.streamChat !== 'function') {
-            return { ok: true, aiAvailable: false, reply: 'Консультант временно недоступен. Пожалуйста, оставьте обращение в поддержку.' };
-        }
-        const basePrompt = fs.existsSync(AGENT_MD_FILE) ? fs.readFileSync(AGENT_MD_FILE, 'utf-8') : '';
-        const sysPrompt = `${basePrompt}\n\nКонтекст платформы: ПАК ODANT-WORK (${PAK_PRODUCT.price} ₽), базовая лицензия (${BASE_LICENSE_PRODUCT.price} ₽), тарифы SLA: Start / Business / Enterprise. Отвечай кратко, по-русски и по фактам.`;
-        const chunks = [];
-        for await (const ch of mItem.streamChat({
-            system: sysPrompt,
-            messages: [{ role: 'user', content: String(question || '').slice(0, 4000) }],
-            maxTokens: 900,
-            temperature: 0.3,
-        })) {
-            if (typeof ch === 'string') chunks.push(ch);
-            else if (ch?.text) chunks.push(ch.text);
-            else if (ch?.delta) chunks.push(ch.delta);
-        }
-        return {
-            ok: true,
-            aiAvailable: true,
-            model: mItem.DATA?.label || mItem.id || avail.defaultModel,
-            reply: chunks.join('').trim() || 'Уточните ваш вопрос, пожалуйста.',
-        };
-    }
-    catch (err) {
-        return {
-            ok: true,
-            aiAvailable: false,
-            reply: `Не удалось получить ответ консультанта (${err?.message || 'ошибка'}). Напишите на support@odant.org.`,
-        };
-    }
 }
 
 /**
@@ -1254,12 +1204,6 @@ export function createWorkSupportHub({
                     ok: true,
                     summary: remoteRelay.getSummary(String(body.ticketId || url.searchParams.get('ticketId') || '')),
                 });
-            }
-
-            // 9. Публичный ИИ-чат через штатного ИИ-агента WORK
-            if (method === 'POST' && pathname === '/api/agent/chat') {
-                const body = await readJsonBody(req);
-                return sendJson(res, 200, await answerViaWorkAiAgent(body.message || body.prompt || '', body));
             }
 
             return sendJson(res, 404, { ok: false, error: `Маршрут work-support не найден: ${method} ${pathname}` });

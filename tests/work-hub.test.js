@@ -110,7 +110,7 @@ test('2. Активаторы маршрутов плагинов создают
         }), {});
         assert.ok(Array.isArray(licRes.activatedPrefixes) && licRes.activatedPrefixes.includes('/api/license'));
         assert.equal(licRes.support?.active, true, 'licensing каскадно активирует активный support');
-        assert.deepEqual(licRes.support?.prefixes, ['/api/support', '/api/tickets', '/api/bots', '/api/remote-relay', '/api/agent']);
+        assert.deepEqual(licRes.support?.prefixes, ['/api/support', '/api/tickets', '/api/bots', '/api/remote-relay']);
         await billing.billing_activate_routes.call(ctx('/PLUGINS/billing'), {});
         await marketplace.hub_activate_routes.call(ctx('/PLUGINS/marketplace'), {});
         await nodes.nodes_registry_activate_routes.call(ctx('/PLUGINS/nodes_registry'), {});
@@ -155,7 +155,7 @@ test('2. Активаторы маршрутов плагинов создают
         assert.ok(String(r.pathPrefix).startsWith('/api/') || String(r.pathPrefix).startsWith('/pay/'), `маршрут ${r.id}: только API/платёжный префикс`);
         assert.equal(r.page, undefined, `маршрут ${r.id}: публичные страницы — не через таблицу маршрутов`);
     }
-    for (const pfx of ['/api/license', '/api/auth', '/api/billing', '/api/wallet', '/api/marketplace', '/api/support', '/api/agent', '/api/network']) {
+    for (const pfx of ['/api/license', '/api/auth', '/api/billing', '/api/wallet', '/api/marketplace', '/api/support', '/api/network']) {
         const matches = currentRoutes.filter(r => r.pathPrefix === pfx);
         assert.equal(matches.length, 1, `есть ровно один маршрут ${pfx} (старые дубли заменены)`);
         assert.equal(matches[0].target.startsWith('/PROJECTS/work_hub'), false, `${pfx}: старый work_hub не остался`);
@@ -253,10 +253,15 @@ test('5. Упаковка: роль без #security, модель с переч
 test('6. Единая «Поддержка» $user и офисный плагин Office: структура, порядок и активность по умолчанию', () => {
     const supportBase = path.join(ROOT, '$server/$folder/$class/$structure/$user/handlers/pages/form/support');
     const containerSrc = fs.readFileSync(path.join(supportBase, '$handler/class.js'), 'utf-8');
+    assert.match(containerSrc, /label:\s*'Поддержка WORK'/);
+    assert.match(containerSrc, /icon:\s*'odant:logo'/);
     assert.match(containerSrc, /layout:\s*'sidebar'/, 'form/support — контейнер с боковым меню');
     assert.doesNotMatch(containerSrc, /\bhidden\s*:\s*true\b/, 'form/support виден в шапке $user');
-    assert.match(fs.readFileSync(path.join(supportBase, 'tickets/$handler/class.js'), 'utf-8'), /\border:\s*10\b/, 'tickets — первая вкладка (order 10)');
-    assert.match(fs.readFileSync(path.join(supportBase, 'analytics/$handler/class.js'), 'utf-8'), /\border:\s*15\b/, 'analytics — вторая вкладка (order 15)');
+    assert.equal(fs.existsSync(path.join(supportBase, 'tickets')), false, 'дублирующая субформа tickets удалена');
+    const analyticsSrc = fs.readFileSync(path.join(supportBase, 'analytics/$handler/class.js'), 'utf-8');
+    assert.match(analyticsSrc, /\border:\s*10\b/, 'аналитика — единственная вкладка (order 10)');
+    assert.match(analyticsSrc, /label:\s*'Обращения в поддержку'/);
+    assert.match(analyticsSrc, /icon:\s*'odant:logo'/);
     assert.equal(fs.existsSync(path.join(ROOT, '$server/$folder/$class/$structure/$user/handlers/pages/form/system/support')), false, 'старая папка system/support удалена');
     for (const [rel, order] of [
         ['PLUGINS/licensing/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-servers/$handler/class.js', 20],

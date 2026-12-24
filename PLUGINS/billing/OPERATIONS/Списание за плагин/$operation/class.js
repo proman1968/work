@@ -3,6 +3,7 @@ export default {
     label: 'Списание за плагин',
     icon: 'carbon:receipt',
     objects: true,
+    byOwner: true,
     METADATA: {
         FIELDS: [
             { id: 'accountId', label: 'Плательщик', type: 'String', required: true },

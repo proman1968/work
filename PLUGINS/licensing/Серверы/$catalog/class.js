@@ -4,6 +4,7 @@ export default {
     icon: 'carbon:bare-metal-server',
     description: 'Привязанные экземпляры серверов WORK, отпечатки HWID и записи каталога сети',
     objects: true,
+    byOwner: true,
     METADATA: {
         FIELDS: [
             { id: 'serverId', label: 'ID сервера', type: 'String', required: true },

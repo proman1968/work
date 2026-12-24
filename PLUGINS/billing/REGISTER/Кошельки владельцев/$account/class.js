@@ -3,6 +3,7 @@ export default {
     label: 'Кошельки владельцев',
     icon: 'carbon:wallet',
     objects: true,
+    byOwner: true,
     METADATA: {
         FIELDS: [
             { id: 'accountId', label: 'Аккаунт владельца', type: 'String', required: true },

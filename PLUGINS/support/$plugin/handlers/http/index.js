@@ -34,7 +34,7 @@ export async function handleHttp(req, res, ctx = {}) {
     if (licensingItem && typeof mod.getWorkSupportHub === 'function') {
         const hub = await mod.getWorkSupportHub(licensingItem);
         if (hub) {
-            await hub.handleHttpRequest(req, res);
+            await hub.handleHttpRequest(req, res, ctx);
             return true;
         }
     }

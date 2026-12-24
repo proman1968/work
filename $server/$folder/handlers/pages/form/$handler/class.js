@@ -1410,13 +1410,13 @@ ODA({is: 'work-form',
         <div id="formHeader" ~show="!fullScreen" accent-invert slot="header" shadow horizontal flex
             :style="'padding: 4px; gap: 8px; min-width: 0; align-items: ' + (ODA.states?.mobileMode ? 'flex-start' : 'center') + ';'">
             <div ~if="ODA.states?.mobileMode && !isEmbeddedNoTree" class="mobile-back-spacer" style="width: 36px; flex-shrink: 0;"></div>
-            <div center flex horizontal class="form-header-inner" style="min-width: 0; flex-wrap: wrap; gap: 8px; margin: 4px; align-items: center;">
+            <div center flex horizontal class="form-header-inner" style="min-width: 0; flex-wrap: wrap; gap: 16px; margin: 4px; align-items: center;">
                 <item-node-explorer no-flex :$item="headerPoint" @node-tap="onHeaderNodeTap($event)"></item-node-explorer>
                 <div ~if="headerTitle" class="form-header-title" flex :title="headerTitle">{{headerTitle}}</div>
                 <div ~if="!ODA.states?.mobileMode && !headerTitle" flex></div>
                 <slot name="top-panel"></slot>
 
-                <div ~if="showConsultantBtn || showCallBtn" class="quick-actions" no-flex horizontal style="gap: 8px; align-items: center; flex-shrink: 0;">
+                <div ~if="showConsultantBtn || showCallBtn" class="quick-actions" no-flex horizontal style="gap: 16px; align-items: center; flex-shrink: 0;">
                     <oda-button icon-size="32" ~if="showConsultantBtn" id="consultantBtn" shadow :icon="askingConsultant ? 'spinners:3-dots-bounce' : 'bootstrap:robot'" :disabled="askingConsultant" @tap="askConsultant" title="Спросить агента" info class="consultant-btn"
                         :style="'border-radius: 50%; flex-shrink: 0;'"></oda-button>
                     <oda-button icon-size="32" ~if="showCallBtn" id="callBtn" shadow :icon="callBtnIcon" @tap="call" :title="callBtnTitle" success class="call-btn"

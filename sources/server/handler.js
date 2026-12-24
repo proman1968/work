@@ -7,6 +7,8 @@
  *
  * Логика конкретного обработчика — в class.js (через import()).
  */
+import fs from 'node:fs';
+import path from 'node:path';
 import { $class } from './class.js';
 import { FS } from './index.js';
 import { DEV_MODE } from '../host/config.js';
@@ -208,6 +210,14 @@ export class $handler extends $class {
             data.service = true;
         if (this.DATA?.isButton)
             data.isButton = true;
+        try {
+            const ownMetaDir = this.meta_folder?.real_dir || '';
+            if (ownMetaDir && fs.existsSync(path.join(ownMetaDir, 'class.js')))
+                data.hasOwnClassFile = true;
+        }
+        catch { /* ignore */ }
+        if (this.DATA?.component)
+            data.hasComponent = true;
         if (typeof this.DATA?.execute === 'function' && !this.DATA?.component)
             data.hasExecute = true;
         if (this.DATA?.allowList)

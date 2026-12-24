@@ -9,7 +9,7 @@ export default {
     version: '1.0.0',
     category: 'Сервер поддержки',
     description: 'Публичный лендинг ODANT-WORK (публичная страница /)',
-    icon: 'carbon:web-services',
+    icon: 'carbon:application-web',
     excludeFromDistro: true,
     disabled: true,
     publicPage: true,

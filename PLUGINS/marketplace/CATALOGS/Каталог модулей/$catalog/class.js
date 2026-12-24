@@ -3,6 +3,7 @@ export default {
     label: 'Каталог модулей',
     icon: 'carbon:catalog',
     objects: true,
+    byOwner: true,
     METADATA: {
         FIELDS: [
             { id: 'moduleId', label: 'ID модуля', type: 'String', required: true },

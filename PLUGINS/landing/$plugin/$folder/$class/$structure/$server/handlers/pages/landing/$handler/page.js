@@ -70,6 +70,11 @@ export function mountPage(host) {
     let requestedInitialStage = '';
     let selectedCode = null;
     let pendingAuthAction = null;
+    let pendingAiQuestion = '';
+    let pendingAiTitle = '';
+    let consultantMountUid = '';
+    let consultantMountPromise = null;
+    let consultantMountSeq = 0;
 
     async function api(path, body, method, extraHeaders) {
         const headers = { ...(extraHeaders || {}) };
@@ -233,16 +238,32 @@ export function mountPage(host) {
         updateAuthUI();
         if (uid) {
             const profileReady = loadWorkCustomerProfile(true);
-            if (workAuthMode === 'login' && $('#workAuthModal')?.classList.contains('open')) {
-                closeWorkAuthDialog();
+            const pendingAi = pendingAiQuestion;
+            const pendingAiT = pendingAiTitle;
+            pendingAiQuestion = '';
+            pendingAiTitle = '';
+            Promise.resolve(profileReady).then(async () => {
+                if (workAuthMode === 'login' && $('#workAuthModal')?.classList.contains('open'))
+                    closeWorkAuthDialog();
                 const nextAction = pendingAuthAction;
                 pendingAuthAction = null;
+                if (pendingAi) {
+                    const el = await ensureConsultantMounted();
+                    if (el && typeof el.askAboutContext === 'function')
+                        await el.askAboutContext({ prompt: pendingAi, title: pendingAiT || pendingAi.split('\n')[0].slice(0, 90) });
+                }
+                else if ($('#aiDrawer')?.classList.contains('open')) {
+                    await ensureConsultantMounted();
+                }
                 if (typeof nextAction === 'function')
-                    Promise.resolve(profileReady).then(nextAction).catch((err) => alert(err?.message || err));
-            }
+                    await nextAction();
+            }).catch((err) => console.warn('[landing] after auth:', err?.message || err));
         }
         else {
             currentUser = null;
+            pendingAiQuestion = '';
+            pendingAiTitle = '';
+            unmountConsultant();
             closeWorkAuthDialog();
         }
     }
@@ -303,6 +324,7 @@ export function mountPage(host) {
             const label = user?.label || user?.DATA?.label || user?.id || '';
             if (userBtn) userBtn.title = label ? `Профиль: ${label}` : 'Профиль пользователя';
         }
+        updateAiUI();
         moveIndicator();
     }
 
@@ -423,6 +445,9 @@ export function mountPage(host) {
         catch { /* ignore */ }
         currentUser = null;
         pendingAuthAction = null;
+        pendingAiQuestion = '';
+        pendingAiTitle = '';
+        unmountConsultant();
         if (work) {
             work.uid = '';
             work.USER = undefined;
@@ -452,6 +477,8 @@ export function mountPage(host) {
         updateAuthUI();
         if (isLoggedIn()) {
             await loadWorkCustomerProfile();
+            if ($('#aiDrawer')?.classList.contains('open'))
+                await ensureConsultantMounted();
             if ((requestedInitialStage === 'addons' || location.hash === '#addons') && isUserReadyForOrders())
                 goCabinet();
         }
@@ -2002,54 +2029,126 @@ export function mountPage(host) {
         catch { /* ignore */ }
     }
 
-    /* ================= ИИ-агент лицензионного центра ================= */
+    /* ================= ИИ-консультант WORK ================= */
+    function unmountConsultant() {
+        consultantMountSeq += 1;
+        consultantMountUid = '';
+        consultantMountPromise = null;
+        const hostEl = $('#aiConsultantHost');
+        if (hostEl) {
+            hostEl.innerHTML = '';
+            hostEl.hidden = true;
+        }
+        const guest = $('#aiGuestPane');
+        if (guest) guest.hidden = false;
+    }
+
+    function updateAiUI() {
+        const loggedIn = isLoggedIn();
+        const guest = $('#aiGuestPane');
+        const hostEl = $('#aiConsultantHost');
+        if (guest) guest.hidden = loggedIn;
+        if (hostEl) hostEl.hidden = !loggedIn;
+        if (!loggedIn) {
+            consultantMountSeq += 1;
+            consultantMountUid = '';
+            consultantMountPromise = null;
+            if (hostEl) hostEl.innerHTML = '';
+        }
+    }
+
+    async function ensureConsultantMounted() {
+        const uid = getWorkUid();
+        const hostEl = $('#aiConsultantHost');
+        if (!uid || !hostEl) return null;
+        const existing = hostEl.querySelector('item-consultant');
+        if (existing && consultantMountUid === uid) return existing;
+        if (consultantMountPromise && consultantMountUid === uid) return consultantMountPromise;
+        const seq = ++consultantMountSeq;
+        consultantMountUid = uid;
+        const req = (async () => {
+            try {
+                if (!globalThis.customElements?.get('item-consultant'))
+                    await import('/~/lib/consultant/consultant.js');
+            }
+            catch (err) {
+                console.warn('[landing] consultant import:', err?.message || err);
+            }
+            try { await globalThis.ODA?.waitReg?.('item-consultant'); } catch { /* ignore */ }
+            if (seq !== consultantMountSeq || getWorkUid() !== uid) return null;
+            hostEl.innerHTML = '';
+            const el = document.createElement('item-consultant');
+            el.id = 'landingConsultant';
+            hostEl.appendChild(el);
+            return el;
+        })().finally(() => {
+            if (consultantMountUid === uid && consultantMountPromise === req)
+                consultantMountPromise = null;
+        });
+        consultantMountPromise = req;
+        return req;
+    }
+
+    async function askConsultant(text, title = '') {
+        const prompt = String(text || '').trim();
+        if (!prompt) return;
+        if (!isLoggedIn()) {
+            pendingAiQuestion = prompt;
+            pendingAiTitle = String(title || prompt.split('\n')[0].slice(0, 90));
+            openWorkAuthDialog({ mode: 'login' });
+            return;
+        }
+        const el = await ensureConsultantMounted();
+        if (!el || typeof el.askAboutContext !== 'function') return;
+        try {
+            await el.askAboutContext({ prompt, title: String(title || prompt.split('\n')[0].slice(0, 90)) });
+        }
+        catch (err) {
+            console.warn('[landing] consultant:', err?.message || err);
+        }
+    }
+
     function toggleAi(force) {
         const d = $('#aiDrawer');
+        if (!d) return;
         const open = force ?? !d.classList.contains('open');
         d.classList.toggle('open', open);
-        if (open) setTimeout(() => $('#aiInput').focus(), 60);
-    }
-    function md(text) {
-        return esc(text)
-            .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
-            .replace(/`([^`]+)`/g, '<code>$1</code>')
-            .replace(/(^|\s)\*(.+?)\*(?=\s|$)/g, '$1<i>$2</i>');
-    }
-    async function sendAi(text) {
-        const inp = $('#aiInput');
-        text = (text ?? inp.value).trim();
-        if (!text) return;
-        inp.value = '';
-        const box = $('#aiMessages');
-        box.insertAdjacentHTML('beforeend', `<div class="msg me">${esc(text)}</div><div class="msg bot" id="aiTyping"><span class="typing"><i></i><i></i><i></i></span></div>`);
-        box.scrollTop = box.scrollHeight;
-        let data;
-        try { data = await api('/api/agent/chat', { message: text }); }
-        catch (err) { data = { reply: err.message, actions: [] }; }
-        $('#aiTyping')?.remove();
-        box.insertAdjacentHTML('beforeend', `<div class="msg bot">${md(data.reply || '')}</div>`);
-        box.scrollTop = box.scrollHeight;
-        for (const act of data.actions || []) {
-            if (act.type === 'select_region') {
-                switchStage('franchise');
-                setTimeout(() => selectRegion(act.regionCode, { zoom: true, scrollTable: true }), 80);
-            }
-            else if (act.type === 'prefill_calculator' && isUserReadyForOrders()) {
-                $$('#segTier button').forEach(b => b.classList.toggle('on', b.dataset.tier === act.tier));
-                if (act.years) $('#inpYears').value = act.years;
-                syncSeats(act.seats);
-                switchStage('clients');
-            }
-            else if (act.type === 'open_auth') {
-                openWorkAuthDialog({ mode: 'login' });
-            }
-            else if (act.type === 'open_oferta') {
-                openOfertaModal();
-            }
-            else if (act.type === 'switch_stage' && act.stage && act.stage !== 'admin') {
-                switchStage(act.stage === 'addons' && !isUserReadyForOrders() ? 'pricing' : act.stage);
-            }
+        if (!open) return;
+        if (isLoggedIn()) {
+            ensureConsultantMounted().then((el) => {
+                if (el) setTimeout(() => el.$?.('work-prompt-bar')?.focusInput?.(), 80);
+            });
         }
+        else {
+            setTimeout(() => $('#aiInput')?.focus(), 60);
+        }
+    }
+
+    function sendAi(text, title = '') {
+        const inp = $('#aiInput');
+        const prompt = String(text ?? inp?.value ?? '').trim();
+        if (!prompt) return;
+        if (inp) inp.value = '';
+        return askConsultant(prompt, title);
+    }
+
+    function installLandingExecute() {
+        window.execute = (item, nav) => {
+            let uid = getWorkUid();
+            const p = String(item?.path || item?.short || '');
+            const m = p.match(/^\/USERS\/([^/]+)/);
+            if (m) uid = m[1];
+            if (!uid) return;
+            if (nav && typeof nav === 'object') {
+                try {
+                    const key = `/USERS/${uid}/~/handlers/pages/form/chat`;
+                    sessionStorage.setItem('work.form.nav:' + key, JSON.stringify(nav));
+                    sessionStorage.setItem('work.form.nav:/USERS/' + uid, JSON.stringify(nav));
+                }
+                catch { /* ignore */ }
+            }
+            location.href = `/USERS/${encodeURIComponent(uid)}/~/handlers/pages/form/chat/`;
+        };
     }
 
     /* ================= Мягкий анимированный фон: графики роста и сеть связей ================= */
@@ -2403,7 +2502,7 @@ export function mountPage(host) {
                 return;
             }
             if (el.matches('[data-district]')) { setDistrict(el.dataset.district); return; }
-            if (el.matches('[data-ask]')) { sendAi(el.dataset.ask); return; }
+            if (el.matches('[data-ask]')) { sendAi(el.dataset.ask, el.textContent?.trim() || ''); return; }
             if (el.dataset.stage && el !== document.body) { e.preventDefault(); switchStage(el.dataset.stage); return; }
             switch (el.dataset.action) {
                 case 'auth':
@@ -2532,6 +2631,7 @@ export function mountPage(host) {
     function start() {
         applyTheme(document.documentElement.getAttribute('data-theme') || 'dark');
         requestedInitialStage = D.initialStage || location.hash.slice(1);
+        installLandingExecute();
         updateAuthUI();
         bind();
         renderOrbit();

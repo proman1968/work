@@ -1,7 +1,7 @@
 export default {
-  label: 'Поддержка',
-  description: 'Персональный центр поддержки: обращения, аналитика и сервисы пользователя',
-  icon: 'icons:help',
+  label: 'Поддержка WORK',
+  description: 'Персональный центр поддержки WORK: обращения, аналитика и сервисы пользователя',
+  icon: 'odant:logo',
   order: 90,
   layout: 'sidebar',
   async allowUse($context, params) {

@@ -4,6 +4,7 @@ export default {
     icon: 'carbon:headset',
     description: 'Единый реестр обращений в службу поддержки (кабинет, мессенджеры и федерация work-node/2)',
     objects: true,
+    byOwner: true,
     METADATA: {
         FIELDS: [
             { id: 'ticketId', label: 'Номер обращения', type: 'String', required: true },

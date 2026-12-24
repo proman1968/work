@@ -4,6 +4,7 @@ export default {
     icon: 'carbon:shopping-cart',
     description: 'Заказы на ПАК, лицензии, франшизу и пополнения work-wallet (ЮKassa и счета юрлиц)',
     objects: true,
+    byOwner: true,
     METADATA: {
         FIELDS: [
             { id: 'orderId', label: 'Номер заказа', type: 'String', required: true },

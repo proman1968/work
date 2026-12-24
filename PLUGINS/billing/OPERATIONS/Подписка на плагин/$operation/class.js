@@ -3,6 +3,7 @@ export default {
     label: 'Подписка на плагин',
     icon: 'carbon:repeat',
     objects: true,
+    byOwner: true,
     METADATA: {
         FIELDS: [
             { id: 'accountId', label: 'Аккаунт владельца', type: 'String', required: true },

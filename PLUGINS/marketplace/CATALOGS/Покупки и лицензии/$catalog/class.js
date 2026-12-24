@@ -3,6 +3,7 @@ export default {
     label: 'Покупки и лицензии',
     icon: 'carbon:certificate',
     objects: true,
+    byOwner: true,
     METADATA: {
         FIELDS: [
             { id: 'purchaseId', label: 'ID покупки', type: 'String', required: true },
