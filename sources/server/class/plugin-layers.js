@@ -790,7 +790,7 @@ export function isPluginLayersTarget(node) {
         if (isServerNode(node) || isProjectNode(node) || isRoleNode(node) || isUserNode(node) || isUsersContainerNode(node) || isPluginItem(node))
             return true;
         for (let par = node.$parent; par; par = par.$parent) {
-            if (isProjectNode(par) || isRoleNode(par) || isUserNode(par) || isUsersContainerNode(par))
+            if (isServerNode(par) || isProjectNode(par) || isRoleNode(par) || isUserNode(par) || isUsersContainerNode(par))
                 return true;
         }
     }

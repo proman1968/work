@@ -777,6 +777,7 @@ export const classArchiveMethods = {
                 }
             }
 
+            this.resetSubtree?.();
             this.reset?.();
             markClassesDirty(this.path);
             try {
@@ -905,9 +906,9 @@ export const classArchiveMethods = {
                         fs.writeFileSync(pluginClassFile, nextClass, 'utf-8');
                 }
             }
-            container.reset?.();
+            container.resetSubtree?.() ?? container.reset?.();
             if (container !== this)
-                this.reset?.();
+                this.resetSubtree?.() ?? this.reset?.();
             const createdPath = `${container.path === '/' ? '' : container.path}/${nodeName}`;
             const sliceEntry = info.stripped.find(f => f.relPath === DATA_SLICE_FILE);
             if (sliceEntry && info.archiveType !== '$project') {

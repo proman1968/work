@@ -141,6 +141,7 @@ export default {
             modulesRootDir: this.real_dir,
         });
         await resetAgentScopeCache();
+        this.resetSubtree?.();
         this.reset?.();
         await syncPluginClassesAfterPluginChange();
         return res;
@@ -163,6 +164,11 @@ export default {
             rootDir,
         });
         await resetAgentScopeCache();
+        const target = await this.get_item(relPath).catch(() => null);
+        if (target && !Array.isArray(target) && typeof target.resetSubtree === 'function')
+            target.resetSubtree();
+        else
+            this.resetSubtree?.();
         this.reset?.();
         await syncPluginClassesAfterPluginChange();
         return res;

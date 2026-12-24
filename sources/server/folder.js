@@ -3220,6 +3220,32 @@ export class $folder extends $item{
         return true;
     }
     /**
+     * Полностью сбросить кэши узла и всех вложенных элементов в памяти.
+     * Нужен после пакетного обновления файлов (архив/Маркетплейс): поверхностный reset()
+     * корня оставляет у вложенных папок старые _own_files и __items__, из-за чего новые
+     * и перемещённые handlers/ не находятся до перезапуска сервера.
+     */
+    resetSubtree() {
+        const seen = new Set();
+        const walk = (node) => {
+            if (!node || typeof node !== 'object' || seen.has(node))
+                return;
+            seen.add(node);
+            node.reset?.(undefined, { localOnly: true });
+            const items = node.__items__;
+            if (items && typeof items === 'object') {
+                for (const key of Object.keys(items)) {
+                    const child = items[key];
+                    walk(child);
+                    delete items[key];
+                }
+            }
+        };
+        walk(this);
+        resetMergeCaches({ files: [] });
+        return this;
+    }
+    /**
      * Создать эту папку на диске (mkdir), если ещё нет.
      * Не путать с save_file (новый файл) и $file.save (контент файла).
      * @returns {Promise<$folder>} this

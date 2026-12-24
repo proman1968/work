@@ -134,6 +134,11 @@ function flush(srv) {
                 .catch(() => {});
             globalThis.WORK?.constructor?.broadcastAiStatusChanged?.({ reason: 'models_watch' });
         }
+        // Новые/перемещённые файлы внутри дерева: поверхностный сброс не находит
+        // закэшированные до появления файла папки-родители, поэтому сбрасываем
+        // поддерево корневого раздела целиком (данные подгрузятся лениво).
+        if (ROOTS.includes(topId) && topNode && typeof topNode.resetSubtree === 'function')
+            topNode.resetSubtree();
     }
     for (const f of files) {
         const norm = f.replace(/\\/g, '/');

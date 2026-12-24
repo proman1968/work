@@ -53,6 +53,18 @@ describe('Плагин «Продавец» в WORK', () => {
         copyRepo('PLUGINS/Seller');
         copyRepo('PLUGINS/marketplace');
         copyRepo('PLUGINS/1C');
+        // Горячее обновление: SellerNew — новый Seller (источник архива), а /PLUGINS/Seller
+        // в tmp возвращаем к раскладке до 1.0.239 (publish в корне метапапки, seller — в ветке $folder).
+        fs.cpSync(path.join(tmp, 'PLUGINS/Seller'), path.join(tmp, 'PLUGINS/SellerNew'), { recursive: true });
+        const sellerMeta = path.join(tmp, 'PLUGINS/Seller/$plugin');
+        const publishFrom = path.join(sellerMeta, '$folder/$class/$plugin/handlers/pages/form/system/actions/publish');
+        const publishTo = path.join(sellerMeta, 'handlers/pages/form/system/actions/publish');
+        fs.mkdirSync(path.dirname(publishTo), { recursive: true });
+        fs.renameSync(publishFrom, publishTo);
+        const sellerFrom = path.join(sellerMeta, 'handlers/pages/form/seller');
+        const sellerTo = path.join(sellerMeta, '$folder/$class/$plugin/handlers/pages/form/seller');
+        fs.mkdirSync(path.dirname(sellerTo), { recursive: true });
+        fs.renameSync(sellerFrom, sellerTo);
         fs.copyFileSync(path.join(REPO, 'package.json'), path.join(tmp, 'package.json'));
         try { fs.symlinkSync(path.join(REPO, 'node_modules'), path.join(tmp, 'node_modules'), 'junction'); } catch { /* already linked */ }
         write(`USERS/${ADMIN}/$user/class.js`, `export default { label: 'Админ', email: 'admin@example.org' };\n`);
@@ -89,6 +101,16 @@ describe('Плагин «Продавец» в WORK', () => {
         const onec = await globalThis.WORK.get_item('/PLUGINS/1C');
         const mp = await globalThis.WORK.get_item('/PLUGINS/marketplace');
         assert.ok(seller && onec && mp, 'плагины Seller, 1C и marketplace загружены');
+
+        // До обновления Seller — в старой раскладке: publish ещё не наследуется, кэш папок прогрет.
+        const oldActions = await onec.handlers({ path: '//form/system/actions', role: 'BOSS' });
+        assert.equal((oldActions?.items || []).some(x => x.id === 'publish'), false, 'до горячего обновления «Продавца» действия нет');
+        await onec.handlers({ path: '', role: 'BOSS' });
+        const sellerNew = await globalThis.WORK.get_item('/PLUGINS/SellerNew');
+        assert.ok(sellerNew, 'источник новой версии «Продавца» доступен');
+        const sellerArchive = await sellerNew.export_class({ ...asAdmin });
+        assert.ok(Buffer.isBuffer(sellerArchive) && sellerArchive.length > 0, 'архив новой версии «Продавца» собран');
+        await seller.update_from_archive({ ...asAdmin, post: sellerArchive, filename: 'Seller-v1.zip' });
 
         const actions = await onec.handlers({ path: '//form/system/actions', role: 'BOSS' });
         const publish = (actions?.items || []).find(x => x.id === 'publish');

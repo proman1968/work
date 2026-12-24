@@ -464,6 +464,7 @@ export default {
             hubUrl: params.hubUrl || '',
             rootDir,
         });
+        this.resetSubtree?.();
         this.reset?.();
         try {
             const { pathToFileURL } = await import('node:url');
