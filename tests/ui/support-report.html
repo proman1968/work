@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>Диалог «Сообщить о проблеме» (UI-тесты)</title></head>
+<body>
+<script type="module">
+/**
+ * Диалог «Сообщить о проблеме»: заголовок/иконка жука, вкладки, один экземпляр,
+ * закрытие по крестику/Esc/фону с подтверждением черновика, отправка с тостом и бейджем.
+ */
+await import('/sources/client.js');
+const { openSupportReportDialog } = await import('/$server/$folder/lib/support/support.js');
+await ODA.waitReg('work-support-panel');
+
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try { await fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, error: String(e?.stack || e) }); }
+}
+const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
+const eq = (a, b, msg) => { if (a !== b) throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
+const tick = (ms = 80) => new Promise(r => setTimeout(r, ms));
+async function waitFor(fn, label, ms = 4000) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+        const v = fn();
+        if (v) return v;
+        await tick(25);
+    }
+    throw new Error('не дождались: ' + (typeof label === 'function' ? label() : label));
+}
+const closeDialog = async () => {
+    const p = document.querySelector('work-support-panel[data-report-dialog]');
+    if (p) p.remove();
+    await tick(30);
+};
+const stubFetch = (hooks = {}) => {
+    const prev = WORK.fetch;
+    WORK.fetch = async (_path, method, _params, post) => {
+        if (hooks[method]) return hooks[method](post);
+        if (method === 'support_list') return { ok: true, tickets: [], unreadTotal: 0, remoteRequests: 0 };
+        return { ok: true };
+    };
+    return () => { WORK.fetch = prev; };
+};
+
+await test('openSupportReportDialog: заголовок «Сообщить о проблеме», иконка жука, вкладка «Обращения», один экземпляр', async () => {
+    const restoreFetch = stubFetch();
+    try {
+        const p1 = await openSupportReportDialog();
+        await waitFor(() => p1.$('.head-title'), 'шапка диалога');
+        eq(p1.$('.head-title')?.textContent.trim(), 'Сообщить о проблеме', 'заголовок диалога');
+        const icon = await waitFor(() => {
+            const el = p1.$('.head-brand oda-icon');
+            return el?.icon === 'icons:bug-report' ? el : null;
+        }, 'иконка жука в шапке');
+        eq(icon.getAttribute('icon'), 'icons:bug-report', 'иконка шапки — icons:bug-report');
+        eq(p1.activeTab, 'new', 'открывается на вкладке «Новое обращение»');
+        eq(p1.composerOnly, false, 'полная панель с вкладкой обращений');
+        const tabBtns = p1.$$('.tab-btn');
+        assert(tabBtns.some(b => b.textContent.includes('Новое обращение')), 'вкладка «Новое обращение» есть');
+        assert(tabBtns.some(b => b.textContent.includes('Обращения')), 'вкладка «Обращения» есть');
+        const p2 = await openSupportReportDialog();
+        eq(p2, p1, 'повторный вызов возвращает тот же экземпляр');
+        eq(document.querySelectorAll('work-support-panel[data-report-dialog]').length, 1, 'в DOM один диалог');
+    }
+    finally {
+        await closeDialog();
+        restoreFetch();
+    }
+});
+
+await test('закрытие диалога: пустой — сразу; с черновиком — подтверждение (Отмена/Закрыть), Esc и клик по фону', async () => {
+    const restoreFetch = stubFetch();
+    let confirmCalls = 0;
+    let confirmResult = false;
+    let confirmText = '';
+    const prevConfirm = WORK.showConfirm;
+    WORK.showConfirm = async (text) => { confirmCalls++; confirmText = String(text || ''); return confirmResult; };
+    try {
+        // Пустой диалог закрывается по крестику без вопроса
+        let p = await openSupportReportDialog();
+        await waitFor(() => p.$('.close-x'), 'кнопка закрытия');
+        p.$('.close-x').click();
+        await waitFor(() => !document.querySelector('work-support-panel[data-report-dialog]'), 'пустой диалог закрыт');
+        eq(confirmCalls, 0, 'пустой диалог закрывается без подтверждения');
+
+        // Черновик: отмена оставляет диалог, согласие закрывает
+        p = await openSupportReportDialog();
+        await waitFor(() => p.$('textarea'), 'поле описания');
+        p.problemText = 'Не работает кнопка';
+        p.$('.close-x').click();
+        await waitFor(() => confirmCalls === 1, 'подтверждение закрытия с черновиком');
+        assert(confirmText.includes('Закрыть без отправки'), 'текст подтверждения про закрытие без отправки');
+        assert(document.querySelector('work-support-panel[data-report-dialog]'), 'при «Остаться» диалог не закрыт');
+        confirmResult = true;
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        await waitFor(() => !document.querySelector('work-support-panel[data-report-dialog]'), 'диалог закрыт по Esc');
+        eq(confirmCalls, 2, 'Esc с черновиком спросил подтверждение');
+
+        // Клик по затемнённому фону с вложением (видео) тоже спрашивает подтверждение
+        p = await openSupportReportDialog();
+        await waitFor(() => p.$('.dialog-backdrop'), 'фон диалога');
+        p.videoDataUrl = 'data:video/webm;base64,AA';
+        confirmResult = false;
+        p.$('.dialog-backdrop').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
+        await waitFor(() => confirmCalls === 3, 'подтверждение при клике по фону');
+        assert(document.querySelector('work-support-panel[data-report-dialog]'), 'после отмены по фону диалог остаётся');
+        confirmResult = true;
+        p.$('.dialog-backdrop').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
+        await waitFor(() => !document.querySelector('work-support-panel[data-report-dialog]'), 'диалог закрыт по фону');
+    }
+    finally {
+        await closeDialog();
+        WORK.showConfirm = prevConfirm;
+        restoreFetch();
+    }
+});
+
+await test('отправка из диалога: закрывает диалог, показывает тост с номером и шлёт support:update', async () => {
+    let payload = null;
+    const restoreFetch = stubFetch({
+        support_list: () => ({ ok: true, tickets: [], unreadTotal: 0, remoteRequests: 0 }),
+        support_create: (post) => {
+            payload = JSON.parse(post || '{}');
+            return { ok: true, ticket: { ticketId: 'TCK-REP-1', status: 'open', createdAt: Date.now(), messages: [] } };
+        },
+    });
+    const updates = [];
+    const onUpdate = (e) => updates.push(e?.detail?.ticketId || '');
+    WORK.chatEvents ??= new EventTarget();
+    WORK.chatEvents.addEventListener('support:update', onUpdate);
+    try {
+        const p = await openSupportReportDialog();
+        await waitFor(() => p.$('textarea'), 'поле описания');
+        p.problemText = 'Кнопка не реагирует';
+        await p.submitTicket();
+        eq(payload?.text, 'Кнопка не реагирует', 'текст ушёл в support_create');
+        await waitFor(() => !document.querySelector('work-support-panel[data-report-dialog]'), 'диалог закрыт после отправки');
+        assert(updates.includes('TCK-REP-1'), 'событие support:update отправлено для обновления бейджа');
+        const toastText = document.getElementById('oda-toast-host')?.textContent || '';
+        assert(toastText.includes('TCK-REP-1') && toastText.includes('отправлено в поддержку'), 'тост содержит номер обращения: ' + toastText);
+    }
+    finally {
+        document.getElementById('oda-toast-host')?.remove();
+        WORK.chatEvents?.removeEventListener('support:update', onUpdate);
+        await closeDialog();
+        restoreFetch();
+    }
+});
+
+await test('композер в форме «Поддержка WORK» (composer-only): тот же заголовок и иконка жука', async () => {
+    const restoreFetch = stubFetch();
+    const sp = document.createElement('work-support-panel');
+    sp.composerOnly = true;
+    document.body.appendChild(sp);
+    try {
+        await waitFor(() => sp.$('.head-title'), 'шапка композера');
+        eq(sp.$('.head-title')?.textContent.trim(), 'Сообщить о проблеме', 'заголовок композера в форме');
+        const icon = await waitFor(() => sp.$('.head-brand oda-icon')?.icon === 'icons:bug-report' ? sp.$('.head-brand oda-icon') : null, 'иконка жука в композере');
+        eq(icon.getAttribute('icon'), 'icons:bug-report', 'иконка композера — icons:bug-report');
+        eq(Boolean(sp.$('.tabs')), false, 'в composer-only вкладок списка обращений нет');
+    }
+    finally {
+        sp.remove();
+        restoreFetch();
+    }
+});
+
+window.__done = true;
+</script>
+</body>
+</html>

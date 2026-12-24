@@ -167,7 +167,7 @@ if (typeof ODA === 'function' && typeof customElements !== 'undefined' && !custo
 
 export default {
     icon: 'odant:structure',
-    imports: 'oda//app-layout.js, oda//tabs.js, oda//icon, oda//button, ~/lib//tree.js, ~/lib//node-explorer.js, ~/lib//consultant.js, ~/lib//class-picker.js, ~/lib//user-profile/user-profile.js',
+    imports: 'oda//app-layout.js, oda//tabs.js, oda//icon, oda//button, ~/lib//tree.js, ~/lib//node-explorer.js, ~/lib//consultant.js, ~/lib//class-picker.js, ~/lib//user-profile/user-profile.js, /$server/$folder/lib/support/support.js',
     extends: 'oda-app-layout',
     template: /*html*/`
         <style>
@@ -635,27 +635,19 @@ export default {
                 },
             });
         }
-        if (WORK?.uid && !this._unassigned) {
+        if (WORK?.uid) {
             const supPending = Number(this._supportUnread || 0) + Number(this._supportRemotePending || 0);
             buttons.push({
                 round: true,
-                icon: 'icons:help',
+                icon: 'icons:bug-report',
                 default: '',
                 title: supPending > 0
-                    ? `Служба поддержки (${supPending} уведомл.)`
-                    : 'Поддержка — персональный чат и обращения',
+                    ? `Сообщить о проблеме (${supPending} уведомл.)`
+                    : 'Сообщить о проблеме',
                 rainbow: Boolean(this._supportRemotePending > 0 || this._supportUnread > 0),
                 errorInvert: false,
                 style: '',
-                click: async () => {
-                    const userNode = WORK.USER || await WORK.get_$user?.(WORK.uid).catch(() => null);
-                    if (userNode) {
-                        this._autoOpenedLogin = false;
-                        this.visibleMode = 'main';
-                        // «?» сразу открывает действие «Новое обращение» (композер субформы поддержки)
-                        window.execute?.(userNode, { view: 'support/analytics/new' });
-                    }
-                },
+                click: () => globalThis.ODA?.openSupportReportDialog?.(),
             });
         }
         const isConnected = Boolean(WORK?.uid && (WORK.connected || WORK._ws?.socket?.readyState === 1));

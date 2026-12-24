@@ -137,25 +137,36 @@ await test('суб-форма $user/support/analytics и модуль Подде
     dEl.remove();
 });
 
-await test('кнопка «?» в explorer открывает действие «Новое обращение» (support/analytics/new)', async () => {
+await test('кнопка «Сообщить о проблеме» в explorer открывает диалог, а не форму support/analytics/new', async () => {
     const explorerProto = (await import('/$server/$folder/lib/explorer/explorer.js')).default;
     const prevUid = WORK.uid;
     const prevUser = WORK.USER;
     const prevExecute = window.execute;
+    const prevOpenReport = ODA.openSupportReportDialog;
     WORK.uid = prevUid || 'U_SUPPORT_HELP';
     WORK.USER = { id: WORK.uid, type: '$user', path: '/USERS/' + WORK.uid };
-    let called = null;
-    window.execute = async (item, nav) => { called = { item, nav }; };
+    let executed = null;
+    let opened = 0;
+    window.execute = async (...args) => { executed = args; };
+    ODA.openSupportReportDialog = async () => { opened++; };
     try {
-        const ctx = { showUser: false, showCall: false, _supportUnread: 0, _supportRemotePending: 0, _unassigned: false, visibleMode: 'main' };
+        const ctx = { showUser: false, showCall: false, _supportUnread: 2, _supportRemotePending: 1, _unassigned: true, visibleMode: 'user' };
         const buttons = explorerProto._buildLeftButtons.call(ctx);
-        const help = buttons.find(b => b.icon === 'icons:help');
-        assert(!!help, 'кнопка «?» есть в левой панели');
-        await help.click();
-        assert(called && called.item?.type === '$user', '«?» открывает узел пользователя');
-        eq(called.nav?.view, 'support/analytics/new', '«?» сразу передаёт маршрут нового обращения');
+        const report = buttons.find(b => b.icon === 'icons:bug-report');
+        assert(!!report, 'кнопка с иконкой жука есть в левой панели');
+        assert(report.title.includes('Сообщить о проблеме') && report.title.includes('3'), 'подсказка содержит название и счётчик уведомлений');
+        eq(report.rainbow, true, 'радужная подсветка при уведомлениях сохраняется');
+        await report.click();
+        eq(opened, 1, 'клик открывает диалог «Сообщить о проблеме»');
+        eq(executed, null, 'форма support/analytics/new не открывается');
+        eq(ctx.visibleMode, 'user', 'клик не меняет режим explorer');
+        const plainCtx = { showUser: false, showCall: false, _supportUnread: 0, _supportRemotePending: 0, _unassigned: false, visibleMode: 'main' };
+        const plain = explorerProto._buildLeftButtons.call(plainCtx).find(b => b.icon === 'icons:bug-report');
+        eq(plain.title, 'Сообщить о проблеме', 'без уведомлений подсказка — «Сообщить о проблеме»');
+        eq(plain.rainbow, false, 'без уведомлений подсветки нет');
     }
     finally {
+        ODA.openSupportReportDialog = prevOpenReport;
         window.execute = prevExecute;
         WORK.USER = prevUser;
         WORK.uid = prevUid;

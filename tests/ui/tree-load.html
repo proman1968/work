@@ -767,7 +767,7 @@ await test('Проводник: порядок вкладок [контекст,
     try {
         WORK.uid = 'u1';
         const btnsLoggedIn = explorerProto._buildLeftButtons.call({ showUser: false, showCall: false, _supportUnread: 1, _supportRemotePending: 0 });
-        assert(btnsLoggedIn.some(b => b.icon === 'icons:help'), 'в левой панели есть кнопка Поддержка (icons:help)');
+        assert(btnsLoggedIn.some(b => b.icon === 'icons:bug-report'), 'в левой панели есть кнопка «Сообщить о проблеме» (icons:bug-report)');
 
         const createdTickets = [];
         WORK.fetch = async (_path, method, _params, post) => {
@@ -964,29 +964,33 @@ await test('Проводник: порядок вкладок [контекст,
         assert(Array.isArray(expEl.left_buttons) && expEl.left_buttons.length >= 2, 'после WORK.syncAuthUI() массив left_buttons не обнулился');
         const renderedBtns = expEl.left_drawer?.$('app-tabs')?.$$('.tab-action-btn') || [];
         assert(renderedBtns.length >= 2, 'после syncAuthUI() все нижние кнопки остаются в DOM: ' + renderedBtns.length);
-        assert(renderedBtns.some(b => b.icon === 'icons:help') && !renderedBtns.some(b => b.icon === 'icons:apps'), 'в DOM присутствует кнопка ? и отсутствует кнопка Главная (перенесена вниз)');
+        assert(renderedBtns.some(b => b.icon === 'icons:bug-report') && !renderedBtns.some(b => b.icon === 'icons:apps'), 'в DOM присутствует кнопка «Сообщить о проблеме» и отсутствует кнопка Главная (перенесена вниз)');
 
         // Эмуляция сброса извне и повторного _refreshLeftButtons без смены сигнатуры
         expEl.left_buttons = [];
         expEl._refreshLeftButtons();
         assert(expEl.left_buttons.length >= 2, '_refreshLeftButtons восстанавливает пустой массив даже при совпадении сигнатуры');
 
-        // Нажатие на нижние кнопки (?, аватар, Главная) НЕ должно сворачивать/раскрывать панель с деревом
+        // Нажатие на нижние кнопки (Сообщить о проблеме, аватар) НЕ должно сворачивать/раскрывать панель с деревом
         expEl.left_drawer.closed = false;
-        const helpBtnDom = expEl.left_drawer?.$('app-tabs')?.$$('.tab-action-btn')?.find(b => b.icon === 'icons:help');
-        assert(helpBtnDom, 'кнопка ? найдена в DOM');
-        const prevExecute = window.execute;
-        let openedSupportView = '';
-        window.execute = (_node, nav) => { openedSupportView = nav?.view || ''; };
-        helpBtnDom.click();
-        await new Promise(r => setTimeout(r, 30));
-        eq(openedSupportView, 'support', 'клик по кнопке ? открывает штатный view=support');
-        eq(expEl.left_drawer.closed, false, 'клик по кнопке ? не сворачивает открытую панель дерева');
-        expEl.left_drawer.closed = true;
-        helpBtnDom.click();
-        await new Promise(r => setTimeout(r, 30));
-        eq(expEl.left_drawer.closed, true, 'клик по кнопке ? не раскрывает закрытую панель дерева');
-        window.execute = prevExecute;
+        const reportBtnDom = expEl.left_drawer?.$('app-tabs')?.$$('.tab-action-btn')?.find(b => b.icon === 'icons:bug-report');
+        assert(reportBtnDom, 'кнопка «Сообщить о проблеме» найдена в DOM');
+        const prevOpenReport = ODA.openSupportReportDialog;
+        let openedReport = 0;
+        ODA.openSupportReportDialog = async () => { openedReport++; };
+        try {
+            reportBtnDom.click();
+            await new Promise(r => setTimeout(r, 30));
+            eq(openedReport, 1, 'клик по «Сообщить о проблеме» открывает диалог, а не форму поддержки');
+            eq(expEl.left_drawer.closed, false, 'клик по кнопке не сворачивает открытую панель дерева');
+            expEl.left_drawer.closed = true;
+            reportBtnDom.click();
+            await new Promise(r => setTimeout(r, 30));
+            eq(expEl.left_drawer.closed, true, 'клик по кнопке не раскрывает закрытую панель дерева');
+        }
+        finally {
+            ODA.openSupportReportDialog = prevOpenReport;
+        }
 
         assert(!expEl.left_buttons.some(b => b.icon === 'icons:apps'), 'кнопка Главная удалена из left_buttons');
 

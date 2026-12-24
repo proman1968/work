@@ -383,6 +383,38 @@ await test('oda-table: зебра evenOdd включена по умолчани
     tbl.remove();
 });
 
+await test('oda-tabs: группа из одного стека (несколько вкладок) получает крестик в конце раскрытой группы', async () => {
+    const dataGroup = { group: 'data', groupLabel: 'Данные', groupColor: '#059669', groupIcon: 'carbon:data-table', groupOrder: 20 };
+    const tabs = await makeTabs({
+        variant: 'rail',
+        allowClose: true,
+        items: [
+            {
+                label: 'Счета', icon: 'carbon:wallet', kind: 'stack', count: 2, closable: false,
+                items: [{ url: '/a', closable: true }, { url: '/b', closable: true }],
+                ...dataGroup,
+            },
+        ],
+        focusedIndex: 0,
+    });
+    await tick(150);
+    const kinds = () => tabs.$$('oda-tabs-tab').map(t => t.getAttribute('kind')).join(',');
+    eq(kinds(), 'group,stack,group-close', 'у раскрытой группы из одного стека есть крестик закрытия в конце');
+    const closeCap = tabs.$$('oda-tabs-tab').find(t => t.getAttribute('kind') === 'group-close');
+    eq(closeCap?.entry?.group, 'data', 'крестик относится к группе данных');
+    let closedGroup = '';
+    tabs.addEventListener('group-close', e => { closedGroup = e.detail?.group || ''; });
+    closeCap.$('.group-close').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
+    await tick(60);
+    eq(closedGroup, 'data', 'клик по крестику шлёт group-close с ключом группы');
+    const chip = tabs.$$('oda-tabs-tab').find(t => t.getAttribute('kind') === 'group');
+    chip.$('.group-pill').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
+    await tick(100);
+    eq(kinds(), 'group', 'у свёрнутой группы из стека крестика нет');
+    eq(Boolean(chip.$('.group-close')), false, 'крестик скрыт при сворачивании');
+    tabs.remove();
+});
+
 window.__done = true;
 </script>
 </body>

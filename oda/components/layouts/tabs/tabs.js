@@ -342,7 +342,12 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
             const fallbackIcon = members.find(x => x.item?.icon)?.item?.icon || 'icons:dashboard';
             const hidden = collapsed.has(g.key);
             const hasActive = members.some(isActiveEntry);
-            const closable = Boolean(this.allowClose && members.some(x => x.item?.closable !== false));
+            // Стек-вкладка сама не закрывается (closable: false), но группа закрываема,
+            // если внутри стека есть хотя бы одна закрываемая вкладка.
+            const memberClosable = (x) => x.item?.closable !== false
+                || (x.item?.kind === 'stack' && Array.isArray(x.item.items)
+                    && x.item.items.some(it => it?.closable !== false));
+            const closable = Boolean(this.allowClose && members.some(memberClosable));
             pushHeader({
                 key: g.key,
                 label: g.label || g.key,

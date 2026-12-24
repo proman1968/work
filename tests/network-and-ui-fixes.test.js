@@ -53,7 +53,7 @@ describe('Сеть (каталог work.odant.org), $user Система, openVi
         assert.match(iconSrc, /this\._index \+ 1 < this\._icons_list\.length/, 'oda-icon не сдвигает _index за пределы списка иконок');
 
         const expSrc = fs.readFileSync(path.join(root, '$server/$folder/lib/explorer/explorer.js'), 'utf8');
-        assert.match(expSrc, /icon:\s*'icons:help'[\s\S]*?errorInvert:\s*false[\s\S]*?style:\s*''/, 'кнопки левой панели сбрасывают старые поля');
+        assert.match(expSrc, /icon:\s*'icons:bug-report'[\s\S]*?errorInvert:\s*false[\s\S]*?style:\s*''/, 'кнопки левой панели сбрасывают старые поля');
 
         const formSrc = fs.readFileSync(path.join(root, '$server/$folder/handlers/pages/form/$handler/class.js'), 'utf8');
         assert.match(formSrc, /openView\(e\)[\s\S]*?this\.currentItem[\s\S]*?\/~\/handlers\/pages\/form/, 'openView открывает форму в текущем контексте');

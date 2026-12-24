@@ -290,6 +290,8 @@ await test('нижние вкладки: группы Chrome-стиля, сте�
         const dataStack = groupMember(bar, '60 Расчёты с поставщиками');
         assert(dataStack && dataStack.getAttribute('kind') === 'stack', 'счета REGISTER собраны в стек по корневому классу данных');
         eq(dataStack.$('.tab-badge')?.textContent.trim(), '2', 'стек данных показывает счётчик [N]');
+        const dataClose = groupTabs(bar, 'group-close').find(t => t.entry?.group === 'data');
+        assert(!!dataClose, 'у раскрытой группы из одного стека тоже есть крестик закрытия');
 
         // Раскрытие Файлов сворачивает Данные; стеки и одиночные вкладки
         await ensureGroupOpen(bar, 'files');
@@ -297,6 +299,8 @@ await test('нижние вкладки: группы Chrome-стиля, сте�
         const mdStack = groupMember(bar, 'Документ 2');
         assert(mdStack && mdStack.getAttribute('kind') === 'stack', 'два .md собраны в стек по расширению');
         eq(mdStack.$('.tab-badge')?.textContent.trim(), '2', 'счётчик стека .md');
+        const filesClose = groupTabs(bar, 'group-close').find(t => t.entry?.group === 'files');
+        assert(!!filesClose, 'у раскрытой группы Файлы есть крестик закрытия');
         const pngTab = groupMember(bar, 'Фото PNG');
         const jpgTab = groupMember(bar, 'Фото JPG');
         assert(pngTab && pngTab.getAttribute('kind') === 'tab', '.png остаётся одиночной вкладкой');

@@ -456,7 +456,14 @@ ODA({
                 justify-content: flex-end;
                 padding: max(12px, var(--safe-top, 0px)) max(16px, var(--safe-right, 0px)) max(16px, var(--safe-bottom, 0px)) max(12px, var(--safe-left, 0px));
             }
+            .dialog-backdrop {
+                position: absolute;
+                inset: 0;
+                z-index: 0;
+            }
             .rec-bar {
+                position: relative;
+                z-index: 2;
                 pointer-events: auto;
                 display: flex;
                 align-items: center;
@@ -483,6 +490,8 @@ ODA({
             @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
             .card {
                 @apply --dialog-card;
+                position: relative;
+                z-index: 1;
                 width: min(820px, 100%);
                 max-width: 100%;
                 max-height: 100%;
@@ -908,6 +917,8 @@ ODA({
             }
         </style>
 
+        <div ~if="!minimized" class="dialog-backdrop" @tap.stop="onBackdropTap($event)"></div>
+
         <div ~if="recording" class="rec-bar">
             <span class="rec-dot"></span>
             <span>Запись экрана: {{recordSecLabel}} / 01:00</span>
@@ -917,8 +928,8 @@ ODA({
         <div ~if="!minimized" class="card" ~class="{ 'tab-list': activeTab === 'list' && tickets.length > 0 }">
             <div class="head">
                 <div class="head-brand">
-                    <oda-icon icon="icons:help" icon-size="20" style="flex-shrink:0"></oda-icon>
-                    <span class="head-title">Служба поддержки ODANT-WORK</span>
+                    <oda-icon icon="icons:bug-report" icon-size="20" style="flex-shrink:0"></oda-icon>
+                    <span class="head-title">Сообщить о проблеме</span>
                 </div>
                 <div class="tabs" ~if="!composerOnly">
                     <button type="button" class="tab-btn" ~class="{ active: activeTab === 'new' }" @tap="activeTab = 'new'">Новое обращение</button>
@@ -926,7 +937,7 @@ ODA({
                         Обращения ({{tickets.length}})<span ~if="unreadTotal > 0"> · +{{unreadTotal}}</span>
                     </button>
                 </div>
-                <button type="button" class="close-x" title="Закрыть" @tap="closePanel()">×</button>
+                <button type="button" class="close-x" title="Закрыть" @tap="requestClose()">×</button>
             </div>
 
             <!-- Вкладка: Новое обращение -->
@@ -982,7 +993,7 @@ ODA({
             </div>
 
             <div class="footer" ~if="activeTab === 'new'">
-                <button type="button" class="btn" @tap="closePanel()">Отмена</button>
+                <button type="button" class="btn" @tap="requestClose()">Отмена</button>
                 <button type="button" class="btn primary" :disabled="sending" @tap="submitTicket()">
                     {{sending ? 'Отправка…' : 'Отправить в поддержку'}}
                 </button>
@@ -1176,10 +1187,20 @@ ODA({
                     this.refreshTickets();
             }, 8000);
         }
+        const doc = this.ownerDocument || document;
+        if (doc?.addEventListener && !this._onDocKeyDown) {
+            this._onDocKeyDown = (e) => this.onDocumentKeyDown(e);
+            doc.addEventListener('keydown', this._onDocKeyDown);
+        }
     },
     detached() {
         if (this._pollTimer) clearInterval(this._pollTimer);
         if (this._recTimer) clearInterval(this._recTimer);
+        const doc = this.ownerDocument || document;
+        if (this._onDocKeyDown) {
+            doc?.removeEventListener?.('keydown', this._onDocKeyDown);
+            this._onDocKeyDown = null;
+        }
         try { this._recStream?.getTracks?.().forEach(t => t.stop()); } catch { /* ignore */ }
     },
     statusLabel(st) {
@@ -1189,6 +1210,54 @@ ODA({
         if (!ms) return '';
         try { return new Date(ms).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }); }
         catch { return ''; }
+    },
+    get hasReportDraft() {
+        return Boolean(String(this.problemText || '').trim() || this.hasScreenshot || this.videoDataUrl);
+    },
+    onBackdropTap(e) {
+        e?.stopPropagation?.();
+        this.requestClose();
+    },
+    onDocumentKeyDown(e) {
+        if (!e || e.key !== 'Escape' || e.defaultPrevented)
+            return;
+        if (this.shotEditorOpen) {
+            e.preventDefault?.();
+            this.closeShotEditor();
+            return;
+        }
+        if (this.previewImageUrl) {
+            e.preventDefault?.();
+            this.previewImageUrl = '';
+            return;
+        }
+        if (this.recording || this.minimized)
+            return;
+        e.preventDefault?.();
+        this.requestClose();
+    },
+    async requestClose() {
+        if (this._closing || this.recording)
+            return;
+        if (this.hasReportDraft) {
+            this._closing = true;
+            let ok = false;
+            try {
+                const confirm = globalThis.WORK?.showConfirm || globalThis.ODA?.showConfirm;
+                if (typeof confirm === 'function') {
+                    ok = await confirm('Закрыть без отправки? Введённые текст и вложения будут потеряны.', {
+                        TITLE: { label: 'Сообщить о проблеме' },
+                        OK: { label: 'Закрыть', icon: 'icons:check' },
+                        CANCEL: { label: 'Остаться', icon: 'icons:close' },
+                    });
+                }
+            }
+            catch { ok = false; }
+            finally { this._closing = false; }
+            if (!ok)
+                return;
+        }
+        this.closePanel();
     },
     closePanel() {
         this.dispatchEvent(new CustomEvent('support-closed', { detail: { unreadTotal: this.unreadTotal }, bubbles: true, composed: true }));
@@ -1523,6 +1592,8 @@ ODA({
             this.undoScreenshotStep();
         }
         else if (e.key === 'Escape') {
+            e.preventDefault?.();
+            e.stopPropagation?.();
             this.closeShotEditor();
         }
     },
@@ -1923,17 +1994,27 @@ ODA({
                 attachments,
                 keyframes,
             }));
+            const ticket = res?.ticket || null;
+            const ticketId = ticket?.ticketId || '';
             this.problemText = '';
             this.removeScreenshot();
             this.removeVideo();
-            this.dispatchEvent(new CustomEvent('support-created', { detail: { ticket: res?.ticket || null }, bubbles: true, composed: true }));
-            if (this.composerOnly) {
+            try {
+                const host = globalThis.WORK;
+                if (host) {
+                    host.chatEvents ??= new EventTarget();
+                    host.chatEvents.dispatchEvent(new CustomEvent('support:update', { detail: { ticketId } }));
+                    (host.ui?._explorer?.() || globalThis.explorer)?._refreshSupportBadge?.();
+                }
+            } catch { /* ignore */ }
+            this.dispatchEvent(new CustomEvent('support-created', { detail: { ticket }, bubbles: true, composed: true }));
+            if (this.composerOnly || this.hasAttribute?.('data-report-dialog')) {
                 this.closePanel();
                 return;
             }
             await this.refreshTickets();
-            if (res?.ticket?.ticketId)
-                this.selectedTicketId = res.ticket.ticketId;
+            if (ticketId)
+                this.selectedTicketId = ticketId;
             this.activeTab = 'list';
         }
         catch (err) {
@@ -1994,3 +2075,34 @@ ODA({
         }
     },
 });
+
+/** Открыть модальный диалог «Сообщить о проблеме» (единственный экземпляр). */
+export async function openSupportReportDialog() {
+    if (typeof document === 'undefined')
+        return null;
+    if (!customElements.get('work-support-panel'))
+        await customElements.whenDefined('work-support-panel');
+    const existing = document.querySelector('work-support-panel[data-report-dialog]');
+    if (existing) {
+        if (existing.minimized)
+            existing.minimized = false;
+        existing.focus?.();
+        return existing;
+    }
+    const panel = document.createElement('work-support-panel');
+    panel.setAttribute('data-report-dialog', '');
+    panel.activeTab = 'new';
+    panel.minimized = false;
+    panel.addEventListener('support-created', (e) => {
+        const ticketId = e?.detail?.ticket?.ticketId || '';
+        (globalThis.WORK?.toast || globalThis.ODA?.toast)?.(
+            ticketId ? `Обращение №${ticketId} отправлено в поддержку` : 'Обращение отправлено в поддержку',
+            { kind: 'success' },
+        );
+    });
+    (document.body || document.documentElement).appendChild(panel);
+    panel.focus?.();
+    return panel;
+}
+if (typeof globalThis.ODA === 'function')
+    globalThis.ODA.openSupportReportDialog = openSupportReportDialog;
