@@ -159,7 +159,52 @@ describe('Плагин «Продавец» в WORK', () => {
         const userInfo = await userPlugin.info();
         assert.equal(userInfo.publishable, false, 'слой /USERS снимает публикуемость плагина');
         assert.equal(collectNodes(await userPlugin.handlers({ path: '', role: 'BOSS' })).some(n => n.id === 'publish'), false, 'в /USERS действия «Публиковать» нет');
-        const publishDef = (await import(pathToFileURL(path.join(tmp, 'PLUGINS/Seller/$plugin/$folder/$class/$plugin/handlers/pages/form/system/actions/publish/$handler/class.js')).href)).default;
+        const publishPath = path.join(tmp, 'PLUGINS/Seller/$plugin/$folder/$class/$plugin/handlers/pages/form/system/actions/publish/$handler/class.js');
+        const savedODA = globalThis.ODA;
+        let publishDialogDef = null;
+        globalThis.ODA = def => {
+            if (def?.is === 'seller-publish-dialog')
+                publishDialogDef = def;
+        };
+        let publishDef;
+        try {
+            publishDef = (await import(pathToFileURL(publishPath).href)).default;
+        }
+        finally {
+            globalThis.ODA = savedODA;
+        }
+        assert.ok(publishDialogDef, 'диалог «Публиковать» зарегистрирован');
+        assert.match(publishDialogDef.template, /href="\/~\/handlers\/pages\/form\/\?view=system%2Flicense"/, 'ссылка «Лицензирование» ведёт на каноничную форму корня');
+        assert.match(publishDialogDef.template, /openLicenseForm\(\$event\)/, 'ссылка открывает форму через обработчик');
+        const licenseErr = 'Ошибка: Не настроен адрес Маркетплейса WORK: привяжите владельца в разделе «Лицензирование»';
+        const propGetter = (name) => Object.getOwnPropertyDescriptor(publishDialogDef, name)?.get;
+        const hasLicenseLink = propGetter('hasLicenseLink');
+        const errorBefore = propGetter('errorBefore');
+        const errorAfter = propGetter('errorAfter');
+        assert.equal(typeof hasLicenseLink, 'function', 'getter hasLicenseLink объявлен');
+        assert.equal(hasLicenseLink.call({ error: licenseErr }), true, 'ошибка про Лицензирование получает ссылку');
+        assert.equal(hasLicenseLink.call({ error: 'Другая ошибка' }), false, 'прочие ошибки без ссылки');
+        assert.equal(errorBefore.call({ error: licenseErr }), 'Ошибка: Не настроен адрес Маркетплейса WORK: привяжите владельца в разделе «');
+        assert.equal(errorAfter.call({ error: licenseErr }), '»');
+        let execArgs = null;
+        let closed = false;
+        const savedWindow = globalThis.window;
+        try {
+            globalThis.window = { top: { execute: async (...args) => { execArgs = args; } } };
+            const ok = await publishDialogDef.openLicenseForm.call({
+                parentElement: { close: () => { closed = true; } },
+            }, { preventDefault() {}, stopPropagation() {} });
+            assert.equal(ok, true, 'openLicenseForm выполняет переход');
+            assert.equal(closed, true, 'диалог закрывается перед переходом');
+            assert.equal(execArgs?.[0]?.type, '$server', 'переход открывает корневой сервер');
+            assert.equal(execArgs?.[1]?.view, 'system/license', 'открывается форма «Лицензирование»');
+        }
+        finally {
+            if (savedWindow === undefined)
+                delete globalThis.window;
+            else
+                globalThis.window = savedWindow;
+        }
         assert.equal(await publishDef.allowUse({ DATA: { publishable: false } }), false, 'publishable:false скрывает «Публиковать»');
         assert.equal(await publishDef.allowUse({ DATA: { publishTarget: 'marketplace', marketplace: { source: 'purchased' } } }), false, 'купленный плагин не публикуется');
         assert.equal(await publishDef.allowUse({ DATA: { publishTarget: 'marketplace' } }), true, 'обычный плагин публикуем');

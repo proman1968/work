@@ -21,6 +21,7 @@ if (!customElements.get('seller-publish-dialog')) {
                     font: inherit; background: var(--content-background, #fff); color: inherit;
                 }
                 .err { color: #dc2626; font-size: 12px; }
+                .err-link { color: #2563eb; font-weight: 600; text-decoration: underline; cursor: pointer; }
                 .ok { color: #15803d; font-size: 12px; }
             </style>
             <div class="info" ~if="isLibrary">
@@ -44,7 +45,10 @@ if (!customElements.get('seller-publish-dialog')) {
                 <label>Цена, ₽ (минимум 100)</label>
                 <input type="number" min="100" step="10" ::value="price" />
             </div>
-            <div class="err" ~if="error">{{error}}</div>
+            <div class="err" ~if="error">
+                <span ~if="hasLicenseLink">{{errorBefore}}<a class="err-link" href="/~/handlers/pages/form/?view=system%2Flicense" @tap.prevent.stop="openLicenseForm($event)">Лицензирование</a>{{errorAfter}}</span>
+                <span ~if="!hasLicenseLink">{{error}}</span>
+            </div>
             <div class="ok" ~if="okText">{{okText}}</div>
         `,
         $item: null,
@@ -62,6 +66,32 @@ if (!customElements.get('seller-publish-dialog')) {
         },
         get isLibrary() {
             return this.publishTarget === 'library';
+        },
+        get hasLicenseLink() {
+            return Boolean(this.error && String(this.error).includes('Лицензирование'));
+        },
+        get errorBefore() {
+            const text = String(this.error || '');
+            const idx = text.indexOf('Лицензирование');
+            return idx >= 0 ? text.slice(0, idx) : text;
+        },
+        get errorAfter() {
+            const text = String(this.error || '');
+            const idx = text.indexOf('Лицензирование');
+            return idx >= 0 ? text.slice(idx + 'Лицензирование'.length) : '';
+        },
+        async openLicenseForm(e) {
+            e?.preventDefault?.();
+            e?.stopPropagation?.();
+            const root = await WORK.get_item('/').catch(() => null);
+            if (!root)
+                return false;
+            const exec = window.top?.execute || window.execute;
+            if (typeof exec !== 'function')
+                return false;
+            this.parentElement?.close?.();
+            await exec(root, { view: 'system/license' });
+            return true;
         },
         async runPublish() {
             this.error = '';
