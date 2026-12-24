@@ -19,6 +19,7 @@ const asAdmin = { session: { uid: ADMIN, principal: { kind: 'user', id: ADMIN } 
 let tmp = '';
 let savedCwd = '';
 let savedWork = null;
+let ServerClass = null;
 
 function write(rel, text) {
     const full = path.join(tmp, rel);
@@ -55,6 +56,7 @@ describe('Плагин «Продавец» в WORK', () => {
         process.chdir(tmp);
         await import(pathToFileURL(path.join(tmp, 'sources/reactor.js')).href);
         const { $server } = await import(pathToFileURL(path.join(tmp, 'sources/server/server.js')).href);
+        ServerClass = $server;
         globalThis.WORK = new $server();
         await globalThis.WORK.init;
     });
@@ -76,7 +78,23 @@ describe('Плагин «Продавец» в WORK', () => {
         assert.ok(seller && onec && mp, 'плагины Seller, 1C и marketplace загружены');
 
         const actions = await onec.handlers({ path: '//form/system/actions', role: 'BOSS' });
-        assert.ok((actions?.items || []).some(x => x.id === 'publish'), 'у плагина 1C есть действие «Публиковать»');
+        const publish = (actions?.items || []).find(x => x.id === 'publish');
+        assert.ok(publish, 'у плагина 1C есть действие «Публиковать»');
+        const publishPath = '/PLUGINS/Seller/~/handlers/pages/form/system/actions/publish';
+        assert.equal(publish.handlerPath, publishPath, 'действие из «Продавца» несёт канонический путь импорта');
+        const { $handler: ClientHandler } = await import(pathToFileURL(path.join(tmp, 'sources/client/handler.js')).href);
+        const clientPublish = new ClientHandler({
+            id: publish.id,
+            path: publish.path,
+            handlerPath: publish.handlerPath,
+        });
+        clientPublish.$context = { short: '/PLUGINS/1C', path: '/PLUGINS/1C' };
+        const importBase = clientPublish._baseImportPath();
+        assert.equal(importBase, publishPath, 'клиент импортирует действие из плагина-источника, а не из /PLUGINS/1C');
+        const publishLayers = await globalThis.WORK.get_item(importBase + '/~/class.js');
+        assert.ok(Array.isArray(publishLayers) && publishLayers.length > 0, 'слои class.js действия найдены по handlerPath');
+        const publishMerged = await ServerClass.mergeFiles(publishLayers);
+        assert.ok(publishMerged.includes('seller-publish-dialog'), 'в сборке class.js — диалог публикации «Продавца»');
         const onecInfo = await onec.info();
         assert.equal(onecInfo.marketplaceCheckable, true, 'корневой плагин без marketplace-блока может проверять обновления');
         const sellerViews = await seller.handlers({ path: '//form', role: 'BOSS' });

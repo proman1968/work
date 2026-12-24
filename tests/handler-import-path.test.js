@@ -135,6 +135,22 @@ describe('открытие файлов и папок: _baseImportPath и пор
         assert.equal(domainNoCtx._baseImportPath(), '/$server/$folder/$class/$domain/handlers/pages/form', 'ведущий ~ без $context');
     });
 
+    it('_baseImportPath: handlerPath из info приоритетнее $context и перемонтирования слоя', () => {
+        // Действие «Публиковать» из плагина «Продавец» на узле /PLUGINS/1C:
+        // path содержит /$plugin/handlers/, но импортировать нужно из плагина-источника.
+        const publish = new ClientHandler({
+            id: 'publish',
+            path: '/PLUGINS/Seller/$plugin/handlers/pages/form/system/actions/publish',
+            handlerPath: '/PLUGINS/Seller/~/handlers/pages/form/system/actions/publish',
+        });
+        publish.$context = { short: '/PLUGINS/1C', path: '/PLUGINS/1C' };
+        assert.equal(
+            publish._baseImportPath(),
+            '/PLUGINS/Seller/~/handlers/pages/form/system/actions/publish',
+            'handlerPath не перемонтируется в $context',
+        );
+    });
+
     it('сервер резолвит short/~/handlers/pages/form/~/class.js для файла, папки и проекта', async () => {
         const targets = [
             { nodePath: '/AGENTS.md', expectedType: '$file' },
