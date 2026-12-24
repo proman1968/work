@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>Seller: ссылка на «Лицензирование» в ошибке публикации</title></head>
+<body>
+<script type="module">
+await import('/sources/client.js');
+await import('/PLUGINS/Seller/$plugin/$folder/$class/$plugin/handlers/pages/form/system/actions/publish/$handler/class.js');
+await customElements.whenDefined('seller-publish-dialog');
+
+const results = [];
+window.__results = results;
+const tick = (ms = 100) => new Promise(r => setTimeout(r, ms));
+async function test(name, fn) {
+    try {
+        await fn();
+        results.push({ name, ok: true });
+    }
+    catch (e) {
+        results.push({ name, ok: false, error: String(e?.stack || e) });
+    }
+}
+const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
+
+await test('ссылка «Лицензирование» в ошибке публикации кликается, закрывает диалог и открывает форму', async () => {
+    const calls = [];
+    window.execute = async (item, nav) => { calls.push({ item, nav }); };
+    const el = ODA.createComponent('seller-publish-dialog', {
+        targetPath: '/PLUGINS/1C',
+        publishTarget: 'marketplace',
+    });
+    const dialog = WORK.showDialog(el, {
+        allowClose: true,
+        TITLE: { label: 'Публикация' },
+        OK: { label: 'Публиковать' },
+        CANCEL: { label: 'Отмена' },
+    }).catch(e => e);
+    try {
+        await tick(800);
+        el.error = 'Ошибка: Не настроен адрес Маркетплейса WORK: привяжите владельца в разделе «Лицензирование»';
+        await tick(250);
+        const a = el.$('a.err-link');
+        assert(a, 'ссылка отрендерена');
+        const rect = a.getBoundingClientRect();
+        assert(rect.width > 0 && rect.height > 0, 'ссылка видима');
+        assert(getComputedStyle(a).pointerEvents !== 'none', 'pointer-events не none');
+        a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        await tick(400);
+        assert(calls.length === 1, 'execute вызван: ' + calls.length);
+        assert(calls[0]?.nav?.view === 'system/license', 'открывается система/лицензия: ' + JSON.stringify(calls[0]?.nav));
+        assert(calls[0]?.item?.type === '$server', 'контекст — корневой сервер: ' + calls[0]?.item?.type);
+        const reason = await dialog;
+        assert(reason instanceof ODA.CancelError, 'диалог закрыт без публикации: ' + String(reason));
+    }
+    finally {
+        delete window.execute;
+    }
+});
+
+window.__done = true;
+</script>
+</body>
+</html>

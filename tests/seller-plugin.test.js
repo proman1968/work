@@ -175,7 +175,7 @@ describe('Плагин «Продавец» в WORK', () => {
         }
         assert.ok(publishDialogDef, 'диалог «Публиковать» зарегистрирован');
         assert.match(publishDialogDef.template, /href="\/~\/handlers\/pages\/form\/\?view=system%2Flicense"/, 'ссылка «Лицензирование» ведёт на каноничную форму корня');
-        assert.match(publishDialogDef.template, /openLicenseForm\(\$event\)/, 'ссылка открывает форму через обработчик');
+        assert.match(publishDialogDef.template, /class="err-link-wrap"[^>]*@tap\.prevent\.stop="openLicenseForm\(\$event\)"[\s\S]*?<a class="err-link"/, 'обработчик клика — на span-обёртке (у <a> host перекрыт URL-свойством)');
         const licenseErr = 'Ошибка: Не настроен адрес Маркетплейса WORK: привяжите владельца в разделе «Лицензирование»';
         const propGetter = (name) => Object.getOwnPropertyDescriptor(publishDialogDef, name)?.get;
         const hasLicenseLink = propGetter('hasLicenseLink');

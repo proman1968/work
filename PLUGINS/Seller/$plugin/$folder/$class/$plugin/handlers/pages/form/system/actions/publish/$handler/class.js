@@ -4,6 +4,9 @@
  * Наследуется через `~` веткой `$plugin/$folder/$class/$plugin` от активного «Продавца».
  */
 if (!customElements.get('seller-publish-dialog')) {
+    // @tap вешаем на span-обёртку, а не на <a>: у HTMLAnchorElement собственное свойство
+    // host (домен URL) перекрывает ODA-геттер Node.host, поэтому e.currentTarget.host.$pdp
+    // у ссылки не находит openLicenseForm и обработчик клика не срабатывает.
     ODA({
         is: 'seller-publish-dialog',
         template: /*html*/`
@@ -46,7 +49,7 @@ if (!customElements.get('seller-publish-dialog')) {
                 <input type="number" min="100" step="10" ::value="price" />
             </div>
             <div class="err" ~if="error">
-                <span ~if="hasLicenseLink">{{errorBefore}}<a class="err-link" href="/~/handlers/pages/form/?view=system%2Flicense" @tap.prevent.stop="openLicenseForm($event)">Лицензирование</a>{{errorAfter}}</span>
+                <span ~if="hasLicenseLink">{{errorBefore}}<span class="err-link-wrap" @tap.prevent.stop="openLicenseForm($event)"><a class="err-link" href="/~/handlers/pages/form/?view=system%2Flicense">Лицензирование</a></span>{{errorAfter}}</span>
                 <span ~if="!hasLicenseLink">{{error}}</span>
             </div>
             <div class="ok" ~if="okText">{{okText}}</div>
