@@ -262,6 +262,8 @@ export function isExcludedFromPackageManifest(relPath, absRoot = process.cwd()) 
     const segs = relNorm.split('/').filter(Boolean);
     if (!segs.length)
         return true;
+    if (segs[0] === 'deploy')
+        return true;
     // Все дочерние плагины в PLUGINS/* не входят в базовый дистрибутив (остаётся только системная $-метапапка)
     if (segs[0] === 'PLUGINS' && segs[1] && !segs[1].startsWith('$'))
         return true;

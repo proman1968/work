@@ -1962,13 +1962,17 @@ export const classSecurityMethods = {
         return list;
     },
 
-    /** Подмешать закрытый слой `#system/class.js` (`#security`) и журнал замещений в серверный `DATA`. */
+    /** Подмешать закрытый слой `#system/class.js` (`#security`, локальный `publicUrl`) и журнал замещений в серверный `DATA`. */
     async _mergeSystemClassData(target) {
         if (!target || typeof target !== 'object')
             return target;
         const sysData = await this._loadSystemClassData();
-        if (sysData && typeof sysData === 'object' && sysData['#security'] && typeof sysData['#security'] === 'object')
-            target['#security'] = { ...sysData['#security'] };
+        if (sysData && typeof sysData === 'object') {
+            if (sysData['#security'] && typeof sysData['#security'] === 'object')
+                target['#security'] = { ...sysData['#security'] };
+            if (!target.publicUrl && typeof sysData.publicUrl === 'string' && sysData.publicUrl.trim())
+                target.publicUrl = sysData.publicUrl.trim();
+        }
         target['#delegates'] = await this._loadDelegateRecords();
         return target;
     },

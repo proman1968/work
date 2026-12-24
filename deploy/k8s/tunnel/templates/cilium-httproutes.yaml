@@ -1,0 +1,64 @@
+{{- $fullname := include "work-tunnel.fullname" . -}}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $fullname }}-wildcard-proxy
+  labels:
+    {{- include "work-tunnel.labels" . | nindent 4 }}
+  {{- if .Values.externalDns.enabled }}
+  annotations:
+    {{ .Values.externalDns.annotationKey }}: "*.{{ .Values.tunnelBaseDomain }}"
+  {{- end }}
+spec:
+  parentRefs:
+    - name: {{ .Values.gateway.name }}
+      {{- if .Values.gateway.namespace }}
+      namespace: {{ .Values.gateway.namespace }}
+      {{- end }}
+      {{- if .Values.gateway.sectionName }}
+      sectionName: {{ .Values.gateway.sectionName }}
+      {{- end }}
+  hostnames:
+    - "*.{{ .Values.tunnelBaseDomain }}"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      timeouts:
+        request: "0s"
+      backendRefs:
+        - name: {{ $fullname }}-piko-proxy
+          port: {{ .Values.piko.ports.proxy }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $fullname }}-agent-connect
+  labels:
+    {{- include "work-tunnel.labels" . | nindent 4 }}
+  {{- if .Values.externalDns.enabled }}
+  annotations:
+    {{ .Values.externalDns.annotationKey }}: "connect.{{ .Values.tunnelBaseDomain }}"
+  {{- end }}
+spec:
+  parentRefs:
+    - name: {{ .Values.gateway.name }}
+      {{- if .Values.gateway.namespace }}
+      namespace: {{ .Values.gateway.namespace }}
+      {{- end }}
+      {{- if .Values.gateway.sectionName }}
+      sectionName: {{ .Values.gateway.sectionName }}
+      {{- end }}
+  hostnames:
+    - "connect.{{ .Values.tunnelBaseDomain }}"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      timeouts:
+        request: "0s"
+      backendRefs:
+        - name: {{ $fullname }}-piko-upstream
+          port: {{ .Values.piko.ports.upstream }}

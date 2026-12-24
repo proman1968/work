@@ -709,6 +709,32 @@ export class RTCCaller extends EventTarget {
 
     // ---------- жизненный цикл ----------
 
+    static _cachedIceServers = null;
+    static _cachedIceAt = 0;
+    static _cachedIcePath = '';
+
+    static async resolveIceServers(targetPath = '/', force = false) {
+        if (Array.isArray(globalThis.WORK_ICE_SERVERS) && globalThis.WORK_ICE_SERVERS.length)
+            return globalThis.WORK_ICE_SERVERS;
+        const cleanPath = String(targetPath || '/').trim() || '/';
+        const now = Date.now();
+        if (!force && this._cachedIcePath === cleanPath && Array.isArray(this._cachedIceServers) && this._cachedIceServers.length && (now - this._cachedIceAt) < 5 * 60_000)
+            return this._cachedIceServers;
+        try {
+            if (typeof globalThis.WORK?.fetch === 'function') {
+                const res = await globalThis.WORK.fetch(cleanPath, 'call_ice_servers');
+                if (Array.isArray(res?.iceServers) && res.iceServers.length) {
+                    this._cachedIceServers = res.iceServers;
+                    this._cachedIceAt = now;
+                    this._cachedIcePath = cleanPath;
+                    return res.iceServers;
+                }
+            }
+        }
+        catch { /* используем резервный STUN */ }
+        return [{ urls: 'stun:stun.sipnet.ru:3478' }];
+    }
+
     static async initCall(call_info, isMain = false) {
         if (this.initialization) return this.initialization;
         this.initialization = (async () => {
@@ -741,6 +767,7 @@ export class RTCCaller extends EventTarget {
                     const u = await WORK.get_$user(id).catch(() => null);
                     offlineUserItems.push(u || { id, label: id, DATA: { label: id, isUser: true } });
                 }
+                await this.resolveIceServers(callContext?.short || callContext?.path || '/');
                 const caller = new RTCCaller(callContext, users, selfUser, isMain, {
                     mode: call_info.mode,
                     offline,
@@ -1383,7 +1410,9 @@ class PeerConnector extends EventTarget {
         this._videoSender = null;
         this._renegotiating = false;
         this.audioMixer = new AudioMixer();
-        const customIce = Array.isArray(globalThis.WORK_ICE_SERVERS) ? globalThis.WORK_ICE_SERVERS : null;
+        const customIce = (Array.isArray(globalThis.WORK_ICE_SERVERS) && globalThis.WORK_ICE_SERVERS.length)
+            ? globalThis.WORK_ICE_SERVERS
+            : (Array.isArray(RTCCaller._cachedIceServers) && RTCCaller._cachedIceServers.length ? RTCCaller._cachedIceServers : null);
         this.pc = new RTCPeerConnection({
             iceServers: customIce || [
                 { urls: 'stun:stun.sipnet.ru:3478' },

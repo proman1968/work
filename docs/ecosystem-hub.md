@@ -5,14 +5,15 @@
 
 ## 1. Назначение и размещение
 
-Сервер поддержки и экосистемы WORK (лицензирование, биллинг, маркетплейс, поддержка, реестр серверов, публичный лендинг) реализован **шестью корневыми плагинами** в `/PLUGINS/<id>`:
+Сервер поддержки и экосистемы WORK (лицензирование, биллинг, маркетплейс, поддержка, реестр серверов, шлюз туннелей, публичный лендинг) реализован **семью корневыми плагинами** в `/PLUGINS/<id>`:
 
 - `PLUGINS/landing` — публичный лендинг (`pages/landing` корня `$server`);
 - `PLUGINS/licensing` — лицензии Ed25519, заказы, ЮKassa, партнёры, API кабинета; владелец классов «Серверы», «Лицензии», «Заказы»;
 - `PLUGINS/billing` — кошельки, двойная запись, роялти, выплаты, холд, подписки; владелец классов `REGISTER/`, `OPERATIONS/`, «Заявки на вывод»;
 - `PLUGINS/marketplace` — Маркетплейс (7 видов товаров, `work-wallet`, публичная витрина `pages/marketplace`, API `/api/marketplace`); владелец классов «Каталог модулей», «Покупки и лицензии»;
 - `PLUGINS/support` — тикеты SLA, ИИ-деск, боты MAX/Telegram/VK, удалённый релей; владелец класса «Обращения»;
-- `PLUGINS/nodes_registry` — реестр серверов NODES и аттестация ключей.
+- `PLUGINS/nodes_registry` — реестр серверов NODES и аттестация ключей;
+- `PLUGINS/tunnel_hub` — Control-Plane шлюза туннелей Kubernetes (`Piko` + `coturn`), JWKS, карантин `slug`; владелец класса «Туннели».
 
 Плагины не входят в клиентский дистрибутив (`excludeFromDistro: true`) и в репозитории по умолчанию отключены (`disabled: true`); в распространяемых архивах и при установке новой копии из архива/Маркетплейса `disabled: true` не переносится, поэтому установленная копия активна; обновление существующей копии сохраняет её состояние. На сервере поддержки корневые плагины включаются в `/PLUGINS` (публичные страницы, API-маршруты, операторские экраны), а для пользовательских данных и личных вкладок их копии-наследники явно подключаются в `/USERS/<id>` (с `ancestor: '/PLUGINS/<id>'`). Проекта WORK HUB и служебных ролей хаба нет.
 
@@ -25,9 +26,9 @@
 ## 3. Публичные страницы, ЛК и API
 
 - **Единый домен.** Гость на `/` получает публичную `$handler`-страницу `pages/landing` с `$server`, если плагин `landing` активен; авторизованный пользователь идёт в WORK. Витрина Маркетплейса — публичная `$handler`-страница `pages/marketplace` корня `$server`.
-- **Личный кабинет** — это `$user` (`/USERS/<uid>`). Штатная «Поддержка WORK» — единый контейнер `form/support` (`layout: 'sidebar'`, иконка `odant:logo`) с единственной субформой «Обращения в поддержку» (`analytics`, владелец или `BOSS` корня). Активные плагины (копии в `/USERS` или активные корневые) добавляют в него личные субформы: `my-servers` (licensing), `my-wallet` (billing), `my-products` (marketplace — только публикации и покупки пользователя), доступные только владельцу. Пользователь без назначений (`isUnassigned`) после входа сразу открывает свой `/USERS/<uid>`; `portalPath` и роль `Клиент` упразднены.
-- **Операторские рабочие места** (`form/admin`: `support-desk`, `billing-desk`, `marketplace-hub`, `nodes-desk`) поставляются плагинами в ветке `$structure/$server` и доступны только `BOSS` корня.
-- **HTTP API плагинов** (`/api/license`, `/api/orders`, `/api/payments`, `/api/auth`, `/api/cabinet`, `/api/catalog`, `/api/quote`, `/api/oferta`, `/api/partners`, `/api/billing`, `/api/wallet`, `/api/marketplace`, `/api/support`, `/api/tickets`, `/api/bots`, `/api/remote-relay`, `/api/agent`, `/api/network`, `/pay/sandbox`) подключаются универсальными маршрутами `#system/http-routes.json` на основном домене (`host: '*'`, `isolateSession: false`) методами активации маршрутов плагинов; аутентификация клиентских API — по токенам `owk1` и подписям узлов.
+- **Личный кабинет** — это `$user` (`/USERS/<uid>`). Штатная «Поддержка WORK» — единый контейнер `form/support` (`layout: 'sidebar'`, иконка `odant:logo`) с единственной субформой «Обращения в поддержку» (`analytics`, владелец или `BOSS` корня). Активные плагины (копии в `/USERS` или активные корневые) добавляют в него личные субформы: `my-servers` (licensing), `my-tunnels` (tunnel_hub), `my-wallet` (billing), `my-products` (marketplace — только публикации и покупки пользователя), доступные только владельцу. Пользователь без назначений (`isUnassigned`) после входа сразу открывает свой `/USERS/<uid>`; `portalPath` и роль `Клиент` упразднены.
+- **Операторские рабочие места** (`form/admin`: `support-desk`, `billing-desk`, `marketplace-hub`, `nodes-desk`, `tunnels-desk`) поставляются плагинами в ветке `$structure/$server` и доступны только `BOSS` корня.
+- **HTTP API плагинов** (`/api/license`, `/api/orders`, `/api/payments`, `/api/auth`, `/api/cabinet`, `/api/catalog`, `/api/quote`, `/api/oferta`, `/api/partners`, `/api/billing`, `/api/wallet`, `/api/marketplace`, `/api/support`, `/api/tickets`, `/api/bots`, `/api/remote-relay`, `/api/agent`, `/api/network`, `/api/tunnel`, `/pay/sandbox`) подключаются универсальными маршрутами `#system/http-routes.json` на основном домене (`host: '*'`, `isolateSession: false`) методами активации маршрутов плагинов; аутентификация клиентских API — по токенам `owk1` и подписям узлов.
 
 ## 4. Реестр серверов и протоколы
 

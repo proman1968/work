@@ -102,7 +102,7 @@ before(async () => {
         filter: (src) => !/[\\/]#system(?:[\\/]|$)/.test(src),
     });
     fs.cpSync(path.join(ROOT, 'PLUGINS', '$domain'), path.join(tmp, 'PLUGINS', '$domain'), { recursive: true });
-    for (const plugin of ['landing', 'licensing', 'billing', 'marketplace', 'support', 'nodes_registry', 'Office'])
+    for (const plugin of ['landing', 'licensing', 'billing', 'marketplace', 'support', 'nodes_registry', 'tunnel_hub', 'Office'])
         copyPlugin(plugin);
     fs.mkdirSync(path.join(tmp, 'USERS', '$user'), { recursive: true });
     fs.copyFileSync(path.join(ROOT, 'USERS', '$user', 'class.js'), path.join(tmp, 'USERS', '$user', 'class.js'));
@@ -112,16 +112,20 @@ before(async () => {
         fs.writeFileSync(path.join(dir, 'class.js'), `export default { label: ${JSON.stringify(label)}, email: ${JSON.stringify(email)} };\n`, 'utf-8');
     }
     // Пользовательские плагины сервера поддержки явно подключены в /USERS (наследники /PLUGINS/<id>).
-    for (const plugin of ['licensing', 'billing', 'marketplace', 'support', 'nodes_registry'])
+    for (const plugin of ['licensing', 'billing', 'marketplace', 'support', 'nodes_registry', 'tunnel_hub'])
         copyUserPlugin(plugin);
     fs.writeFileSync(path.join(tmp, '$server', 'class.js'), `export default { label: 'WORK', '#security': { BOSS: '${BOSS}' } };\n`, 'utf-8');
     fs.cpSync(path.join(ROOT, 'sources'), path.join(tmp, 'sources'), { recursive: true });
+    if (fs.existsSync(path.join(ROOT, 'node_modules')) && !fs.existsSync(path.join(tmp, 'node_modules'))) {
+        fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(tmp, 'node_modules'), 'junction');
+    }
     process.chdir(tmp);
 
     const { syncUsersPluginProjections } = await import(pathToFileURL(path.join(ROOT, 'sources/server/class/plugin-project.js')).href);
     const synced = await syncUsersPluginProjections({ rootDir: tmp });
     assert.ok(synced.classes.some(c => c.path === '/USERS/Серверы'), 'класс «Серверы» спроецирован в /USERS');
     assert.ok(synced.classes.some(c => c.path === '/USERS/Обращения'), 'класс «Обращения» спроецирован в /USERS');
+    assert.ok(synced.classes.some(c => c.path === '/USERS/Туннели'), 'класс «Туннели» спроецирован в /USERS');
 
     await import(pathToFileURL(path.join(ROOT, 'sources/reactor.js')).href);
     await import(pathToFileURL(path.join(ROOT, 'sources/server/index.js')).href);
@@ -224,7 +228,7 @@ test('3. Публичная витрина pages/marketplace на $server и API
     assert.equal(JSON.parse(api.text()).ok, true);
 });
 
-test('4. Личный кабинет $user: единая «Поддержка» (tickets, analytics, my-servers, my-wallet, my-products) и вкладки Office; «Админка» — только на $server для BOSS', async () => {
+test('4. Личный кабинет $user: единая «Поддержка» (analytics, my-servers, my-tunnels, my-wallet, my-products) и вкладки Office; «Админка» — только на $server для BOSS', async () => {
     const clientSess = { session: { uid: CLIENT, principal: { kind: 'user', id: CLIENT } } };
     const bossSess = { session: { uid: BOSS, principal: { kind: 'user', id: BOSS } } };
     const userNode = await WORK.get_item(`/USERS/${CLIENT}`);
@@ -236,11 +240,11 @@ test('4. Личный кабинет $user: единая «Поддержка» 
     assert.notEqual(support.hidden, true, '«Поддержка» видна в шапке формы $user');
     assert.equal(support.pluginPath || '', '', 'контейнер «Поддержка» — штатный слой $user');
     const supportTabs = (support.items || []).map(i => i.id);
-    assert.deepEqual(supportTabs, ['tickets', 'analytics', 'my-servers', 'my-wallet', 'my-products'], 'порядок субформ «Поддержки»: tickets → analytics → плагины');
-    for (const tab of ['tickets', 'analytics', 'my-servers', 'my-wallet', 'my-products'])
+    assert.deepEqual(supportTabs, ['analytics', 'my-servers', 'my-tunnels', 'my-wallet', 'my-products'], 'порядок субформ «Поддержки»: analytics → плагины');
+    for (const tab of ['analytics', 'my-servers', 'my-tunnels', 'my-wallet', 'my-products'])
         assert.ok(findNode(support, tab), `в «Поддержке» есть субформа ${tab}`);
     assert.equal(findNode(formTree, 'admin'), null, 'Админка не показывается в ЛК пользователя');
-    for (const [viewId, id] of [['my-servers', 'licensing'], ['my-wallet', 'billing'], ['my-products', 'marketplace']]) {
+    for (const [viewId, id] of [['my-servers', 'licensing'], ['my-tunnels', 'tunnel_hub'], ['my-wallet', 'billing'], ['my-products', 'marketplace']]) {
         const path = findNode(support, viewId)?.pluginPath || '';
         assert.ok(path === `/PLUGINS/${id}` || path === `/USERS/${id}`, `${viewId} приходит из плагина ${id} (${path})`);
     }
@@ -258,7 +262,7 @@ test('4. Личный кабинет $user: единая «Поддержка» 
     const admin = findNode(rootTree, 'admin');
     assert.ok(admin, 'на корне $server есть контейнер «Админка»');
     const adminSubs = (admin.items || []).map(i => i.id);
-    for (const sub of ['billing-desk', 'support-desk', 'nodes-desk', 'marketplace-hub'])
+    for (const sub of ['billing-desk', 'support-desk', 'nodes-desk', 'tunnels-desk', 'marketplace-hub'])
         assert.ok(adminSubs.includes(sub), `в «Админке» корня есть ${sub}`);
 
     // Клиентский параметр role=BOSS не должен открывать «Админку»; проверяется фактический BOSS корня.

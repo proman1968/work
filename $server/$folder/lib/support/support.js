@@ -290,13 +290,26 @@ ODA({
             mode: this.mode,
         }));
 
-        this._setupPeer();
+        let iceServers = null;
+        try {
+            const ctxPath = String(this.$item?.short || this.$item?.path || '/').trim() || '/';
+            const iceRes = await WORK.fetch(ctxPath, 'call_ice_servers');
+            if (Array.isArray(iceRes?.iceServers) && iceRes.iceServers.length)
+                iceServers = iceRes.iceServers;
+        }
+        catch { /* используем резервный STUN */ }
+
+        this._setupPeer(iceServers);
         this._startPolling();
         this._startFallbackFrames();
     },
-    _setupPeer() {
+    _setupPeer(iceServers = null) {
         try {
-            const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+            const pc = new RTCPeerConnection({
+                iceServers: (Array.isArray(iceServers) && iceServers.length)
+                    ? iceServers
+                    : [{ urls: 'stun:stun.l.google.com:19302' }],
+            });
             this._pc = pc;
             for (const t of this._stream.getTracks())
                 pc.addTrack(t, this._stream);

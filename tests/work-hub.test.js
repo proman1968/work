@@ -28,7 +28,7 @@ import {
 } from '../sources/modules/marketplace/index.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const PLUGINS = ['landing', 'licensing', 'billing', 'marketplace', 'support', 'nodes_registry'];
+const PLUGINS = ['landing', 'licensing', 'billing', 'marketplace', 'support', 'nodes_registry', 'tunnel_hub'];
 
 test('1. Плагины сервера поддержки — в /PLUGINS, по умолчанию отключены и исключены из дистрибутива', () => {
     assert.equal(fs.existsSync(path.join(ROOT, 'PROJECTS', 'work_hub')), false, 'проект PROJECTS/work_hub удалён');
@@ -55,6 +55,7 @@ test('1. Плагины сервера поддержки — в /PLUGINS, по 
         'PLUGINS/billing/CATALOGS/Заявки на вывод/$catalog/class.js',
         'PLUGINS/billing/REGISTER/Выплаты авторам/$account/class.js',
         'PLUGINS/billing/OPERATIONS/Покупка модуля/$operation/class.js',
+        'PLUGINS/tunnel_hub/Туннели/$catalog/class.js',
     ]) {
         assert.ok(fs.existsSync(path.join(ROOT, ...rel.split('/'))), `нет класса ${rel}`);
     }
@@ -63,6 +64,7 @@ test('1. Плагины сервера поддержки — в /PLUGINS, по 
         'PLUGINS/landing/$plugin/$folder/$class/$structure/$server/handlers/pages/landing/$handler/class.js',
         'PLUGINS/marketplace/$plugin/$folder/$class/$structure/$server/handlers/pages/marketplace/$handler/class.js',
         'PLUGINS/licensing/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-servers/$handler/class.js',
+        'PLUGINS/tunnel_hub/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-tunnels/$handler/class.js',
         'PLUGINS/billing/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-wallet/$handler/class.js',
         'PLUGINS/marketplace/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-products/$handler/class.js',
     ]) {
@@ -100,6 +102,7 @@ test('2. Активаторы маршрутов плагинов создают
         const marketplace = await load('PLUGINS/marketplace/$plugin/class.js');
         const support = await load('PLUGINS/support/$plugin/class.js');
         const nodes = await load('PLUGINS/nodes_registry/$plugin/class.js');
+        const tunnelHub = await load('PLUGINS/tunnel_hub/$plugin/class.js');
         const supportItem = {
             path: '/PLUGINS/support',
             DATA: { supportHubPlugin: true },
@@ -114,6 +117,7 @@ test('2. Активаторы маршрутов плагинов создают
         await billing.billing_activate_routes.call(ctx('/PLUGINS/billing'), {});
         await marketplace.hub_activate_routes.call(ctx('/PLUGINS/marketplace'), {});
         await nodes.nodes_registry_activate_routes.call(ctx('/PLUGINS/nodes_registry'), {});
+        await tunnelHub.tunnel_hub_activate_routes.call(ctx('/PLUGINS/tunnel_hub'), {});
         const desk = (await import(new URL('../PLUGINS/licensing/$plugin/$folder/$class/$structure/$server/handlers/pages/form/admin/support-desk/$handler/class.js', import.meta.url).href)).default;
         assert.equal(typeof desk.component.activateRoutes, 'function');
         assert.match(desk.component.template, /@tap="activateRoutes\(\)"[^>]*>Активировать маршруты/);
@@ -155,7 +159,7 @@ test('2. Активаторы маршрутов плагинов создают
         assert.ok(String(r.pathPrefix).startsWith('/api/') || String(r.pathPrefix).startsWith('/pay/'), `маршрут ${r.id}: только API/платёжный префикс`);
         assert.equal(r.page, undefined, `маршрут ${r.id}: публичные страницы — не через таблицу маршрутов`);
     }
-    for (const pfx of ['/api/license', '/api/auth', '/api/billing', '/api/wallet', '/api/marketplace', '/api/support', '/api/network']) {
+    for (const pfx of ['/api/license', '/api/auth', '/api/billing', '/api/wallet', '/api/marketplace', '/api/support', '/api/network', '/api/tunnel']) {
         const matches = currentRoutes.filter(r => r.pathPrefix === pfx);
         assert.equal(matches.length, 1, `есть ровно один маршрут ${pfx} (старые дубли заменены)`);
         assert.equal(matches[0].target.startsWith('/PROJECTS/work_hub'), false, `${pfx}: старый work_hub не остался`);
@@ -265,6 +269,7 @@ test('6. Единая «Поддержка» $user и офисный плаги�
     assert.equal(fs.existsSync(path.join(ROOT, '$server/$folder/$class/$structure/$user/handlers/pages/form/system/support')), false, 'старая папка system/support удалена');
     for (const [rel, order] of [
         ['PLUGINS/licensing/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-servers/$handler/class.js', 20],
+        ['PLUGINS/tunnel_hub/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-tunnels/$handler/class.js', 25],
         ['PLUGINS/billing/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-wallet/$handler/class.js', 30],
         ['PLUGINS/marketplace/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-products/$handler/class.js', 40],
     ]) {

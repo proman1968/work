@@ -516,6 +516,8 @@ export function evaluateModuleStatusSync(item, { rootDir = process.cwd(), localE
         for (const f of statics) {
             if (!f?.id)
                 continue;
+            if (f.readonly === true || String(f.type || '').trim().toLowerCase() === 'button')
+                continue;
             const filled = isStaticFieldFilledSync(item, f, rootDir);
             if (f.required && f.optional !== true && !filled)
                 missingFields.push(f.label || f.id);

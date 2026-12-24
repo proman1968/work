@@ -1,0 +1,25 @@
+export default {
+    hubEntity: 'tunnels',
+    label: 'Туннели',
+    icon: 'carbon:cloud-satellite-link',
+    description: 'Зарегистрированные публичные туннели серверов WORK, закреплённые поддомены и статус карантина',
+    objects: true,
+    byOwner: true,
+    METADATA: {
+        FIELDS: [
+            { id: 'slug', label: 'Поддомен (slug)', type: 'String', required: true },
+            { id: 'serverId', label: 'ID сервера', type: 'String', required: true },
+            { id: 'label', label: 'Название', type: 'String' },
+            { id: 'accountId', label: 'ID владельца', type: 'String' },
+            { id: 'publicUrl', label: 'Публичный URL', type: 'String' },
+            { id: 'nodePublicKey', label: 'Публичный ключ узла', type: 'String' },
+            { id: 'nodeFingerprint', label: 'Отпечаток node-key', type: 'String' },
+            { id: 'status', label: 'Статус', type: 'String', default: 'active' },
+            { id: 'licenseExpiresAt', label: 'Лицензия до (мс)', type: 'Number' },
+            { id: 'quarantineUntil', label: 'Карантин до (мс)', type: 'Number' },
+            { id: 'agentVersion', label: 'Версия агента', type: 'String' },
+            { id: 'operatorOverride', label: 'Служебный допуск', type: 'Boolean', default: false },
+            { id: 'lastSeenAt', label: 'Последняя сессия (мс)', type: 'Number' },
+        ],
+    },
+};

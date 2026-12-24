@@ -1,0 +1,172 @@
+{{- $fullname := include "work-tunnel.fullname" . -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-piko-headless
+  labels:
+    {{- include "work-tunnel.labels" . | nindent 4 }}
+    app.kubernetes.io/component: piko
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: piko
+  ports:
+    - name: gossip
+      port: {{ .Values.piko.ports.gossip }}
+      targetPort: gossip
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-piko-proxy
+  labels:
+    {{- include "work-tunnel.labels" . | nindent 4 }}
+    app.kubernetes.io/component: piko-proxy
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: piko
+  ports:
+    - name: http-proxy
+      port: {{ .Values.piko.ports.proxy }}
+      targetPort: proxy
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-piko-upstream
+  labels:
+    {{- include "work-tunnel.labels" . | nindent 4 }}
+    app.kubernetes.io/component: piko-upstream
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: piko
+  ports:
+    - name: http-upstream
+      port: {{ .Values.piko.ports.upstream }}
+      targetPort: upstream
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-piko-admin
+  labels:
+    {{- include "work-tunnel.labels" . | nindent 4 }}
+    app.kubernetes.io/component: piko-admin
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: piko
+  ports:
+    - name: http-admin
+      port: {{ .Values.piko.ports.admin }}
+      targetPort: admin
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $fullname }}-piko
+  labels:
+    {{- include "work-tunnel.labels" . | nindent 4 }}
+    app.kubernetes.io/component: piko
+spec:
+  serviceName: {{ $fullname }}-piko-headless
+  replicas: {{ .Values.piko.replicas }}
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: piko
+  template:
+    metadata:
+      labels:
+        {{- include "work-tunnel.labels" . | nindent 8 }}
+        app.kubernetes.io/component: piko
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ .Values.piko.ports.admin | quote }}
+        prometheus.io/path: "/metrics"
+    spec:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/instance: {{ .Release.Name }}
+                    app.kubernetes.io/component: piko
+                topologyKey: kubernetes.io/hostname
+      containers:
+        - name: piko
+          image: "{{ .Values.piko.image.repository }}:{{ .Values.piko.image.tag }}"
+          imagePullPolicy: {{ .Values.piko.image.pullPolicy }}
+          env:
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: PIKO_ADMIN_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "work-tunnel.secretName" . }}
+                  key: piko-admin-token
+                  optional: true
+          args:
+            - "server"
+            - "--config.path=/etc/piko/piko.yaml"
+            - "--proxy.advertise-addr=$(POD_IP):{{ .Values.piko.ports.proxy }}"
+            - "--admin.advertise-addr=$(POD_IP):{{ .Values.piko.ports.admin }}"
+            - "--gossip.advertise-addr=$(POD_IP):{{ .Values.piko.ports.gossip }}"
+          ports:
+            - name: proxy
+              containerPort: {{ .Values.piko.ports.proxy }}
+            - name: upstream
+              containerPort: {{ .Values.piko.ports.upstream }}
+            - name: admin
+              containerPort: {{ .Values.piko.ports.admin }}
+            - name: gossip
+              containerPort: {{ .Values.piko.ports.gossip }}
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: admin
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: admin
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            {{- toYaml .Values.piko.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/piko
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $fullname }}-piko
+{{- if .Values.piko.podDisruptionBudget.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $fullname }}-piko
+  labels:
+    {{- include "work-tunnel.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.piko.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: piko
+{{- end }}

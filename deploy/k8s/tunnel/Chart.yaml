@@ -1,0 +1,6 @@
+apiVersion: v2
+name: work-tunnel-gateway
+description: Кластерный Data-Plane внешнего доступа WORK (Piko HA + coturn WebRTC TURN под Cilium Gateway API, BGP LoadBalancer и ExternalDNS)
+type: application
+version: 1.0.0
+appVersion: "1.0.0"

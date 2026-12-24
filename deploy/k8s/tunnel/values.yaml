@@ -1,0 +1,72 @@
+# Базовый домен туннельного шлюза (клиенты получают https://<slug>.<tunnelBaseDomain>)
+tunnelBaseDomain: "tunnel.example.org"
+
+# Существующий Cilium Gateway с wildcard TLS-сертификатом (*.tunnel.example.org)
+gateway:
+  name: "cilium-gateway"
+  namespace: "kube-system"
+  sectionName: ""
+
+# Автоматическое создание DNS-записей через ExternalDNS
+externalDns:
+  enabled: true
+  annotationKey: "external-dns.kubernetes.io/hostname"
+
+# Связь с Control-Plane плагином /PLUGINS/tunnel_hub на сервере поддержки WORK
+controlPlane:
+  jwksUrl: "https://support.example.org/api/tunnel/jwks"
+  jwksCacheTtl: "5m"
+  existingSecret: ""
+  pikoAdminToken: ""
+  coturnSharedSecret: ""
+
+# Кластер обратных L7-туннелей Piko (HTTP/HTTPS + WebSocket + потоковые загрузки)
+piko:
+  replicas: 2
+  image:
+    repository: "ghcr.io/andydunstall/piko"
+    tag: "v0.7.0"
+    pullPolicy: "IfNotPresent"
+  ports:
+    proxy: 8000
+    upstream: 8001
+    admin: 8002
+    gossip: 8003
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "256Mi"
+    limits:
+      cpu: "2000m"
+      memory: "1Gi"
+
+# Общий STUN/TURN медиа-релей coturn для звонков и конференций WebRTC за симметричным NAT
+coturn:
+  enabled: true
+  subdomain: "turn"
+  externalIp: ""
+  replicas: 1
+  image:
+    repository: "coturn/coturn"
+    tag: "4.6.3-alpine"
+    pullPolicy: "IfNotPresent"
+  service:
+    type: "LoadBalancer"
+    externalTrafficPolicy: "Local"
+    labels:
+      announce: "bgp"
+  ports:
+    stun: 3478
+    turnsTcp: 443
+    relayMin: 49152
+    relayMax: 49350
+  resources:
+    requests:
+      cpu: "200m"
+      memory: "256Mi"
+    limits:
+      cpu: "2000m"
+      memory: "1Gi"

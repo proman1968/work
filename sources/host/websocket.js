@@ -3,7 +3,6 @@ import * as WebSocket from 'ws';
 import { parseCookies } from './http-server.js';
 import { getPublicOrigin } from './config.js';
 import { dispatchModuleUpgrade, isConfiguredOriginHost } from './http-routes.js';
-import { getTunnelStatus } from '../modules/tunnel/client.js';
 import { $server } from '../server/server.js';
 import { recordUserLastSeen } from '../server/user.js';
 
@@ -121,14 +120,6 @@ export function sameOrigin(req) {
         }
         if (isConfiguredOriginHost(oHost))
             return true;
-        try {
-            const tun = getTunnelStatus();
-            for (const tPub of [tun?.runtime?.publicUrl, tun?.config?.publicUrl]) {
-                if (tPub && oHost === strip(new URL(String(tPub)).host))
-                    return true;
-            }
-        }
-        catch { /* ignore */ }
         // Домен, уже подтверждённый в текущей cookie-сессии запросами с Sec-Fetch-Site: same-origin | none
         try {
             const ssid = parseCookies(req)?.ssid;

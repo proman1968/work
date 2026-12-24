@@ -1,0 +1,119 @@
+{{- if .Values.coturn.enabled }}
+{{- $fullname := include "work-tunnel.fullname" . -}}
+{{- $turnFqdn := printf "%s.%s" .Values.coturn.subdomain .Values.tunnelBaseDomain -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-coturn
+  labels:
+    {{- include "work-tunnel.labels" . | nindent 4 }}
+    app.kubernetes.io/component: coturn
+    {{- range $k, $v := .Values.coturn.service.labels }}
+    {{ $k }}: {{ $v | quote }}
+    {{- end }}
+  {{- if .Values.externalDns.enabled }}
+  annotations:
+    {{ .Values.externalDns.annotationKey }}: {{ $turnFqdn | quote }}
+  {{- end }}
+spec:
+  type: {{ .Values.coturn.service.type }}
+  externalTrafficPolicy: {{ .Values.coturn.service.externalTrafficPolicy }}
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: coturn
+  ports:
+    - name: stun-udp
+      protocol: UDP
+      port: {{ .Values.coturn.ports.stun }}
+      targetPort: {{ .Values.coturn.ports.stun }}
+    - name: stun-tcp
+      protocol: TCP
+      port: {{ .Values.coturn.ports.stun }}
+      targetPort: {{ .Values.coturn.ports.stun }}
+    - name: turns-tcp
+      protocol: TCP
+      port: {{ .Values.coturn.ports.turnsTcp }}
+      targetPort: {{ .Values.coturn.ports.turnsTcp }}
+    {{- range $p := untilStep (int .Values.coturn.ports.relayMin) (add (int .Values.coturn.ports.relayMax) 1) 1 }}
+    - name: relay-{{ $p }}
+      protocol: UDP
+      port: {{ $p }}
+      targetPort: {{ $p }}
+    {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-coturn
+  labels:
+    {{- include "work-tunnel.labels" . | nindent 4 }}
+    app.kubernetes.io/component: coturn
+spec:
+  replicas: {{ .Values.coturn.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: coturn
+  template:
+    metadata:
+      labels:
+        {{- include "work-tunnel.labels" . | nindent 8 }}
+        app.kubernetes.io/component: coturn
+    spec:
+      containers:
+        - name: coturn
+          image: "{{ .Values.coturn.image.repository }}:{{ .Values.coturn.image.tag }}"
+          imagePullPolicy: {{ .Values.coturn.image.pullPolicy }}
+          env:
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: TURN_FQDN
+              value: {{ $turnFqdn | quote }}
+            - name: TURN_EXTERNAL_IP
+              value: {{ .Values.coturn.externalIp | quote }}
+            - name: TURN_SHARED_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "work-tunnel.secretName" . }}
+                  key: coturn-shared-secret
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              EXT_IP="${TURN_EXTERNAL_IP}"
+              if [ -z "${EXT_IP}" ]; then
+                for _i in 1 2 3 4 5 6; do
+                  EXT_IP="$(getent ahostsv4 "${TURN_FQDN}" 2>/dev/null | awk 'NR==1{print $1}')"
+                  [ -n "${EXT_IP}" ] && break
+                  sleep 2
+                done
+              fi
+              EXT_ARG=""
+              if [ -n "${EXT_IP}" ]; then
+                EXT_ARG="--external-ip=${EXT_IP}/${POD_IP}"
+              fi
+              exec turnserver \
+                -n \
+                --log-file=stdout \
+                --listening-port={{ .Values.coturn.ports.stun }} \
+                --alt-listening-port={{ .Values.coturn.ports.turnsTcp }} \
+                --min-port={{ .Values.coturn.ports.relayMin }} \
+                --max-port={{ .Values.coturn.ports.relayMax }} \
+                --realm={{ .Values.tunnelBaseDomain }} \
+                --use-auth-secret \
+                --static-auth-secret="${TURN_SHARED_SECRET}" \
+                --fingerprint \
+                --no-cli \
+                --no-multicast-peers \
+                --denied-peer-ip=0.0.0.0-0.255.255.255 \
+                --denied-peer-ip=10.0.0.0-10.255.255.255 \
+                --denied-peer-ip=127.0.0.0-127.255.255.255 \
+                --denied-peer-ip=169.254.0.0-169.254.255.255 \
+                --denied-peer-ip=172.16.0.0-172.31.255.255 \
+                --denied-peer-ip=192.168.0.0-192.168.255.255 \
+                ${EXT_ARG}
+          resources:
+            {{- toYaml .Values.coturn.resources | nindent 12 }}
+{{- end }}

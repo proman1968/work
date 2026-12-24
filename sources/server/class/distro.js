@@ -75,7 +75,9 @@ export function isExcludedFromDistro(relPath, opts = {}) {
     if (!rel)
         return false;
 
-    // 1. Временные файлы, логи, БД, индексы, секреты
+    // 1. Временные файлы, логи, БД, индексы, секреты и инфраструктурные манифесты кластера
+    if (rel === 'deploy' || rel.startsWith('deploy/'))
+        return true;
     if (rel === '.data' || rel.startsWith('.data/') || rel === 'data' || rel.startsWith('data/'))
         return true;
     if (rel === '.index' || rel.startsWith('.index/'))

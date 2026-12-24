@@ -3088,6 +3088,97 @@ export class $folder extends $item{
         await this._sanitizeWriteTarget(params);
         return this._appendWriteStream(params);
     }
+    /** Собрать актуальные ICE-серверы (STUN/TURN) от активных модулей с методом get_ice_servers. */
+    async call_ice_servers(params = {}) {
+        const uid = String(FS.$class?.resolveUid?.(params) || params?.session?.uid || "").trim();
+        if (!uid)
+            throw new Error('Требуется вход');
+        const out = [];
+        const seen = new Set();
+        const pushEntry = (entry) => {
+            if (!entry || typeof entry !== 'object')
+                return;
+            const rawUrls = Array.isArray(entry.urls) ? entry.urls : [entry.urls];
+            const cleanUrls = rawUrls
+                .map(u => String(u || '').trim())
+                .filter(u => /^(?:stuns?|turns?):/i.test(u));
+            if (!cleanUrls.length)
+                return;
+            const key = `${cleanUrls.join(',')}|${entry.username || ''}`;
+            if (seen.has(key))
+                return;
+            seen.add(key);
+            const rec = { urls: cleanUrls.length === 1 ? cleanUrls[0] : cleanUrls };
+            if (typeof entry.username === 'string' && entry.username)
+                rec.username = entry.username;
+            if (typeof entry.credential === 'string' && entry.credential)
+                rec.credential = entry.credential;
+            out.push(rec);
+        };
+        const root = globalThis.WORK;
+        const scopes = [];
+        const seenScopes = new Set();
+        const addScope = (node) => {
+            if (!node)
+                return;
+            const k = String(node.path || node.short || node.id || '');
+            if (k && seenScopes.has(k))
+                return;
+            if (k)
+                seenScopes.add(k);
+            scopes.push(node);
+        };
+        for (let p = this; p; p = p.parent) {
+            if (p.DATA?.isProject === true)
+                addScope(p);
+        }
+        const topKids = (await Promise.resolve(root?.children || root?.items || []).catch(() => [])) || [];
+        for (const container of topKids) {
+            if (!container)
+                continue;
+            try { await container.init; } catch { continue; }
+            if (container.DATA?.usersContainer === true)
+                addScope(container);
+        }
+        for (const container of topKids) {
+            if (!container)
+                continue;
+            try { await container.init; } catch { continue; }
+            if (container.DATA?.modulesContainer === true)
+                addScope(container);
+        }
+        const blockedIds = new Set();
+        const blockedPaths = new Set();
+        for (const scope of scopes) {
+            const mods = (await Promise.resolve(scope?.children || scope?.items || []).catch(() => [])) || [];
+            for (const mod of mods) {
+                if (!mod)
+                    continue;
+                try { await mod.init; } catch { continue; }
+                const modId = String(mod.id || '').trim();
+                const modPath = String(mod.path || '').trim();
+                const anc = typeof mod.DATA?.ancestor === 'string' ? mod.DATA.ancestor.trim() : '';
+                if (mod.DATA?.disabled === true) {
+                    if (modId) blockedIds.add(modId);
+                    if (anc) blockedPaths.add(anc);
+                    continue;
+                }
+                if ((modId && blockedIds.has(modId)) || (modPath && blockedPaths.has(modPath)))
+                    continue;
+                if (typeof mod.get_ice_servers !== 'function')
+                    continue;
+                try {
+                    const res = await mod.get_ice_servers(params);
+                    const list = Array.isArray(res) ? res : (Array.isArray(res?.iceServers) ? res.iceServers : []);
+                    for (const e of list)
+                        pushEntry(e);
+                }
+                catch { /* недоступный провайдер не блокирует звонок */ }
+            }
+        }
+        pushEntry({ urls: 'stun:stun.sipnet.ru:3478' });
+        return { ok: true, iceServers: out };
+    }
     get time(){
         return this.stat.mtime?.getTime() || 0;
     }

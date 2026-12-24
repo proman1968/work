@@ -24,7 +24,6 @@ import { NODE_FEDERATION_METHODS } from '../../modules/nodes/outbox.js';
 import { NOTIFY_METHODS } from '../../modules/notify/index.js';
 import { INVITE_METHODS } from './invites.js';
 import { HTTP_ROUTE_METHODS } from '../../host/http-routes.js';
-import { TUNNEL_METHODS } from '../../modules/tunnel/client.js';
 
 export const LEVEL = Object.freeze({ PUBLIC: 'public', AUTH: 'user', READ: 'read', CALL: 'call', WRITE: 'write', BOSS: 'admin' });
 
@@ -82,7 +81,7 @@ export const MEMBERS = Object.freeze({
     save_file: L.WRITE, save_files: L.WRITE, save_includes: L.WRITE, save_message: L.WRITE, office_save: L.WRITE,
     append_log_includes: L.WRITE, save: L.WRITE, edit: L.WRITE, edit_file: L.WRITE,
     ensure_folder: L.WRITE, create: L.WRITE, create_specs: L.READ, create_inherit_candidates: L.READ, create_user: L.BOSS, write_to_stream: L.WRITE, close_write_stream: L.WRITE,
-    plugin_clients: L.AUTH, plugin_actions: L.AUTH,
+    plugin_clients: L.AUTH, plugin_actions: L.AUTH, call_ice_servers: L.AUTH,
     restore_from_history: L.WRITE,
     // учётное ядро (sources/data/api.js): точное право — внутри метода
     ...Object.fromEntries(Object.entries(DATA_METHODS).map(([name, m]) => [name, m.level])),
@@ -99,8 +98,6 @@ export const MEMBERS = Object.freeze({
     ...Object.fromEntries(Object.entries(INVITE_METHODS).map(([name, m]) => [name, m.level])),
     // виртуальные хосты и HTTP/WS-точки модулей (sources/host/http-routes.js)
     ...Object.fromEntries(Object.entries(HTTP_ROUTE_METHODS).map(([name, m]) => [name, m.level])),
-    // исходящий wss:// туннель (sources/modules/tunnel/client.js)
-    ...Object.fromEntries(Object.entries(TUNNEL_METHODS).map(([name, m]) => [name, m.level])),
     send_push_notification: L.WRITE,
     // администрирование
     delete: L.BOSS, npm: L.BOSS, restart_normal: L.BOSS, restart_server: L.BOSS, read_secret: L.BOSS,
