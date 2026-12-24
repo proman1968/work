@@ -244,7 +244,7 @@ ODA({
                 <span>Поддержка видит экран · <b>{{ticketId}}</b></span>
             </span>
             <span class="pill-actions">
-                <button type="button" class="mode-btn" :class="{ control: mode === 'control' }" @tap="toggleMode()">
+                <button type="button" class="mode-btn" ~class="{ control: mode === 'control' }" @tap="toggleMode()">
                     {{mode === 'control' ? 'Управление WORK (вкл)' : 'Только просмотр'}}
                 </button>
                 <button type="button" class="stop-btn" @tap="stopSession()">Прервать</button>
@@ -914,15 +914,15 @@ ODA({
             <button type="button" class="btn danger" style="padding:4px 10px;font-size:12px" @tap="stopVideoCapture()">⏹ Остановить</button>
         </div>
 
-        <div ~if="!minimized" class="card" :class="{ 'tab-list': activeTab === 'list' && tickets.length > 0 }">
+        <div ~if="!minimized" class="card" ~class="{ 'tab-list': activeTab === 'list' && tickets.length > 0 }">
             <div class="head">
                 <div class="head-brand">
                     <oda-icon icon="icons:help" icon-size="20" style="flex-shrink:0"></oda-icon>
                     <span class="head-title">Служба поддержки ODANT-WORK</span>
                 </div>
                 <div class="tabs" ~if="!composerOnly">
-                    <button type="button" class="tab-btn" :class="{ active: activeTab === 'new' }" @tap="activeTab = 'new'">Новое обращение</button>
-                    <button type="button" class="tab-btn" :class="{ active: activeTab === 'list' }" @tap="openListTab()">
+                    <button type="button" class="tab-btn" ~class="{ active: activeTab === 'new' }" @tap="activeTab = 'new'">Новое обращение</button>
+                    <button type="button" class="tab-btn" ~class="{ active: activeTab === 'list' }" @tap="openListTab()">
                         Обращения ({{tickets.length}})<span ~if="unreadTotal > 0"> · +{{unreadTotal}}</span>
                     </button>
                 </div>
@@ -994,12 +994,12 @@ ODA({
                 <div ~if="!tickets.length && !loading" class="muted" style="padding:24px;text-align:center">
                     Обращений пока нет. Нажмите «Новое обращение», чтобы написать в службу поддержки.
                 </div>
-                <div class="tickets-split" :class="{ 'mobile-thread': mobileTicketOpen }" ~if="tickets.length">
+                <div class="tickets-split" ~class="{ 'mobile-thread': mobileTicketOpen }" ~if="tickets.length">
                     <div class="t-list">
-                        <div class="t-item" ~for="tickets" :class="{ active: selectedTicketId === $for.item.ticketId }" @tap="selectTicket($for.item.ticketId, true)">
+                        <div class="t-item" ~for="tickets" ~class="{ active: selectedTicketId === $for.item.ticketId }" @tap="selectTicket($for.item.ticketId, true)">
                             <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0">
                                 <b style="font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{$for.item.ticketId}}</b>
-                                <span class="tag" :class="$for.item.status === 'answered' ? 'ok' : ($for.item.status === 'in_progress' ? 'info' : 'warn')">
+                                <span class="tag" ~class="$for.item.status === 'answered' ? 'ok' : ($for.item.status === 'in_progress' ? 'info' : 'warn')">
                                     {{statusLabel($for.item.status)}}
                                 </span>
                             </div>
@@ -1019,7 +1019,7 @@ ODA({
                             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0">
                                 <button type="button" class="btn t-back" style="padding:4px 8px;font-size:12px" @tap="mobileTicketOpen = false">← Список</button>
                                 <b>{{selectedTicket.ticketId}}</b>
-                                <span class="tag" :class="selectedTicket.status === 'answered' ? 'ok' : (selectedTicket.status === 'in_progress' ? 'info' : 'warn')">{{statusLabel(selectedTicket.status)}}</span>
+                                <span class="tag" ~class="selectedTicket.status === 'answered' ? 'ok' : (selectedTicket.status === 'in_progress' ? 'info' : 'warn')">{{statusLabel(selectedTicket.status)}}</span>
                                 <span class="tag">{{selectedTicket.tierName || 'Поддержка'}}</span>
                                 <span ~if="selectedTicket.aiSummary?.category" class="tag info">🤖 {{selectedTicket.aiSummary.category}}</span>
                                 <span ~if="selectedTicket.assignedSupportName" class="muted">Инженер: {{selectedTicket.assignedSupportName}}</span>
@@ -1040,7 +1040,7 @@ ODA({
                         </div>
 
                         <div class="msgs">
-                            <div class="msg" ~for="selectedTicket.messages" :class="$for.item.from === 'support' ? 'support' : 'client'">
+                            <div class="msg" ~for="selectedTicket.messages" ~class="$for.item.from === 'support' ? 'support' : 'client'">
                                 <div class="muted" style="margin-bottom:2px"><b>{{$for.item.author}}</b> · {{formatTime($for.item.time)}}</div>
                                 <div style="white-space:pre-wrap">{{$for.item.text}}</div>
                                 <div ~if="$for.item.attachments?.length" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
@@ -1064,13 +1064,13 @@ ODA({
         <!-- Полноэкранный редактор скриншота: масштаб, панорамирование, обрезка, разноцветные стрелки -->
         <div ~if="shotEditorOpen" class="shot-editor-overlay" @keydown="onEditorKeyDown($event)">
             <div class="shot-ed-bar">
-                <button type="button" class="ed-btn" :class="{ active: shotTool === 'arrow' }" @tap="setShotTool('arrow')" title="Стрелка">↗ Стрелка</button>
-                <button type="button" class="ed-btn" :class="{ active: shotTool === 'rect' }" @tap="setShotTool('rect')" title="Рамка">▭ Рамка</button>
-                <button type="button" class="ed-btn" :class="{ active: shotTool === 'pen' }" @tap="setShotTool('pen')" title="Кисть">✎ Кисть</button>
-                <button type="button" class="ed-btn" :class="{ active: shotTool === 'crop' }" @tap="setShotTool('crop')" title="Выделить область для обрезки">✂ Обрезка</button>
-                <button type="button" class="ed-btn" :class="{ active: shotTool === 'pan' }" @tap="setShotTool('pan')" title="Перемещение области (или зажмите Пробел)">✋ Рука</button>
+                <button type="button" class="ed-btn" ~class="{ active: shotTool === 'arrow' }" @tap="setShotTool('arrow')" title="Стрелка">↗ Стрелка</button>
+                <button type="button" class="ed-btn" ~class="{ active: shotTool === 'rect' }" @tap="setShotTool('rect')" title="Рамка">▭ Рамка</button>
+                <button type="button" class="ed-btn" ~class="{ active: shotTool === 'pen' }" @tap="setShotTool('pen')" title="Кисть">✎ Кисть</button>
+                <button type="button" class="ed-btn" ~class="{ active: shotTool === 'crop' }" @tap="setShotTool('crop')" title="Выделить область для обрезки">✂ Обрезка</button>
+                <button type="button" class="ed-btn" ~class="{ active: shotTool === 'pan' }" @tap="setShotTool('pan')" title="Перемещение области (или зажмите Пробел)">✋ Рука</button>
                 <span class="shot-ed-sep"></span>
-                <button ~for="shotColors" type="button" class="ed-color" :class="{ active: shotColor === $for.item }" :style="'background:' + $for.item" @tap="shotColor = $for.item" :title="'Цвет ' + $for.item"></button>
+                <button ~for="shotColors" type="button" class="ed-color" ~class="{ active: shotColor === $for.item }" :style="'background:' + $for.item" @tap="shotColor = $for.item" :title="'Цвет ' + $for.item"></button>
                 <span class="shot-ed-sep"></span>
                 <button type="button" class="ed-btn" @tap="zoomEditor(-0.25)" title="Уменьшить">−</button>
                 <span style="font-size:12px;min-width:44px;text-align:center;font-weight:700">{{shotZoomPct}}%</span>

@@ -61,17 +61,21 @@ describe('канон: реестр отклонений только сокра�
     }
 });
 
-describe('шаблоны ODA: синтаксис ~for', () => {
-    it('во всех шаблонах нет Vue-синтаксиса ~for="x in/of ..."', () => {
+describe('шаблоны ODA: штатный синтаксис', () => {
+    const templateFiles = () => {
         const files = listFiles();
         assert.ok(files, 'список файлов репозитория доступен');
+        return files.filter(rel => /\.(js|html)$/.test(rel));
+    };
+    const readTemplate = (rel) => {
+        try { return fs.readFileSync(path.join(ROOT, rel), 'utf-8'); } catch { return ''; }
+    };
+
+    it('во всех шаблонах нет Vue-синтаксиса ~for="x in/of ..."', () => {
         const bad = [];
         const attr = /~for\s*=\s*(["'])([^"']*)\1/g;
-        for (const rel of files) {
-            if (!/\.(js|html)$/.test(rel))
-                continue;
-            let text;
-            try { text = fs.readFileSync(path.join(ROOT, rel), 'utf-8'); } catch { continue; }
+        for (const rel of templateFiles()) {
+            const text = readTemplate(rel);
             if (!text.includes('~for'))
                 continue;
             for (const m of text.matchAll(attr)) {
@@ -80,6 +84,22 @@ describe('шаблоны ODA: синтаксис ~for', () => {
             }
         }
         assert.deepEqual(bad, [], 'недопустимый ~for: нужен ~for="list" и $for.item');
+    });
+
+    it('во всех шаблонах нет Vue-синтаксиса :class= (нужен ~class=)', () => {
+        const bad = [];
+        for (const rel of templateFiles()) {
+            if (rel === 'tests/architecture.test.js') continue;
+            const text = readTemplate(rel);
+            if (!text.includes(':class'))
+                continue;
+            const lines = text.split('\n');
+            for (let i = 0; i < lines.length; i++) {
+                if (/:\s*class\s*=/.test(lines[i]))
+                    bad.push(rel + ':' + (i + 1));
+            }
+        }
+        assert.deepEqual(bad, [], 'недопустимый :class=: нужна директива ODA ~class=');
     });
 });
 

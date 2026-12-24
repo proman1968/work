@@ -416,8 +416,8 @@ ODA({ is: 'user-tokens',
                             <div class="token-name-line">
                                 <span class="token-name">{{$for.item.label || 'MCP-клиент'}}</span>
                                 <span ~if="$for.item.readonly" class="badge">только чтение</span>
-                                <span class="badge" :class="$for.item.allowRemote ? 'warn' : 'muted'">{{$for.item.allowRemote ? 'внешний (HTTPS)' : 'локальный'}}</span>
-                                <span class="badge" :class="$for.item.expired ? 'expired' : 'ok'">{{$for.item.expired ? 'Истёк' : 'Активен'}}</span>
+                                <span class="badge" ~class="$for.item.allowRemote ? 'warn' : 'muted'">{{$for.item.allowRemote ? 'внешний (HTTPS)' : 'локальный'}}</span>
+                                <span class="badge" ~class="$for.item.expired ? 'expired' : 'ok'">{{$for.item.expired ? 'Истёк' : 'Активен'}}</span>
                             </div>
                             <div class="token-meta">
                                 Выпустил: {{$for.item.issuerLabel || $for.item.uid || '—'}} · Создан: {{fmtDate($for.item.created)}} · Действует до: {{fmtDate($for.item.expires)}} · Использовался: {{fmtDate($for.item.lastUsed)}}
@@ -444,8 +444,8 @@ ODA({ is: 'user-tokens',
                                 <span class="token-name">{{$for.item.label || 'MCP-клиент'}}</span>
                                 <span class="badge">{{$for.item.scopePath}}</span>
                                 <span ~if="$for.item.readonly" class="badge">только чтение</span>
-                                <span class="badge" :class="$for.item.allowRemote ? 'warn' : 'muted'">{{$for.item.allowRemote ? 'внешний (HTTPS)' : 'локальный'}}</span>
-                                <span class="badge" :class="$for.item.expired ? 'expired' : 'ok'">{{$for.item.expired ? 'Истёк' : 'Активен'}}</span>
+                                <span class="badge" ~class="$for.item.allowRemote ? 'warn' : 'muted'">{{$for.item.allowRemote ? 'внешний (HTTPS)' : 'локальный'}}</span>
+                                <span class="badge" ~class="$for.item.expired ? 'expired' : 'ok'">{{$for.item.expired ? 'Истёк' : 'Активен'}}</span>
                             </div>
                             <div class="token-meta">
                                 Создан: {{fmtDate($for.item.created)}} · Действует до: {{fmtDate($for.item.expires)}} · Использовался: {{fmtDate($for.item.lastUsed)}}

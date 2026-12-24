@@ -136,8 +136,8 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
             <input id="patronymic" :disabled="isOtherUser || state.name === 'disabled'" placeholder="Отчество" ::value="params.patronymic" name="patronymic">
 
             <div ~if="!isOtherUser && !isLogin && !showCode && state.name !== 'disabled'" class="mode-switch">
-                <button type="button" :class="contactMode === 'email' ? 'active' : ''" @tap="contactMode = 'email'">Email</button>
-                <button type="button" :class="contactMode === 'phone' ? 'active' : ''" @tap="contactMode = 'phone'">Телефон</button>
+                <button type="button" ~class="contactMode === 'email' ? 'active' : ''" @tap="contactMode = 'email'">Email</button>
+                <button type="button" ~class="contactMode === 'phone' ? 'active' : ''" @tap="contactMode = 'phone'">Телефон</button>
             </div>
 
             <input ~if="contactMode === 'email' || isOtherUser || isLogin" id="email" :disabled="isOtherUser || isLogin || showCode || state.name === 'disabled'" placeholder="Email" ::value="params.email" type="email" name="email" :error="contactMode === 'email' && !correctEmail && !!params.email" :success="correctEmail">
@@ -154,7 +154,7 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
             </div>
 
             <oda-otp-input ~if="!isOtherUser && showCode" center @complete="_onCode"></oda-otp-input>
-            <button ~if="!isOtherUser && state.label && !showCode && state.name !== 'disabled'" center horizontal :disabled="!correctContact" flex raised :class="state.class" @tap.stop.prevent="register_start" style="gap: 8px;align-items: center;">
+            <button ~if="!isOtherUser && state.label && !showCode && state.name !== 'disabled'" center horizontal :disabled="!correctContact" flex raised ~class="state.class" @tap.stop.prevent="register_start" style="gap: 8px;align-items: center;">
                 <span>{{state.label}}</span>
                 <oda-icon ~if="state.icon" :icon="state.icon"></oda-icon>
             </button>

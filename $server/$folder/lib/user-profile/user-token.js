@@ -80,7 +80,7 @@ ODA({
         <div class="label">Персональный токен (для Chrome Bridge и MCP)</div>
         <div class="row">
             <div class="val" data-secret="true">{{token}}</div>
-            <button class="copy-btn" :class="{ok: copied === 'token'}" @tap.stop="copy('token', token)">
+            <button class="copy-btn" ~class="{ok: copied === 'token'}" @tap.stop="copy('token', token)">
                 {{copied === 'token' ? 'Скопировано' : 'Скопировать'}}
             </button>
         </div>
@@ -90,7 +90,7 @@ ODA({
         <div class="label">Адрес сервера WORK (для расширения Chrome Bridge)</div>
         <div class="row">
             <div class="val">{{origin}}</div>
-            <button class="copy-btn" :class="{ok: copied === 'origin'}" @tap.stop="copy('origin', origin)">
+            <button class="copy-btn" ~class="{ok: copied === 'origin'}" @tap.stop="copy('origin', origin)">
                 {{copied === 'origin' ? 'Скопировано' : 'Скопировать'}}
             </button>
         </div>
@@ -100,7 +100,7 @@ ODA({
         <div class="label">Адрес MCP-сервера (для OpenCode / Claude Code)</div>
         <div class="row">
             <div class="val">{{mcpUrl}}</div>
-            <button class="copy-btn" :class="{ok: copied === 'mcp'}" @tap.stop="copy('mcp', mcpUrl)">
+            <button class="copy-btn" ~class="{ok: copied === 'mcp'}" @tap.stop="copy('mcp', mcpUrl)">
                 {{copied === 'mcp' ? 'Скопировано' : 'Скопировать'}}
             </button>
         </div>
@@ -110,7 +110,7 @@ ODA({
         <div class="label">Готовая строка для WORK Chrome Bridge (можно вставить целиком в поле токена)</div>
         <div class="row">
             <div class="val" data-secret="true">{{bridgeJson}}</div>
-            <button class="copy-btn" :class="{ok: copied === 'json'}" @tap.stop="copy('json', bridgeJson)">
+            <button class="copy-btn" ~class="{ok: copied === 'json'}" @tap.stop="copy('json', bridgeJson)">
                 {{copied === 'json' ? 'Скопировано' : 'Скопировать'}}
             </button>
         </div>

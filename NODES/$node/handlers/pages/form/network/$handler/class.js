@@ -317,7 +317,7 @@ export default {
                     </div>
                 </div>
                 <div class="row" ~if="isBoss">
-                    <span class="badge" :class="selfPublished ? 'ok' : ''">{{selfPublished ? 'Опубликован в каталоге' : 'Скрыт из каталога'}}</span>
+                    <span class="badge" ~class="selfPublished ? 'ok' : ''">{{selfPublished ? 'Опубликован в каталоге' : 'Скрыт из каталога'}}</span>
                     <button class="btn btn-sm" :disabled="publishing" @tap="togglePublish">
                         {{publishing ? 'Сохраняю…' : (selfPublished ? 'Скрыть из каталога' : 'Опубликовать сервер')}}
                     </button>
@@ -404,7 +404,7 @@ export default {
                     <div class="node-card" ~for="connectedNodes">
                         <div class="node-top">
                             <div class="node-title">{{$for.item.label || $for.item.id}}</div>
-                            <span class="badge" :class="$for.item.statusClass">{{$for.item.statusText}}</span>
+                            <span class="badge" ~class="$for.item.statusClass">{{$for.item.statusText}}</span>
                         </div>
                         <div class="node-meta">
                             <div ~if="$for.item.origin">{{$for.item.origin}}</div>

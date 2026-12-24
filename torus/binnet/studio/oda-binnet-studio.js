@@ -283,9 +283,9 @@ ODA({
             <span class="badge">1-bit WebGPU</span>
         </div>
         <div class="tabs">
-            <button class="tab" :class="{active: tab === 'play'}" @tap="tab = 'play'">Плейграунд .binnet</button>
-            <button class="tab" :class="{active: tab === 'monitor'}" @tap="tab = 'monitor'">Монитор обучения</button>
-            <button class="tab" :class="{active: tab === 'tests'}" @tap="tab = 'tests'">Тесты движка</button>
+            <button class="tab" ~class="{active: tab === 'play'}" @tap="tab = 'play'">Плейграунд .binnet</button>
+            <button class="tab" ~class="{active: tab === 'monitor'}" @tap="tab = 'monitor'">Монитор обучения</button>
+            <button class="tab" ~class="{active: tab === 'tests'}" @tap="tab = 'tests'">Тесты движка</button>
         </div>
         <div class="gpu-pill">{{ gpuStatus }}</div>
     </header>

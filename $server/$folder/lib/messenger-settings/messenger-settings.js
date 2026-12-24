@@ -264,7 +264,7 @@ export const MESSENGER_SETTINGS_DEF = {
             <div class="subcard" ~if="members && members.length">
                 <span style="font-weight: 600;">Получатели сообщений подразделения (по настройкам безопасности точки):</span>
                 <div class="row">
-                    <div ~for="members" :class="($for.item.telegram || $for.item.max) ? 'chip' : 'chip unlinked'">
+                    <div ~for="members" ~class="($for.item.telegram || $for.item.max) ? 'chip' : 'chip unlinked'">
                         <item-node ~if="userItemMap[$for.item.uid]" compact :interactive="false" :$item="userItemMap[$for.item.uid]" :icon-size="16"></item-node>
                         <span ~if="!userItemMap[$for.item.uid]">{{memberLabel($for.item.uid)}}</span>
                         <span ~if="$for.item.telegram">[TG]</span>

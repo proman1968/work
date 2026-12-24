@@ -173,10 +173,10 @@ export default {
 
       <div class="split" ~if="tickets.length">
         <div class="list">
-          <div class="row" ~for="tickets" :class="{ active: selectedId === $for.item.ticketId }" @tap="selectTicket($for.item.ticketId)">
+          <div class="row" ~for="tickets" ~class="{ active: selectedId === $for.item.ticketId }" @tap="selectTicket($for.item.ticketId)">
             <div style="display:flex;justify-content:space-between;gap:6px;align-items:center">
               <b style="font-size:12.5px">{{$for.item.ticketId}}</b>
-              <span class="tag" :class="$for.item.status === 'answered' ? 'ok' : ($for.item.status === 'in_progress' ? 'info' : 'warn')">{{statusLabel($for.item.status)}}</span>
+              <span class="tag" ~class="$for.item.status === 'answered' ? 'ok' : ($for.item.status === 'in_progress' ? 'info' : 'warn')">{{statusLabel($for.item.status)}}</span>
             </div>
             <div class="muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{$for.item.messages?.[0]?.text || 'Без описания'}}</div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
@@ -192,7 +192,7 @@ export default {
           <div class="detail-head">
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
               <b>{{selectedTicket.ticketId}}</b>
-              <span class="tag" :class="selectedTicket.status === 'answered' ? 'ok' : (selectedTicket.status === 'in_progress' ? 'info' : 'warn')">{{statusLabel(selectedTicket.status)}}</span>
+              <span class="tag" ~class="selectedTicket.status === 'answered' ? 'ok' : (selectedTicket.status === 'in_progress' ? 'info' : 'warn')">{{statusLabel(selectedTicket.status)}}</span>
               <span ~if="selectedTicket.aiSummary?.category" class="tag info">🤖 {{selectedTicket.aiSummary.category}}</span>
               <span ~if="selectedTicket.assignedSupportName" class="muted">Инженер: {{selectedTicket.assignedSupportName}}</span>
             </div>
@@ -213,7 +213,7 @@ export default {
           </div>
 
           <div class="msgs">
-            <div class="msg" ~for="selectedTicket.messages" :class="($for.item.from === 'support' || $for.item.role === 'engineer' || $for.item.isAi) ? 'support' : 'client'">
+            <div class="msg" ~for="selectedTicket.messages" ~class="($for.item.from === 'support' || $for.item.role === 'engineer' || $for.item.isAi) ? 'support' : 'client'">
               <div class="muted"><b>{{$for.item.author || 'Поддержка'}}</b> · {{formatTime($for.item.time)}}</div>
               <div style="white-space:pre-wrap">{{$for.item.text}}</div>
               <div ~if="$for.item.attachments?.length" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">

@@ -249,7 +249,7 @@ export default {
         <div class="container">
             <div class="card">
                 <div class="card-head">
-                    <span class="badge" :class="status?.baseLicensed ? '' : 'warn'">
+                    <span class="badge" ~class="status?.baseLicensed ? '' : 'warn'">
                         {{status?.baseLicensed ? 'Лицензия активна · ИИ-агенты включены' : 'Режим «Солопренер» · ИИ-агенты включены'}}
                     </span>
                 </div>
@@ -307,7 +307,7 @@ export default {
                     </div>
                     <div class="head-actions">
                         <button type="button" class="btn-secondary" ~if="isTokenBound" @tap="syncHub">Проверить обновления лицензий</button>
-                        <span class="badge" :class="installedLicenses.length ? '' : 'warn'">{{installedLicenses.length}} файл(ов)</span>
+                        <span class="badge" ~class="installedLicenses.length ? '' : 'warn'">{{installedLicenses.length}} файл(ов)</span>
                     </div>
                 </div>
 
@@ -331,7 +331,7 @@ export default {
                             <td style="font-family:monospace;font-size:12.5px;">{{$for.item.fileName}}</td>
                             <td style="font-weight:700;">{{$for.item.seatsText}}</td>
                             <td>{{$for.item.periodText}}</td>
-                            <td><span class="badge" :class="$for.item.active ? '' : 'warn'">{{$for.item.statusText}}</span></td>
+                            <td><span class="badge" ~class="$for.item.active ? '' : 'warn'">{{$for.item.statusText}}</span></td>
                         </tr>
                     </tbody>
                 </table>
@@ -343,7 +343,7 @@ export default {
                         <oda-icon icon="carbon:update-now" :icon-size="20"></oda-icon>
                         <span>Обновления WORK</span>
                     </div>
-                    <span class="badge" :class="updater?.updateAvailable ? 'warn' : ''">
+                    <span class="badge" ~class="updater?.updateAvailable ? 'warn' : ''">
                         {{updater?.latestAvailableVersion ? ('Доступна версия ' + updater.latestAvailableVersion) : 'Проверка npm'}}
                     </span>
                 </div>

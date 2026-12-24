@@ -91,8 +91,8 @@ export default {
                 <div class="section-head">
                     <h3>➕ Добавить MCP-сервер в /PLUGINS</h3>
                     <div class="btn-row">
-                        <button class="btn" :class="{'btn-primary': mcpMode === 'json'}" @tap="mcpMode = 'json'">JSON (Claude / Cursor / OpenCode)</button>
-                        <button class="btn" :class="{'btn-primary': mcpMode === 'form'}" @tap="mcpMode = 'form'">Поля формы (stdio / HTTP)</button>
+                        <button class="btn" ~class="{'btn-primary': mcpMode === 'json'}" @tap="mcpMode = 'json'">JSON (Claude / Cursor / OpenCode)</button>
+                        <button class="btn" ~class="{'btn-primary': mcpMode === 'form'}" @tap="mcpMode = 'form'">Поля формы (stdio / HTTP)</button>
                     </div>
                 </div>
 
@@ -167,7 +167,7 @@ export default {
                                 </div>
                                 <div class="srv-sub">{{$for.item.description}}</div>
                             </div>
-                            <span class="status-pill" :class="$for.item.enabled ? 'status-on' : 'status-off'">
+                            <span class="status-pill" ~class="$for.item.enabled ? 'status-on' : 'status-off'">
                                 {{$for.item.enabled ? 'Включён' : 'Выключен'}}
                             </span>
                         </div>

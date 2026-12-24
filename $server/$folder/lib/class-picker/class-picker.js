@@ -364,7 +364,7 @@ export const CLASS_PICKER_DEF = {
     </style>
     <div class="tree-box">
         <div ~for="flatRows"
-            :class="'tree-row ' + ($for.item.node.leaf ? 'leaf' : 'group')"
+            ~class="'tree-row ' + ($for.item.node.leaf ? 'leaf' : 'group')"
             :selected="$for.item.node.leaf && selectedCid === $for.item.node.cid"
             @tap="onRowTap($for.item.node, $event)"
             @dblclick="onRowDblClick($for.item.node, $event)">
