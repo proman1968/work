@@ -322,6 +322,16 @@ WORK.__bind = function (data, path = '') {
 // Всплывающие окна — ODA (oda/components/containers): WORK подставляет свою оболочку item-popover и меню item-menu
 ODA.popoverTag = 'item-popover';
 ODA.menuTag = 'item-menu';
+// Оболочки всплывающих окон WORK нужны на любой странице (диалоги/меню), не только в explorer/work-form.
+for (const shellUrl of ['/~/lib//popover.js', '/~/lib//menu.js']) {
+    import(shellUrl)
+        .then((mod) => {
+            const def = mod?.default;
+            if (def && typeof def === 'object')
+                return globalThis.ODA?.(def, shellUrl);
+        })
+        .catch((err) => console.warn('[ui shells]', shellUrl, err?.message || err));
+}
 for (const name of ['showPopover', 'showModal', 'showDialog', 'showMenu', 'showConfirm', 'showDropdown', 'showPrompt',
     'toast', 'notify', 'notifyError',
     'CancelError', 'popovers', 'popoverResolvers', 'closePopup', 'dismissTo', 'dismissToModal', 'dismissAbove', 'findPopover'])
