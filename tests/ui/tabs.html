@@ -310,8 +310,10 @@ await test('oda-tabs: группы по иконкам на цветной пл�
     eq(structTab.getAttribute('group-pos'), 'only', 'единственный элемент группы — group-pos=only');
     eq(Boolean(structTab.$('.group-line')), false, 'линии «направления вверх» у вкладок группы нет');
     eq(getComputedStyle(structTab).borderTopWidth, '0px', 'сверху активная вкладка группы открыта');
-    eq(getComputedStyle(structTab).borderBottomWidth, '0px', 'активная вкладка — скруглённая плашка без нижней обводки');
-    eq(getComputedStyle(structTab.$('.panel')).borderRadius, '7px', 'вкладка группы — плашка со скруглениями');
+    eq(getComputedStyle(structTab).borderBottomWidth, '0px', 'активная вкладка группы без нижней обводки');
+    eq(getComputedStyle(structTab.$('.panel')).borderRadius, '0px', 'у вкладки группы нет скруглений — прямоугольный сегмент');
+    assert(getComputedStyle(chips[2].$('.group-pill')).borderRadius !== '0px', 'у свёрнутой группы скругления сохраняются');
+    assert(getComputedStyle(structTab.$('.panel')).backgroundColor !== 'rgba(0, 0, 0, 0)', 'активная вкладка группы контрастная (светлый фон темы)');
     const closeCap = tabs.$$('oda-tabs-tab').find(t => t.getAttribute('kind') === 'group-close');
     assert(!!closeCap, 'у открытой группы в конце крестик закрытия всей группы');
     eq(closeCap.entry?.group, 'structure', 'крестик в конце плашки относится к своей группе');
@@ -334,7 +336,9 @@ await test('oda-tabs: группы по иконкам на цветной пл�
     eq(Boolean(chips[2].$('.group-count')), false, 'у открытой группы счётчик не показан');
     const fileTab = tabs.$$('oda-tabs-tab').find(t => t.getAttribute('kind') === 'tab' && (t.$('.tab-label')?.textContent || '').includes('Файл 1'));
     assert(!!fileTab, 'вкладка Файл 1 внутри открытой группы');
-    eq(getComputedStyle(fileTab.$('.panel')).borderRadius, '7px', 'вкладки группы — скруглённые плашки');
+    eq(getComputedStyle(fileTab.$('.panel')).borderRadius, '0px', 'у вкладок группы нет скруглений');
+    const fileBg = (getComputedStyle(fileTab).backgroundColor.match(/[\d.]+/g) || []).map(Number);
+    assert(fileBg.length >= 3 && fileBg[0] > 180 && fileBg[1] > 80 && fileBg[1] < 160 && fileBg[2] < 60, `неактивная вкладка окрашена сплошным цветом группы (${getComputedStyle(fileTab).backgroundColor})`);
 
     // Fixed-группа сворачивается вручную, но аккордеон её не сворачивает
     chips[0].$('.group-pill').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));

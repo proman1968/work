@@ -86,6 +86,37 @@ describe('Структура: порядок, изоляция плагинов,
             const stHandlerSrc = fs.readFileSync(path.resolve('$server/$folder/$class/handlers/pages/form/system/structure/$handler/class.js'), 'utf-8');
             assert.ok(!stHandlerSrc.includes('structureSortRank'), 'клиентская копия structureSortRank удалена');
             assert.ok(stHandlerSrc.includes('structureRank'), 'клиент читает структуру ранга с сервера');
+
+            // Подписи меню: explorer → «Проводник», страницы без лишнего «WORK».
+            const explorerSrc = fs.readFileSync(path.resolve('$server/$folder/$class/$structure/handlers/pages/explorer/$handler/class.js'), 'utf-8');
+            assert.match(explorerSrc, /label:\s*['"]Проводник['"]/, 'explorer подписан «Проводник»');
+            const mpHandlerSrc = fs.readFileSync(path.resolve('PLUGINS/marketplace/$plugin/$folder/$class/$structure/$server/handlers/pages/marketplace/$handler/class.js'), 'utf-8');
+            assert.match(mpHandlerSrc, /label:\s*['"]Маркетплейс['"]/, 'страница маркетплейса в меню — «Маркетплейс»');
+            const landingHandlerSrc = fs.readFileSync(path.resolve('PLUGINS/landing/$plugin/$folder/$class/$structure/$server/handlers/pages/landing/$handler/class.js'), 'utf-8');
+            assert.match(landingHandlerSrc, /label:\s*['"]Лендинг['"]/, 'страница лендинга в меню — «Лендинг»');
+
+            // Копия 1С в проекте наследует секретные STATIC-поля и хранит их в своём #system/class.js.
+            await org.create({
+                type: '$plugin', id: '1C', label: '1С:Предприятие (MCP OData)',
+                ancestor: '/PLUGINS/1C', session: { uid: 'U1' },
+            });
+            const copy1c = await WORK.get_item('/PROJECTS/Маслоторг/1C');
+            const copyData = await copy1c.import();
+            const copyStatic = copyData?.METADATA?.STATIC || [];
+            for (const fid of ['url', 'login', 'password'])
+                assert.ok(copyStatic.some(f => f.id === fid && f.isSecret === true), `копия 1С наследует секретное поле ${fid}`);
+            await copy1c.save({
+                session: { uid: 'U1' },
+                post: JSON.stringify({
+                    url: 'https://1c.example.com/base/ru_RU/',
+                    login: 'Бухгалтер',
+                    password: 'copy-1c-password',
+                }),
+            });
+            const copyOpenSrc = fs.readFileSync(path.join(copy1c.meta_folder.real_dir, 'class.js'), 'utf-8');
+            assert.ok(!copyOpenSrc.includes('copy-1c-password'), 'секрет копии не попадает в открытый class.js');
+            const copySecretSrc = fs.readFileSync(path.join(copy1c.meta_folder.real_dir, '#system', 'class.js'), 'utf-8');
+            assert.match(copySecretSrc, /copy-1c-password/, 'секрет копии хранится в #system/class.js копии');
         }
         finally {
             globalThis.WORK = prevWork;

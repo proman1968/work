@@ -10,6 +10,7 @@ function isRootSectionClass(it) {
 }
 
 export default {
+  label: 'Проводник',
   icon: 'icons:tree-structure',
   order: 10,
   component: {

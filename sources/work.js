@@ -13,7 +13,7 @@ import './server/server.js';
 import { $server } from './server/server.js';
 import { createRequestHandler, startServers } from './host/http-server.js';
 import { attachWebSocket } from './host/websocket.js';
-import { migrateRoleMetasSync, repairProjectModuleStubLabelsSync } from './server/class/scaffold.js';
+import { migrateRoleMetasSync, repairProjectModuleStubAncestorsSync, repairProjectModuleStubLabelsSync } from './server/class/scaffold.js';
 import { syncUsersPluginProjections } from './server/class/plugin-project.js';
 import { startPluginUpdateBackgroundCheck } from './modules/marketplace/index.js';
 
@@ -28,6 +28,9 @@ if (process.env.WORK_MIGRATE_DEPT !== '0') {
     const moved = migrateRoleMetasSync(process.cwd());
     if (moved.length)
         console.log('[WORK] мигрированы роли:', moved.length);
+    const repairedAncestors = repairProjectModuleStubAncestorsSync(process.cwd());
+    if (repairedAncestors)
+        console.log('[WORK] восстановлены ancestor копий плагинов:', repairedAncestors);
     const repaired = repairProjectModuleStubLabelsSync(process.cwd());
     if (repaired)
         console.log('[WORK] восстановлены названия классов модулей:', repaired);

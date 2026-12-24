@@ -6,7 +6,7 @@ import * as fs from 'node:fs';
 import path from 'node:path';
 import { parse as parseJsAst } from '@babel/parser';
 import { safeNodeName } from '../safe-node-name.js';
-import { MODULE_META_NAMES } from './module-status.js';
+import { MODULE_META_NAMES, isModuleType, resolveSystemModuleEntrySync } from './module-status.js';
 
 // var, а не const: scaffold.js участвует в циклическом импорте (module-status → trainer →
 // data/classes → scaffold), и функции могут вызываться до выполнения тела модуля.
@@ -760,6 +760,137 @@ export function scaffoldModuleTreeSync(srcModuleDir, dstModuleDir, ancestorBase 
     }
     walk('');
     return created;
+}
+
+/** Найти class.js метапапки в физической директории (с предпочтением указанного типа). */
+function findMetaClassFileInDir(dir, preferredMeta = '') {
+    if (!dir || !fs.existsSync(dir))
+        return '';
+    if (preferredMeta) {
+        const direct = path.join(dir, preferredMeta, 'class.js');
+        if (fs.existsSync(direct))
+            return direct;
+    }
+    const meta = findFirstMetaDirNameSync(dir);
+    if (!meta)
+        return '';
+    const file = path.join(dir, meta, 'class.js');
+    return fs.existsSync(file) ? file : '';
+}
+
+/** Найти корневой эталон модуля по имени папки. */
+function findRootModuleMetaClassFileSync(rootDir, moduleId) {
+    if (!moduleId)
+        return { classFile: '', workPath: '' };
+    const entry = resolveSystemModuleEntrySync(rootDir, { id: moduleId });
+    if (!entry?.metaDir)
+        return { classFile: '', workPath: '' };
+    const classFile = path.join(entry.metaDir, 'class.js');
+    if (!fs.existsSync(classFile))
+        return { classFile: '', workPath: '' };
+    return { classFile, workPath: entry.workPath || '' };
+}
+
+/**
+ * Восстановить у проектных копий-заглушек плагинов отсутствующий или битый `ancestor`
+ * на корневой эталон. Локальные `label`, `disabled` и другие свойства заглушки
+ * сохраняются; файлы с собственной логикой/метаданными не трогаются.
+ */
+export function repairProjectModuleStubAncestorsSync(rootDir = process.cwd()) {
+    const absRoot = path.resolve(rootDir);
+    if (!fs.existsSync(absRoot))
+        return 0;
+    let repaired = 0;
+    const rootCache = new Map();
+    const rootFor = (moduleId) => {
+        if (!rootCache.has(moduleId))
+            rootCache.set(moduleId, findRootModuleMetaClassFileSync(absRoot, moduleId));
+        return rootCache.get(moduleId);
+    };
+    const escapeJs = s => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const repairMetaFile = (classFile, moduleId, metaName) => {
+        if (!isModuleType(metaName))
+            return false;
+        let txt = '';
+        try { txt = fs.readFileSync(classFile, 'utf-8'); }
+        catch { return false; }
+        if (!txt || !/export\s+default\s*\{/.test(txt))
+            return false;
+        // Тонкая заглушка: без собственных METADATA, функций и стрелочных методов.
+        if (/\bMETADATA\s*:/.test(txt) || /\bfunction\b/.test(txt) || /=>/.test(txt) || /\basync\s+/.test(txt))
+            return false;
+        const root = rootFor(moduleId);
+        if (!root.classFile || !root.workPath)
+            return false;
+        const ancMatch = /\bancestor\s*:\s*(['"])((?:\\.|(?!\1).)*)\1/.exec(txt);
+        if (ancMatch) {
+            const anc = String(ancMatch[2] || '').replace(/\\(['"\\])/g, '$1').trim();
+            if (anc) {
+                const ancDir = path.resolve(absRoot, ...anc.replace(/^\/+/, '').split('/').filter(Boolean));
+                if (ancDir.startsWith(absRoot + path.sep) && findMetaClassFileInDir(ancDir, metaName))
+                    return false;
+            }
+            const nextText = txt.slice(0, ancMatch.index)
+                + `ancestor: '${escapeJs(root.workPath)}'`
+                + txt.slice(ancMatch.index + ancMatch[0].length);
+            if (nextText !== txt) {
+                fs.writeFileSync(classFile, nextText, 'utf-8');
+                return true;
+            }
+            return false;
+        }
+        const eol = txt.includes('\r\n') ? '\r\n' : '\n';
+        const nextText = txt.replace(
+            /export\s+default\s*\{/,
+            `export default {${eol}    ancestor: '${escapeJs(root.workPath)}',`
+        );
+        if (nextText !== txt) {
+            fs.writeFileSync(classFile, nextText, 'utf-8');
+            return true;
+        }
+        return false;
+    };
+    const walkProjectModule = (pluginDir, moduleId) => {
+        const metaName = findFirstMetaDirNameSync(pluginDir);
+        if (!metaName)
+            return;
+        const classFile = path.join(pluginDir, metaName, 'class.js');
+        if (!fs.existsSync(classFile))
+            return;
+        if (repairMetaFile(classFile, moduleId, metaName))
+            repaired++;
+    };
+    try {
+        for (const top of fs.readdirSync(absRoot, { withFileTypes: true })) {
+            if (!top.isDirectory() || top.name[0] === '$' || top.name[0] === '.' || top.name[0] === '#' || SCAFFOLD_SKIP.has(top.name))
+                continue;
+            const topDir = path.join(absRoot, top.name);
+            for (const proj of fs.readdirSync(topDir, { withFileTypes: true })) {
+                if (!proj.isDirectory() || proj.name[0] === '$' || proj.name[0] === '.' || proj.name[0] === '#')
+                    continue;
+                const projDir = path.join(topDir, proj.name);
+                const walk = (dir, depth) => {
+                    if (depth > 4)
+                        return;
+                    let entries = [];
+                    try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
+                    catch { return; }
+                    for (const ent of entries) {
+                        if (!ent.isDirectory() || ent.name[0] === '$' || ent.name[0] === '.' || ent.name[0] === '#' || SCAFFOLD_SKIP.has(ent.name))
+                            continue;
+                        const subDir = path.join(dir, ent.name);
+                        const metaName = findFirstMetaDirNameSync(subDir);
+                        if (isModuleType(metaName))
+                            walkProjectModule(subDir, ent.name);
+                        walk(subDir, depth + 1);
+                    }
+                };
+                walk(projDir, 0);
+            }
+        }
+    }
+    catch { /* ignore */ }
+    return repaired;
 }
 
 /**

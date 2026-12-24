@@ -1084,6 +1084,13 @@ ODA({is: 'oda-tree-node',
                 height: 36px;
                 min-height: 36px;
             }
+            /* Строки с суффиксом (Структура, LINKS) растут по высоте, когда контролы переносятся
+               на вторую строку при сужении/масштабе браузера — без наезда на соседние строки. */
+            .node.row-suffix-node {
+                height: auto;
+                padding-top: 3px;
+                padding-bottom: 3px;
+            }
             .node.is-stuck {
                 position: sticky !important;
                 background: light-dark(#f6f6f8, color-mix(in oklch, var(--content-color) 10%, var(--content-background)));
@@ -1173,7 +1180,7 @@ ODA({is: 'oda-tree-node',
                 padding: 0px;
             }
         </style>
-        <div draggable="true" ~if="hideTops<1" class='node' ~class="{'node-focused': isFocused, 'is-stuck': isStuck, 'is-stuck-bottom': isStuckBottom, 'module-blocked': isModuleBlocked, 'user-offline': isUserOffline, 'menu-category-divider': hasMenuCategoryDivider, 'large-icon-node': isLargeIconNode, 'medium-icon-node': isMediumIconNode, 'root-section-node': isRootSection, 'pinned-root-node': isPinnedRoot}" :style="nodeStickyStyle" :category="isCategory" @tap="onNodeRowTap($event)" @dblclick.stop="onNodeDblClick($event)" @dragstart>
+        <div draggable="true" ~if="hideTops<1" class='node' ~class="{'node-focused': isFocused, 'is-stuck': isStuck, 'is-stuck-bottom': isStuckBottom, 'module-blocked': isModuleBlocked, 'user-offline': isUserOffline, 'menu-category-divider': hasMenuCategoryDivider, 'large-icon-node': isLargeIconNode, 'medium-icon-node': isMediumIconNode, 'root-section-node': isRootSection, 'row-suffix-node': Boolean($pdp.rowSuffixTemplate), 'pinned-root-node': isPinnedRoot}" :style="nodeStickyStyle" :category="isCategory" @tap="onNodeRowTap($event)" @dblclick.stop="onNodeDblClick($event)" @dragstart>
             <oda-icon ~if="hideRoots<1 && !isPinnedRoot" ~show="showExpander" :disabled="!expanderIcon || _loadingChildren" :icon="expanderIcon" :icon-size="expanderIconSize" @tap.stop="expanded = !expanded"></oda-icon>
             <div vertical flex style="min-width: 0; overflow: hidden;">
                 <div horizontal flex style="min-width: 0; overflow: hidden; align-items: center;">

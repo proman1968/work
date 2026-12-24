@@ -306,6 +306,7 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
                         color: PINNED_GROUP_COLOR,
                         group: PINNED_GROUP_KEY,
                         inGroup: true,
+                        fixed: true,
                         groupPos: posOf(pinned.length, ti),
                         groupEnd: ti === pinned.length - 1,
                     }));
@@ -1100,22 +1101,22 @@ ODA({
                 box-shadow: inset 3px 0 0 0 var(--tab-tint, transparent), 0 2px 6px var(--shadow-color);
                 font-weight: 700;
             }
-            /* Вкладки группы — просто скруглённые плашки на общей цветной полосе группы (без «направления вверх»). */
+            /* Вкладки группы — прямоугольные сегменты на сплошной цветной полосе внутри скруглённого контура группы. */
             :host([variant="rail"][in-group]) {
                 position: relative;
                 height: 30px;
                 opacity: 1;
-                background: color-mix(in srgb, var(--tab-tint, #64748b) 26%, transparent);
+                background: var(--tab-tint, #64748b);
                 box-shadow: none;
-                color: var(--accent-back);
-                fill: var(--accent-back);
+                color: #fff;
+                fill: #fff;
                 border-radius: 0;
-                overflow: visible;
+                overflow: hidden;
             }
             :host([variant="rail"][in-group]) .panel {
-                height: calc(100% - 4px);
-                margin: 2px 1px;
-                border-radius: 7px;
+                height: 100%;
+                margin: 0;
+                border-radius: 0;
                 background: transparent;
                 color: inherit;
                 fill: inherit;
@@ -1125,33 +1126,33 @@ ODA({
                             box-shadow var(--duration-fast) var(--easing);
             }
             :host([variant="rail"][in-group]:hover) {
-                background: color-mix(in srgb, var(--tab-tint, #64748b) 34%, transparent);
+                background: color-mix(in srgb, var(--tab-tint, #64748b) 86%, #fff 14%);
                 box-shadow: none;
                 opacity: 1;
             }
-            :host([variant="rail"][in-group]:hover) .panel {
-                background: color-mix(in oklch, var(--accent-back, #fff) 14%, transparent);
+            :host([variant="rail"][in-group]:not([aria-selected="true"]):hover) .panel {
+                background: transparent;
             }
             :host([variant="rail"][in-group][aria-selected="true"]) {
-                background: color-mix(in srgb, var(--tab-tint, #64748b) 30%, transparent);
-                color: var(--light-color);
-                fill: var(--light-color);
+                background: var(--tab-tint, #64748b);
+                color: #fff;
+                fill: #fff;
                 border: none;
                 border-radius: 0;
                 box-shadow: none;
                 font-weight: 700;
-                overflow: visible;
+                overflow: hidden;
                 opacity: 1;
             }
             :host([variant="rail"][in-group][aria-selected="true"]) .panel {
                 background: var(--light-background);
                 color: var(--light-color);
                 fill: var(--light-color);
-                border-radius: 7px;
-                box-shadow: 0 2px 6px var(--shadow-color);
+                border-radius: 0;
+                box-shadow: none;
                 font-weight: 700;
             }
-            :host([variant="rail"][in-group][group-end]) {
+            :host([variant="rail"][in-group][group-end][fixed-group]) {
                 border-radius: 0 9px 9px 0;
             }
             :host([variant="rail"][kind="group"]:not([first-group])) {

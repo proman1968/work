@@ -142,7 +142,8 @@ export default {
     /**
      * Скрывает текстовые категории methods/pages (их строки не показываем), поднимая их
      * содержимое в один список: между блоками категорий остаётся только внешний разделитель.
-     * В блоке pages `explorer` всегда первый — выше «Формы» и остальных страниц.
+     * В блоке pages `explorer` всегда первый, «Формы» — всегда последними.
+     * Верхние пункты раскрыты на один уровень (видны 2 уровня), вложенные группы свёрнуты.
      */
     _normalizeMenuRoot(root) {
         if (!root || !Array.isArray(root.items))
@@ -166,11 +167,23 @@ export default {
                 const explorerIdx = kids.findIndex(k => k && k.id === 'explorer');
                 if (explorerIdx > 0)
                     kids.unshift(...kids.splice(explorerIdx, 1));
+                const formIdx = kids.findIndex(k => k && k.id === 'form');
+                if (formIdx >= 0 && formIdx !== kids.length - 1)
+                    kids.push(...kids.splice(formIdx, 1));
             }
             if (hadBlock)
                 kids[0].__menuCategoryDivider = true;
             flat.push(...kids);
             hadBlock = true;
+        }
+        for (const node of flat) {
+            if (!node || !Array.isArray(node.items) || !node.items.length)
+                continue;
+            node.expanded = true;
+            for (const child of node.items) {
+                if (child && Array.isArray(child.items) && child.items.length)
+                    child.expanded = false;
+            }
         }
         root.items = flat;
         return root;

@@ -245,5 +245,27 @@ describe('флаги строки дерева', () => {
         scaffoldModuleTreeSync(path.join(tmp, 'PLUGINS/Reg2'), dstMod, '/PLUGINS/Reg2');
         assert.match(fs.readFileSync(path.join(dstMod, 'CATALOGS/$catalog/class.js'), 'utf-8'), /label:\s*'Справочники'/);
         assert.match(fs.readFileSync(path.join(dstMod, 'REGISTER/10/01/$account/class.js'), 'utf-8'), /label:\s*'10\.01 Сырьё и материалы'/);
+
+        // Старые проектные копии-заглушки без/с битым ancestor восстанавливают ссылку на корневой плагин,
+        // сохраняя локальные label/disabled; файлы с собственной METADATA не трогаются.
+        const { repairProjectModuleStubAncestorsSync } = await import('../sources/server/class/scaffold.js');
+        write('PLUGINS/NewPlug/$plugin/class.js', `export default { label: 'Новый плагин', METADATA: { STATIC: [{ id: 'apiKey', isSecret: true }] } }`);
+        write('PROJECTS/OldOrg/NewPlug/$plugin/class.js', `export default {\n    version: 0,\n    label: 'Новый плагин (проект)',\n    disabled: false,\n}`);
+        write('PLUGINS/BrokenPlug/$plugin/class.js', `export default { label: 'Сломанный плагин' }`);
+        write('PROJECTS/OldOrg/BrokenPlug/$plugin/class.js', `export default { label: 'Сломанный проект', ancestor: '/PLUGINS/NoSuchPlug', disabled: false }`);
+        write('PLUGINS/CustomPlug/$plugin/class.js', `export default { label: 'Свой плагин' }`);
+        write('PROJECTS/OldOrg/CustomPlug/$plugin/class.js', `export default { label: 'Свой проект', METADATA: { STATIC: [{ id: 'own', type: 'String' }] } }`);
+
+        const fixedAnc = repairProjectModuleStubAncestorsSync(tmp);
+        assert.ok(fixedAnc >= 2, `восстановлен ancestor у двух заглушек (${fixedAnc})`);
+        const newPlugStub = fs.readFileSync(path.join(tmp, 'PROJECTS/OldOrg/NewPlug/$plugin/class.js'), 'utf-8');
+        assert.match(newPlugStub, /ancestor:\s*'\/PLUGINS\/NewPlug'/, 'заглушке без ancestor добавлена ссылка на корневой плагин');
+        assert.match(newPlugStub, /label:\s*'Новый плагин \(проект\)'/, 'локальный label сохранён');
+        assert.match(newPlugStub, /disabled:\s*false/, 'локальный disabled сохранён');
+        const brokenStub = fs.readFileSync(path.join(tmp, 'PROJECTS/OldOrg/BrokenPlug/$plugin/class.js'), 'utf-8');
+        assert.match(brokenStub, /ancestor:\s*'\/PLUGINS\/BrokenPlug'/, 'битый ancestor исправлен на корневой плагин');
+        assert.match(brokenStub, /label:\s*'Сломанный проект'/, 'label битой заглушки сохранён');
+        const customStub = fs.readFileSync(path.join(tmp, 'PROJECTS/OldOrg/CustomPlug/$plugin/class.js'), 'utf-8');
+        assert.equal(/ancestor\s*:/.test(customStub), false, 'файл с собственной METADATA считается самостоятельным и не трогается');
     });
 });

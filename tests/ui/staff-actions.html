@@ -56,6 +56,7 @@ await test('item-menu скрывает текстовые категории met
                     {
                         id: 'pages', label: 'pages', type: '$folder',
                         items: [
+                            { id: 'marketplace', label: 'Маркетплейс', type: '$handler' },
                             {
                                 id: 'form', label: 'Формы', type: '$handler',
                                 items: [{
@@ -66,7 +67,8 @@ await test('item-menu скрывает текстовые категории met
                                     }],
                                 }],
                             },
-                            { id: 'explorer', label: 'explorer', type: '$handler' },
+                            { id: 'landing', label: 'Лендинг', type: '$handler' },
+                            { id: 'explorer', label: 'Проводник', type: '$handler' },
                         ],
                     },
                 ],
@@ -75,8 +77,9 @@ await test('item-menu скрывает текстовые категории met
     };
     menuEl.style.cssText = 'display:block;width:280px;height:400px;position:fixed;left:0;top:0;';
     document.body.appendChild(menuEl);
-    await waitVerFor(() => menuEl.handlersRoot?.items?.length === 3, 'item-menu загрузил плоский список без категорий');
-    eq(menuEl.handlersRoot.items.map(x => x.id).join(','), 'help,explorer,form', 'категории methods/pages скрыты; explorer первый в блоке pages, выше «Формы»');
+    await waitVerFor(() => menuEl.handlersRoot?.items?.length === 5, 'item-menu загрузил плоский список без категорий');
+    eq(menuEl.handlersRoot.items.map(x => x.id).join(','), 'help,explorer,marketplace,landing,form', 'категории скрыты; «Проводник» первый, «Формы» всегда последними');
+    eq(menuEl.handlersRoot.items.map(x => x.label).join(','), 'Справка,Проводник,Маркетплейс,Лендинг,Формы', 'подписи без лишнего «WORK», explorer → «Проводник»');
     eq(Boolean(menuEl.handlersRoot.items[0].__menuCategoryDivider), false, 'у первого блока разделителя нет');
     eq(Boolean(menuEl.handlersRoot.items.find(x => x.id === 'explorer')?.__menuCategoryDivider), true, 'начало блока pages отделено внешней линией');
     eq(Boolean(menuEl.handlersRoot.items.find(x => x.id === 'form')?.__menuCategoryDivider), false, 'внутри блока pages линий нет');
@@ -87,11 +90,15 @@ await test('item-menu скрывает текстовые категории met
     const mounted = () => [...(treeEl._mountedNodes || [])].filter(n => n.isConnected);
     await waitVerFor(() => mounted().some(n => n.$item?.id === 'form') && mounted().some(n => n.$item?.id === 'explorer'), 'видны узлы help/explorer/form');
     await waitVerFor(() => mounted().some(n => n.$item?.id === 'system'), '«Формы» раскрыты, видны прямые дочерние группы');
+    const mountedIds = () => mounted().map(n => n.$item?.id).filter(Boolean);
+    const order = mountedIds().filter(id => ['help', 'explorer', 'marketplace', 'landing', 'form'].includes(id));
+    eq(order.join(','), 'help,explorer,marketplace,landing,form', 'в дереве «Формы» ниже всех страниц');
     const findNode = id => mounted().find(n => n.$item?.id === id);
     eq(Boolean(findNode('methods')), false, 'строки категории methods в дереве нет');
     eq(Boolean(findNode('pages')), false, 'строки категории pages в дереве нет');
     eq(findNode('explorer')?.hasMenuCategoryDivider, true, 'узел-start блока pages получает внешний разделитель');
     eq(findNode('form')?.hasMenuCategoryDivider, false, 'вложенные строки без разделителя');
+    eq(findNode('form')?.expanded, true, '«Формы» раскрыты на 2 уровня');
     eq(findNode('system')?.expanded, false, 'прямые дочерние группы свёрнуты (2 уровня)');
     eq(Boolean(findNode('agent')), false, 'третий уровень не раскрывается автоматически');
     await (async () => {
@@ -372,6 +379,24 @@ await test('Система → Структура (form/system/structure): ст�
         modCtl.$('.add-btn')?.click();
         await new Promise(r => setTimeout(r, 40));
         eq(opened.length, beforeSuffix, 'клик по + Создать в суффиксе не открывает форму');
+
+        // При сужении (масштабе) строка с суффиксом растёт по высоте, не перекрывая соседние.
+        const prevWidth = stEl.style.width;
+        stEl.style.width = '260px';
+        await new Promise(r => setTimeout(r, 160));
+        stEl.render?.(true);
+        const nowNodes = collectNodes(stEl);
+        const orgNodeNow = nowNodes.find(n => n.$item?.id === 'Org') || nowNodes[0];
+        const orgRow = orgNodeNow?.$('.node');
+        const orgCtlNow = controlsOf(orgNodeNow);
+        orgNodeNow?.render?.(true);
+        orgCtlNow?.render?.(true);
+        const orgRowH = orgRow?.getBoundingClientRect().height || 0;
+        const orgSuffixH = orgCtlNow?.getBoundingClientRect().height || 0;
+        assert(orgRow?.classList.contains('row-suffix-node'), 'строка с суффиксом помечена row-suffix-node');
+        assert(orgRowH >= orgSuffixH - 1, `строка с суффиксом растёт по высоте (${orgRowH} >= ${orgSuffixH})`);
+        assert(orgRowH > 64, `высота строки адаптируется к переносу контролов (row=${orgRowH}, suffix=${orgSuffixH})`);
+        stEl.style.width = prevWidth;
     }
     finally {
         if (prevExecute === undefined) delete window.execute;

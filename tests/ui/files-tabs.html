@@ -277,7 +277,10 @@ await test('нижние вкладки: группы Chrome-стиля, сте�
         // Плашки со скруглениями без «направления вверх»; у открытой группы крестик в конце плашки
         eq(!!projStack.$('.group-line'), false, 'линии «направления вверх» нет');
         eq(getComputedStyle(projStack).borderBottomWidth, '0px', 'активная вкладка группы без нижней обводки');
-        eq(getComputedStyle(projStack.$('.panel')).borderRadius, '7px', 'вкладка группы — скруглённая плашка');
+        eq(getComputedStyle(projStack.$('.panel')).borderRadius, '0px', 'вкладка группы — прямоугольный сегмент без скруглений');
+        const roleBg = (getComputedStyle(roleTab).backgroundColor.match(/[\d.]+/g) || []).map(Number);
+        assert(roleBg.length >= 3 && roleBg[0] < 90 && roleBg[1] < 140 && roleBg[2] > 190, `неактивная вкладка группы окрашена сплошным цветом группы (${getComputedStyle(roleTab).backgroundColor})`);
+        assert(getComputedStyle(chipOf(bar, 'structure').$('.group-pill')).borderRadius !== '0px', 'у плашки группы скругления сохраняются');
         const structClose = groupTabs(bar, 'group-close').find(t => t.entry?.group === 'structure');
         assert(!!structClose, 'у открытой Структуры крестик в конце плашки');
 

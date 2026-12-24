@@ -126,6 +126,7 @@ describe('oda-tabs: группы, fixed-группа и аккордеон', () 
         assert.equal(entries[1].kind, 'tab');
         assert.equal(entries[1].tab.pinned, true);
         assert.equal(entries[1].inGroup, true);
+        assert.equal(entries[1].fixed, true, 'вкладка fixed-группы помечена fixed (скруглённый внешний торец группы)');
         assert.equal(entries[1].groupEnd, true);
         assert.equal(entries[2].kind, 'group');
         assert.equal(entries[2].group, 'structure');

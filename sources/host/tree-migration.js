@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { repairProjectModuleStubLabelsSync } from '../server/class/scaffold.js';
+import { repairProjectModuleStubAncestorsSync, repairProjectModuleStubLabelsSync } from '../server/class/scaffold.js';
 import { normalizeDelegationRecords } from '../server/access/workplaces.js';
 
 const CFG = JSON.parse(fs.readFileSync(new URL('./tree-migration.json', import.meta.url), 'utf8'));
@@ -1048,8 +1048,10 @@ export function migrateTreeSync(rootDir = '.', { dryRun = false } = {}) {
     // 7. Переписывание прежних путей `/MODULES/...` -> `/PLUGINS/...` и `/MODELS/...`
     report.rewrittenFiles += rewriteTextFilesInDir(pluginsDir, dryRun);
     report.rewrittenFiles += rewriteTextFilesInDir(projsDir, dryRun);
-    if (!dryRun)
+    if (!dryRun) {
+        report.repairedStubAncestors = repairProjectModuleStubAncestorsSync(absRoot);
         report.repairedStubLabels = repairProjectModuleStubLabelsSync(absRoot);
+    }
     report.rewrittenFiles += rewriteTextFilesInDir(path.join(absRoot, R.users), dryRun);
 
     const sysSettings = path.join(serverMetaDir, '#system', 'settings.json');
