@@ -12,7 +12,7 @@ import { assertNotMemory } from './memory-mark.js';
 import { markClassesDirty, classObjectCount } from '../data/api.js';
 import { isModuleType } from './class/module-status.js';
 import { roleMetaNameSync, readOwnAncestorSync, readMetaClassPropsSync, resetScaffoldCaches } from './class/scaffold.js';
-import { activePluginsStateFor, effectivePluginDisabled, isInsidePlugin, isPluginItem, isPluginLayersTarget, isProjectNode, isRoleNode, isRootLibraryPlugin, isServerNode, isUserNode, isUsersContainerNode, pluginFoldersForLevel, pluginLayersVersion, resetPluginLayersCache } from './class/plugin-layers.js';
+import { activePluginsStateFor, effectivePluginDisabled, isInsidePlugin, isPluginItem, isPluginLayersTarget, isProjectNode, isRoleNode, isServerNode, isUserNode, isUsersContainerNode, pluginFoldersForLevel, pluginLayersVersion, resetPluginLayersCache } from './class/plugin-layers.js';
 import {
     nextClassVersion,
     inspectTopLevelVersion,
@@ -546,25 +546,6 @@ export class $folder extends $item{
         let tree  = await this.get_item('~/handlers' + p.path);
         if(!Array.isArray(tree))
             tree = [tree]
-        // Узкий механизм действий плагинов: корневой плагин-библиотека получает действия
-        // «Система → Действия» из метапапок активных корневых плагинов (например, «Публиковать» от «Продавца»),
-        // не смешивая остальные слои и формы соседних плагинов.
-        const extraPluginLayers = new Set();
-        try {
-            if (isPluginItem(this) && isRootLibraryPlugin(this) && String(p.path || '').includes('/form/system/actions')) {
-                const entries = (await activePluginsStateFor(globalThis.WORK)).entries || [];
-                for (const entry of entries) {
-                    if (!entry?.plugin || entry.plugin === this)
-                        continue;
-                    const extra = await entry.plugin.get_item('~/handlers' + p.path).catch(() => null);
-                    for (const el of (Array.isArray(extra) ? extra : [extra]).filter(Boolean)) {
-                        tree.push(el);
-                        extraPluginLayers.add(el);
-                    }
-                }
-            }
-        }
-        catch { /* ignore */ }
         const layerKeyOf = (el, index) => {
             let dir = String(el?.real_dir || el?.path || '').replace(/\\/g, '/').trim();
             dir = dir.replace(/^\.?\//, '');
@@ -705,27 +686,6 @@ export class $folder extends $item{
                 }
             }
         };
-        // Хендлеры из чужих активных плагинов импортируются по своему каноническому пути
-        // (/PLUGINS/Seller/~/handlers/...), а не перемонтируются в контекст узла-получателя
-        // (/PLUGINS/1C/~/handlers/...) — клиент берёт этот путь из DATA.handlerPath.
-        const annotateForeignHandlerPaths = (node) => {
-            if (!node || typeof node !== 'object')
-                return;
-            if (Array.isArray(node)) {
-                for (const ch of node)
-                    annotateForeignHandlerPaths(ch);
-                return;
-            }
-            if (node.type === '$handler'
-                && (node.hasOwnClassFile || node.hasComponent || node.hasExecute)) {
-                const canonical = $item.toShortPath(String(node.path || ''));
-                if (canonical)
-                    node.handlerPath = canonical;
-            }
-            if (Array.isArray(node.items))
-                for (const ch of node.items)
-                    annotateForeignHandlerPaths(ch);
-        };
         tree = await Promise.all(tree.filter(Boolean).map(async el => {
             // Слой из активного плагина (форма/субформа): `disabled` исходного плагина не гасит
             // узел в точке установки — активность уже определена резолвером слоёв плагинов.
@@ -736,10 +696,7 @@ export class $folder extends $item{
             const layerParams = fromPlugin ? { ...mergeParams, _ignorePluginParents: true } : mergeParams;
             if (origin?.kind === 'plugin-template')
                 layerParams._ownLayerOnly = true;
-            const info = await el.info(layerParams);
-            if (extraPluginLayers.has(el))
-                annotateForeignHandlerPaths(info);
-            return info;
+            return el.info(layerParams);
         }));
         const deepCollapseTree = (list) => {
             if (!list) return;
@@ -766,10 +723,6 @@ export class $folder extends $item{
                                 continue;
                             old[k] = v;
                         }
-                        // Чужой handlerPath действует только пока узел отдан чужим плагином:
-                        // собственный/более сильный слой без handlerPath снимает его.
-                        if (!Object.prototype.hasOwnProperty.call(el, 'handlerPath'))
-                            delete old.handlerPath;
                     }
                     if (mergedItems.length)
                         old.items = mergedItems;

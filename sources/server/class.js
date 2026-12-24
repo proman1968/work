@@ -492,6 +492,12 @@ export class $class extends $folder {
             out.version = effVer;
         if (typeof this.DATA?.category === 'string' && this.DATA.category && out && typeof out === 'object')
             out.category = this.DATA.category;
+        if (out && typeof out === 'object') {
+            if (typeof this.DATA?.publishTarget === 'string' && this.DATA.publishTarget)
+                out.publishTarget = this.DATA.publishTarget;
+            if (typeof this.DATA?.publishable === 'boolean')
+                out.publishable = this.DATA.publishable;
+        }
         if (this.DATA?.groupByCategory === true && out && typeof out === 'object')
             out.groupByCategory = true;
         // Карточке свойств нужен метод-источник контекста (`$info`) — без него условия `when` ломаются.

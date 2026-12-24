@@ -286,6 +286,8 @@ async function publishProject(item, params, rootDir) {
 export async function publishPlugin({ item, params = {}, session = {}, rootDir = process.cwd() } = {}) {
     if (!item)
         throw new Error('Плагин для публикации не найден');
+    if (item?.DATA?.publishable === false)
+        throw new Error('Публикация плагина из этого раздела недоступна');
     const payload = parsePayload({ ...params, session });
     const account = await resolveAccount({
         session: payload.session || session,

@@ -31,6 +31,15 @@ function copyRepo(rel) {
     fs.cpSync(path.join(REPO, rel), path.join(tmp, rel), { recursive: true });
 }
 
+function collectNodes(node, out = []) {
+    if (!node || typeof node !== 'object')
+        return out;
+    out.push(node);
+    for (const ch of node.items || [])
+        collectNodes(ch, out);
+    return out;
+}
+
 describe('Плагин «Продавец» в WORK', () => {
     before(async () => {
         savedCwd = process.cwd();
@@ -46,7 +55,11 @@ describe('Плагин «Продавец» в WORK', () => {
         copyRepo('PLUGINS/1C');
         fs.copyFileSync(path.join(REPO, 'package.json'), path.join(tmp, 'package.json'));
         try { fs.symlinkSync(path.join(REPO, 'node_modules'), path.join(tmp, 'node_modules'), 'junction'); } catch { /* already linked */ }
-        write(`USERS/${ADMIN}/$user/class.js`, "export default { label: 'Админ', email: 'admin@example.org' };\n");
+        write(`USERS/${ADMIN}/$user/class.js`, `export default { label: 'Админ', email: 'admin@example.org' };\n`);
+        copyRepo('USERS/$user');
+        write('PROJ/$project/class.js', "export default { label: 'Проект', isProject: true, db: true };\n");
+        write('PROJ/MyP/$plugin/class.js', "export default { label: 'Мой плагин', version: 0 };\n");
+        write('USERS/UP/$plugin/class.js', "export default { label: 'Плагин пользователей', version: 0 };\n");
         for (const rel of ['PLUGINS/marketplace/$plugin/class.js', 'PLUGINS/Seller/$plugin/class.js']) {
             const cls = path.join(tmp, rel);
             fs.writeFileSync(cls, fs.readFileSync(cls, 'utf-8').replace(/\bdisabled:\s*true,/, 'disabled: false,'), 'utf-8');
@@ -80,25 +93,54 @@ describe('Плагин «Продавец» в WORK', () => {
         const actions = await onec.handlers({ path: '//form/system/actions', role: 'BOSS' });
         const publish = (actions?.items || []).find(x => x.id === 'publish');
         assert.ok(publish, 'у плагина 1C есть действие «Публиковать»');
-        const publishPath = '/PLUGINS/Seller/~/handlers/pages/form/system/actions/publish';
-        assert.equal(publish.handlerPath, publishPath, 'действие из «Продавца» несёт канонический путь импорта');
+        assert.equal(publish.pluginPath, '/PLUGINS/Seller', 'действие приходит штатным слоем ~ от активного «Продавца»');
+        assert.equal(publish.handlerPath, undefined, 'спец-поле handlerPath больше не нужно');
+        const menuTree = await onec.handlers({ path: '', role: 'BOSS' });
+        const menuPublish = collectNodes(menuTree).find(n => n.id === 'publish');
+        assert.ok(menuPublish, 'действие «Публиковать» есть и в контекстном меню (handlers path "")');
+        assert.equal(menuPublish.label, 'Публиковать');
+        assert.equal(menuPublish.order, publish.order, 'меню и вкладка «Действия» видят один и тот же слой');
         const { $handler: ClientHandler } = await import(pathToFileURL(path.join(tmp, 'sources/client/handler.js')).href);
-        const clientPublish = new ClientHandler({
-            id: publish.id,
-            path: publish.path,
-            handlerPath: publish.handlerPath,
-        });
+        const clientPublish = new ClientHandler({ id: publish.id, path: publish.path });
         clientPublish.$context = { short: '/PLUGINS/1C', path: '/PLUGINS/1C' };
         const importBase = clientPublish._baseImportPath();
-        assert.equal(importBase, publishPath, 'клиент импортирует действие из плагина-источника, а не из /PLUGINS/1C');
+        assert.equal(importBase, '/PLUGINS/1C/~/handlers/pages/form/system/actions/publish', 'клиент импортирует действие по контексту узла (штатный ~)');
         const publishLayers = await globalThis.WORK.get_item(importBase + '/~/class.js');
-        assert.ok(Array.isArray(publishLayers) && publishLayers.length > 0, 'слои class.js действия найдены по handlerPath');
+        assert.ok(Array.isArray(publishLayers) && publishLayers.length > 0, 'слои class.js действия найдены по штатному пути узла');
         const publishMerged = await ServerClass.mergeFiles(publishLayers);
         assert.ok(publishMerged.includes('seller-publish-dialog'), 'в сборке class.js — диалог публикации «Продавца»');
+        const canonicalLayers = await globalThis.WORK.get_item('/PLUGINS/Seller/~/handlers/pages/form/system/actions/publish/~/class.js');
+        assert.ok(Array.isArray(canonicalLayers) && canonicalLayers.length > 0, 'канонический путь слоя «Продавца» тоже резолвится');
         const onecInfo = await onec.info();
         assert.equal(onecInfo.marketplaceCheckable, true, 'корневой плагин без marketplace-блока может проверять обновления');
+        assert.equal(onecInfo.publishTarget, 'marketplace', 'плагин в /PLUGINS публикуется в Маркетплейс');
+        assert.equal(onecInfo.publishable, true, 'корневой плагин публикуем');
         const sellerViews = await seller.handlers({ path: '//form', role: 'BOSS' });
         assert.ok((sellerViews?.items || []).some(x => x.id === 'seller'), 'у плагина «Продавец» есть экран «Мои публикации»');
+
+        // Плагин проекта: действие видно, режим — выгрузка в библиотеку /PLUGINS.
+        const projPlugin = await globalThis.WORK.get_item('/PROJ/MyP');
+        assert.ok(projPlugin, 'плагин проекта загружен');
+        const projInfo = await projPlugin.info();
+        assert.equal(projInfo.publishTarget, 'library', 'плагин проекта публикуется в библиотеку /PLUGINS');
+        assert.equal(projInfo.publishable, true, 'плагин проекта публикуем');
+        assert.ok(collectNodes(await projPlugin.handlers({ path: '', role: 'BOSS' })).some(n => n.id === 'publish'), 'в меню плагина проекта есть «Публиковать»');
+        const projRes = await seller.seller_publish({ ...asAdmin, post: { targetPath: '/PROJ/MyP' } });
+        assert.equal(projRes.ok, true);
+        assert.equal(projRes.target, 'local-root');
+        assert.equal(projRes.targetPath, '/PLUGINS/MyP');
+        assert.ok(fs.existsSync(path.join(tmp, 'PLUGINS/MyP/$plugin/class.js')), 'плагин проекта выгружен в библиотеку /PLUGINS');
+
+        // Скрытие по декларативным признакам: /USERS (publishable:false) и купленный плагин.
+        const userPlugin = await globalThis.WORK.get_item('/USERS/UP');
+        assert.ok(userPlugin, 'плагин в /USERS загружен');
+        const userInfo = await userPlugin.info();
+        assert.equal(userInfo.publishable, false, 'слой /USERS снимает публикуемость плагина');
+        assert.equal(collectNodes(await userPlugin.handlers({ path: '', role: 'BOSS' })).some(n => n.id === 'publish'), false, 'в /USERS действия «Публиковать» нет');
+        const publishDef = (await import(pathToFileURL(path.join(tmp, 'PLUGINS/Seller/$plugin/$folder/$class/$plugin/handlers/pages/form/system/actions/publish/$handler/class.js')).href)).default;
+        assert.equal(await publishDef.allowUse({ DATA: { publishable: false } }), false, 'publishable:false скрывает «Публиковать»');
+        assert.equal(await publishDef.allowUse({ DATA: { publishTarget: 'marketplace', marketplace: { source: 'purchased' } } }), false, 'купленный плагин не публикуется');
+        assert.equal(await publishDef.allowUse({ DATA: { publishTarget: 'marketplace' } }), true, 'обычный плагин публикуем');
 
         const res = await seller.seller_publish({
             ...asAdmin,

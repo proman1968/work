@@ -12,7 +12,8 @@
  *  - плагины включаются на уровне `/PLUGINS`, `$project` и контейнера пользователей (`usersContainer`);
  *    все дочерние `$role` наследуют активные плагины своего проекта, а все `$user` — активные
  *    плагины контейнера пользователей автоматически, а `LINKS` разграничивают доступ к рабочим классам;
- *  - внутри самого плагина (и его ветвей) соседние плагины не подмешиваются — защита от циклов.
+ *  - сам экземпляр `$plugin` получает слои соседних активных плагинов через `~` (кроме себя),
+ *    но внутрь пакета плагина (метапапка и шаблонные ветки) слои не заходят — защита от циклов.
  *
  * Кэширование:
  *  - собственные свойства `class.js` читаются через единый `mtime`-кэш `scaffold.js`;
@@ -317,6 +318,18 @@ export function isInsidePlugin(item) {
         catch { /* ignore */ }
     }
     return false;
+}
+
+/**
+ * Узел находится строго внутри пакета плагина (метапапка, шаблонные ветки `$folder/...`),
+ * но не сам экземпляр `$plugin`: его ветка `$folder` видна потомкам точки установки,
+ * а соседние плагины действуют на сам экземпляр по штатному `~`, не заходя внутрь пакета.
+ */
+export function isInsidePluginPackage(item) {
+    if (!item)
+        return false;
+    const parent = item.parent || item.$parent || null;
+    return Boolean(parent) && isInsidePlugin(parent);
 }
 
 /** Прочитать собственное поле `ancestor` из `<metaRealDir>/class.js` без init. */
@@ -771,10 +784,10 @@ function collectStructureLevels(node, root) {
 
 /** Применимы ли слои активных плагинов к этой точке (структурная точка или её потомок). */
 export function isPluginLayersTarget(node) {
-    if (!node || !globalThis.WORK || isInsidePlugin(node))
+    if (!node || !globalThis.WORK || isInsidePluginPackage(node))
         return false;
     try {
-        if (isServerNode(node) || isProjectNode(node) || isRoleNode(node) || isUserNode(node) || isUsersContainerNode(node))
+        if (isServerNode(node) || isProjectNode(node) || isRoleNode(node) || isUserNode(node) || isUsersContainerNode(node) || isPluginItem(node))
             return true;
         for (let par = node.$parent; par; par = par.$parent) {
             if (isProjectNode(par) || isRoleNode(par) || isUserNode(par) || isUsersContainerNode(par))
@@ -915,7 +928,7 @@ export async function getActivePlugin(node, ref) {
  * логику обхода веток `$folder`.
  */
 export async function pluginFoldersForLevel(target, levelNode, steps, { collectOwnBranch, activeEntries, onFolder } = {}) {
-    if (!target || !levelNode || isInsidePlugin(target) || typeof collectOwnBranch !== 'function')
+    if (!target || !levelNode || isInsidePluginPackage(target) || typeof collectOwnBranch !== 'function')
         return [];
     const entries = Array.isArray(activeEntries) ? activeEntries : await activePluginsFor(target);
     const wantedLevel = normPath(levelNode.path);
@@ -923,6 +936,10 @@ export async function pluginFoldersForLevel(target, levelNode, steps, { collectO
     const out = [];
     for (const entry of mine) {
         for (const p of await pluginAncestorChain(entry.plugin)) {
+            // Собственный экземпляр уже собирает свои ветки через collectPluginOwnBranches;
+            // здесь — только слои соседних активных плагинов точки установки.
+            if (p === target)
+                continue;
             const own = await collectOwnBranch(p, steps);
             for (const folder of own) {
                 if (typeof onFolder === 'function')

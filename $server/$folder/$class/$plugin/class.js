@@ -137,6 +137,8 @@ export default {
     createKind: 'plugin',
     createRegistry: 'marketplace',
     createInheritable: true,
+    publishable: true,
+    publishTarget: 'library',
     icon: 'odant:module',
     color: 'magenta',
     iconSize: 'medium',

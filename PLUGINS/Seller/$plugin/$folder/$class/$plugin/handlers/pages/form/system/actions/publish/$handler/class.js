@@ -1,6 +1,7 @@
 /**
- * Действие «Публиковать» (плагин «Продавец»): отправка версии плагина в Маркетплейс WORK.
- * Появляется в «Система → Действия» у корневых плагинов только при активном плагине «Продавец».
+ * Действие «Публиковать» (плагин «Продавец»): публикация плагина в Маркетплейс WORK
+ * (из библиотеки `/PLUGINS`) или выгрузка плагина проекта в библиотеку `/PLUGINS`.
+ * Наследуется через `~` веткой `$plugin/$folder/$class/$plugin` от активного «Продавца».
  */
 if (!customElements.get('seller-publish-dialog')) {
     ODA({
@@ -22,19 +23,24 @@ if (!customElements.get('seller-publish-dialog')) {
                 .err { color: #dc2626; font-size: 12px; }
                 .ok { color: #15803d; font-size: 12px; }
             </style>
-            <div class="info">
+            <div class="info" ~if="isLibrary">
+                Плагин проекта: <b>{{targetLabel}}</b><br>
+                Код будет опубликован в библиотеку сервера <b>{{targetPath}}</b> как оригинал.
+                Секреты (#system) и данные не отправляются.
+            </div>
+            <div class="info" ~if="!isLibrary">
                 Плагин: <b>{{targetLabel}}</b><br>
                 Новая версия будет назначена автоматически при публикации. Секреты (#system) и данные не отправляются.
             </div>
             <div class="field">
-                <label>Описание для витрины</label>
+                <label>Описание</label>
                 <textarea rows="3" ::value="summary" placeholder="Что делает плагин"></textarea>
             </div>
             <div class="field">
                 <label>Категория</label>
                 <input type="text" ::value="category" placeholder="Например: Коннекторы" />
             </div>
-            <div class="field">
+            <div class="field" ~if="!isLibrary">
                 <label>Цена, ₽ (минимум 100)</label>
                 <input type="number" min="100" step="10" ::value="price" />
             </div>
@@ -44,6 +50,7 @@ if (!customElements.get('seller-publish-dialog')) {
         $item: null,
         sellerPath: '/PLUGINS/Seller',
         targetPath: '',
+        publishTarget: 'marketplace',
         busy: false,
         summary: '',
         category: '',
@@ -52,6 +59,9 @@ if (!customElements.get('seller-publish-dialog')) {
         okText: '',
         get targetLabel() {
             return this.$item?.DATA?.label || this.$item?.label || this.$item?.id || '';
+        },
+        get isLibrary() {
+            return this.publishTarget === 'library';
         },
         async runPublish() {
             this.error = '';
@@ -69,16 +79,24 @@ if (!customElements.get('seller-publish-dialog')) {
                     this.error = 'Плагин «Продавец» недоступен';
                     return false;
                 }
-                const res = await seller.fetch('seller_publish', {}, JSON.stringify({
+                const payload = {
                     targetPath: this.targetPath,
                     summary: this.summary,
                     category: this.category,
-                    price: Number(this.price) || 100,
-                }));
-                const status = String(res?.status || res?.module?.status || '');
+                };
+                if (!this.isLibrary)
+                    payload.price = Number(this.price) || 100;
+                const res = await seller.fetch('seller_publish', {}, JSON.stringify(payload));
                 const version = res?.version ?? res?.module?.version ?? '';
-                const label = status === 'active' ? 'опубликовано' : (status === 'rejected' ? 'отклонено модерацией' : 'отправлено на модерацию');
-                this.okText = `Версия v${version} ${label}.`;
+                if (this.isLibrary) {
+                    const target = res?.targetPath || res?.path || this.targetPath;
+                    this.okText = `Опубликовано в библиотеку: ${target} (v${version}).`;
+                }
+                else {
+                    const status = String(res?.status || res?.module?.status || '');
+                    const label = status === 'active' ? 'опубликовано' : (status === 'rejected' ? 'отклонено модерацией' : 'отправлено на модерацию');
+                    this.okText = `Версия v${version} ${label}.`;
+                }
                 this.$item.reset?.();
                 return true;
             }
@@ -96,7 +114,7 @@ if (!customElements.get('seller-publish-dialog')) {
 export default {
     icon: 'carbon:cloud-upload',
     label: 'Публиковать',
-    description: 'Опубликовать плагин в Маркетплейс WORK (новая версия, подпись, модерация)',
+    description: 'Опубликовать плагин: в проект из библиотеки или в Маркетплейс WORK (новая версия, подпись, модерация)',
     category: 'Маркетплейс',
     roles: ['BOSS'],
     order: 60,
@@ -104,10 +122,9 @@ export default {
         if (!$context)
             return false;
         const d = $context.DATA || {};
-        if (d.isStructure || d.isProject || d.isRole || d.isUser || d.container || d.modulesContainer)
+        if (d.publishable === false)
             return false;
-        const looksPlugin = d.marketplace !== undefined || d.mcp === true || d.isModule === true || d.category !== undefined || d.sellerPlugin === true;
-        if (!looksPlugin)
+        if (d.marketplace && typeof d.marketplace === 'object' && d.marketplace.source === 'purchased')
             return false;
         if (params?.session && typeof $context.is_real_boss === 'function')
             return await $context.is_real_boss(params).catch(() => false);
@@ -121,6 +138,7 @@ export default {
             $item: target,
             sellerPath: this.pluginPath || '/PLUGINS/Seller',
             targetPath: target.short || target.path || (target.id ? `/PLUGINS/${target.id}` : ''),
+            publishTarget: target.DATA?.publishTarget || 'marketplace',
             summary: target.DATA?.marketplace?.summary || target.DATA?.description || target.description || '',
             category: target.DATA?.marketplace?.category || target.DATA?.category || '',
             price: Number(target.DATA?.marketplace?.price ?? 100) || 100,
@@ -145,7 +163,7 @@ export default {
         }
         catch (err) {
             if (!(err instanceof WORK.CancelError))
-                console.warn('[seller/publish]', err);
+                console.warn('[publish]', err);
         }
     },
 };
