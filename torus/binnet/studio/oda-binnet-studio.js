@@ -357,9 +357,9 @@ ODA({
                     <div class="drop-hint" ~if="messages.length === 0">
                         Введите начало фразы (в режиме «Продолжение») или вопрос (в режиме «Чат-ассистент»).
                     </div>
-                    <div ~for="m in messages" class="msg" :class="m.role">
-                        <div class="role-tag">{{ m.role === 'user' ? 'Запрос' : 'BinNet v2' }}</div>
-                        <div>{{ m.text }}</div>
+                    <div ~for="messages" class="msg" ~class="$for.item.role">
+                        <div class="role-tag">{{ $for.item.role === 'user' ? 'Запрос' : 'BinNet v2' }}</div>
+                        <div>{{ $for.item.text }}</div>
                     </div>
                 </div>
                 <div class="chat-input">
@@ -419,10 +419,10 @@ ODA({
 
             <div class="card" ~if="evalSamples.length > 0">
                 <h3>Эволюция ответов модели (целочисленный int_forward = WebGPU)</h3>
-                <div ~for="ev in evalSamples" class="sample-card">
-                    <div class="sample-step">Шаг {{ ev.step }} — INT loss: {{ ev.valInt }} | PPL: {{ ev.ppl }}</div>
-                    <div ~for="s in ev.samples" class="sample-item">
-                        <span class="sample-prompt">«{{ s.prompt }}»</span> → <span>{{ s.output }}</span>
+                <div ~for="evalSamples" class="sample-card">
+                    <div class="sample-step">Шаг {{ $for.item.step }} — INT loss: {{ $for.item.valInt }} | PPL: {{ $for.item.ppl }}</div>
+                    <div ~for="$for.item.samples" class="sample-item">
+                        <span class="sample-prompt">«{{ $for.item.prompt }}»</span> → <span>{{ $for.item.output }}</span>
                     </div>
                 </div>
             </div>

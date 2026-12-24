@@ -149,18 +149,18 @@ export default {
             <tr><th>Модуль</th><th>Версия</th><th>Автор</th><th>Отчёт проверки</th><th>Действия</th></tr>
           </thead>
           <tbody>
-            <tr ~for="q in dash.pendingQueue">
-              <td><b>{{q.moduleLabel}}</b><div style="font-size:11px;opacity:.65;">{{q.moduleId}}</div></td>
-              <td>v{{q.version}}</td>
-              <td>{{q.authorName || q.authorAccountId}}</td>
+            <tr ~for="dash.pendingQueue">
+              <td><b>{{$for.item.moduleLabel}}</b><div style="font-size:11px;opacity:.65;">{{$for.item.moduleId}}</div></td>
+              <td>v{{$for.item.version}}</td>
+              <td>{{$for.item.authorName || $for.item.authorAccountId}}</td>
               <td style="max-width:360px;font-size:11.5px;">
-                <span ~if="q.report">{{q.report.decision}}<span ~if="q.report.reasons && q.report.reasons.length">: {{q.report.reasons.join('; ')}}</span></span>
-                <span ~if="!q.report" style="opacity:.65;">Отчёт ещё не сформирован</span>
+                <span ~if="$for.item.report">{{$for.item.report.decision}}<span ~if="$for.item.report.reasons && $for.item.report.reasons.length">: {{$for.item.report.reasons.join('; ')}}</span></span>
+                <span ~if="!$for.item.report" style="opacity:.65;">Отчёт ещё не сформирован</span>
               </td>
               <td style="display:flex;gap:6px;flex-wrap:wrap;">
-                <button ~if="q.report && q.report.ai && q.report.ai.unavailable" class="hub-btn" :disabled="busy" @tap="aiModerate(q)">ИИ-проверка</button>
-                <button class="hub-btn" primary :disabled="busy" @tap="moderateQueue(q, true)">Одобрить</button>
-                <button class="hub-btn" :disabled="busy" @tap="moderateQueue(q, false)">Отклонить</button>
+                <button ~if="$for.item.report && $for.item.report.ai && $for.item.report.ai.unavailable" class="hub-btn" :disabled="busy" @tap="aiModerate($for.item)">ИИ-проверка</button>
+                <button class="hub-btn" primary :disabled="busy" @tap="moderateQueue($for.item, true)">Одобрить</button>
+                <button class="hub-btn" :disabled="busy" @tap="moderateQueue($for.item, false)">Отклонить</button>
               </td>
             </tr>
           </tbody>
@@ -187,17 +187,17 @@ export default {
             </tr>
           </thead>
           <tbody>
-            <tr ~for="m in dash.modules">
-              <td><b>{{m.label}}</b><div style="font-size:11px;opacity:.65;">{{m.moduleId}}</div></td>
-              <td>{{m.category || '—'}}</td>
-              <td>{{m.authorName || m.authorAccountId}}</td>
-              <td>v{{m.version}}</td>
-              <td>{{m.price}} ₽</td>
-              <td>{{m.salesCount}}</td>
-              <td>{{m.status}}</td>
+            <tr ~for="dash.modules">
+              <td><b>{{$for.item.label}}</b><div style="font-size:11px;opacity:.65;">{{$for.item.moduleId}}</div></td>
+              <td>{{$for.item.category || '—'}}</td>
+              <td>{{$for.item.authorName || $for.item.authorAccountId}}</td>
+              <td>v{{$for.item.version}}</td>
+              <td>{{$for.item.price}} ₽</td>
+              <td>{{$for.item.salesCount}}</td>
+              <td>{{$for.item.status}}</td>
               <td style="display:flex;gap:6px;">
-                <button class="hub-btn" :disabled="busy" @tap="promptPrice(m)">Цена</button>
-                <button class="hub-btn" :disabled="busy" @tap="toggleStatus(m)">{{m.status === 'active' ? 'Скрыть' : 'Показать'}}</button>
+                <button class="hub-btn" :disabled="busy" @tap="promptPrice($for.item)">Цена</button>
+                <button class="hub-btn" :disabled="busy" @tap="toggleStatus($for.item)">{{$for.item.status === 'active' ? 'Скрыть' : 'Показать'}}</button>
               </td>
             </tr>
           </tbody>
@@ -224,9 +224,9 @@ export default {
             <tr><th>Аккаунт</th><th>Баланс work-wallet</th></tr>
           </thead>
           <tbody>
-            <tr ~for="w in dash.wallets">
-              <td>{{w.accountId}}</td>
-              <td><b>{{w.balance}} ₽</b></td>
+            <tr ~for="dash.wallets">
+              <td>{{$for.item.accountId}}</td>
+              <td><b>{{$for.item.balance}} ₽</b></td>
             </tr>
           </tbody>
         </table>
@@ -250,15 +250,15 @@ export default {
             </tr>
           </thead>
           <tbody>
-            <tr ~for="w in dash.withdrawals">
-              <td>{{w.withdrawalId}}</td>
-              <td>{{w.accountId}}</td>
-              <td><b>{{w.amount}} ₽</b></td>
-              <td>{{w.requisites && w.requisites.details ? w.requisites.details : JSON.stringify(w.requisites)}}</td>
-              <td>{{w.status}}</td>
+            <tr ~for="dash.withdrawals">
+              <td>{{$for.item.withdrawalId}}</td>
+              <td>{{$for.item.accountId}}</td>
+              <td><b>{{$for.item.amount}} ₽</b></td>
+              <td>{{$for.item.requisites && $for.item.requisites.details ? $for.item.requisites.details : JSON.stringify($for.item.requisites)}}</td>
+              <td>{{$for.item.status}}</td>
               <td style="display:flex;gap:6px;">
-                <button ~if="w.status === 'pending'" class="hub-btn" primary :disabled="busy" @tap="resolveWithdrawal(w, true)">Выплачено</button>
-                <button ~if="w.status === 'pending'" class="hub-btn" :disabled="busy" @tap="resolveWithdrawal(w, false)">Отклонить (сторно)</button>
+                <button ~if="$for.item.status === 'pending'" class="hub-btn" primary :disabled="busy" @tap="resolveWithdrawal($for.item, true)">Выплачено</button>
+                <button ~if="$for.item.status === 'pending'" class="hub-btn" :disabled="busy" @tap="resolveWithdrawal($for.item, false)">Отклонить (сторно)</button>
               </td>
             </tr>
           </tbody>

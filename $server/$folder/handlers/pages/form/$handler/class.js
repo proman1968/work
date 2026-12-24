@@ -952,11 +952,8 @@ ODA({
         const seq = ++this._loadSeq;
         if (!item) {
             this.tabs = [];
-            this.pluginHeaderActions = [];
-            this._pluginActionsKey = '';
             return;
         }
-        this._loadPluginActions(item);
         const rawHandler = this.$handler?.[R]?.target || this.$handler;
         const ownItems = rawHandler && Object.prototype.hasOwnProperty.call(rawHandler, 'items') ? rawHandler.items : this.$handler?.DATA?.items;
         let rawItems = null;
@@ -1422,7 +1419,7 @@ ODA({is: 'work-form',
                 <div ~if="showConsultantBtn || (!modal && pluginHeaderActions.length)" class="quick-actions" no-flex horizontal style="gap: 16px; align-items: center; flex-shrink: 0;">
                     <oda-button icon-size="32" ~if="showConsultantBtn" id="consultantBtn" shadow :icon="askingConsultant ? 'spinners:3-dots-bounce' : 'bootstrap:robot'" :disabled="askingConsultant" @tap="askConsultant" title="Спросить агента" info class="consultant-btn"
                         :style="'border-radius: 50%; flex-shrink: 0;'"></oda-button>
-                    <oda-button ~for="a in pluginHeaderActions" icon-size="32" shadow :icon="pluginActionIcon(a)" @tap="runPluginAction(a, $event)" :title="pluginActionTitle(a)" success class="plugin-action-btn"
+                    <oda-button ~for="pluginHeaderActions" icon-size="32" shadow :icon="pluginActionIcon($for.item)" @tap="runPluginAction($for.item, $event)" :title="pluginActionTitle($for.item)" success class="plugin-action-btn"
                         :style="'border-radius: 50%; flex-shrink: 0;'"></oda-button>
                 </div>
                 <div ~if="showViewSelector" class="view-selector" no-flex horizontal
@@ -2182,6 +2179,7 @@ ODA({is: 'work-form',
                     return;
                 this._rootItem = n;
                 this.activeItem = n;
+                this._loadPluginActions(n);
                 this._initializingItem = true;
                 try {
                     await n.ensureRole?.();
@@ -3080,6 +3078,7 @@ ODA({is: 'work-form',
         }
         this.activeTabKey = tab.key;
         this.activeItem = tab.$item;
+        this._loadPluginActions(tab.$item);
         if (this.hasClassTree) {
             const tabShort = tab.$item?.short || tab.$item?.path || '';
             if (tabShort)

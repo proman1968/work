@@ -71,24 +71,24 @@ export default {
         <div ~if="!loading && !errorText && !items.length" class="muted">
             Публикаций пока нет. Откройте нужный плагин → «Система → Действия» → «Публиковать».
         </div>
-        <div class="card" ~for="m in items">
+        <div class="card" ~for="items">
             <div class="card-head">
-                <oda-icon :icon="m.icon || 'odant:module'" :size="22" :fill="m.color || '#7c3aed'"></oda-icon>
+                <oda-icon :icon="$for.item.icon || 'odant:module'" :size="22" :fill="$for.item.color || '#7c3aed'"></oda-icon>
                 <div>
-                    <div class="card-title">{{m.label}}</div>
-                    <div class="muted">{{m.moduleId}} · текущая v{{m.version}} · {{m.price}} ₽</div>
+                    <div class="card-title">{{$for.item.label}}</div>
+                    <div class="muted">{{$for.item.moduleId}} · текущая v{{$for.item.version}} · {{$for.item.price}} ₽</div>
                 </div>
-                <span class="badge" :active="m.status === 'active'" :pending="m.status === 'pending'" :rejected="m.status === 'rejected'">{{statusLabel(m.status)}}</span>
+                <span class="badge" :active="$for.item.status === 'active'" :pending="$for.item.status === 'pending'" :rejected="$for.item.status === 'rejected'">{{statusLabel($for.item.status)}}</span>
             </div>
-            <div class="muted" ~if="m.summary">{{m.summary}}</div>
-            <div class="ver-row" ~for="v in (m.versions || [])">
+            <div class="muted" ~if="$for.item.summary">{{$for.item.summary}}</div>
+            <div class="ver-row" ~for="$for.item.versions || []">
                 <div class="ver-head">
-                    <b>v{{v.version}}</b>
-                    <span class="badge" :active="v.status === 'active'" :pending="v.status === 'pending'" :rejected="v.status === 'rejected'">{{statusLabel(v.status)}}</span>
-                    <span class="muted">{{v.createdAt ? new Date(v.createdAt).toLocaleString('ru-RU') : ''}}</span>
+                    <b>v{{$for.item.version}}</b>
+                    <span class="badge" :active="$for.item.status === 'active'" :pending="$for.item.status === 'pending'" :rejected="$for.item.status === 'rejected'">{{statusLabel($for.item.status)}}</span>
+                    <span class="muted">{{$for.item.createdAt ? new Date($for.item.createdAt).toLocaleString('ru-RU') : ''}}</span>
                 </div>
-                <div class="report" ~if="v.moderationNote">Примечание: {{v.moderationNote}}</div>
-                <div class="report" ~if="reportText(v)">{{reportText(v)}}</div>
+                <div class="report" ~if="$for.item.moderationNote">Примечание: {{$for.item.moderationNote}}</div>
+                <div class="report" ~if="reportText($for.item)">{{reportText($for.item)}}</div>
             </div>
         </div>
         `,

@@ -57,12 +57,12 @@ export default {
             <table ~if="(nodes || []).length">
                 <thead><tr><th>Узел</th><th>Origin</th><th>Видимость</th><th>Отпечаток</th><th>Аттестация</th></tr></thead>
                 <tbody>
-                    <tr ~for="n in nodes">
-                        <td><b>{{n.label || n.nodeId}}</b><div style="font-size:11px;opacity:.65;">{{n.nodeId}}</div></td>
-                        <td>{{n.origin || '—'}}</td>
-                        <td>{{n.visibility}}</td>
-                        <td style="font-family:monospace;font-size:11px;">{{n.fingerprint || '—'}}</td>
-                        <td><button class="btn" :disabled="busy" @tap="showAttestation(n)">Показать</button></td>
+                    <tr ~for="nodes">
+                        <td><b>{{$for.item.label || $for.item.nodeId}}</b><div style="font-size:11px;opacity:.65;">{{$for.item.nodeId}}</div></td>
+                        <td>{{$for.item.origin || '—'}}</td>
+                        <td>{{$for.item.visibility}}</td>
+                        <td style="font-family:monospace;font-size:11px;">{{$for.item.fingerprint || '—'}}</td>
+                        <td><button class="btn" :disabled="busy" @tap="showAttestation($for.item)">Показать</button></td>
                     </tr>
                 </tbody>
             </table>
@@ -79,14 +79,14 @@ export default {
             <table ~if="(requests || []).length">
                 <thead><tr><th>№</th><th>Откуда → Куда</th><th>Сообщение</th><th>Статус</th><th></th></tr></thead>
                 <tbody>
-                    <tr ~for="r in requests">
-                        <td>{{r.requestId}}</td>
-                        <td>{{r.fromNodeId}} → {{r.toNodeId}}</td>
-                        <td>{{r.message || '—'}}</td>
-                        <td>{{r.status}}</td>
+                    <tr ~for="requests">
+                        <td>{{$for.item.requestId}}</td>
+                        <td>{{$for.item.fromNodeId}} → {{$for.item.toNodeId}}</td>
+                        <td>{{$for.item.message || '—'}}</td>
+                        <td>{{$for.item.status}}</td>
                         <td style="display:flex;gap:6px;">
-                            <button ~if="r.status === 'pending'" class="btn" primary :disabled="busy" @tap="confirmRequest(r, true)">Подтвердить</button>
-                            <button ~if="r.status === 'pending'" class="btn" :disabled="busy" @tap="confirmRequest(r, false)">Отклонить</button>
+                            <button ~if="$for.item.status === 'pending'" class="btn" primary :disabled="busy" @tap="confirmRequest($for.item, true)">Подтвердить</button>
+                            <button ~if="$for.item.status === 'pending'" class="btn" :disabled="busy" @tap="confirmRequest($for.item, false)">Отклонить</button>
                         </td>
                     </tr>
                 </tbody>

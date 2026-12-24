@@ -61,6 +61,28 @@ describe('канон: реестр отклонений только сокра�
     }
 });
 
+describe('шаблоны ODA: синтаксис ~for', () => {
+    it('во всех шаблонах нет Vue-синтаксиса ~for="x in/of ..."', () => {
+        const files = listFiles();
+        assert.ok(files, 'список файлов репозитория доступен');
+        const bad = [];
+        const attr = /~for\s*=\s*(["'])([^"']*)\1/g;
+        for (const rel of files) {
+            if (!/\.(js|html)$/.test(rel))
+                continue;
+            let text;
+            try { text = fs.readFileSync(path.join(ROOT, rel), 'utf-8'); } catch { continue; }
+            if (!text.includes('~for'))
+                continue;
+            for (const m of text.matchAll(attr)) {
+                if (/^\s*[\w$]+\s+(in|of)\s+/.test(m[2]))
+                    bad.push(rel + ': ~for="' + m[2] + '"');
+            }
+        }
+        assert.deepEqual(bad, [], 'недопустимый ~for: нужен ~for="list" и $for.item');
+    });
+});
+
 describe('канон: выжимка WORK-CANON', () => {
     const digest = parseFrontmatter(read(DIGEST)).body.trim();
     const map = section('\n' + digest, 'Технологическая карта');

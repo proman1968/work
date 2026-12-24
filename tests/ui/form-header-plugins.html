@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>work-form: действия плагинов в шапке (UI-тесты)</title></head>
+<body>
+<script type="module">
+/**
+ * Регрессия 1.0.234: work-form в DOM загружает и рисует pluginHeaderActions,
+ * а вкладка с work-subview-container монтирует суб-вкладки без TypeError.
+ */
+await import('/sources/client.js');
+await import('/$server/$folder/handlers/pages/form/$handler/class.js');
+await ODA.waitReg('work-form');
+await ODA.waitReg('work-subview-container');
+
+ODA({ is: 'test-hotfix-plain', template: `<div class="plain-marker">Plain View</div>` });
+ODA({ is: 'test-hotfix-sub-alpha', template: `<div class="sub-alpha">Sub Alpha</div>` });
+ODA({ is: 'test-hotfix-sub-beta', template: `<div class="sub-beta">Sub Beta</div>` });
+
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try { await fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, error: String(e?.stack || e) }); }
+}
+const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
+const eq = (a, b, msg) => { if (a !== b) throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
+const tick = (ms = 80) => new Promise(r => setTimeout(r, ms));
+async function waitFor(fn, label, ms = 3000) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+        const v = fn();
+        if (v) return v;
+        await tick(25);
+    }
+    throw new Error('не дождались: ' + (typeof label === 'function' ? label() : label));
+}
+
+const makeSubTab = (id, label, tag, order) => ({
+    id,
+    label,
+    icon: 'icons:settings',
+    type: '$handler',
+    order,
+    DATA: { label, icon: 'icons:settings', order },
+    async importView() { return { is: tag }; },
+});
+
+await test('work-form в DOM: pluginHeaderActions загружаются и рисуют кнопку действия плагина', async () => {
+    const origFetch = WORK.fetch;
+    const action = { id: 'test.header.action', surface: 'form-header', label: 'Позвонить', title: 'Позвонить', icon: 'communication:call', order: 10 };
+    const fetchCalls = [];
+    WORK.fetch = async (url, method, params, body) => {
+        fetchCalls.push({ url, method, params });
+        if (method === 'plugin_actions')
+            return [action];
+        return origFetch(url, method, params, body);
+    };
+    const runCalls = [];
+    WORK.registerPluginAction('test.header.action', {
+        run: async ({ item, action: a, form }) => {
+            runCalls.push({ itemId: item?.id, actionId: a?.id, formTag: form?.localName });
+        },
+        meta: () => ({ title: 'Позвонить сейчас', icon: 'av:videocam' }),
+    });
+    const overview = {
+        id: 'overview',
+        label: 'Обзор',
+        icon: 'icons:dashboard',
+        type: '$handler',
+        order: 1,
+        default: true,
+        DATA: { label: 'Обзор', icon: 'icons:dashboard', order: 1, default: true },
+        async importView() { return { is: 'test-hotfix-plain' }; },
+    };
+    const item = {
+        id: 'test-item',
+        short: '/TESTS/item',
+        path: '/TESTS/item',
+        DATA: { label: 'Тест', objects: false, isStructure: true },
+        async ensureRole() {},
+        async fetch(cmd) {
+            if (cmd === 'handlers')
+                return { items: [overview] };
+            return null;
+        },
+    };
+    const wf = ODA.createComponent('work-form', { $item: item });
+    wf.style.width = '1000px';
+    wf.style.height = '600px';
+    document.body.appendChild(wf);
+    try {
+        await waitFor(() => wf.pluginHeaderActions?.length === 1, 'pluginHeaderActions загружены');
+        assert(fetchCalls.some(c => c.method === 'plugin_actions' && c.params?.surface === 'form-header' && c.params?.path === '/TESTS/item'),
+            'work-form запросил plugin_actions для активной точки');
+        const btn = await waitFor(() => wf.$('.plugin-action-btn oda-button'), 'кнопка действия плагина в шапке');
+        assert(btn, 'кнопка действия плагина отрендерена в шапке work-form');
+        await waitFor(() => btn.title === 'Позвонить сейчас', 'title из meta');
+        eq(btn.icon, 'av:videocam', 'иконка из meta');
+        btn.click();
+        await waitFor(() => runCalls.length >= 1, 'вызов обработчика действия');
+        await tick(120);
+        eq(runCalls.length, 1, 'обработчик вызван один раз');
+        eq(JSON.stringify(runCalls[0]), JSON.stringify({ itemId: 'test-item', actionId: 'test.header.action', formTag: 'work-form' }),
+            'обработчик получил item, action и форму');
+    }
+    finally {
+        wf.remove();
+        WORK.fetch = origFetch;
+        WORK.pluginActions.delete('test.header.action');
+    }
+});
+
+await test('work-form + work-subview-container в DOM: «Система» монтирует суб-вкладки и шапку без TypeError', async () => {
+    const origFetch = WORK.fetch;
+    const action = { id: 'test.header.action', surface: 'form-header', label: 'Позвонить', title: 'Позвонить', icon: 'communication:call', order: 10 };
+    WORK.fetch = async (url, method, params, body) => {
+        if (method === 'plugin_actions')
+            return [action];
+        return origFetch(url, method, params, body);
+    };
+    WORK.registerPluginAction('test.header.action', { run: async () => {} });
+    const t1 = makeSubTab('about', 'Описание и тестирование', 'test-hotfix-sub-alpha', 1);
+    const t2 = makeSubTab('requisites', 'Свойства', 'test-hotfix-sub-beta', 2);
+    const sysHandler = {
+        id: 'system',
+        label: 'Система',
+        icon: 'icons:settings',
+        type: '$handler',
+        order: 100,
+        layout: 'sidebar',
+        items: [t1, t2],
+        DATA: { label: 'Система', icon: 'icons:settings', order: 100, layout: 'sidebar', items: [t1, t2] },
+        async importView() { return null; },
+    };
+    const item = {
+        id: 'test-system-node',
+        short: '/TESTS/system-node',
+        path: '/TESTS/system-node',
+        type: '$ai',
+        DATA: { label: 'Система', objects: false },
+        async ensureRole() {},
+        async fetch(cmd) {
+            if (cmd === 'handlers')
+                return { items: [sysHandler] };
+            return null;
+        },
+    };
+    const wf = ODA.createComponent('work-form', { $item: item });
+    wf.style.width = '1000px';
+    wf.style.height = '600px';
+    document.body.appendChild(wf);
+    try {
+        const svc = await waitFor(() => wf.view_control?.localName === 'work-subview-container' ? wf.view_control : null, 'work-subview-container смонтирован');
+        const body = await waitFor(() => svc.$('#subBody')?.children?.length ? svc.$('#subBody') : null, 'первая суб-вкладка смонтирована');
+        eq(body.children[0].localName, 'test-hotfix-sub-alpha', 'открыта первая суб-вкладка «Системы»');
+        eq(svc.$$('.sub-btn').length, 2, 'видны обе суб-вкладки');
+        const btn = await waitFor(() => wf.$('.plugin-action-btn oda-button'), 'кнопка действия плагина в шапке');
+        assert(btn, 'кнопка действия плагина отрендерена вместе с суб-вкладками');
+        svc.$$('.sub-btn')[1].click();
+        await tick(150);
+        assert(!body.children[1].hidden && body.children[1].style.display !== 'none', 'вторая суб-вкладка показана после переключения');
+    }
+    finally {
+        wf.remove();
+        WORK.fetch = origFetch;
+        WORK.pluginActions.delete('test.header.action');
+    }
+});
+
+window.__done = true;
+</script>
+</body>
+</html>

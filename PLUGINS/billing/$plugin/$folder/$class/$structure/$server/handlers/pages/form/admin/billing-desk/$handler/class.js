@@ -63,10 +63,10 @@ export default {
             <table ~if="(dash.wallets || []).length">
                 <thead><tr><th>Аккаунт</th><th>Баланс</th><th>Холд</th></tr></thead>
                 <tbody>
-                    <tr ~for="w in dash.wallets">
-                        <td>{{w.accountId}}</td>
-                        <td><b>{{w.balance}} ₽</b></td>
-                        <td>{{w.heldBalance}} ₽</td>
+                    <tr ~for="dash.wallets">
+                        <td>{{$for.item.accountId}}</td>
+                        <td><b>{{$for.item.balance}} ₽</b></td>
+                        <td>{{$for.item.heldBalance}} ₽</td>
                     </tr>
                 </tbody>
             </table>
@@ -77,13 +77,13 @@ export default {
             <table ~if="(dash.charges || []).length">
                 <thead><tr><th>Charge</th><th>Аккаунт</th><th>Товар</th><th>Сумма</th><th>Статус</th><th></th></tr></thead>
                 <tbody>
-                    <tr ~for="c in dash.charges">
-                        <td>{{c.charge_id}}</td>
-                        <td>{{c.account_id}}</td>
-                        <td>{{c.module_id}}</td>
-                        <td><b>{{c.amount}} ₽</b></td>
-                        <td>{{c.status}}</td>
-                        <td><button ~if="c.status === 'charged'" class="btn" :disabled="busy" @tap="refundCharge(c)">Сторно</button></td>
+                    <tr ~for="dash.charges">
+                        <td>{{$for.item.charge_id}}</td>
+                        <td>{{$for.item.account_id}}</td>
+                        <td>{{$for.item.module_id}}</td>
+                        <td><b>{{$for.item.amount}} ₽</b></td>
+                        <td>{{$for.item.status}}</td>
+                        <td><button ~if="$for.item.status === 'charged'" class="btn" :disabled="busy" @tap="refundCharge($for.item)">Сторно</button></td>
                     </tr>
                 </tbody>
             </table>
@@ -95,11 +95,11 @@ export default {
             <table ~if="(dash.holds || []).length">
                 <thead><tr><th>Аккаунт</th><th>Сумма</th><th>Статус</th><th>Дата освобождения</th></tr></thead>
                 <tbody>
-                    <tr ~for="h in dash.holds">
-                        <td>{{h.account_id}}</td>
-                        <td><b>{{h.amount}} ₽</b></td>
-                        <td>{{h.status}}</td>
-                        <td>{{new Date(Number(h.release_at || 0)).toLocaleString('ru-RU')}}</td>
+                    <tr ~for="dash.holds">
+                        <td>{{$for.item.account_id}}</td>
+                        <td><b>{{$for.item.amount}} ₽</b></td>
+                        <td>{{$for.item.status}}</td>
+                        <td>{{new Date(Number($for.item.release_at || 0)).toLocaleString('ru-RU')}}</td>
                     </tr>
                 </tbody>
             </table>
@@ -111,14 +111,14 @@ export default {
             <table ~if="(dash.withdrawals || []).length">
                 <thead><tr><th>№</th><th>Аккаунт</th><th>Сумма</th><th>Статус</th><th></th></tr></thead>
                 <tbody>
-                    <tr ~for="w in dash.withdrawals">
-                        <td>{{w.withdrawal_id}}</td>
-                        <td>{{w.account_id}}</td>
-                        <td><b>{{w.amount}} ₽</b></td>
-                        <td>{{w.status}}</td>
+                    <tr ~for="dash.withdrawals">
+                        <td>{{$for.item.withdrawal_id}}</td>
+                        <td>{{$for.item.account_id}}</td>
+                        <td><b>{{$for.item.amount}} ₽</b></td>
+                        <td>{{$for.item.status}}</td>
                         <td style="display:flex;gap:6px;">
-                            <button ~if="w.status === 'pending'" class="btn" primary :disabled="busy" @tap="resolveWithdrawal(w, true)">Выплачено</button>
-                            <button ~if="w.status === 'pending'" class="btn" :disabled="busy" @tap="resolveWithdrawal(w, false)">Отклонить</button>
+                            <button ~if="$for.item.status === 'pending'" class="btn" primary :disabled="busy" @tap="resolveWithdrawal($for.item, true)">Выплачено</button>
+                            <button ~if="$for.item.status === 'pending'" class="btn" :disabled="busy" @tap="resolveWithdrawal($for.item, false)">Отклонить</button>
                         </td>
                     </tr>
                 </tbody>
@@ -131,12 +131,12 @@ export default {
             <table ~if="(dash.subscriptions || []).length">
                 <thead><tr><th>Аккаунт</th><th>Товар</th><th>Проектов</th><th>Статус</th><th>Следующее списание</th></tr></thead>
                 <tbody>
-                    <tr ~for="s in dash.subscriptions">
-                        <td>{{s.account_id}}</td>
-                        <td>{{s.module_id}}</td>
-                        <td>{{s.projects}}</td>
-                        <td>{{s.status}}</td>
-                        <td>{{new Date(Number(s.next_charge_at || 0)).toLocaleString('ru-RU')}}</td>
+                    <tr ~for="dash.subscriptions">
+                        <td>{{$for.item.account_id}}</td>
+                        <td>{{$for.item.module_id}}</td>
+                        <td>{{$for.item.projects}}</td>
+                        <td>{{$for.item.status}}</td>
+                        <td>{{new Date(Number($for.item.next_charge_at || 0)).toLocaleString('ru-RU')}}</td>
                     </tr>
                 </tbody>
             </table>

@@ -283,7 +283,7 @@ export default {
 
       <div class="mp-cats" ~if="categories.length > 1">
         <button class="mp-cat" :active="!activeCategory" @tap="activeCategory = ''">Все категории</button>
-        <button class="mp-cat" ~for="c in categories" :active="activeCategory === c" @tap="activeCategory = c">{{c}}</button>
+        <button class="mp-cat" ~for="categories" :active="activeCategory === $for.item" @tap="activeCategory = $for.item">{{$for.item}}</button>
       </div>
 
       <div class="mp-scroll">
@@ -329,9 +329,9 @@ export default {
           <div ~if="walletTransactions.length">
             <div style="font-size:12px;font-weight:700;margin-bottom:6px;opacity:.75;">Последние операции</div>
             <div class="mp-tx-list">
-              <div class="mp-tx-row" ~for="tx in walletTransactions.slice(0, 15)">
-                <span>{{tx.title || tx.kind}}</span>
-                <b>{{tx.amount > 0 ? '+' : ''}}{{tx.amount}} ₽</b>
+              <div class="mp-tx-row" ~for="walletTransactions.slice(0, 15)">
+                <span>{{$for.item.title || $for.item.kind}}</span>
+                <b>{{$for.item.amount > 0 ? '+' : ''}}{{$for.item.amount}} ₽</b>
               </div>
             </div>
           </div>
@@ -339,28 +339,28 @@ export default {
 
         <!-- Вкладка 1: Установленные модули -->
         <div ~if="activeTab === 'installed'" class="mp-cards">
-          <div class="mp-card" ~for="m in filteredInstalled">
+          <div class="mp-card" ~for="filteredInstalled">
             <div class="mp-card-head">
-              <oda-icon :icon="m.icon || 'odant:module'" :size="24" :fill="m.color || '#7c3aed'"></oda-icon>
+              <oda-icon :icon="$for.item.icon || 'odant:module'" :size="24" :fill="$for.item.color || '#7c3aed'"></oda-icon>
               <div style="flex:1;min-width:0;">
-                <div class="mp-card-title">{{m.label}}</div>
-                <div class="mp-card-sub">{{m.category || 'Корень'}} · v{{m.version}}</div>
+                <div class="mp-card-title">{{$for.item.label}}</div>
+                <div class="mp-card-sub">{{$for.item.category || 'Корень'}} · v{{$for.item.version}}</div>
               </div>
-              <span ~if="m.forSale" class="mp-badge" gold>
+              <span ~if="$for.item.forSale" class="mp-badge" gold>
                 <oda-icon icon="carbon:currency" :size="12" fill="#d97706"></oda-icon>
-                {{m.price}} ₽
+                {{$for.item.price}} ₽
               </span>
             </div>
-            <div class="mp-card-desc">{{m.description || 'Модуль WORK'}}</div>
+            <div class="mp-card-desc">{{$for.item.description || 'Модуль WORK'}}</div>
             <div class="mp-card-foot">
-              <span class="mp-badge" :ok="m.hasLicense && !m.disabled" :warn="!m.hasLicense">
-                {{!m.hasLicense ? 'Нет лицензии' : (m.disabled ? 'Выключен' : 'Установлен')}}
+              <span class="mp-badge" :ok="$for.item.hasLicense && !$for.item.disabled" :warn="!$for.item.hasLicense">
+                {{!$for.item.hasLicense ? 'Нет лицензии' : ($for.item.disabled ? 'Выключен' : 'Установлен')}}
               </span>
               <div style="display:flex;gap:6px;">
-                <button ~if="hasUpdateFor(m)" class="mp-btn" primary :disabled="busy" @tap="updateModule(m)">
-                  Обновить до v{{hasUpdateFor(m)}}
+                <button ~if="hasUpdateFor($for.item)" class="mp-btn" primary :disabled="busy" @tap="updateModule($for.item)">
+                  Обновить до v{{hasUpdateFor($for.item)}}
                 </button>
-                <button class="mp-btn" @tap="openModule(m)">Открыть</button>
+                <button class="mp-btn" @tap="openModule($for.item)">Открыть</button>
               </div>
             </div>
           </div>
@@ -377,28 +377,28 @@ export default {
             Проверьте подключение к сети или токен владельца в разделе «Лицензирование».
           </div>
           <div class="mp-cards">
-            <div class="mp-card" ~for="m in filteredCatalog">
+            <div class="mp-card" ~for="filteredCatalog">
               <div class="mp-card-head">
-                <oda-icon :icon="m.icon || 'odant:module'" :size="24" :fill="m.color || '#7c3aed'"></oda-icon>
+                <oda-icon :icon="$for.item.icon || 'odant:module'" :size="24" :fill="$for.item.color || '#7c3aed'"></oda-icon>
                 <div style="flex:1;min-width:0;">
-                  <div class="mp-card-title">{{m.label}}</div>
-                  <div class="mp-card-sub">{{m.category || 'Общее'}} · v{{m.version}} · {{m.authorName || 'ODANT'}}</div>
+                  <div class="mp-card-title">{{$for.item.label}}</div>
+                  <div class="mp-card-sub">{{$for.item.category || 'Общее'}} · v{{$for.item.version}} · {{$for.item.authorName || 'ODANT'}}</div>
                 </div>
-                <span class="mp-badge" gold>{{m.price === 0 ? 'Бесплатно' : (m.price + ' ₽')}}</span>
+                <span class="mp-badge" gold>{{$for.item.price === 0 ? 'Бесплатно' : ($for.item.price + ' ₽')}}</span>
               </div>
-              <div class="mp-card-desc">{{m.summary || 'Расширение для платформы WORK'}}</div>
+              <div class="mp-card-desc">{{$for.item.summary || 'Расширение для платформы WORK'}}</div>
               <div class="mp-card-foot">
-                <span class="mp-badge" :ok="isInstalled(m.moduleId)">
-                  {{isInstalled(m.moduleId) ? 'Установлен' : ('Продаж: ' + (m.salesCount || 0))}}
+                <span class="mp-badge" :ok="isInstalled($for.item.moduleId)">
+                  {{isInstalled($for.item.moduleId) ? 'Установлен' : ('Продаж: ' + ($for.item.salesCount || 0))}}
                 </span>
                 <div style="display:flex;gap:6px;">
-                  <button ~if="!isInstalled(m.moduleId)" class="mp-btn" primary :disabled="busy" @tap="buyModule(m)">
-                    {{m.price === 0 ? 'Установить' : ('Купить за ' + m.price + ' ₽')}}
+                  <button ~if="!isInstalled($for.item.moduleId)" class="mp-btn" primary :disabled="busy" @tap="buyModule($for.item)">
+                    {{$for.item.price === 0 ? 'Установить' : ('Купить за ' + $for.item.price + ' ₽')}}
                   </button>
-                  <button ~if="isInstalled(m.moduleId) && hasRemoteNewer(m)" class="mp-btn" primary :disabled="busy" @tap="updateFromCatalog(m)">
-                    Обновить до v{{m.version}}
+                  <button ~if="isInstalled($for.item.moduleId) && hasRemoteNewer($for.item)" class="mp-btn" primary :disabled="busy" @tap="updateFromCatalog($for.item)">
+                    Обновить до v{{$for.item.version}}
                   </button>
-                  <button ~if="isInstalled(m.moduleId) && !hasRemoteNewer(m)" class="mp-btn" @tap="openByModuleId(m.moduleId)">
+                  <button ~if="isInstalled($for.item.moduleId) && !hasRemoteNewer($for.item)" class="mp-btn" @tap="openByModuleId($for.item.moduleId)">
                     Открыть
                   </button>
                 </div>
