@@ -325,7 +325,8 @@ export default {
       if (!base)
         return '';
       const qs = new URLSearchParams();
-      // Переход из «Открыть личный кабинет» ведёт сразу на «Мои серверы» в ЛК пользователя.
+      // Переход из «Открыть личный кабинет» ведёт на публичную страницу лендинга,
+      // которая после входа/проверки сессии сразу открывает «Мои серверы» в ЛК.
       qs.set('view', 'support/my-servers');
       const hwid = String(this.status?.localHwid || this.status?.hardware?.hwid || '').trim();
       const serverName = String(this.status?.serverName || '').trim();
@@ -338,7 +339,7 @@ export default {
           qs.set('returnUrl', ret);
         }
       } catch {/* ignore */}
-      return `${base}/?${qs.toString()}`;
+      return `${base}/~/handlers/pages/landing/?${qs.toString()}`;
     },
     get portalHost() {
       return String(this.portalUrl || '').replace(/^https?:\/\//i, '').replace(/\/+$/, '');

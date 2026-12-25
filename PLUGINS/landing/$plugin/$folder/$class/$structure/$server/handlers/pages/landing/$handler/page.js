@@ -109,30 +109,34 @@ export function mountPage(host) {
             const hwid = String(sp.get('hwid') || '').trim();
             const serverName = String(sp.get('serverName') || '').trim();
             const returnUrl = String(sp.get('returnUrl') || '').trim();
-            if (hwid) {
-                out.hwid = hwid;
-                if (serverName) out.serverName = serverName;
-                if (returnUrl) out.returnUrl = returnUrl;
+            if (hwid) out.hwid = hwid;
+            if (serverName) out.serverName = serverName;
+            if (returnUrl) out.returnUrl = returnUrl;
+            if (Object.keys(out).length) {
                 sessionStorage.setItem('work.pending_server_link', JSON.stringify(out));
                 return out;
             }
             const saved = JSON.parse(sessionStorage.getItem('work.pending_server_link') || 'null');
-            if (saved && saved.hwid) return saved;
+            if (saved && (saved.hwid || saved.serverName || saved.returnUrl)) return saved;
         } catch { /* ignore */ }
         return out;
     }
     const PENDING_CABINET_VIEW_KEY = 'work.pending_cabinet_view';
     const MY_SERVERS_VIEW = 'support/my-servers';
+    const safeCabinetView = (raw) => {
+        const v = String(raw || '').trim().replace(/^\/+|\/+$/g, '');
+        return /^[A-Za-z0-9_\-/]+$/.test(v) ? v : '';
+    };
     /** Запомнить целевое представление кабинета (`view`) из перехода «Открыть личный кабинет». */
     function readPendingCabinetView() {
         try {
             const sp = new URLSearchParams(location.search || '');
-            const fromQuery = String(sp.get('view') || '').trim();
+            const fromQuery = safeCabinetView(sp.get('view'));
             if (fromQuery) {
                 sessionStorage.setItem(PENDING_CABINET_VIEW_KEY, fromQuery);
                 return fromQuery;
             }
-            return String(sessionStorage.getItem(PENDING_CABINET_VIEW_KEY) || '').trim();
+            return safeCabinetView(sessionStorage.getItem(PENDING_CABINET_VIEW_KEY));
         } catch { /* ignore */ }
         return '';
     }
@@ -149,23 +153,23 @@ export function mountPage(host) {
         if (pending.serverName) qs.set('serverName', pending.serverName);
         if (pending.returnUrl) qs.set('returnUrl', pending.returnUrl);
         const q = qs.toString();
-        const cleanView = String(view || '').trim().replace(/^\/+|\/+$/g, '');
-        const hashView = cleanView ? `?view=${encodeURI(cleanView)}` : '';
-        const userSegment = encodeURIComponent(id).replace(/%40/gi, '@');
-        return `/~/handlers//explorer/index.html${q ? '?' + q : ''}#/USERS/${userSegment}/~/handlers/pages/form${hashView}`;
+        const cleanView = safeCabinetView(view);
+        const viewPath = cleanView ? '/' + cleanView : '';
+        const userSegment = encodeURI(id);
+        return `/~/handlers//explorer/index.html${q ? '?' + q : ''}#/USERS/${userSegment}/~/handlers/pages/form${viewPath}`;
     }
 
     /** Адрес единого личного кабинета пользователя WORK — форма «Поддержка» ($user). */
     function userCabinetUrl(uid = getWorkUid()) {
         return cabinetExplorerUrl(uid, 'support');
     }
-    /** Пришли ли по ссылке «Открыть личный кабинет» (view/hwid/returnUrl или legacy #addons). */
+    /** Пришли ли по ссылке «Открыть личный кабинет» (view/hwid/returnUrl). */
     function hasPendingCabinetLink() {
         try {
-            if (PENDING_CABINET_VIEW || readPendingCabinetView() || location.hash === '#addons' || requestedInitialStage === 'addons')
+            if (PENDING_CABINET_VIEW || readPendingCabinetView())
                 return true;
             const pending = readPendingServerParams();
-            return Boolean(pending.hwid || pending.returnUrl);
+            return Boolean(pending.hwid || pending.returnUrl || pending.serverName);
         } catch { /* ignore */ }
         return false;
     }

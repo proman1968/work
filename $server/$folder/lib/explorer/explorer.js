@@ -843,9 +843,6 @@ export default {
             let s = decodeURI(String(pageUrl));
             if (s.startsWith(window.location.origin))
                 s = s.slice(window.location.origin.length);
-            const qIdx = s.indexOf('?');
-            if (qIdx >= 0)
-                s = s.slice(0, qIdx);
             s = s.replace(/\/index\.html$/, '');
             s = s.replace(/\/~\/handlers\/pages\/[^/]+\/?$/, '');
             return s || '/';
@@ -861,23 +858,8 @@ export default {
             let s = decodeURI(String(pageUrl));
             if (s.startsWith(window.location.origin))
                 s = s.slice(window.location.origin.length);
-            const qIdx = s.indexOf('?');
-            const query = qIdx >= 0 ? s.slice(qIdx) : '';
-            const pathPart = qIdx >= 0 ? s.slice(0, qIdx) : s;
-            return '#' + pathPart.replace(/\/index\.html$/, '') + query;
-        }
-        catch {
-            return '';
-        }
-    },
-    /** Адрес hash-маршрута explorer (`#/путь?...`) или '' для посторонних якорей вроде `#addons`. */
-    _routeHash() {
-        try {
-            const raw = String(window.location.hash || '');
-            if (!raw || raw === '#')
-                return '';
-            const body = decodeURI(raw).replace(/^#/, '');
-            return body.startsWith('/') ? body : '';
+            s = s.replace(/\/index\.html$/, '');
+            return '#' + s;
         }
         catch {
             return '';
@@ -1834,16 +1816,10 @@ export default {
     load_page(explicitUrl = '') {
         let url = explicitUrl;
         if (!url) {
-            const route = this._routeHash();
-            if (route) {
-                const qIdx = route.indexOf('?');
-                const pathPart = qIdx >= 0 ? route.slice(0, qIdx) : route;
-                const queryPart = qIdx >= 0 ? route.slice(qIdx) : '';
-                const hashPath = pathPart.replace(/\/+$/, '');
-                const withIndex = /\/index\.html$/i.test(hashPath)
-                    ? hashPath
-                    : (hashPath && hashPath !== '/' ? hashPath + '/index.html' : '/index.html');
-                url = encodeURI(window.location.origin + withIndex) + queryPart;
+            let hash = decodeURI(window.location.hash);
+            if (hash && hash !== '#') {
+                url = hash.replace('#', window.location.origin) + '/index.html';
+                url = encodeURI(url);
             }
         }
         if (url) {
@@ -2211,25 +2187,13 @@ export default {
             return;
         await this._loadPortalScope();
         this._refreshLeftButtons(true);
-        // Старый якорь `#addons` из прежних ссылок «Открыть личный кабинет» сразу открывает «Мои серверы».
-        const rawHash = String(window.location.hash || '');
-        if (WORK.uid && rawHash === '#addons' && !this._addonsAnchorHandled) {
-            this._addonsAnchorHandled = true;
-            const userNode = WORK.USER || (typeof WORK.get_$user === 'function' ? await WORK.get_$user(WORK.uid).catch(() => null) : null);
-            if (userNode && typeof window.execute === 'function') {
-                history.replaceState(null, '', window.location.pathname + window.location.search);
-                await window.execute(userNode, { view: 'support/my-servers' });
-                return;
-            }
-        }
-        const routeHash = this._routeHash();
-        const hasExplicitHash = Boolean(routeHash);
+        const hasExplicitHash = Boolean(window.location.hash && window.location.hash !== '#');
         if (this._unassigned && !hasExplicitHash) {
             if (await this.openPortal())
                 return;
         }
         const restored = this._restoreBookmarksState();
-        const hasInitialHash = Boolean(routeHash);
+        const hasInitialHash = Boolean(window.location.hash && window.location.hash !== '#');
         if (!hasInitialHash && restored?.activeUrl) {
             const activeBm = restored.items.find(b => b.url === restored.activeUrl) || restored.items.at(-1);
             if (activeBm) {

@@ -216,39 +216,35 @@ test('2. Корень `/`: гость получает лендинг pages/land
     delete globalThis.$server.sessions[session.ssid];
 });
 
-test('2б. Переход «Открыть личный кабинет»: авторизованный /?view=support/my-servers сразу в explorer, гость — лендинг', async () => {
-    const cabinetPath = '/?view=support/my-servers&hwid=PAK-1&serverName=Test&returnUrl=https://my.work/cab';
+test('2б. Переход «Открыть личный кабинет»: публичный лендинг с view=support/my-servers доступен и гостю, и авторизованному', async () => {
+    const cabinetPath = '/~/handlers/pages/landing/?view=support/my-servers&hwid=PAK-1&serverName=Test&returnUrl=https://my.work/cab';
     const guest = await httpReq('work.example.org', cabinetPath);
     assert.equal(guest.status, 200);
-    assert.ok(guest.text().includes('const page_handler = "landing";'), 'гость с query получает лендинг с параметрами');
+    assert.match(guest.text(), /const PUBLIC_PAGE = true;/, 'публичная страница');
+    assert.ok(guest.text().includes('const page_handler = "landing";'), 'гость получает лендинг с параметрами перехода');
 
     const session = globalThis.$server.get_session();
     session.uid = CLIENT;
     try {
         const auth = await httpReq('work.example.org', cabinetPath, { cookie: `ssid=${session.ssid}` });
-        assert.equal(auth.status, 302);
-        const loc = String(auth.headers.location || '');
-        const u = new URL(loc, 'https://work.example.org');
-        assert.equal(u.pathname, '/~/handlers//explorer/index.html', 'редирект в explorer');
-        assert.equal(u.searchParams.get('hwid'), 'PAK-1', 'hwid передан');
-        assert.equal(u.searchParams.get('serverName'), 'Test', 'serverName передан');
-        assert.equal(u.searchParams.get('returnUrl'), 'https://my.work/cab', 'returnUrl передан');
-        assert.equal(u.hash, `#/USERS/${CLIENT}/~/handlers/pages/form?view=support/my-servers`, 'открывается «Мои серверы» пользователя');
+        assert.equal(auth.status, 200, 'авторизованный тоже получает лендинг для перехода в кабинет');
+        assert.ok(auth.text().includes('const page_handler = "landing";'));
     }
     finally {
         delete globalThis.$server.sessions[session.ssid];
     }
 });
 
-test('2в. Страница формы $user отдаётся по /USERS/<uid>/~/handlers/pages/form/index.html (iframe explorer)', async () => {
+test('2в. Страница вложенного представления $user отдаётся по /USERS/<uid>/~/handlers/pages/form/support/my-servers/index.html', async () => {
     const session = globalThis.$server.get_session();
     session.uid = CLIENT;
     try {
-        const res = await httpReq('work.example.org', `/USERS/${CLIENT}/~/handlers/pages/form/index.html?view=support/my-servers`, { cookie: `ssid=${session.ssid}` });
+        const res = await httpReq('work.example.org', `/USERS/${CLIENT}/~/handlers/pages/form/support/my-servers/index.html`, { cookie: `ssid=${session.ssid}` });
         assert.equal(res.status, 200);
         const html = res.text();
         assert.ok(html.includes(`const item_path = "/USERS/${CLIENT}";`), 'item_path — личный узел $user');
         assert.ok(html.includes('const page_handler = "form";'), 'отдаётся страница формы');
+        assert.ok(html.includes("let view = 'support/my-servers'"), 'view_name вложенного представления «Мои серверы»');
     }
     finally {
         delete globalThis.$server.sessions[session.ssid];
