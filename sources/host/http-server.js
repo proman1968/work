@@ -369,6 +369,40 @@ async function findRootPublicPageHandler(rootItem, pageName) {
     }
 }
 
+/** Представление кабинета по умолчанию для перехода из «Лицензия → Открыть личный кабинет». */
+export const CABINET_MY_SERVERS_VIEW = 'support/my-servers';
+
+/** Допустимый путь представления формы (без спецсимволов и ведущих слешей). */
+function safeCabinetView(raw, fallback = CABINET_MY_SERVERS_VIEW) {
+    const v = String(raw || '').trim().replace(/^\/+|\/+$/g, '');
+    return v && /^[A-Za-z0-9_\-/]+$/.test(v) ? v : fallback;
+}
+
+/**
+ * URL личного кабинета пользователя `$user` в explorer с открытым представлением формы
+ * и параметрами приходящего сервера (`hwid`, `serverName`, `returnUrl`).
+ */
+export function buildCabinetExplorerUrl(uid, view = CABINET_MY_SERVERS_VIEW, params = null) {
+    const id = String(uid || '').trim();
+    if (!id)
+        return '';
+    const qs = new URLSearchParams();
+    const src = params instanceof URLSearchParams
+        ? params
+        : (params && typeof params === 'object' ? new URLSearchParams(params) : null);
+    if (src) {
+        for (const key of ['hwid', 'serverName', 'returnUrl']) {
+            const val = src.get(key);
+            if (val)
+                qs.set(key, val);
+        }
+    }
+    const q = qs.toString();
+    const hashView = safeCabinetView(view);
+    const userSegment = encodeURIComponent(id).replace(/%40/gi, '@');
+    return `/~/handlers//explorer/index.html${q ? '?' + q : ''}#/USERS/${userSegment}/~/handlers/pages/form?view=${hashView}`;
+}
+
 export function createRequestHandler() {
     return async function request_handler(request, response) {
     const reqStartedAt = Date.now();
@@ -532,11 +566,21 @@ export function createRequestHandler() {
                     return;
                 }
             }
-            if (!url.searchParams.length) {
-                response.writeHead(302, { Location: encodeURI(`/index.html`) });
-                response.end();
-                return;
+            // Авторизованный вход из «Открыть личный кабинет» (view/hwid/returnUrl) — сразу в explorer
+            // к форме пользователя с нужным представлением (по умолчанию «Мои серверы»).
+            const qView = String(url.searchParams.get('view') || '').trim();
+            const hasCabinetIntent = Boolean(qView || url.searchParams.get('hwid') || url.searchParams.get('returnUrl'));
+            if (session?.uid && hasCabinetIntent) {
+                const target = buildCabinetExplorerUrl(session.uid, qView || CABINET_MY_SERVERS_VIEW, url.searchParams);
+                if (target) {
+                    response.writeHead(302, { Location: target, 'Cache-Control': 'no-store' });
+                    response.end();
+                    return;
+                }
             }
+            response.writeHead(302, { Location: encodeURI(`/index.html`) });
+            response.end();
+            return;
         }
 
 

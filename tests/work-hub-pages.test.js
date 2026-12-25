@@ -216,6 +216,45 @@ test('2. Корень `/`: гость получает лендинг pages/land
     delete globalThis.$server.sessions[session.ssid];
 });
 
+test('2б. Переход «Открыть личный кабинет»: авторизованный /?view=support/my-servers сразу в explorer, гость — лендинг', async () => {
+    const cabinetPath = '/?view=support/my-servers&hwid=PAK-1&serverName=Test&returnUrl=https://my.work/cab';
+    const guest = await httpReq('work.example.org', cabinetPath);
+    assert.equal(guest.status, 200);
+    assert.ok(guest.text().includes('const page_handler = "landing";'), 'гость с query получает лендинг с параметрами');
+
+    const session = globalThis.$server.get_session();
+    session.uid = CLIENT;
+    try {
+        const auth = await httpReq('work.example.org', cabinetPath, { cookie: `ssid=${session.ssid}` });
+        assert.equal(auth.status, 302);
+        const loc = String(auth.headers.location || '');
+        const u = new URL(loc, 'https://work.example.org');
+        assert.equal(u.pathname, '/~/handlers//explorer/index.html', 'редирект в explorer');
+        assert.equal(u.searchParams.get('hwid'), 'PAK-1', 'hwid передан');
+        assert.equal(u.searchParams.get('serverName'), 'Test', 'serverName передан');
+        assert.equal(u.searchParams.get('returnUrl'), 'https://my.work/cab', 'returnUrl передан');
+        assert.equal(u.hash, `#/USERS/${CLIENT}/~/handlers/pages/form?view=support/my-servers`, 'открывается «Мои серверы» пользователя');
+    }
+    finally {
+        delete globalThis.$server.sessions[session.ssid];
+    }
+});
+
+test('2в. Страница формы $user отдаётся по /USERS/<uid>/~/handlers/pages/form/index.html (iframe explorer)', async () => {
+    const session = globalThis.$server.get_session();
+    session.uid = CLIENT;
+    try {
+        const res = await httpReq('work.example.org', `/USERS/${CLIENT}/~/handlers/pages/form/index.html?view=support/my-servers`, { cookie: `ssid=${session.ssid}` });
+        assert.equal(res.status, 200);
+        const html = res.text();
+        assert.ok(html.includes(`const item_path = "/USERS/${CLIENT}";`), 'item_path — личный узел $user');
+        assert.ok(html.includes('const page_handler = "form";'), 'отдаётся страница формы');
+    }
+    finally {
+        delete globalThis.$server.sessions[session.ssid];
+    }
+});
+
 test('3. Публичная витрина pages/marketplace на $server и API /api/marketplace на основном домене', async () => {
     const res = await httpReq('work.example.org', '/~/handlers/pages/marketplace/');
     assert.equal(res.status, 200);

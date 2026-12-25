@@ -121,10 +121,26 @@ export function mountPage(host) {
         } catch { /* ignore */ }
         return out;
     }
+    const PENDING_CABINET_VIEW_KEY = 'work.pending_cabinet_view';
+    const MY_SERVERS_VIEW = 'support/my-servers';
+    /** Запомнить целевое представление кабинета (`view`) из перехода «Открыть личный кабинет». */
+    function readPendingCabinetView() {
+        try {
+            const sp = new URLSearchParams(location.search || '');
+            const fromQuery = String(sp.get('view') || '').trim();
+            if (fromQuery) {
+                sessionStorage.setItem(PENDING_CABINET_VIEW_KEY, fromQuery);
+                return fromQuery;
+            }
+            return String(sessionStorage.getItem(PENDING_CABINET_VIEW_KEY) || '').trim();
+        } catch { /* ignore */ }
+        return '';
+    }
     readPendingServerParams();
+    const PENDING_CABINET_VIEW = readPendingCabinetView();
 
-    /** Адрес единого личного кабинета пользователя WORK — форма «Поддержка» ($user). */
-    function userCabinetUrl(uid = getWorkUid()) {
+    /** Адрес личного кабинета пользователя WORK в explorer с открытым представлением формы ($user). */
+    function cabinetExplorerUrl(uid = getWorkUid(), view = 'support') {
         const id = String(uid || '').trim();
         if (!id) return '';
         const pending = readPendingServerParams();
@@ -133,7 +149,35 @@ export function mountPage(host) {
         if (pending.serverName) qs.set('serverName', pending.serverName);
         if (pending.returnUrl) qs.set('returnUrl', pending.returnUrl);
         const q = qs.toString();
-        return `/USERS/${encodeURIComponent(id)}/~/handlers/pages/form/support/${q ? '?' + q : ''}`;
+        const cleanView = String(view || '').trim().replace(/^\/+|\/+$/g, '');
+        const hashView = cleanView ? `?view=${encodeURI(cleanView)}` : '';
+        const userSegment = encodeURIComponent(id).replace(/%40/gi, '@');
+        return `/~/handlers//explorer/index.html${q ? '?' + q : ''}#/USERS/${userSegment}/~/handlers/pages/form${hashView}`;
+    }
+
+    /** Адрес единого личного кабинета пользователя WORK — форма «Поддержка» ($user). */
+    function userCabinetUrl(uid = getWorkUid()) {
+        return cabinetExplorerUrl(uid, 'support');
+    }
+    /** Пришли ли по ссылке «Открыть личный кабинет» (view/hwid/returnUrl или legacy #addons). */
+    function hasPendingCabinetLink() {
+        try {
+            if (PENDING_CABINET_VIEW || readPendingCabinetView() || location.hash === '#addons' || requestedInitialStage === 'addons')
+                return true;
+            const pending = readPendingServerParams();
+            return Boolean(pending.hwid || pending.returnUrl);
+        } catch { /* ignore */ }
+        return false;
+    }
+    function goMyServers() {
+        const view = readPendingCabinetView() || MY_SERVERS_VIEW;
+        const url = cabinetExplorerUrl(getWorkUid(), view);
+        if (!url) {
+            openWorkAuthDialog({ mode: 'login' });
+            return;
+        }
+        try { sessionStorage.removeItem(PENDING_CABINET_VIEW_KEY); } catch { /* ignore */ }
+        location.href = url;
     }
     function goCabinet() {
         const url = userCabinetUrl();
@@ -141,6 +185,7 @@ export function mountPage(host) {
             openWorkAuthDialog({ mode: 'login' });
             return;
         }
+        try { sessionStorage.removeItem(PENDING_CABINET_VIEW_KEY); } catch { /* ignore */ }
         location.href = url;
     }
     window.__hubPageUrl = (page = 'landing', query = '') => {
@@ -286,6 +331,8 @@ export function mountPage(host) {
                 }
                 if (typeof nextAction === 'function')
                     await nextAction();
+                else if (!pendingAi && hasPendingCabinetLink())
+                    goMyServers();
             }).catch((err) => console.warn('[landing] after auth:', err?.message || err));
         }
         else {
@@ -508,8 +555,8 @@ export function mountPage(host) {
             await loadWorkCustomerProfile();
             if ($('#aiDrawer')?.classList.contains('open'))
                 await ensureConsultantMounted();
-            if ((requestedInitialStage === 'addons' || location.hash === '#addons') && isUserReadyForOrders())
-                goCabinet();
+            if (hasPendingCabinetLink())
+                goMyServers();
         }
     }
 

@@ -2,7 +2,7 @@ export default {
   label: 'Обращения в поддержку',
   description: 'Обращения пользователя в службу поддержки ODANT-WORK: создание обращения, переписка, статусы, аналитика и ИИ-анализ',
   icon: 'odant:logo',
-  order: 90,
+  order: 10,
   async allowUse($context, params) {
     if (!$context?.id || $context?.DATA?.usersContainer)
       return false;

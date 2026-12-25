@@ -144,7 +144,9 @@ test('1. Лендинг: шапка без Маркетплейса/NODES, вх�
 
     assert.ok(!pageSrc.includes('odant_work_session') && !pageSrc.includes('/api/auth/send-code') && !pageSrc.includes('/api/auth/verify-code'), 'самодельная OTP-сессия лендинга удалена');
     assert.ok(!pageSrc.includes('openAuth(') && !pageSrc.includes('hydrateCachedUser('), 'старые функции входа удалены');
-    assert.ok(pageSrc.includes('/~/handlers/pages/form/support/'), 'личный кабинет ведёт на форму «Поддержка» пользователя');
+    assert.ok(pageSrc.includes('/~/handlers//explorer/index.html'), 'личный кабинет ведёт в explorer к форме «Поддержка» пользователя');
+    assert.ok(pageSrc.includes('support/my-servers'), 'переход из «Открыть личный кабинет» открывает «Мои серверы»');
+    assert.ok(pageSrc.includes('view=support/my-servers') || pageSrc.includes("MY_SERVERS_VIEW = 'support/my-servers'"), 'целевое представление кабинета — «Мои серверы»');
     assert.ok(pageSrc.includes("WORK?.authEvents?.addEventListener?.('auth'"), 'лендинг подписан на события входа/выхода WORK');
 });
 

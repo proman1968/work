@@ -101,7 +101,11 @@ await test('my-servers: лицензия открывается вторым с�
             return { ok: true };
         },
     };
-    const el = ODA.createComponent(proto.is, { pluginSource: fakePlugin, $item: { path: '/USERS/U1' } });
+    const el = ODA.createComponent(proto.is, {
+        pluginSource: fakePlugin,
+        // В реальном приложении $item — узел $user с прокси-методами плагина (шаблонный слой).
+        $item: { path: '/USERS/U1', fetch: (...args) => fakePlugin.fetch(...args) },
+    });
     el.style.cssText = 'width:900px;height:600px;';
     document.body.appendChild(el);
     const text = () => String(el.__shadowRoot__?.textContent || '');
@@ -109,18 +113,13 @@ await test('my-servers: лицензия открывается вторым с�
         await tick(300);
         assert(calls.includes('client_profile') && calls.includes('client_my_servers'), 'данные загружаются через методы плагина licensing');
         assert(text().includes('Офис Москва'), 'первый слой показывает список серверов');
-        assert(text().includes('Лицензия LIC-1'), 'в списке серверов указана лицензия');
-        el.serverName = 'Новый сервер';
-        const addBtn = [...el.__shadowRoot__.querySelectorAll('button')].find(b => b.textContent.includes('Добавить сервер'));
-        assert(addBtn, 'кнопка Добавить сервер существует');
-        addBtn.click();
+        assert(!text().includes('Аккаунт:'), 'блок «Аккаунт» убран из «Моих серверов»');
+        assert(!text().includes('Добавить сервер'), 'ручное добавление сервера убрано (автопривязка по HWID)');
+        const tile = el.__shadowRoot__.querySelector('div.srv-tile');
+        assert(tile, 'плитка сервера отображается в flex-сетке');
+        tile.click();
         await tick(200);
-        assert(calls.includes('client_server_create'), 'клик по кнопке вызывает метод плагина');
-        const row = el.__shadowRoot__.querySelector('div.srv');
-        assert(row, 'строка сервера кликабельна');
-        row.click();
-        await tick(200);
-        assert(el.selected?.licenseId === 'LIC-1', 'клик по серверу открывает его карточку');
+        assert(el.selected?.licenseId === 'LIC-1', 'клик по плитке открывает карточку сервера');
         assert(text().includes('← Мои серверы'), 'второй слой имеет возврат к списку серверов');
         assert(text().includes('PAK'), 'второй слой показывает тариф лицензии');
         assert(text().includes('Бизнес'), 'второй слой показывает поддержку лицензии');
@@ -151,7 +150,10 @@ await test('my-wallet: кошелёк и обращение в поддержк�
             return { ok: true };
         },
     };
-    const el = ODA.createComponent(proto.is, { pluginSource: fakePlugin, $item: { path: '/USERS/U1' } });
+    const el = ODA.createComponent(proto.is, {
+        pluginSource: fakePlugin,
+        $item: { path: '/USERS/U1', fetch: (...args) => fakePlugin.fetch(...args) },
+    });
     el.style.cssText = 'width:900px;height:600px;';
     document.body.appendChild(el);
     const text = () => String(el.__shadowRoot__?.textContent || '');

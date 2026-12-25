@@ -322,7 +322,11 @@ export default {
     },
     get portalCabinetUrl() {
       const base = String(this.portalUrl || '').replace(/\/+$/, '');
+      if (!base)
+        return '';
       const qs = new URLSearchParams();
+      // Переход из «Открыть личный кабинет» ведёт сразу на «Мои серверы» в ЛК пользователя.
+      qs.set('view', 'support/my-servers');
       const hwid = String(this.status?.localHwid || this.status?.hardware?.hwid || '').trim();
       const serverName = String(this.status?.serverName || '').trim();
       if (hwid) qs.set('hwid', hwid);
@@ -334,8 +338,7 @@ export default {
           qs.set('returnUrl', ret);
         }
       } catch {/* ignore */}
-      const q = qs.toString();
-      return base ? `${base}/${q ? '?' + q : ''}#addons` : '#addons';
+      return `${base}/?${qs.toString()}`;
     },
     get portalHost() {
       return String(this.portalUrl || '').replace(/^https?:\/\//i, '').replace(/\/+$/, '');

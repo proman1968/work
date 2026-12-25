@@ -8,6 +8,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import '../sources/reactor.js';
+
 import { evaluateModuleStatusSync } from '../sources/server/class/module-status.js';
 import { bindOwnerTokenAndSync } from '../sources/modules/license/index.js';
 import { LicenseStore } from '../PLUGINS/licensing/$plugin/lib/store.js';
@@ -173,10 +175,87 @@ test('bindOwnerTokenAndSync: hubUrlOverride спасает старый токе
     }
 });
 
-test('ЛК и вкладка «Действия»: порядок вкладок и переименование категории «Дистрибутив»', async () => {
-    const analytics = (await import('../$server/$folder/$class/$structure/$user/handlers/pages/form/support/analytics/$handler/class.js')).default;
+test('explorer: hash с ?view=... и query в URL корректно извлекаются', async () => {
+    const prevWindow = globalThis.window;
+    const prevODA = globalThis.ODA;
+    globalThis.ODA ??= def => def;
+    globalThis.window = {
+        ...(prevWindow && typeof prevWindow === 'object' ? prevWindow : {}),
+        location: {
+            origin: 'https://license.odant.org',
+            pathname: '/~/handlers//explorer/index.html',
+            search: '?hwid=PAK-1&serverName=%D0%9E%D1%84%D0%B8%D1%81',
+            hash: '#/USERS/SN1/~/handlers/pages/form?view=support/my-servers',
+        },
+    };
+    try {
+        const exp = (await import('../$server/$folder/lib/explorer/explorer.js')).default;
+        const h = Object.create(exp);
+        assert.equal(
+            h._extractShortFromUrl('https://license.odant.org/USERS/SN1/~/handlers/pages/form/index.html?view=support/my-servers'),
+            '/USERS/SN1',
+            'короткий путь закладки без query',
+        );
+        assert.equal(
+            h._extractHashFromUrl('https://license.odant.org/USERS/SN1/~/handlers/pages/form/index.html?view=support/my-servers'),
+            '#/USERS/SN1/~/handlers/pages/form?view=support/my-servers',
+            'hash закладки сохраняет view',
+        );
+        h.pages = new Set();
+        h.mobile = false;
+        h.focusedPage = '';
+        h._upsertBookmarkForUrl = () => null;
+        h.async = () => {};
+        h.load_page();
+        assert.deepEqual(
+            [...h.pages],
+            ['https://license.odant.org/USERS/SN1/~/handlers/pages/form/index.html?view=support/my-servers'],
+            'load_page переносит ?view=... в URL iframe до /index.html',
+        );
+        assert.equal(h.focusedPage, [...h.pages][0]);
+    }
+    finally {
+        if (prevWindow === undefined) delete globalThis.window;
+        else globalThis.window = prevWindow;
+        if (prevODA === undefined) delete globalThis.ODA;
+        else globalThis.ODA = prevODA;
+    }
+});
+
+test('«Открыть личный кабинет»: ссылка из лицензирования ведёт на «Мои серверы» в explorer с параметрами сервера', async () => {
+    const { buildCabinetExplorerUrl } = await import('../sources/host/http-server.js');
+    const target = buildCabinetExplorerUrl('SN0001', 'support/my-servers', new URLSearchParams({
+        hwid: 'PAK-1',
+        serverName: 'Офис',
+        returnUrl: 'https://my.work/~/handlers//explorer/index.html#/~/handlers/pages/form',
+    }));
+    const parsed = new URL(target, 'https://license.odant.org');
+    assert.equal(parsed.pathname, '/~/handlers//explorer/index.html', 'открывается explorer');
+    assert.equal(parsed.searchParams.get('hwid'), 'PAK-1');
+    assert.equal(parsed.searchParams.get('serverName'), 'Офис');
+    assert.equal(parsed.searchParams.get('returnUrl'), 'https://my.work/~/handlers//explorer/index.html#/~/handlers/pages/form');
+    assert.equal(parsed.hash, '#/USERS/SN0001/~/handlers/pages/form?view=support/my-servers', 'hash ведёт на форму $user с представлением «Мои серверы»');
+
+    const license = (await import('../$server/$folder/$class/$structure/$server/handlers/pages/form/system/license/$handler/class.js')).default;
+    const getPortalCabinetUrl = Object.getOwnPropertyDescriptor(license.component, 'portalCabinetUrl').get;
+    const portalLink = getPortalCabinetUrl.call({
+        portalUrl: 'https://license.odant.org',
+        status: { localHwid: 'PAK-1', serverName: 'Офис' },
+    });
+    const portalUrl = new URL(portalLink);
+    assert.equal(portalUrl.origin, 'https://license.odant.org');
+    assert.equal(portalUrl.searchParams.get('view'), 'support/my-servers', 'кнопка ведёт на «Мои серверы»');
+    assert.equal(portalUrl.searchParams.get('hwid'), 'PAK-1');
+    assert.equal(portalUrl.searchParams.get('serverName'), 'Офис');
+    assert.equal(portalUrl.hash, '', 'старый якорь #addons больше не используется');
+
+    const landingSrc = fs.readFileSync(path.join(ROOT, 'PLUGINS/landing/$plugin/$folder/$class/$structure/$server/handlers/pages/landing/$handler/page.js'), 'utf-8');
+    assert.ok(landingSrc.includes('/~/handlers//explorer/index.html'), 'лендинг ведёт в explorer к кабинету');
+    assert.ok(landingSrc.includes('goMyServers') && landingSrc.includes('work.pending_cabinet_view'), 'после входа гость попадает на «Мои серверы»');
+});
+
+test('ЛК и вкладка «Действия»: переименование категории «Дистрибутив» и проверка безопасного возврата', async () => {
     const myServers = (await import('../PLUGINS/licensing/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-servers/$handler/class.js')).default;
-    assert.ok(myServers.order < analytics.order, '«Мои серверы» должны открываться раньше «Обращений в поддержку»');
     assert.equal(myServers.component._isSafeHttpUrl('https://evil.example/steal'), false, 'произвольный внешний URL без WORK-пути отклоняется');
     assert.equal(myServers.component._isSafeHttpUrl('https://my.work.local/#/~/handlers/pages/form'), true, 'валидный WORK-путь формы допускается');
 
