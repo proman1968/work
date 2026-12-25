@@ -5,21 +5,42 @@ metadata:
   labels:
     {{- include "work-tunnel.labels" . | nindent 4 }}
 data:
+  # Схема конфигурации Piko v0.10.x (server/config/config.go).
+  # Секреты подставляются через --config.expand-env из переменных окружения пода.
   piko.yaml: |
     proxy:
       bind_addr: "0.0.0.0:{{ .Values.piko.ports.proxy }}"
-      timeout: "0s"
+      # 0 отключает таймаут пересылки (WebSocket и так без таймаута);
+      # длинные загрузки/стриминг WORK не должны обрываться на 30s.
+      timeout: 0s
+      http:
+        # 0 = без лимита: тела запросов/ответов WORK могут быть gigabyte-sized.
+        read_timeout: 0s
+        read_header_timeout: 30s
+        write_timeout: 0s
+        idle_timeout: 5m0s
     upstream:
       bind_addr: "0.0.0.0:{{ .Values.piko.ports.upstream }}"
       auth:
         jwks:
-          url: {{ .Values.controlPlane.jwksUrl | quote }}
+          endpoint: {{ .Values.controlPlane.jwksUrl | quote }}
           cache_ttl: {{ .Values.controlPlane.jwksCacheTtl | quote }}
+          timeout: {{ .Values.controlPlane.jwksTimeout | quote }}
+        {{- if .Values.controlPlane.issuer }}
+        issuer: {{ .Values.controlPlane.issuer | quote }}
+        {{- end }}
+        # Piko отключает upstream по истечении JWT (отзыв доступа ограничен TTL токена).
+        disable_disconnect_on_expiry: false
     admin:
       bind_addr: "0.0.0.0:{{ .Values.piko.ports.admin }}"
-    gossip:
-      bind_addr: "0.0.0.0:{{ .Values.piko.ports.gossip }}"
+      auth:
+        hmac_secret_key: "${PIKO_ADMIN_HMAC_SECRET}"
     cluster:
+      node_id_prefix: "${POD_NAME}-"
       join:
         - "{{ include "work-tunnel.fullname" . }}-piko-headless.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.piko.ports.gossip }}"
       abort_if_join_fails: false
+      gossip:
+        bind_addr: "0.0.0.0:{{ .Values.piko.ports.gossip }}"
+    log:
+      level: info

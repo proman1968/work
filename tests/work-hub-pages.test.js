@@ -271,6 +271,34 @@ test('4. Личный кабинет $user: единая «Поддержка» 
     assert.equal(await billingAdmin.allowUse({ DATA: { isServer: true } }, { session: bossSess.session }), true, 'BOSS корня видит Админку');
 });
 
+test('4б. ЛК-методы плагинов доступны обычному пользователю на его $user через шаблонный слой (без чтения /USERS/<plugin>)', async () => {
+    const { invoke } = await import('../sources/server/access/gateway.js');
+    const clientSess = { session: { uid: CLIENT, principal: { kind: 'user', id: CLIENT } } };
+    const userNode = await WORK.get_item(`/USERS/${CLIENT}`);
+    assert.ok(userNode, 'узел пользователя существует');
+
+    // Шаблонный слой $user плагина tunnel_hub доставляет метод my_tunnels_list на узел $user.
+    assert.equal(typeof userNode.my_tunnels_list, 'function', 'метод my_tunnels_list унаследован на $user из слоя tunnel_hub');
+    const res = await invoke(userNode, 'my_tunnels_list', clientSess, { transport: 'http', request: { headers: { host: 'work.example.org' } } });
+    assert.equal(res.ok, true, 'my_tunnels_list вызывается обычным пользователем без прав на /USERS/tunnel_hub');
+    assert.ok(Array.isArray(res.tunnels), 'возвращается список туннелей');
+
+    // Прокси-слои licensing/billing/marketplace доставляют свои ЛК-методы на тот же $user.
+    assert.equal(typeof userNode.client_my_servers, 'function', 'client_my_servers унаследован на $user из слоя licensing');
+    assert.equal(typeof userNode.client_server_create, 'function', 'client_server_create унаследован на $user из слоя licensing');
+    assert.equal(typeof userNode.client_wallet, 'function', 'client_wallet унаследован на $user из слоя billing');
+    assert.equal(typeof userNode.client_wallet_topup, 'function', 'client_wallet_topup унаследован на $user из слоя billing');
+    assert.equal(typeof userNode.client_my_products, 'function', 'client_my_products унаследован на $user из слоя marketplace');
+
+    // Чужой пользователь не может вызвать метод на чужом $user.
+    const otherSess = { session: { uid: BOSS, principal: { kind: 'user', id: BOSS } } };
+    // BOSS корня имеет доступ, но проверим именно отказ для произвольного другого uid без прав.
+    await assert.rejects(
+        () => invoke(userNode, 'my_tunnels_list', { session: { uid: 'SN000000000077', principal: { kind: 'user', id: 'SN000000000077' } } }, { transport: 'http', request: { headers: { host: 'work.example.org' } } }),
+        /Доступ запрещён/,
+    );
+});
+
 test('5. Отключение копии плагина в /USERS убирает его слой, сохраняя рабочий класс, данные и пользовательские файлы', async () => {
     const bossSess = { session: { uid: BOSS, principal: { kind: 'user', id: BOSS } } };
     // Пользовательский файл в метапапке рабочего класса не должен удаляться вместе с проекцией

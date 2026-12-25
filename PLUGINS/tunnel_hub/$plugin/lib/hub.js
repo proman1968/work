@@ -644,21 +644,34 @@ export function createTunnelHub({
     }
 
     async function kickPikoEndpoint(slug) {
+        // В Piko v0.10.x нет admin-эндпоинта принудительного разрыва upstream-соединения.
+        // Отзыв доступа обеспечивается двумя механизмами:
+        //  1) Piko сам отключает upstream по истечении JWT (disable_disconnect_on_expiry: false);
+        //  2) клиентский менеджер /PLUGINS/tunnel останавливает агент при отказе в продлении сессии.
+        // Здесь только проверяем фактическое состояние endpoint через admin status API (HS256 JWT).
         const cfg = readConfig();
-        if (!cfg.pikoAdminUrl || typeof fetchImpl !== 'function')
-            return { attempted: false, ok: false };
+        const revocation = { mechanism: 'jwt_expiry', maxDelaySec: cfg.jwtTtlSec };
+        if (!cfg.pikoAdminUrl || !cfg.pikoAdminToken || typeof fetchImpl !== 'function')
+            return { attempted: false, ok: false, connected: null, revocation };
         try {
-            const headers = { 'Content-Type': 'application/json' };
-            if (cfg.pikoAdminToken)
-                headers.Authorization = `Bearer ${cfg.pikoAdminToken}`;
-            const res = await fetchImpl(`${cfg.pikoAdminUrl}/piko/v1/admin/endpoints/${encodeURIComponent(slug)}/evict`, {
-                method: 'POST',
-                headers,
+            const nowSec = Math.floor(Date.now() / 1000);
+            const head = base64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+            const body = base64UrlEncode(JSON.stringify({ iss: 'work-tunnel-hub', iat: nowSec, exp: nowSec + 60 }));
+            const sig = crypto.createHmac('sha256', cfg.pikoAdminToken).update(`${head}.${body}`).digest('base64url');
+            const res = await fetchImpl(`${cfg.pikoAdminUrl}/status/upstream/endpoints`, {
+                headers: { Authorization: `Bearer ${head}.${body}.${sig}` },
             });
-            return { attempted: true, ok: Boolean(res?.ok), status: res?.status || 0 };
+            if (!res?.ok)
+                return { attempted: true, ok: false, connected: null, status: res?.status || 0, revocation };
+            const map = await res.json().catch(() => null);
+            // Piko возвращает map[endpointID]count подключённых upstream.
+            const connected = (map && typeof map === 'object' && !Array.isArray(map))
+                ? Number(map[slug]) > 0
+                : null;
+            return { attempted: true, ok: true, connected, revocation };
         }
         catch (err) {
-            return { attempted: true, ok: false, error: String(err?.message || err) };
+            return { attempted: true, ok: false, connected: null, error: String(err?.message || err), revocation };
         }
     }
 
@@ -897,7 +910,7 @@ export function createTunnelHub({
             throw Object.assign(new Error('Нет прав на управление чужим туннелем'), { statusCode: 403 });
         deleteCatalogRecordBySlug(clean);
         const kick = await kickPikoEndpoint(clean);
-        return { ok: true, slug: clean, kicked: kick.ok };
+        return { ok: true, slug: clean, kicked: kick.ok, revocation: kick.revocation };
     }
 
     async function setTunnelStatus({ slug, status, operatorOverride = undefined, quarantineDays = 30, now = Date.now() } = {}) {
@@ -919,13 +932,14 @@ export function createTunnelHub({
             operatorOverride: nextOverride,
             quarantineUntil: qUntil,
         }, now);
-        let kick = { attempted: false, ok: false };
+        let kick = { attempted: false, ok: false, revocation: { mechanism: 'jwt_expiry', maxDelaySec: readConfig().jwtTtlSec } };
         if (nextStatus !== 'active')
             kick = await kickPikoEndpoint(clean);
         return {
             ok: true,
             tunnel: saved,
             kick,
+            revocation: kick.revocation,
         };
     }
 
@@ -1009,6 +1023,35 @@ export function createTunnelHub({
         throw Object.assign(new Error(`Файл бинарника piko (${plat}) недоступен на сервере`), { statusCode: 404 });
     }
 
+    /** Загрузить бинарник агента piko (base64) в #system/binaries и обновить манифест. */
+    async function uploadBinary({ platform = '', version = '', dataB64 = '' } = {}) {
+        const plat = String(platform || '').trim().toLowerCase();
+        if (!SUPPORTED_PLATFORMS.includes(plat))
+            throw Object.assign(new Error(`Неподдерживаемая платформа: ${plat}`), { statusCode: 400 });
+        const raw = String(dataB64 || '');
+        if (!raw)
+            throw Object.assign(new Error('Не передано содержимое бинарника (dataB64)'), { statusCode: 400 });
+        if (raw.length > 96 * 1024 * 1024)
+            throw Object.assign(new Error('Бинарник слишком большой (лимит 72 МБ)'), { statusCode: 413 });
+        const buf = Buffer.from(raw, 'base64');
+        if (!buf.length || buf.length > 72 * 1024 * 1024)
+            throw Object.assign(new Error('Некорректный размер бинарника'), { statusCode: 400 });
+        const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
+        const binDir = path.join(dataDir, 'binaries');
+        fs.mkdirSync(binDir, { recursive: true });
+        const fileName = plat.startsWith('win32') ? 'piko.exe' : `piko-${plat}`;
+        const filePath = path.join(binDir, fileName);
+        const tmp = `${filePath}.tmp-${process.pid}`;
+        fs.writeFileSync(tmp, buf, { mode: 0o755 });
+        fs.renameSync(tmp, filePath);
+        await writeConfig({
+            binaries: {
+                [plat]: { version: String(version || ''), sha256, filePath },
+            },
+        });
+        return { ok: true, platform: plat, version: String(version || ''), sha256, size: buf.length };
+    }
+
     function close() {
         if (ownsDb && activeDb)
             activeDb.close();
@@ -1031,6 +1074,7 @@ export function createTunnelHub({
         stats,
         getBinaryManifest,
         resolveBinary,
+        uploadBinary,
         sweepQuarantine,
     };
 }

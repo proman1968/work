@@ -3,8 +3,12 @@
  *  - криптографическая авторизация на `/api/tunnel/session` (`owk1` + Ed25519 `node-key.json` + `WORK-MOD-LIC-v1`);
  *  - скачивание и строгая проверка `SHA-256` бинарника `piko` в `$plugin/#system/bin/`;
  *  - запись защищённого конфига `$plugin/#system/piko-agent.yaml` с правами `0600` (без утечки JWT в `ps aux`);
- *  - идемпотентный запуск/остановка дочернего процесса `piko`, фоновое продление JWT и TURN-ключей `coturn`;
+ *  - идемпотентный запуск/остановка дочернего процесса `piko agent start`, фоновое продление JWT
+ *    с мягким перезапуском агента (Piko отключает upstream по истечении токена);
  *  - бережная синхронизация выданного HTTPS-адреса с `publicUrl` корня WORK (без затирания ручного домена).
+ *
+ * Схема YAML соответствует Piko v0.10.x (agent/config/config.go): `listeners[].endpoint_id/addr/timeout`,
+ * `connect.url/token/timeout/proxy_url`, обязательный ненулевой `grace_period`.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,6 +18,9 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 export const TUNNEL_SESSION_PROTOCOL = 'WORK-TUNNEL-SESSION-v1';
+
+/** Коды отказа хаба, означающие окончательный отзыв доступа (агент останавливается). */
+const REVOCATION_CODES = new Set(['LICENSE_REQUIRED', 'TUNNEL_SUSPENDED', 'SLUG_IN_QUARANTINE', 'INVALID_NODE_SIGNATURE']);
 
 export function resolvePlatformKey(plat = process.platform, arch = process.arch) {
     const p = String(plat || '').toLowerCase();
@@ -28,6 +35,23 @@ export function resolvePlatformKey(plat = process.platform, arch = process.arch)
 
 export function normalizeSlug(raw = '') {
     return String(raw || '').trim().toLowerCase();
+}
+
+function isLoopbackHost(host) {
+    const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '');
+    return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h.startsWith('127.');
+}
+
+/** Прокси не нужен для loopback-адресов Piko (иначе локальный E2E/тест идёт через внешний прокси). */
+export function effectiveProxyUrl(connectUrl, requestedProxyUrl) {
+    if (!requestedProxyUrl)
+        return '';
+    try {
+        if (isLoopbackHost(new URL(connectUrl).hostname))
+            return '';
+    }
+    catch { /* некорректный URL — оставляем как есть */ }
+    return requestedProxyUrl;
 }
 
 export function signSessionRequest({ serverId = '', requestedSlug = '', timestamp = Date.now(), privateKeyB64 = '' } = {}) {
@@ -45,17 +69,24 @@ export function computeFileSha256Sync(filePath) {
     return crypto.createHash('sha256').update(buf).digest('hex').toLowerCase();
 }
 
-export function buildPikoAgentYaml({ slug, localAddr, connectUrl, jwt }) {
+/** YAML конфигурации `piko agent start` (Piko v0.10.x). */
+export function buildPikoAgentYaml({ slug, localAddr, connectUrl, jwt, proxyUrl = '' }) {
     const esc = s => String(s || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-    return [
-        'endpoints:',
-        `  - id: "${esc(slug)}"`,
+    const lines = [
+        'listeners:',
+        `  - endpoint_id: "${esc(slug)}"`,
         `    addr: "${esc(localAddr)}"`,
+        '    protocol: http',
+        '    timeout: 24h',
         'connect:',
         `  url: "${esc(connectUrl)}"`,
         `  token: "${esc(jwt)}"`,
-        '',
-    ].join('\n');
+        '  timeout: 30s',
+    ];
+    if (proxyUrl)
+        lines.push(`  proxy_url: "${esc(proxyUrl)}"`);
+    lines.push('grace_period: 30s', '');
+    return lines.join('\n');
 }
 
 export function createTunnelAgentManager({
@@ -74,6 +105,7 @@ export function createTunnelAgentManager({
     let childProc = null;
     let refreshTimer = null;
     let stopping = false;
+    let stderrTail = '';
     let runtime = {
         state: 'stopped', // stopped | starting | running | error
         slug: '',
@@ -89,6 +121,7 @@ export function createTunnelAgentManager({
         iceExpiresAt: 0,
     };
     let lastStartArgs = null;
+    let activeBinaryPath = '';
 
     function readPersistedState() {
         try {
@@ -180,8 +213,8 @@ export function createTunnelAgentManager({
         }
     }
 
-    function writeSecureAgentConfig({ slug, localAddr, connectUrl, jwt }) {
-        const yaml = buildPikoAgentYaml({ slug, localAddr, connectUrl, jwt });
+    function writeSecureAgentConfig({ slug, localAddr, connectUrl, jwt, proxyUrl }) {
+        const yaml = buildPikoAgentYaml({ slug, localAddr, connectUrl, jwt, proxyUrl });
         const tmp = `${agentConfigFile}.tmp-${process.pid}`;
         fs.writeFileSync(tmp, yaml, { encoding: 'utf8', mode: 0o600 });
         try { fs.chmodSync(tmp, 0o600); } catch { /* Windows */ }
@@ -236,7 +269,10 @@ export function createTunnelAgentManager({
         let data = null;
         try { data = await res.json(); } catch { data = null; }
         if (!res?.ok || !data?.ok) {
-            throw new Error(data?.error || `Сервер туннелей отклонил сессию (HTTP ${res?.status || 0})`);
+            const err = new Error(data?.error || `Сервер туннелей отклонил сессию (HTTP ${res?.status || 0})`);
+            err.code = data?.code || '';
+            err.statusCode = res?.status || 0;
+            throw err;
         }
         return data;
     }
@@ -260,39 +296,45 @@ export function createTunnelAgentManager({
         }
     }
 
-    function scheduleTokenRefresh() {
-        clearRefreshTimer();
-        if (!lastStartArgs || runtime.state !== 'running' || !runtime.expiresAt)
-            return;
-        const msUntilRefresh = Math.max(30_000, (runtime.expiresAt - Date.now()) - 5 * 60_000);
-        refreshTimer = setTimeout(async () => {
-            if (stopping || !lastStartArgs)
-                return;
-            try {
-                const session = await requestSession(lastStartArgs);
-                const localTarget = new URL(lastStartArgs.localOrigin || localOrigin);
-                const localAddr = `${localTarget.hostname}:${localTarget.port || (localTarget.protocol === 'https:' ? 443 : 80)}`;
-                writeSecureAgentConfig({
-                    slug: session.slug,
-                    localAddr,
-                    connectUrl: session.connectUrl,
-                    jwt: session.jwt,
-                });
-                runtime.expiresAt = Number(session.expiresAt) || (Date.now() + 3600_000);
-                runtime.grace = Boolean(session.grace);
-                runtime.graceUntil = session.graceUntil || null;
-                if (Array.isArray(session.iceServers)) {
-                    runtime.iceServers = session.iceServers;
-                    runtime.iceExpiresAt = Date.now() + 6 * 3600_000;
-                }
-                scheduleTokenRefresh();
-            }
-            catch (err) {
+    function localAddrOf(origin) {
+        const u = new URL(origin);
+        return `${u.hostname}:${u.port || (u.protocol === 'https:' ? 443 : 80)}`;
+    }
+
+    function spawnAgent(cfgFile) {
+        const proc = spawnImpl(activeBinaryPath, ['agent', 'start', '--config.path', cfgFile], {
+            stdio: ['ignore', 'pipe', 'pipe'],
+            windowsHide: true,
+        });
+        childProc = proc;
+
+        proc.stderr?.on?.('data', (chunk) => {
+            stderrTail = (stderrTail + String(chunk || '')).slice(-1500);
+        });
+
+        proc.on?.('error', (err) => {
+            if (childProc === proc) {
+                runtime.state = 'error';
                 runtime.lastError = String(err?.message || err);
+                runtime.pid = 0;
                 notify(false, runtime.lastError);
             }
-        }, msUntilRefresh);
-        refreshTimer.unref?.();
+        });
+
+        proc.on?.('exit', (code, signal) => {
+            if (childProc === proc) {
+                childProc = null;
+                runtime.pid = 0;
+                if (!stopping) {
+                    runtime.state = 'error';
+                    runtime.lastError = stderrTail.trim() || `Процесс агента piko завершился (code=${code ?? 'null'}, signal=${signal ?? 'none'})`;
+                    notify(false, runtime.lastError);
+                }
+            }
+        });
+
+        runtime.pid = Number(proc?.pid) || 0;
+        return proc;
     }
 
     async function killChild() {
@@ -306,7 +348,7 @@ export function createTunnelAgentManager({
             const timer = setTimeout(() => {
                 try { proc.kill('SIGKILL'); } catch { /* ignore */ }
                 resolve();
-            }, 2500);
+            }, 35_000);
             timer.unref?.();
             proc.once('exit', () => {
                 clearTimeout(timer);
@@ -314,6 +356,67 @@ export function createTunnelAgentManager({
             });
             try { proc.kill('SIGTERM'); } catch { resolve(); }
         });
+    }
+
+    /** Продление JWT: Piko отключает upstream по истечении токена, поэтому мягко перезапускаем агент. */
+    function scheduleTokenRefresh() {
+        clearRefreshTimer();
+        if (!lastStartArgs || runtime.state !== 'running' || !runtime.expiresAt)
+            return;
+        const msUntilRefresh = Math.max(30_000, (runtime.expiresAt - Date.now()) - 5 * 60_000);
+        refreshTimer = setTimeout(async () => {
+            if (stopping || !lastStartArgs)
+                return;
+            try {
+                const session = await requestSession(lastStartArgs);
+                const cfgFile = writeSecureAgentConfig({
+                    slug: session.slug,
+                    localAddr: localAddrOf(lastStartArgs.localOrigin || localOrigin),
+                    connectUrl: session.connectUrl,
+                    jwt: session.jwt,
+                    proxyUrl: effectiveProxyUrl(session.connectUrl, lastStartArgs.proxyUrl || ''),
+                });
+                runtime.slug = session.slug;
+                runtime.publicUrl = session.publicUrl;
+                runtime.connectUrl = session.connectUrl;
+                runtime.expiresAt = Number(session.expiresAt) || (Date.now() + 3600_000);
+                runtime.grace = Boolean(session.grace);
+                runtime.graceUntil = session.graceUntil || null;
+                if (Array.isArray(session.iceServers)) {
+                    runtime.iceServers = session.iceServers;
+                    runtime.iceExpiresAt = Date.now() + 6 * 3600_000;
+                }
+                writePersistedState({ lastSlug: session.slug, lastPublicUrl: session.publicUrl });
+                await applyPublicUrlIfAllowed(session.publicUrl, lastStartArgs.syncPublicUrl);
+                // Мягкий перезапуск: piko завершает активные запросы за grace_period, затем новый процесс с новым токеном.
+                await killChild();
+                if (!stopping) {
+                    spawnAgent(cfgFile);
+                    runtime.state = 'running';
+                    runtime.connectedAt = Date.now();
+                    runtime.lastError = '';
+                    notify(true, '');
+                }
+                scheduleTokenRefresh();
+            }
+            catch (err) {
+                if (REVOCATION_CODES.has(String(err?.code || ''))) {
+                    // Доступ отозван (лицензия/блокировка/карантин) — останавливаем агент локально.
+                    await stop();
+                    runtime.state = 'error';
+                    runtime.lastError = String(err?.message || err);
+                    notify(false, runtime.lastError);
+                    return;
+                }
+                // Временный сбой сети/хаба: повторяем через минуту, старый токен ещё действует.
+                runtime.lastError = String(err?.message || err);
+                notify(false, runtime.lastError);
+                clearRefreshTimer();
+                refreshTimer = setTimeout(() => scheduleTokenRefresh(), 60_000);
+                refreshTimer.unref?.();
+            }
+        }, msUntilRefresh);
+        refreshTimer.unref?.();
     }
 
     async function start(opts = {}) {
@@ -329,6 +432,10 @@ export function createTunnelAgentManager({
             localOrigin: String(opts.localOrigin || localOrigin),
             platform: opts.platform || resolvePlatformKey(),
             skipBinaryDownload: opts.skipBinaryDownload === true,
+            binaryPath: String(opts.binaryPath || ''),
+            proxyUrl: opts.proxyUrl !== undefined
+                ? String(opts.proxyUrl)
+                : String(process.env.HTTPS_PROXY || process.env.https_proxy || ''),
         };
 
         stopping = false;
@@ -337,58 +444,31 @@ export function createTunnelAgentManager({
 
         try {
             const session = await requestSession(args);
-            let binPath = binaryPathFor(args.platform);
-            if (!args.skipBinaryDownload) {
+            if (args.binaryPath) {
+                activeBinaryPath = args.binaryPath;
+            }
+            else if (!args.skipBinaryDownload) {
                 const ensured = await ensureBinary({
                     hubUrl: args.hubUrl,
                     platform: args.platform,
                     binaryMeta: session.binary || null,
                 });
-                binPath = ensured.binaryPath;
+                activeBinaryPath = ensured.binaryPath;
+            }
+            else {
+                activeBinaryPath = binaryPathFor(args.platform);
             }
 
-            const localTarget = new URL(args.localOrigin);
-            const localAddr = `${localTarget.hostname}:${localTarget.port || (localTarget.protocol === 'https:' ? 443 : 80)}`;
             const cfgFile = writeSecureAgentConfig({
                 slug: session.slug,
-                localAddr,
+                localAddr: localAddrOf(args.localOrigin),
                 connectUrl: session.connectUrl,
                 jwt: session.jwt,
+                proxyUrl: effectiveProxyUrl(session.connectUrl, args.proxyUrl),
             });
 
             await killChild();
-
-            const proc = spawnImpl(binPath, ['agent', '--config.path', cfgFile], {
-                stdio: ['ignore', 'pipe', 'pipe'],
-                windowsHide: true,
-            });
-            childProc = proc;
-
-            let stderrTail = '';
-            proc.stderr?.on?.('data', (chunk) => {
-                stderrTail = (stderrTail + String(chunk || '')).slice(-1000);
-            });
-
-            proc.on?.('error', (err) => {
-                if (childProc === proc) {
-                    runtime.state = 'error';
-                    runtime.lastError = String(err?.message || err);
-                    runtime.pid = 0;
-                    notify(false, runtime.lastError);
-                }
-            });
-
-            proc.on?.('exit', (code, signal) => {
-                if (childProc === proc) {
-                    childProc = null;
-                    runtime.pid = 0;
-                    if (!stopping) {
-                        runtime.state = 'error';
-                        runtime.lastError = stderrTail.trim() || `Процесс агента piko завершился (code=${code ?? 'null'}, signal=${signal ?? 'none'})`;
-                        notify(false, runtime.lastError);
-                    }
-                }
-            });
+            spawnAgent(cfgFile);
 
             lastStartArgs = args;
             runtime = {
@@ -396,7 +476,7 @@ export function createTunnelAgentManager({
                 slug: session.slug,
                 publicUrl: session.publicUrl,
                 connectUrl: session.connectUrl,
-                pid: Number(proc?.pid) || 0,
+                pid: runtime.pid,
                 grace: Boolean(session.grace),
                 graceUntil: session.graceUntil || null,
                 expiresAt: Number(session.expiresAt) || (Date.now() + 3600_000),
@@ -444,6 +524,7 @@ export function createTunnelAgentManager({
             graceUntil: runtime.graceUntil || null,
             connectedAt: runtime.connectedAt || 0,
             lastError: runtime.lastError || '',
+            lastStderr: stderrTail,
             managedPublicUrl: persisted.managedPublicUrl || '',
             hasTurn: Array.isArray(runtime.iceServers) && runtime.iceServers.length > 0,
         };

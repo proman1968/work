@@ -36,6 +36,8 @@ import {
 } from '../PLUGINS/tunnel_hub/$plugin/lib/hub.js';
 import {
     createTunnelAgentManager,
+    buildPikoAgentYaml,
+    effectiveProxyUrl,
 } from '../PLUGINS/tunnel/$plugin/lib/manager.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -101,7 +103,7 @@ describe('2. Серверный Control-Plane /PLUGINS/tunnel_hub: единая 
         const authority = genEd25519();
         const node1 = genEd25519();
         const node2 = genEd25519();
-        const kickedSlugs = [];
+        const statusChecks = [];
 
         const hub = createTunnelHub({
             dataDir: path.join(tmpDir, 'system'),
@@ -110,9 +112,11 @@ describe('2. Серверный Control-Plane /PLUGINS/tunnel_hub: единая 
             authorityPublicKeys: [authority.publicKey],
             issuer: 'https://support.example.org',
             fetchImpl: async (url) => {
-                const m = /\/endpoints\/([^/]+)\/evict/.exec(String(url));
-                if (m) kickedSlugs.push(decodeURIComponent(m[1]));
-                return { ok: true, status: 200 };
+                if (String(url).includes('/status/upstream/endpoints')) {
+                    statusChecks.push(String(url));
+                    return { ok: true, status: 200, json: async () => ({ 'acme-msk': 1 }) };
+                }
+                return { ok: true, status: 200, json: async () => ({}) };
             },
         });
 
@@ -220,7 +224,7 @@ describe('2. Серверный Control-Plane /PLUGINS/tunnel_hub: единая 
             }),
             (err) => err.statusCode === 402 && err.code === 'LICENSE_REQUIRED',
         );
-        assert.deepEqual(kickedSlugs, ['acme-msk']);
+        assert.ok(statusChecks.length >= 1, 'при отзыве hub проверяет состояние endpoint в Piko (механизм jwt_expiry)');
 
         // Чужой аккаунт с валидной лицензией пытается перехватить acme-msk во время 30-дневного карантина → 409 SLUG_IN_QUARANTINE
         const otherLicense = signModuleLicense({
@@ -613,13 +617,21 @@ describe('3. Клиентский менеджер /PLUGINS/tunnel: SHA-256 би
             assert.equal(mgr.getIceServers().length, 2);
 
             assert.equal(spawnedCalls.length, 1);
-            assert.deepEqual(spawnedCalls[0].args, ['agent', '--config.path', mgr.agentConfigFile]);
+            assert.deepEqual(spawnedCalls[0].args, ['agent', 'start', '--config.path', mgr.agentConfigFile]);
             assert.equal(spawnedCalls[0].args.join(' ').includes('secret-jwt-payload'), false, 'JWT не должен попадать в аргументы процесса');
 
             if (process.platform !== 'win32') {
                 const mode = fs.statSync(mgr.agentConfigFile).mode & 0o777;
                 assert.equal(mode, 0o600, 'конфиг piko-agent.yaml обязан иметь права 0600');
             }
+
+            const yaml = fs.readFileSync(mgr.agentConfigFile, 'utf8');
+            assert.match(yaml, /listeners:/, 'схема Piko v0.10.x: listeners');
+            assert.match(yaml, /endpoint_id: "my-work"/, 'endpoint_id (не id/endpoints)');
+            assert.match(yaml, /protocol: http/);
+            assert.match(yaml, /timeout: 24h/, 'ненулевой timeout listener обязателен');
+            assert.match(yaml, /grace_period: 30s/, 'ненулевой grace_period обязателен');
+            assert.match(yaml, /connect:/);
 
             currentRootPublicUrl = 'https://erp.mycompany.ru';
             await mgr.start({
@@ -729,5 +741,75 @@ describe('3. Клиентский менеджер /PLUGINS/tunnel: SHA-256 би
         finally {
             globalThis.WORK = prevWork;
         }
+    });
+});
+
+describe('4. Схема YAML агента Piko v0.10.x, прокси и загрузка бинарников', () => {
+    let tmpDir = '';
+    beforeEach(() => {
+        tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'work-tunnel-yaml-'));
+    });
+    afterEach(() => {
+        if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true });
+        tmpDir = '';
+    });
+
+    it('buildPikoAgentYaml: listeners/endpoint_id/timeout/grace_period, токен только в connect.token', () => {
+        const yaml = buildPikoAgentYaml({
+            slug: 'acme',
+            localAddr: '127.0.0.1:8001',
+            connectUrl: 'https://connect.tunnel.example.org',
+            jwt: 'SECRET.JWT.TOKEN',
+            proxyUrl: 'http://corp-proxy:3128',
+        });
+        assert.match(yaml, /listeners:/);
+        assert.match(yaml, /endpoint_id: "acme"/);
+        assert.match(yaml, /addr: "127\.0\.0\.1:8001"/);
+        assert.match(yaml, /protocol: http/);
+        assert.match(yaml, /timeout: 24h/);
+        assert.match(yaml, /grace_period: 30s/);
+        assert.match(yaml, /url: "https:\/\/connect\.tunnel\.example\.org"/);
+        assert.match(yaml, /token: "SECRET\.JWT\.TOKEN"/);
+        assert.match(yaml, /proxy_url: "http:\/\/corp-proxy:3128"/);
+        assert.equal(/endpoints:/.test(yaml), false, 'неверная схема endpoints не должна использоваться');
+    });
+
+    it('effectiveProxyUrl: пропускает прокси для loopback, сохраняет для удалённого Piko', () => {
+        assert.equal(effectiveProxyUrl('http://127.0.0.1:18001', 'http://proxy:3128'), '');
+        assert.equal(effectiveProxyUrl('http://localhost:18001', 'http://proxy:3128'), '');
+        assert.equal(effectiveProxyUrl('https://connect.tunnel.example.org', 'http://proxy:3128'), 'http://proxy:3128');
+        assert.equal(effectiveProxyUrl('https://connect.tunnel.example.org', ''), '');
+    });
+
+    it('uploadBinary: сохраняет файл, считает SHA-256 и обновляет манифест; resolveBinary отдаёт файл', async () => {
+        const hub = createTunnelHub({
+            dataDir: path.join(tmpDir, 'hub'),
+            dbPath: path.join(tmpDir, 'w.db'),
+            migrateDb: migrateWorkDb,
+            authorityPublicKeys: [],
+        });
+        const bytes = Buffer.from('#!/bin/sh\necho fake-piko\n');
+        const expectedSha = crypto.createHash('sha256').update(bytes).digest('hex');
+        const res = await hub.uploadBinary({
+            platform: 'linux-x64',
+            version: 'v0.10.1',
+            dataB64: bytes.toString('base64'),
+        });
+        assert.equal(res.ok, true);
+        assert.equal(res.sha256, expectedSha);
+        assert.equal(res.platform, 'linux-x64');
+
+        const man = hub.getBinaryManifest();
+        assert.equal(man.platforms['linux-x64'].sha256, expectedSha);
+        assert.equal(man.platforms['linux-x64'].version, 'v0.10.1');
+
+        const bin = hub.resolveBinary('linux-x64');
+        assert.equal(bin.mode, 'file');
+        assert.equal(bin.sha256, expectedSha);
+        assert.equal(fs.readFileSync(bin.filePath, 'utf8'), bytes.toString('utf8'));
+
+        await assert.rejects(() => hub.uploadBinary({ platform: 'freebsd-x64', dataB64: 'eA==' }), /Неподдерживаемая платформа/);
+        assert.throws(() => hub.resolveBinary('win32-x64'), /ещё не загружен/);
+        hub.close();
     });
 });

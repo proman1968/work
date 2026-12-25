@@ -141,6 +141,7 @@ export default {
         tunnel_hub_grant: 'admin',
         tunnel_hub_set_status: 'admin',
         tunnel_hub_delete: 'admin',
+        tunnel_hub_binary_upload: 'admin',
         tunnel_hub_activate_routes: 'admin',
         client_my_tunnels: 'user',
         client_tunnel_rename: 'write',
@@ -154,6 +155,7 @@ export default {
         tunnel_hub_grant: 'write',
         tunnel_hub_set_status: 'outbound',
         tunnel_hub_delete: 'outbound',
+        tunnel_hub_binary_upload: 'write',
         tunnel_hub_activate_routes: 'write',
         client_my_tunnels: 'read',
         client_tunnel_rename: 'outbound',
@@ -267,6 +269,17 @@ export default {
         const hub = await this._getTunnelHubInstance();
         const p = parsePostPayload(params);
         return hub.releaseSlug({ slug: p.slug, isAdmin: true });
+    },
+
+    async tunnel_hub_binary_upload(params = {}) {
+        await assertRootBoss(this, params);
+        const hub = await this._getTunnelHubInstance();
+        const p = parsePostPayload(params);
+        return hub.uploadBinary({
+            platform: p.platform,
+            version: p.version,
+            dataB64: p.dataB64,
+        });
     },
 
     async tunnel_hub_activate_routes(params = {}) {

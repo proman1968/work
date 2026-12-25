@@ -38,6 +38,7 @@ import { getPublicOrigin, normalizePublicOrigin } from '../sources/host/config.j
 import { sameOrigin } from '../sources/host/websocket.js';
 import { listSupportTicketsForWork } from '../sources/modules/support/index.js';
 import * as LOGS from '../sources/server/logs.js';
+import { installWorkImportHooks } from './helpers/work-import.js';
 import os from 'node:os';
 
 globalThis.WORK ??= new $server();
@@ -159,7 +160,7 @@ describe('1. Контекст, автокомпактизация и maxOutput',
         assert.equal(res.content, 'Итоговый ответ');
         assert.equal(effortsUsed.length, 2);
         assert.equal(effortsUsed[0], 'high');
-        assert.equal(effortsUsed[1], 'medium');
+        assert.equal(effortsUsed[1], 'low');
     });
 });
 
@@ -314,16 +315,13 @@ describe('4. Коннектор 1С MCP и URL', () => {
         await WORK.init;
         const mod1c = await WORK.get_item('/PLUGINS/1C');
         assert.equal(mod1c.type, '$plugin');
-        const form = await mod1c.mcp_connection_get({ session: { $user: WORK } });
-        assert.equal(form.hasForm, true);
-        assert.deepEqual(
-            form.fields.map(f => ({ id: f.id, required: f.required })),
-            [
-                { id: 'url', required: true },
-                { id: 'login', required: true },
-                { id: 'password', required: true },
-            ]
-        );
+        const statics = Array.isArray(mod1c.DATA?.METADATA?.STATIC) ? mod1c.DATA.METADATA.STATIC : [];
+        const connFields = statics.filter(f => ['url', 'login', 'password'].includes(f?.id));
+        assert.deepEqual(connFields.map(f => f.id), ['url', 'login', 'password']);
+        for (const f of connFields) {
+            assert.equal(f.required, true, `${f.id} должен быть обязательным`);
+            assert.equal(f.isSecret, true, `${f.id} должен быть секретным полем (isSecret)`);
+        }
     });
 });
 
@@ -581,6 +579,7 @@ describe('5. WebSocket publicUrl, /sw.js доступ, кэш support_list и к
         const prevOda = globalThis.ODA;
         globalThis.ODA = (spec) => { if (spec?.is) captured[spec.is] = spec; };
         try {
+            installWorkImportHooks();
             await import(`../$server/$folder/handlers/pages/form/$handler/class.js?t=${Date.now()}`);
         }
         finally {

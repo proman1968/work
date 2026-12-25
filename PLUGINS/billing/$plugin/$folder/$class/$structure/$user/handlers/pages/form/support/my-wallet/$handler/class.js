@@ -137,7 +137,7 @@ export default {
                 await this.load();
         },
         api() {
-            return this.pluginSource || this.$item;
+            return this.$item || this.pluginSource;
         },
         setNotice(text, error = false) {
             this.noticeText = text;

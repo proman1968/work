@@ -108,22 +108,26 @@ spec:
           image: "{{ .Values.piko.image.repository }}:{{ .Values.piko.image.tag }}"
           imagePullPolicy: {{ .Values.piko.image.pullPolicy }}
           env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
             - name: POD_IP
               valueFrom:
                 fieldRef:
                   fieldPath: status.podIP
-            - name: PIKO_ADMIN_AUTH_TOKEN
+            - name: PIKO_ADMIN_HMAC_SECRET
               valueFrom:
                 secretKeyRef:
                   name: {{ include "work-tunnel.secretName" . }}
                   key: piko-admin-token
-                  optional: true
           args:
             - "server"
             - "--config.path=/etc/piko/piko.yaml"
+            - "--config.expand-env"
             - "--proxy.advertise-addr=$(POD_IP):{{ .Values.piko.ports.proxy }}"
             - "--admin.advertise-addr=$(POD_IP):{{ .Values.piko.ports.admin }}"
-            - "--gossip.advertise-addr=$(POD_IP):{{ .Values.piko.ports.gossip }}"
+            - "--cluster.gossip.advertise-addr=$(POD_IP):{{ .Values.piko.ports.gossip }}"
           ports:
             - name: proxy
               containerPort: {{ .Values.piko.ports.proxy }}
@@ -134,14 +138,12 @@ spec:
             - name: gossip
               containerPort: {{ .Values.piko.ports.gossip }}
           readinessProbe:
-            httpGet:
-              path: /health
+            tcpSocket:
               port: admin
             initialDelaySeconds: 3
             periodSeconds: 5
           livenessProbe:
-            httpGet:
-              path: /health
+            tcpSocket:
               port: admin
             initialDelaySeconds: 10
             periodSeconds: 15

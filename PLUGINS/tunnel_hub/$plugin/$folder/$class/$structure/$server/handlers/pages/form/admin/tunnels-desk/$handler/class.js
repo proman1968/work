@@ -73,6 +73,34 @@ export default {
         </div>
 
         <div class="card">
+            <div class="h"><oda-icon icon="carbon:executable-program" :size="18"></oda-icon><span>Бинарники агента piko (раздача клиентам)</span></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <select class="inp" ::value="binPlatform">
+                    <option value="linux-x64">linux-x64</option>
+                    <option value="linux-arm64">linux-arm64</option>
+                    <option value="darwin-arm64">darwin-arm64</option>
+                    <option value="darwin-x64">darwin-x64</option>
+                    <option value="win32-x64">win32-x64</option>
+                </select>
+                <input class="inp" type="text" ::value="binVersion" placeholder="Версия (напр. v0.10.1)" style="width:140px;" />
+                <input class="inp" type="file" @change="pickBinaryFile($event)" style="flex:1;min-width:220px;" />
+                <button type="button" class="btn" primary :disabled="busy || !binFileB64" @tap="uploadBinary">Загрузить на сервер</button>
+            </div>
+            <div class="muted">Файл проверяется по SHA-256 и сохраняется в закрытой #system/ плагина; клиенты скачивают его через /api/tunnel/binary. Официальные релизы Piko не содержат Windows-сборку — её нужно собрать из исходников (scripts/fetch-piko-binaries.mjs).</div>
+            <table ~if="(binaries || []).length">
+                <thead><tr><th>Платформа</th><th>Версия</th><th>SHA-256</th><th>Файл на сервере</th></tr></thead>
+                <tbody>
+                    <tr ~for="binaries">
+                        <td><b>{{$for.item.platform}}</b></td>
+                        <td>{{$for.item.version || '—'}}</td>
+                        <td style="font-family:monospace;font-size:11px;">{{$for.item.sha256Short}}</td>
+                        <td>{{$for.item.hasLocalFile ? 'да' : 'внешний URL'}}</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="card">
             <div class="h"><oda-icon icon="carbon:cloud-satellite-link" :size="18"></oda-icon><span>Зарегистрированные туннели ({{(tunnels || []).length}})</span></div>
             <table ~if="(tunnels || []).length">
                 <thead><tr><th>Поддомен</th><th>Владелец / Сервер</th><th>Статус</th><th>Последняя сессия</th><th>Действия</th></tr></thead>
@@ -119,6 +147,10 @@ export default {
         grantServerId: '',
         grantAccountId: '',
         grantLabel: '',
+        binPlatform: 'linux-x64',
+        binVersion: '',
+        binFileB64: '',
+        binaries: [],
         noticeText: '',
         noticeError: false,
         get headerActions() {
@@ -153,6 +185,12 @@ export default {
                 this.jwksKid = cfg.jwksKid || '';
                 const fmt = ts => ts ? new Date(Number(ts)).toLocaleString('ru-RU') : '';
                 this.tunnels = (res?.tunnels || []).map(t => ({ ...t, lastSeenText: fmt(t.lastSeenAt) }));
+                this.binaries = Object.entries(cfg.binaries || {}).map(([platform, b]) => ({
+                    platform,
+                    version: b?.version || '',
+                    sha256Short: String(b?.sha256 || '').slice(0, 16) + '…',
+                    hasLocalFile: Boolean(b?.hasLocalFile),
+                }));
                 this.loaded = true;
             }
             catch (e) { this.setNotice(String(e?.message || e), true); }
@@ -229,6 +267,42 @@ export default {
             try {
                 await api.fetch('tunnel_hub_delete', {}, JSON.stringify({ slug: t.slug }));
                 this.setNotice(`Поддомен «${t.slug}» освобождён.`);
+                await this.loadAll();
+            }
+            catch (e) { this.setNotice(String(e?.message || e), true); }
+            finally { this.busy = false; }
+        },
+        async pickBinaryFile(ev) {
+            const file = ev?.target?.files?.[0];
+            if (!file) { this.binFileB64 = ''; return; }
+            if (file.size > 72 * 1024 * 1024) {
+                this.setNotice('Файл больше 72 МБ — выберите бинарник агента piko.', true);
+                this.binFileB64 = '';
+                return;
+            }
+            const buf = await file.arrayBuffer();
+            let bin = '';
+            const bytes = new Uint8Array(buf);
+            for (let i = 0; i < bytes.length; i += 0x8000)
+                bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+            this.binFileB64 = btoa(bin);
+            if (!this.binVersion) {
+                const m = /v?\d+\.\d+\.\d+/.exec(file.name || '');
+                if (m) this.binVersion = m[0].startsWith('v') ? m[0] : 'v' + m[0];
+            }
+        },
+        async uploadBinary() {
+            const api = this.api();
+            if (!api?.fetch || !this.binFileB64) return;
+            this.busy = true;
+            try {
+                const res = await api.fetch('tunnel_hub_binary_upload', {}, JSON.stringify({
+                    platform: this.binPlatform,
+                    version: this.binVersion,
+                    dataB64: this.binFileB64,
+                }));
+                this.binFileB64 = '';
+                this.setNotice(`Бинарник ${res?.platform} (${res?.version || 'без версии'}) загружен, SHA-256: ${String(res?.sha256 || '').slice(0, 16)}…`);
                 await this.loadAll();
             }
             catch (e) { this.setNotice(String(e?.message || e), true); }
