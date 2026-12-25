@@ -10,6 +10,8 @@
  */
 import crypto from 'node:crypto';
 
+import { resolveSupportPublicOrigin } from './crypto.js';
+
 const YOOKASSA_API_URL = 'https://api.yookassa.ru/v3/payments';
 
 export class YooKassaService {
@@ -19,7 +21,7 @@ export class YooKassaService {
         secretKey = process.env.YOOKASSA_SECRET_KEY || '',
         sendReceipt = true,
         verifyWebhookViaApi = true,
-        publicOrigin = process.env.PUBLIC_ORIGIN || '',
+        publicOrigin = resolveSupportPublicOrigin(),
         onOrderPaid = null,
         fetchImpl = globalThis.fetch,
     } = {}) {

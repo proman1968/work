@@ -30,6 +30,7 @@ import {
     PUBLIC_OFERTA,
 } from './catalog.js';
 import { LicenseStore } from './store.js';
+import { resolveSupportPublicOrigin } from './crypto.js';
 import { normalizePhone, sendHubOtpSms } from './sms.js';
 import { YooKassaService } from './yookassa.js';
 import { SupportBotsHub } from './bots.js';
@@ -203,11 +204,19 @@ async function sendHubSystemEmail({ to, subject, text, title = '', paragraphs = 
 export function createWorkSupportHub({
     dataDir,
     dbPath = '',
-    publicOrigin = process.env.PUBLIC_ORIGIN || '',
-    supportOrigin = process.env.PUBLIC_ORIGIN || '',
+    publicOrigin = resolveSupportPublicOrigin(),
+    supportOrigin = '',
+    autoRecover = undefined,
     onWalletTopupPaid = null,
+    sendEmail = null,
+    sendSystemEmail = null,
+    skipSmsSend = false,
     yookassa = {},
 } = {}) {
+    const resolvedPublicOrigin = resolveSupportPublicOrigin(publicOrigin);
+    const resolvedSupportOrigin = resolveSupportPublicOrigin(supportOrigin) || resolvedPublicOrigin;
+    publicOrigin = resolvedPublicOrigin;
+    supportOrigin = resolvedSupportOrigin;
     if (!dataDir)
         throw new Error('Не указана директория хранения work-support (dataDir)');
     fs.mkdirSync(dataDir, { recursive: true });
@@ -216,6 +225,7 @@ export function createWorkSupportHub({
         dataDir,
         dbPath,
         publicOrigin,
+        autoRecover,
     });
     const initSettings = typeof store._ensureSettingsObject === 'function' ? store._ensureSettingsObject() : {};
     const ykSettings = initSettings?.yookassa || store.state?.settings?.yookassa || {};
@@ -474,11 +484,12 @@ export function createWorkSupportHub({
             // 1. Каталог, оферта и расчёт стоимости
             if (method === 'GET' && pathname === '/api/catalog') {
                 const regions = typeof store.listRegionsWithQuotas === 'function' ? store.listRegionsWithQuotas() : REGIONS_CATALOG;
+                const currentOrigin = store.getEffectiveHubUrl();
                 return sendJson(res, 200, {
                     ok: true,
                     serverVersion: '1.0.0',
-                    publicOrigin,
-                    supportOrigin,
+                    publicOrigin: currentOrigin,
+                    supportOrigin: supportOrigin || currentOrigin,
                     pak: PAK_PRODUCT,
                     product: PAK_PRODUCT,
                     baseLicense: BASE_LICENSE_PRODUCT,
@@ -513,7 +524,10 @@ export function createWorkSupportHub({
                 const code = crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
                 pendingOtpCodes.set(cleanEmail, { code, expiresAt: Date.now() + 10 * 60_000, attempts: 0 });
                 try {
-                    await sendOtpEmail({ to: cleanEmail, code, store, dataDir });
+                    if (typeof sendEmail === 'function')
+                        await sendEmail({ to: cleanEmail, code, client: null });
+                    else
+                        await sendOtpEmail({ to: cleanEmail, code, store, dataDir });
                 }
                 catch (err) {
                     return sendJson(res, err?.statusCode || 400, { error: `Не удалось отправить письмо: ${err?.message || err}` });
@@ -588,7 +602,7 @@ export function createWorkSupportHub({
                     return sendJson(res, 401, { error: 'Требуется вход в Личный кабинет' });
                 return sendJson(res, 200, store.generateUserHubToken(customerLookupKey(raw), {
                     licenseId: body.licenseId || '',
-                    hubUrl: body.hubUrl || supportOrigin,
+                    hubUrl: body.hubUrl || store.getEffectiveHubUrl(),
                 }));
             }
             if (method === 'POST' && pathname === '/api/cabinet/servers/create') {
@@ -599,7 +613,7 @@ export function createWorkSupportHub({
                 return sendJson(res, 200, store.createUserServer(customerLookupKey(raw), {
                     serverName: body.serverName || '',
                     hwid: body.hwid || '',
-                    hubUrl: body.hubUrl || supportOrigin,
+                    hubUrl: body.hubUrl || store.getEffectiveHubUrl(),
                 }));
             }
             if (method === 'POST' && pathname === '/api/cabinet/servers/rename') {
@@ -814,10 +828,11 @@ export function createWorkSupportHub({
             }
             if (method === 'POST' && pathname === '/api/license/sync') {
                 const body = await readJsonBody(req);
+                const canonical = store.getEffectiveHubUrl();
                 if (body.token) {
                     return sendJson(res, 200, {
-                        ...store.syncByOwnerToken({ ...body, canonicalHubUrl: body.canonicalHubUrl || supportOrigin }),
-                        canonicalHubUrl: supportOrigin,
+                        ...store.syncByOwnerToken({ ...body, canonicalHubUrl: canonical }),
+                        canonicalHubUrl: canonical,
                     });
                 }
                 const summary = store.issueOrUpdateLicense({
@@ -831,14 +846,15 @@ export function createWorkSupportHub({
                     discoverable: body.discoverable,
                     customer: body.customer,
                 });
-                return sendJson(res, 200, { ...summary, canonicalHubUrl: supportOrigin });
+                return sendJson(res, 200, { ...summary, canonicalHubUrl: canonical });
             }
             if (method === 'POST' && pathname === '/api/license/sync-by-token') {
                 const body = await readJsonBody(req);
                 const tok = body.token || extractBearerToken(req, body, url);
+                const canonical = store.getEffectiveHubUrl();
                 return sendJson(res, 200, {
-                    ...store.syncByOwnerToken({ ...body, token: tok, canonicalHubUrl: body.canonicalHubUrl || supportOrigin }),
-                    canonicalHubUrl: supportOrigin,
+                    ...store.syncByOwnerToken({ ...body, token: tok, canonicalHubUrl: canonical }),
+                    canonicalHubUrl: canonical,
                 });
             }
             if (method === 'POST' && pathname === '/api/license/send-login-code') {
@@ -872,13 +888,15 @@ export function createWorkSupportHub({
                 if (wantPhone) {
                     const smsCfg = store.getSmsConfig();
                     let usedMode = body.channel === 'flashcall' ? 'flashcall' : smsCfg.mode;
-                    const smsRes = await sendHubOtpSms({
-                        phone: normPhone,
-                        code,
-                        mode: usedMode,
-                        ip: req.socket?.remoteAddress || '',
-                        config: smsCfg,
-                    });
+                    const smsRes = skipSmsSend
+                        ? { ok: true, mode: usedMode }
+                        : await sendHubOtpSms({
+                            phone: normPhone,
+                            code,
+                            mode: usedMode,
+                            ip: req.socket?.remoteAddress || '',
+                            config: smsCfg,
+                        });
                     if (smsRes?.mode) usedMode = smsRes.mode;
                     return sendJson(res, 200, {
                         ok: true,
@@ -891,7 +909,10 @@ export function createWorkSupportHub({
                             : `На номер ${normPhone} отправлено SMS с кодом подтверждения.`,
                     });
                 }
-                await sendOtpEmail({ to: cleanEmail, code, store, dataDir, client });
+                if (typeof sendEmail === 'function')
+                    await sendEmail({ to: cleanEmail, code, client });
+                else
+                    await sendOtpEmail({ to: cleanEmail, code, store, dataDir, client });
                 return sendJson(res, 200, {
                     ok: true,
                     email: cleanEmail,
@@ -917,16 +938,30 @@ export function createWorkSupportHub({
                 });
                 if (!consumeClientLoginCodeLimit(`sys-email:${cleanEmail}`, 20) || !consumeClientLoginCodeLimit(`sys-license:${client.licenseId}`, 120))
                     return sendJson(res, 429, { error: 'Превышен лимит отправки системных уведомлений. Повторите позже.' });
-                await sendHubSystemEmail({
-                    to: cleanEmail,
-                    subject,
-                    text: body.text || '',
-                    title: body.title || subject,
-                    paragraphs: Array.isArray(body.paragraphs) ? body.paragraphs : [],
-                    actionUrl: body.actionUrl || '',
-                    actionLabel: body.actionLabel || '',
-                    store, dataDir, client,
-                });
+                if (typeof sendSystemEmail === 'function') {
+                    await sendSystemEmail({
+                        to: cleanEmail,
+                        subject,
+                        text: body.text || '',
+                        title: body.title || subject,
+                        paragraphs: Array.isArray(body.paragraphs) ? body.paragraphs : [],
+                        actionUrl: body.actionUrl || '',
+                        actionLabel: body.actionLabel || '',
+                        client,
+                    });
+                }
+                else {
+                    await sendHubSystemEmail({
+                        to: cleanEmail,
+                        subject,
+                        text: body.text || '',
+                        title: body.title || subject,
+                        paragraphs: Array.isArray(body.paragraphs) ? body.paragraphs : [],
+                        actionUrl: body.actionUrl || '',
+                        actionLabel: body.actionLabel || '',
+                        store, dataDir, client,
+                    });
+                }
                 return sendJson(res, 200, { ok: true, email: cleanEmail, licenseId: client.licenseId, serverName: client.serverName });
             }
             if (method === 'GET' && pathname.startsWith('/api/license/')) {

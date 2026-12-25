@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const CODE_ROOTS = ['$server', 'sources', 'oda', 'tests', 'scripts', 'rules', 'MODULES', 'MODELS', 'NODES', 'license-server'];
+const CODE_ROOTS = ['$server', 'sources', 'oda', 'tests', 'scripts', 'rules', 'MODULES', 'MODELS', 'NODES'];
 const CODE_EXT = /\.(js|mjs|ts)$/;
 const LOCAL_ENV = /(^|\/)(\.venv|venv|#runtime|#system|#secret|node_modules|models)(\/|$)/; // не исходники репозитория (включая закрытый #system/class.js)
 
@@ -70,7 +70,7 @@ if (ignored.length) {
     process.exit(1);
 }
 
-// Проверяем также .npmignore через npm pack --dry-run --json (кроме tests и license-server)
+// Проверяем также .npmignore через npm pack --dry-run --json (кроме tests)
 const NPM_CODE_ROOTS = new Set(['$server', 'sources', 'oda', 'scripts', 'rules', 'MODULES', 'MODELS', 'NODES']);
 const npmCandidates = candidates.filter(f => {
     if (NPM_INTENTIONAL_EXCLUDE.test(f))

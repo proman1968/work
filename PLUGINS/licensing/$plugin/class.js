@@ -131,7 +131,7 @@ export default {
         const st = hub.store.state || {};
         return {
             ok: true,
-            publicOrigin: process.env.PUBLIC_ORIGIN || globalThis.WORK?.DATA?.publicUrl || '',
+            publicOrigin: hub.store.getEffectiveHubUrl(),
             counts: {
                 accounts: Object.keys(st.accounts || st.users || {}).length,
                 servers: Math.max(Object.keys(st.networkServers || st.servers || {}).length, Object.keys(st.licenses || {}).length),
@@ -363,7 +363,7 @@ export default {
                 companyName: profile.companyName,
                 inn: profile.inn,
                 phone: profile.phone,
-                hubUrl: process.env.PUBLIC_ORIGIN || globalThis.WORK?.DATA?.publicUrl || '',
+                hubUrl: store.getEffectiveHubUrl(),
             });
         }
         return { uid, email: resolvedEmail, accountId: accountId || String(user?.userId || ''), user, store, hub };
@@ -447,7 +447,7 @@ export default {
         if (!ctx.user)
             throw new Error('Аккаунт клиента не найден в лицензионном хранилище Хаба');
         const body = { ...parsePostPayload(params), ...(post && typeof post === 'object' ? post : {}) };
-        return ctx.store.createUserServer(ctx.user.email, { serverName: body.serverName || '', hwid: body.hwid || '', hubUrl: body.hubUrl || ctx.user.hubUrl || process.env.PUBLIC_ORIGIN || globalThis.WORK?.DATA?.publicUrl || '' });
+        return ctx.store.createUserServer(ctx.user.email, { serverName: body.serverName || '', hwid: body.hwid || '', hubUrl: body.hubUrl || ctx.store.getEffectiveHubUrl() });
     },
 
     async client_server_rename(params = {}, post = {}) {

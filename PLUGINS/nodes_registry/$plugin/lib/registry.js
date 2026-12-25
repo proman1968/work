@@ -190,7 +190,7 @@ export function createNodesRegistryHub({
     dbPath = '',
     projectDir = '',
     authorityKeyFile = '',
-    issuer = process.env.PUBLIC_ORIGIN || 'ODANT-WORK',
+    issuer = globalThis.WORK?.DATA?.publicUrl || process.env.WORK_PUBLIC_ORIGIN || process.env.PUBLIC_ORIGIN || 'ODANT-WORK',
     now = () => Date.now(),
 } = {}) {
     if (!dataDir && !dbPath)

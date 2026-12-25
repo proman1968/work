@@ -31,8 +31,8 @@ const RULES = [
     ['uuid-pair-key', /(?<![A-Za-z0-9+/=-])[A-Za-z0-9+/]{60,}==(?![A-Za-z0-9+/=])/],
 ];
 
-/** Значения-указатели, пути и заведомые заглушки — не секреты. */
-const SAFE_VALUE = /^(?:secret:|env:|\$\{|true|false|null|undefined|<|\/)/i;
+/** Значения-указатели, пути, имена типов и заведомые заглушки — не секреты. */
+const SAFE_VALUE = /^(?:secret:|env:|\$\{|true|false|null|undefined|<|\/|password$|[a-z0-9_.-]+\.json#[a-z0-9_.-]+$)/i;
 const SAFE_MARK = /example|placeholder|your[-_]|вставь|замен[иі]т|xxxx|^\*+$|^\*+/i;
 
 /** Развернуть gitignore-подобную маску в RegExp (только простые случаи: *, **, ?, остальное — литерал). */

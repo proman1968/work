@@ -1247,6 +1247,36 @@ function resolveSelfServerName() {
 }
 
 /**
+ * Безопасно разобрать JSON-ответ от сервера поддержки: если вернулся HTML (например, редирект на лендинг
+ * или заглушка прокси) или невалидный JSON — вернуть понятную ошибку с адресом baseUrl.
+ */
+async function parseSupportHubJson(res, baseUrl, actionLabel = 'запрос к серверу поддержки') {
+    const ct = String(res.headers?.get?.('content-type') || '').toLowerCase();
+    const text = typeof res.text === 'function'
+        ? await res.text().catch(() => '')
+        : JSON.stringify(await res.json());
+    const trimmed = String(text || '').trim();
+    if (!trimmed) {
+        throw new Error(`Сервер поддержки (${baseUrl}) вернул пустой ответ при «${actionLabel}» (HTTP ${res.status || 200}).`);
+    }
+    try {
+        return JSON.parse(trimmed);
+    }
+    catch {
+        const looksLikeHtml = ct.includes('text/html') || /^<!doctype|^<html/i.test(trimmed);
+        if (looksLikeHtml) {
+            throw new Error(
+                `Сервер поддержки (${baseUrl}) вернул HTML-страницу вместо JSON при «${actionLabel}» (HTTP ${res.status || 200}). `
+                + `Проверьте, что в токене указан актуальный адрес сервера поддержки и активны маршруты /api/license.`
+            );
+        }
+        throw new Error(
+            `Сервер поддержки (${baseUrl}) вернул некорректный JSON при «${actionLabel}» (HTTP ${res.status || 200}): ${trimmed.slice(0, 160)}`
+        );
+    }
+}
+
+/**
  * Поиск серверов WORK в каталоге центра поддержки и лицензирования.
  */
 export async function discoverNetworkServers({
@@ -1281,7 +1311,7 @@ export async function discoverNetworkServers({
         const text = await res.text().catch(() => '');
         throw new Error(`Сервер поддержки (${baseUrl}) ответил HTTP ${res.status}: ${text.slice(0, 200)}`);
     }
-    const data = await res.json();
+    const data = await parseSupportHubJson(res, baseUrl, 'поиск серверов');
     return {
         hubUrl: baseUrl,
         publicOrigin: resolvePublishOrigin(),
@@ -1334,7 +1364,7 @@ export async function publishNetworkServer({
         const text = await res.text().catch(() => '');
         throw new Error(`Сервер поддержки (${baseUrl}) отклонил публикацию (HTTP ${res.status}): ${text.slice(0, 200)}`);
     }
-    return res.json();
+    return parseSupportHubJson(res, baseUrl, 'публикация сервера');
 }
 
 /**
@@ -1373,7 +1403,7 @@ export async function bindOwnerTokenAndSync({
         throw new Error(`Сервер поддержки (${baseUrl}) отклонил привязку токена (HTTP ${res.status}): ${text.slice(0, 200)}`);
     }
 
-    const data = await res.json();
+    const data = await parseSupportHubJson(res, baseUrl, 'привязка токена');
     // Если сервер поддержки сообщил о переезде на новый домен (canonicalHubUrl) — обновляем сохранённый URL
     const effectiveHubUrl = String(data.canonicalHubUrl || baseUrl).replace(/\/+$/, '');
     if (effectiveHubUrl !== baseUrl) {
@@ -1465,7 +1495,7 @@ export async function syncWithLicenseHub({ hubUrl, licensePath, systemDir, token
         const text = await res.text().catch(() => '');
         throw new Error(`Сервер лицензий (${baseUrl}) ответил HTTP ${res.status}: ${text.slice(0, 200)}`);
     }
-    const data = await res.json();
+    const data = await parseSupportHubJson(res, baseUrl, 'синхронизация лицензии');
     if (Array.isArray(data?.licenseFiles) && data.licenseFiles.length > 0) {
         saveLicenseFilesToSystem(data.licenseFiles, sysDir, { trustedPublicKey });
     }
@@ -1645,7 +1675,7 @@ export async function createHubCheckoutOrder(params = {}) {
         const text = await res.text().catch(() => '');
         throw new Error(`Ошибка оформления заказа (${res.status}): ${text.slice(0, 200)}`);
     }
-    return res.json();
+    return parseSupportHubJson(res, baseUrl, 'оформление заказа');
 }
 
 /**

@@ -54,12 +54,13 @@ export function normalizePublicOrigin(raw) {
  * Единый источник PUBLIC_ORIGIN:
  *   1) явный аргумент (если передан);
  *   2) свойство `publicUrl` корневого узла WORK (`WORK → Система → Свойства`);
- *   3) `config.json` (`PUBLIC_ORIGIN`) или env `WORK_PUBLIC_ORIGIN` / `WORK_ORIGIN` (fallback).
+ *   3) `config.json` (`PUBLIC_ORIGIN`) или env `WORK_PUBLIC_ORIGIN` / `PUBLIC_ORIGIN` / `WORK_ORIGIN` (fallback).
  */
 export function getPublicOrigin(explicit = '') {
     return normalizePublicOrigin(explicit)
         || normalizePublicOrigin(globalThis.WORK?.DATA?.publicUrl)
         || normalizePublicOrigin(PUBLIC_ORIGIN)
+        || normalizePublicOrigin(process.env.PUBLIC_ORIGIN)
         || normalizePublicOrigin(process.env.WORK_ORIGIN)
         || '';
 }

@@ -27,7 +27,7 @@ export const CONFIG = {
     maxFileBytes: 20 * 1024 * 1024,
     maxTextChars: 400_000,
     /** Корневые папки и имена, которые не индексируются никогда. */
-    excludeRoots: ['node_modules', 'sources', 'oda', 'tests', 'scripts', 'torus', 'license-server'],
+    excludeRoots: ['node_modules', 'sources', 'oda', 'tests', 'scripts', 'torus'],
     excludeNames: ['node_modules', '#secret', '#system', '#runtime', '#weights', '#datasets', '#adapters', '#cache', '#tmp', '#downloads', '#media', 'INDEX', '.git', '.svn', '.index', '.RAG', '.cursor', '.vscode'],
     /** Текст, извлекаемый как есть. */
     textExts: ['md', 'markdown', 'txt', 'csv', 'tsv', 'yaml', 'yml', 'skill', 'ai', 'chat', 'rst', 'adoc'],

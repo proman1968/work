@@ -9,6 +9,43 @@ import crypto from 'node:crypto';
 import { PAK_PRODUCT } from './catalog.js';
 
 export const LICENSE_PROTOCOL = 'WORK-LIC-v1';
+export const DEFAULT_SUPPORT_HUB_URL = 'https://license.odant.org';
+export const LEGACY_SUPPORT_HUB_URLS = Object.freeze([
+    'https://work.odant.org',
+    'http://work.odant.org',
+]);
+
+/** Привести произвольный URL или домен к origin (https://host[:port]) без пути и хвостового слэша. */
+export function normalizeOriginUrl(raw = '') {
+    const s = String(raw || '').trim();
+    if (!s)
+        return '';
+    try {
+        const withProto = /^https?:\/\//i.test(s) ? s : `https://${s}`;
+        const u = new URL(withProto);
+        if (u.protocol !== 'http:' && u.protocol !== 'https:')
+            return '';
+        return u.origin;
+    }
+    catch {
+        return '';
+    }
+}
+
+/**
+ * Единый источник публичного адреса сервера поддержки:
+ *   1) явный аргумент;
+ *   2) поле «Публичный URL хоста» (`publicUrl`) корневого узла WORK (`Система → Свойства`);
+ *   3) переменные окружения `WORK_PUBLIC_ORIGIN` / `PUBLIC_ORIGIN` / `WORK_ORIGIN`.
+ */
+export function resolveSupportPublicOrigin(explicit = '') {
+    return normalizeOriginUrl(explicit)
+        || normalizeOriginUrl(globalThis.WORK?.DATA?.publicUrl)
+        || normalizeOriginUrl(process.env.WORK_PUBLIC_ORIGIN)
+        || normalizeOriginUrl(process.env.PUBLIC_ORIGIN)
+        || normalizeOriginUrl(process.env.WORK_ORIGIN)
+        || '';
+}
 
 /**
  * Официальные публичные ключи центра сертификации Правообладателя ODANT (Ed25519 SPKI DER base64).
@@ -264,7 +301,7 @@ export function verifyLicenseFile(fileObj, publicKeyB64 = '') {
  * содержащий URL сервера поддержки (hubUrl), ID аккаунта владельца и секретный ключ для доступа локальной системы к ЛК.
  */
 export function createOwnerAccessToken({
-    hubUrl = 'https://work.odant.org',
+    hubUrl = DEFAULT_SUPPORT_HUB_URL,
     accountId = '',
     email = '',
     licenseId = '',
@@ -275,7 +312,7 @@ export function createOwnerAccessToken({
 } = {}, authorityKeys) {
     const payloadObj = {
         v: 1,
-        hubUrl: String(hubUrl || 'https://work.odant.org').replace(/\/+$/, ''),
+        hubUrl: String(hubUrl || DEFAULT_SUPPORT_HUB_URL).replace(/\/+$/, ''),
         accountId: String(accountId || ''),
         email: String(email || '').toLowerCase(),
         ...(licenseId ? { licenseId: String(licenseId) } : {}),

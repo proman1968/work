@@ -24,7 +24,7 @@ import { isExcludedFromDistro } from '../sources/server/class/distro.js';
 import { isExcludedFromPackageManifest } from '../sources/host/auto-updater.js';
 import { signModuleLicense } from '../sources/modules/license/index.js';
 import { invoke as gatewayInvoke } from '../sources/server/access/gateway.js';
-import { migrate as migrateWorkDb } from '../sources/data/db.js';
+import { migrate as migrateWorkDb, closeDataDb } from '../sources/data/db.js';
 import {
     createTunnelHub,
     signSessionRequest as hubSignSession,
@@ -83,9 +83,11 @@ describe('2. Серверный Control-Plane /PLUGINS/tunnel_hub: единая 
         tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'work-tunnel-hub-test-'));
     });
 
-    afterEach(() => {
-        if (tmpDir)
-            fs.rmSync(tmpDir, { recursive: true, force: true });
+    afterEach(async () => {
+        await closeDataDb().catch(() => {});
+        if (tmpDir) {
+            try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
+        }
         tmpDir = '';
     });
 
@@ -769,7 +771,7 @@ describe('4. Схема YAML агента Piko v0.10.x, прокси и загр
         assert.match(yaml, /timeout: 24h/);
         assert.match(yaml, /grace_period: 30s/);
         assert.match(yaml, /url: "https:\/\/connect\.tunnel\.example\.org"/);
-        assert.match(yaml, /token: "SECRET\.JWT\.TOKEN"/);
+        assert.match(yaml, /token:\s*"SECRET\.JWT\.TOKEN"/);
         assert.match(yaml, /proxy_url: "http:\/\/corp-proxy:3128"/);
         assert.equal(/endpoints:/.test(yaml), false, 'неверная схема endpoints не должна использоваться');
     });

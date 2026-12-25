@@ -196,7 +196,7 @@ export default {
             db: sharedDb,
             catalogCid,
             authorityPublicKeys: licCore.TRUSTED_AUTHORITY_PUBLIC_KEYS || [],
-            issuer: String(process.env.PUBLIC_ORIGIN || globalThis.WORK?.DATA?.publicUrl || 'ODANT-WORK-TUNNEL-HUB'),
+            issuer: String(globalThis.WORK?.DATA?.publicUrl || process.env.WORK_PUBLIC_ORIGIN || process.env.PUBLIC_ORIGIN || 'ODANT-WORK-TUNNEL-HUB'),
             readSettings: () => ({ ...(sysCache || {}) }),
             writeSettings: async (next) => {
                 const patch = {

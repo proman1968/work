@@ -15,6 +15,7 @@
  *  - Отправка ответов инженеров и уведомлений об успешной оплате обратно в MAX / Telegram / VK.
  */
 import { SLA_TIERS } from './catalog.js';
+import { resolveSupportPublicOrigin } from './crypto.js';
 
 export class SupportBotsHub {
     constructor({
@@ -24,7 +25,7 @@ export class SupportBotsHub {
         telegramBotSecret = process.env.TELEGRAM_BOT_TOKEN || '',
         vkBotSecret = process.env.VK_BOT_TOKEN || '',
         vkConfirmationCode = process.env.VK_CONFIRMATION_CODE || 'work_vk_confirm',
-        publicOrigin = process.env.PUBLIC_ORIGIN || '',
+        publicOrigin = resolveSupportPublicOrigin(),
         fetchImpl = globalThis.fetch,
     } = {}) {
         this.store = store;

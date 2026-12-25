@@ -100,8 +100,10 @@ export function isExcludedFromDistro(relPath, opts = {}) {
     if (/\/\$[^/]+\/(DATA|ADMIN|USER|BOSS|work|task|call|xlsx|docx|pdf|pptx)(\/|$)/.test('/' + rel))
         return true;
 
-    // 4. Временные папки и датасеты тренера ИИ
-    if (/(?:^|\/)(#tmp|#downloads|#cache|#datasets|#weights|#adapters|#runtime)(?:\/|$)/.test(rel))
+    // 4. Временные папки и датасеты тренера ИИ (веса #weights и адаптеры #adapters включаются при includeModels)
+    if (/(?:^|\/)(#tmp|#downloads|#cache|#datasets|#runtime)(?:\/|$)/.test(rel))
+        return true;
+    if (!opts.includeModels && /(?:^|\/)(#weights|#adapters)(?:\/|$)/.test(rel))
         return true;
 
     // 5. Служебные/одноразовые скрипты разработки, журналы прогресса и миграции конкретных предприятий
@@ -254,7 +256,7 @@ export function collectDistroEntriesSync(rootDir = process.cwd(), opts = {}) {
     const includeVenv = opts.includeVenv === true;
     const includePlugins = opts.includePlugins === true;
     const includeMarketplaceModules = opts.includeMarketplaceModules === true;
-    const filterOpts = { rootDir: absRoot, includeVenv, includePlugins, includeMarketplaceModules };
+    const filterOpts = { rootDir: absRoot, includeModels, includeVenv, includePlugins, includeMarketplaceModules };
     const selectedModels = Array.isArray(opts.selectedModels) && opts.selectedModels.length
         ? new Set(opts.selectedModels.map(String))
         : null;

@@ -45,7 +45,7 @@ async function getHub(modItem) {
         dbPath: resolveHubDbPath(modItem, rootDir),
         projectDir,
         authorityKeyFile,
-        issuer: String(modItem?.DATA?.issuer || process.env.PUBLIC_ORIGIN || 'ODANT-WORK'),
+        issuer: String(modItem?.DATA?.issuer || globalThis.WORK?.DATA?.publicUrl || process.env.WORK_PUBLIC_ORIGIN || process.env.PUBLIC_ORIGIN || 'ODANT-WORK'),
     });
     _hubKey = key;
     return _hub;

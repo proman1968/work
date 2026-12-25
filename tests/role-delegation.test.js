@@ -510,7 +510,7 @@ describe('Новая система делегирования ($role, моно�
     });
 
     it('10. Автоматическое письмо на email при назначении и снятии BOSS / USER (через релей сервера поддержки)', async () => {
-        const { createLicenseServerApp } = await import('../license-server/src/index.js');
+        const { createTestSupportHubApp: createLicenseServerApp } = await import('./helpers/support-hub-app.js');
         const { syncWithLicenseHub } = await import('../sources/modules/license/index.js');
         const { saveNodeSecurity } = await import('../sources/modules/agent/node-rules.js');
 

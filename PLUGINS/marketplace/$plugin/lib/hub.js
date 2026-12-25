@@ -1952,7 +1952,7 @@ export function createMarketplaceHub({
         }
 
         if (requireOwnerToken && !accountId) {
-            const err = new Error('Требуется привязанный токен владельца work.odant.org (owk1)');
+            const err = new Error('Требуется привязанный токен владельца сервера поддержки (owk1)');
             err.status = 401;
             throw err;
         }

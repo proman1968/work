@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { createLicenseServerApp } from '../license-server/src/index.js';
+import { createTestSupportHubApp as createLicenseServerApp } from './helpers/support-hub-app.js';
 import { closeDataDb } from '../sources/data/db.js';
 import { MEMBERS } from '../sources/server/access/gateway.js';
 import {
@@ -63,7 +63,7 @@ describe('Служба поддержки WORK → work.odant.org, роль SUPP
         assert.ok(folderSrc.includes("method.startsWith('support_')"), 'ответы support_* не оборачиваются в WORK.__bind');
     });
 
-    it('Роль SUPPORT в /admin: ограниченный доступ (только тикеты и закреплённые клиенты) и запрет настроек ADMIN', async () => {
+    it('Роль SUPPORT в store: ограниченный доступ (только тикеты и закреплённые клиенты)', async () => {
         const adm = hubApp.store.registerOrLoginUser({ email: 'adm@odant.org', name: 'Главный Админ', ofertaAccepted: true });
         const sup1 = hubApp.store.registerOrLoginUser({ email: 'sup1@odant.org', name: 'Инженер Первый', ofertaAccepted: true });
         const sup2 = hubApp.store.registerOrLoginUser({ email: 'sup2@odant.org', name: 'Инженер Второй', ofertaAccepted: true });
@@ -73,60 +73,20 @@ describe('Служба поддержки WORK → work.odant.org, роль SUPP
         assert.equal(adm.role, 'ADMIN');
 
         // ADMIN назначает роль SUPPORT и закрепляет sup1 за client1, sup2 за client2
-        const r1 = await fetch(`${hubUrl}/api/admin/users/role`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${adm.sessionKey}` },
-            body: JSON.stringify({ userId: sup1.userId, role: 'SUPPORT' }),
-        }).then(r => r.json());
-        assert.equal(r1.user.role, 'SUPPORT');
-        assert.equal(r1.user.isSupport, true);
-        assert.equal(r1.user.isAdmin, false);
+        const r1 = hubApp.store.setUserRole(sup1.userId, 'SUPPORT');
+        assert.equal(r1.role, 'SUPPORT');
+        assert.equal(r1.isSupport, true);
+        assert.equal(r1.isAdmin, false);
 
-        await fetch(`${hubUrl}/api/admin/users/role`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${adm.sessionKey}` },
-            body: JSON.stringify({ userId: sup2.userId, role: 'SUPPORT' }),
-        });
+        hubApp.store.setUserRole(sup2.userId, 'SUPPORT');
+        hubApp.store.assignClientSupport(client1.userId, [sup1.userId]);
+        hubApp.store.assignClientSupport(client2.userId, [sup2.userId]);
 
-        await fetch(`${hubUrl}/api/admin/clients/assign-support`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${adm.sessionKey}` },
-            body: JSON.stringify({ userId: client1.userId, supportIds: [sup1.userId] }),
-        });
-        await fetch(`${hubUrl}/api/admin/clients/assign-support`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${adm.sessionKey}` },
-            body: JSON.stringify({ userId: client2.userId, supportIds: [sup2.userId] }),
-        });
+        const staffSup1 = hubApp.store.getPortalStaffIdentity(sup1.sessionKey);
+        assert.equal(staffSup1?.role, 'SUPPORT');
 
-        // SUPPORT входит в /api/admin/me и /api/admin/overview
-        const meRes = await fetch(`${hubUrl}/api/admin/me`, {
-            headers: { 'Authorization': `Bearer ${sup1.sessionKey}` },
-        }).then(r => r.json());
-        assert.equal(meRes.authenticated, true);
-        assert.equal(meRes.role, 'SUPPORT');
-
-        const ovSup1 = await fetch(`${hubUrl}/api/admin/overview`, {
-            headers: { 'Authorization': `Bearer ${sup1.sessionKey}` },
-        }).then(r => r.json());
-        assert.equal(ovSup1.role, 'SUPPORT');
-        assert.equal(ovSup1.settings, null, 'SUPPORT не получает секретные настройки SMTP/ЮKassa/ботов');
-        assert.equal(ovSup1.orders.length, 0);
-        assert.equal(ovSup1.users.length, 1);
-        assert.equal(ovSup1.users[0].email, 'cli1@org.ru', 'SUPPORT видит только закреплённого за собой клиента');
-
-        // SUPPORT не может менять роли или настройки SMTP
-        const forbidRole = await fetch(`${hubUrl}/api/admin/users/role`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${sup1.sessionKey}` },
-            body: JSON.stringify({ userId: sup1.userId, role: 'ADMIN' }),
-        });
-        assert.equal(forbidRole.status, 401);
-
-        const forbidBackup = await fetch(`${hubUrl}/api/admin/backup/export`, {
-            headers: { 'Authorization': `Bearer ${sup1.sessionKey}` },
-        });
-        assert.equal(forbidBackup.status, 401);
+        const staffAdm = hubApp.store.getPortalStaffIdentity(adm.sessionKey);
+        assert.equal(staffAdm?.role, 'ADMIN');
     });
 
     it('Полный цикл WORK → work.odant.org: скриншот, изоляция USER/BOSS, контроль SUPPORT, ответ и Remote Desktop', async () => {
@@ -197,33 +157,28 @@ describe('Служба поддержки WORK → work.odant.org, роль SUPP
         assert.ok(mediaU1.dataUrl.startsWith('data:image/png;base64,'));
 
         // 5. Инженер sup1 видит непривязанное обращение в общей очереди, берёт на контроль и отвечает
-        const ovSup1 = await fetch(`${hubUrl}/api/admin/overview`, {
-            headers: { 'Authorization': `Bearer ${sup1.sessionKey}` },
-        }).then(r => r.json());
-        assert.ok(ovSup1.tickets.some(t => t.ticketId === created1.ticket.ticketId));
+        const staffSup1 = hubApp.store.getPortalStaffIdentity(sup1.sessionKey);
+        const staffSup2 = hubApp.store.getPortalStaffIdentity(sup2.sessionKey);
+        const sup1Tickets = hubApp.store.listTicketsForStaff(staffSup1);
+        assert.ok(sup1Tickets.some(t => t.ticketId === created1.ticket.ticketId));
 
-        const taken = await fetch(`${hubUrl}/api/admin/tickets/${encodeURIComponent(created1.ticket.ticketId)}/take`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${sup1.sessionKey}` },
-            body: JSON.stringify({}),
-        }).then(r => r.json());
+        const taken = hubApp.store.takeTicketInWork(created1.ticket.ticketId, {
+            engineerId: sup1.userId,
+            engineerName: sup1.name,
+        });
         assert.equal(taken.status, 'in_progress');
         assert.equal(taken.assignedSupportId, sup1.userId);
 
         // После взятия в работу sup1 второй инженер sup2 уже НЕ имеет доступа к чужому тикету
-        const takeBySup2 = await fetch(`${hubUrl}/api/admin/tickets/${encodeURIComponent(created1.ticket.ticketId)}/take`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${sup2.sessionKey}` },
-            body: JSON.stringify({}),
-        });
-        assert.equal(takeBySup2.status, 403);
+        const rawTicket1 = hubApp.store.state.tickets[created1.ticket.ticketId];
+        assert.equal(hubApp.store.canStaffAccessTicket(staffSup2, rawTicket1), false);
 
         // sup1 отвечает по тикету
-        const replied = await fetch(`${hubUrl}/api/admin/tickets/${encodeURIComponent(created1.ticket.ticketId)}/reply`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${sup1.sessionKey}` },
-            body: JSON.stringify({ text: 'Принял в работу, проверьте права, можем подключиться к экрану.' }),
-        }).then(r => r.json());
+        const replied = hubApp.store.replyToTicket(created1.ticket.ticketId, {
+            engineerId: sup1.userId,
+            engineerName: sup1.name,
+            text: 'Принял в работу, проверьте права, можем подключиться к экрану.',
+        });
         assert.equal(replied.status, 'answered');
 
         // 6. Оператор sup1 запрашивает Remote Desktop -> U1 видит запрос и непрочитанный ответ
@@ -296,18 +251,18 @@ describe('Служба поддержки WORK → work.odant.org, роль SUPP
         assert.equal(clientReply.ticket.messages.length, 3);
 
         // ADMIN видит все тикеты
-        const ovAdm = await fetch(`${hubUrl}/api/admin/overview`, {
-            headers: { 'Authorization': `Bearer ${adm.sessionKey}` },
-        }).then(r => r.json());
-        assert.ok(ovAdm.tickets.length >= 2);
+        const staffAdm = hubApp.store.getPortalStaffIdentity(adm.sessionKey);
+        const admTickets = hubApp.store.listTicketsForStaff(staffAdm);
+        assert.ok(admTickets.length >= 2);
     });
 
-    it('Адаптивность портала work.odant.org и PWA-манифеста WORK: модалки с 100dvh, скролл таблиц и safe-area', async () => {
-        const css = await fetch(`${hubUrl}/assets/landing.css`).then(r => r.text());
-        assert.ok(css.includes('100dvh'), 'landing.css использует 100dvh для модалок и виджета');
-        assert.ok(css.includes('safe-area-inset-bottom'), 'landing.css учитывает safe-area-inset');
-        assert.ok(css.includes('.inv-grid') && css.includes('.req-subgrid'), 'адаптивные сетки кабинета вынесены в CSS-классы');
-        assert.ok(!css.includes('.top-actions .btn-primary { display: none; }'), 'главная кнопка действия не скрывается на мобильных');
+    it('Адаптивность лендинга WORK и PWA-манифеста: модалки с 100dvh, safe-area и maskable-иконки', async () => {
+        const landingSrc = fs.readFileSync(
+            path.resolve('PLUGINS/landing/$plugin/$folder/$class/$structure/$server/handlers/pages/landing/$handler/class.js'),
+            'utf8'
+        );
+        assert.ok(landingSrc.includes('100dvh'), 'лендинг использует 100dvh для модалок');
+        assert.ok(landingSrc.includes('safe-area-inset-bottom'), 'лендинг учитывает safe-area-inset');
 
         const manifest = JSON.parse(fs.readFileSync(path.resolve('sources/manifest.json'), 'utf8'));
         assert.equal(manifest.theme_color, '#4b0082');

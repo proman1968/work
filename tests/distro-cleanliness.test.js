@@ -27,7 +27,7 @@ const ALLOW_ODANT_PROVIDER_CHECK = new Set([
 ]);
 
 // Файлы, где допустимы исторические или нейтральные упоминания (docs/ прогресс/лицензии), не относящиеся к моделям/стенду
-const SKIP_SCAN_PREFIXES = ['docs/', 'tests/', 'node_modules/', '.git/', '.svn/', 'license-server/', 'torus/'];
+const SKIP_SCAN_PREFIXES = ['docs/', 'tests/', 'node_modules/', '.git/', '.svn/', 'torus/'];
 
 const INTERNAL_DOC_RE = /^(?:docs\/archive(?:\/|$)|docs\/(?:KP-|ODANT-invest|ODANT-WORK-.*-presentation|WORK-presentation|work-scorecard\.pdf|generate-investor-pdf\.mjs))/i;
 

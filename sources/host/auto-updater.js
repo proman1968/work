@@ -151,7 +151,7 @@ export function isProtectedUserPath(relPath) {
     // 2. Базы данных SQLite, хранилище лицензионного сервера, полнотекстовые и векторные индексы
     if (rel === '.data' || rel.startsWith('.data/'))
         return true;
-    if (rel === 'data' || rel.startsWith('data/') || rel === 'license-server/data' || rel.startsWith('license-server/data/'))
+    if (rel === 'data' || rel.startsWith('data/'))
         return true;
     if (rel === '.index' || rel.startsWith('.index/'))
         return true;

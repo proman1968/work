@@ -5,6 +5,7 @@
  */
 import path from 'node:path';
 import { createWorkSupportHub } from '../../lib/http-router.js';
+import { resolveSupportPublicOrigin } from '../../lib/crypto.js';
 
 let cachedHub = null;
 let cachedKey = '';
@@ -102,7 +103,7 @@ export async function getWorkSupportHub(targetItem) {
     const metaDir = targetItem?.meta_folder?.real_dir || path.join(rootDir, 'PLUGINS', 'licensing', '$plugin');
     const dataDir = path.join(metaDir, '#system', 'license-store');
     const dbPath = resolveHubDbPath(targetItem, rootDir);
-    const publicOrigin = String(process.env.PUBLIC_ORIGIN || globalThis.WORK?.DATA?.publicUrl || '').trim();
+    const publicOrigin = resolveSupportPublicOrigin();
     const key = `${dataDir}|${dbPath}|${publicOrigin}`;
     if (cachedHub && cachedKey === key) {
         applyPluginSettings(cachedHub, targetItem);

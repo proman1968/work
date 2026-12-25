@@ -120,7 +120,6 @@ export const ROOT_SYSTEM_IDS = new Set([
 export const ROOT_HIDDEN_IDS = new Set([
     'node_modules',
     'tests',
-    'license-server',
     'data',
     'root',
     'package-lock.json',

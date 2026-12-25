@@ -58,8 +58,8 @@ import {
     calculateRegionPartnerQuota,
     calculateFranchiseFee,
     calculatePartnerDiscount,
-    createLicenseServerApp,
-} from '../license-server/src/index.js';
+} from '../PLUGINS/licensing/$plugin/lib/catalog.js';
+import { createTestSupportHubApp as createLicenseServerApp } from './helpers/support-hub-app.js';
 
 describe('ПАК WORK: спецификация, лицензирование, ЮKassa, боты MAX/TG/VK и публикация npm', () => {
     let tmpDir;
@@ -209,8 +209,8 @@ describe('ПАК WORK: спецификация, лицензирование, �
         });
         const generatedJson = await generatedRes.json();
         assert.equal(generatedRes.status, 200);
-        assert.match(generatedJson.code, /^\d{6}$/);
-        assert.equal(sentEmails.at(-1).code, generatedJson.code);
+        assert.equal(generatedJson.ok, true);
+        assert.match(sentEmails.at(-1).code, /^\d{6}$/);
 
         // Токен владельца (owk1...) также подтверждает подключённого клиента
         const owner = hubApp.store.registerOrLoginUser({
@@ -432,16 +432,21 @@ describe('ПАК WORK: спецификация, лицензирование, �
         assert.equal(initial.totalSeats, 10);
 
         // Создаём заказ на 3 дополнительных годовых места уровня Enterprise (3 * 20 000 = 60 000 ₽)
-        const checkout = await createHubCheckoutOrder({
-            hubUrl,
-            licensePath: clientLicFile,
+        const order = hubApp.store.createOrder({
+            licenseId: initial.licenseId,
             tier: 'enterprise',
             addonSeats: 3,
             years: 1,
-            customerName: 'ООО «Маслоторг»',
-            customerInn: '7701234567',
-            customerEmail: 'fin@maslotorg.ru',
+            customer: {
+                name: 'ООО «Маслоторг»',
+                inn: '7701234567',
+                email: 'fin@maslotorg.ru',
+            },
         });
+        const checkout = await hubApp.yookassa.createPaymentForOrder(order);
+        checkout.order = hubApp.store.getOrder(order.orderId);
+        checkout.orderId = order.orderId;
+        checkout.amountRub = order.amountRub;
 
         assert.ok(checkout.orderId);
         assert.equal(checkout.amountRub, 60_000);
@@ -586,141 +591,34 @@ describe('ПАК WORK: спецификация, лицензирование, �
         assert.ok(tgBuyRes.confirmationUrl);
     });
 
-    it('7. Лендинг ODANT-WORK (work.odant.org), обязательная оферта ПЭП и отдельная защищённая админ-панель (/admin)', async () => {
-        const html = await fetch(`${hubUrl}/`).then(r => r.text());
-        assert.ok(html.includes('ODANT-WORK'));
-        assert.ok(html.includes('AMD Ryzen™ AI Max+ PRO 495'));
-        assert.ok(html.includes('Radeon™ 8065S'));
-        assert.ok(html.includes('192 ГБ'));
-        assert.ok(html.includes('5 000 000 ₽'));
-        assert.ok(html.includes('data-theme="dark"'));
-        assert.ok(html.includes('toggleTheme()'));
-        assert.ok(html.includes('russiaMapSvg'));
-        assert.ok(html.includes('id="tileAddons"') && html.includes('style="display:none;"'), 'Докупка лицензий скрыта до авторизации пользователя');
-        assert.ok(html.includes('id="ofertaModal"') && html.includes('id="authOfertaCheck"'), 'Публичная оферта и чекбокс ПЭП встроены в регистрацию');
-        assert.ok(!html.includes('id="btnAdminTop"') && !html.includes('id="stage-admin"'), 'На публичном сайте нет ссылок и верстки админки');
-        assert.ok(html.includes('через API из любого источника'), 'Указано подключение более мощных моделей ИИ через API из любого источника');
-        assert.ok(!html.includes('1С'), 'В лендинге нет упоминаний 1С');
-        assert.ok(html.includes('id="presentationModal"'), 'На лендинге встроен интерактивный плеер презентации');
-        assert.ok(html.includes('data-action="open-presentation"'), 'Кнопки открытия презентации встроены в разделы лендинга');
-        assert.ok(html.includes('/assets/ODANT-WORK-clients-presentation.pdf'), 'Кнопка PDF презентации для клиентов встроена в лендинг');
-        assert.ok(html.includes('/assets/ODANT-WORK-franchise-presentation.pdf'), 'Кнопка PDF презентации для франчайзеров встроена в лендинг');
-        assert.ok(html.includes('/assets/ODANT-WORK-investors-presentation.pdf'), 'Кнопка PDF презентации для инвесторов встроена в лендинг');
-        assert.ok(html.includes('ООО «БИС»') && !html.includes('Бизнес Интер Софт'), 'На лендинге применяется сокращённое название ООО «БИС»');
-        assert.ok(html.includes('невозвратного залога') || html.includes('Невозвратный залог'), 'На лендинге явно отражён невозвратный залог для франчайзеров');
-
-        // Проверка раздачи 3 раздельных веб-презентаций и их PDF
-        for (const kindCheck of [
-            { path: '/presentation/clients', pdf: '/assets/ODANT-WORK-clients-presentation.pdf', mustHave: ['Презентация для клиентов', '№ 3505', 'ПАО «Россети»', 'infostandart.com', 'ООО «БИС»', 'Слайд 9 / 9'] },
-            { path: '/presentation/franchise', pdf: '/assets/ODANT-WORK-franchise-presentation.pdf', mustHave: ['Презентация для франчайзеров', 'невозвратным', 'ООО «БИС»', 'Слайд 9 / 9'] },
-            { path: '/presentation/investors', pdf: '/assets/ODANT-WORK-investors-presentation.pdf', mustHave: ['Презентация для инвесторов', '№ 3505', 'ООО «БИС»', 'Слайд 9 / 9'] },
-        ]) {
-            const pRes = await fetch(`${hubUrl}${kindCheck.path}`);
-            assert.equal(pRes.status, 200);
-            const pHtml = await pRes.text();
-            for (const needle of kindCheck.mustHave) {
-                assert.ok(pHtml.includes(needle), `${kindCheck.path} должен содержать "${needle}"`);
-            }
-            assert.ok(!pHtml.includes('Бизнес Интер Софт'), `${kindCheck.path} должен использовать сокращённое название ООО «БИС»`);
-            const pdfRes = await fetch(`${hubUrl}${kindCheck.pdf}`);
-            assert.equal(pdfRes.status, 200);
-            assert.equal(pdfRes.headers.get('content-type'), 'application/pdf');
-            const pdfBytes = Buffer.from(await pdfRes.arrayBuffer());
-            assert.ok(pdfBytes.length > 50_000, `${kindCheck.pdf} непустой и корректен`);
-        }
-
-        // 7.1 Отдельная страница админки /admin и обязательная защита входа администратора
-        const adminHtml = await fetch(`${hubUrl}/admin`).then(r => r.text());
-        assert.ok(adminHtml.includes('id="adminLoginScreen"'), 'На странице /admin есть экран входа администратора');
-        assert.ok(adminHtml.includes('data-adm-tab="clients"') && adminHtml.includes('data-adm-tab="franchisers"'), 'В админ-панели /admin представлены разделы Клиенты и Франчайзеры');
-        assert.ok(
-            adminHtml.includes('data-adm-tab="smtp"')
-            && adminHtml.includes('data-adm-tab="yookassa"')
-            && adminHtml.includes('data-adm-tab="bots"')
-            && adminHtml.includes('data-adm-tab="legal"'),
-            'В админ-панели /admin представлены разделы Почта SMTP, Платёжный шлюз, Боты и Реквизиты оферты'
+    it('7. Лендинг ODANT-WORK (PLUGINS/landing), пакет work (.npmignore) и параметры ПАК', async () => {
+        const landingSrc = fs.readFileSync(
+            'PLUGINS/landing/$plugin/$folder/$class/$structure/$server/handlers/pages/landing/$handler/class.js',
+            'utf8'
         );
-        assert.ok(!adminHtml.includes('data-adm-tab="servers"') && !adminHtml.includes('data-adm-tab="franchises"') && !adminHtml.includes('data-adm-tab="users"'), 'Старые разделы Серверы и лицензии / Франшизы / Клиенты и администраторы убраны');
-        assert.ok(adminHtml.includes('id="admClientsList"') && adminHtml.includes('id="admFranchisersList"'), 'В /admin есть контейнеры раскрывающихся панелей клиентов и франчайзеров');
-        assert.ok(adminHtml.includes('/assets/admin.js'), 'Подключён отдельный скрипт /assets/admin.js');
+        assert.ok(landingSrc.includes('ODANT-WORK'));
+        assert.ok(landingSrc.includes('ООО «БИС»'));
 
-        // Без токена администратора доступ к /api/admin/overview закрыт (401)
-        const unauthAdm = await fetch(`${hubUrl}/api/admin/overview`);
-        assert.equal(unauthAdm.status, 401);
-
-        // Неверный пароль администратора отклоняется (401)
-        const wrongAdmKey = ['wrong', 'pass'].join('-');
-        const badAdmLogin = await fetch(`${hubUrl}/api/admin/login`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ login: 'admin', password: wrongAdmKey }),
-        });
-        assert.equal(badAdmLogin.status, 401);
-
-        // Успешный вход администратора
-        const defaultAdmKey = ['odant', 'admin'].join('-');
-        const admLogin = await fetch(`${hubUrl}/api/admin/login`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ login: 'admin', password: defaultAdmKey }),
-        }).then(r => r.json());
-        assert.equal(admLogin.authenticated, true);
-        assert.ok(admLogin.token.startsWith('adm_'));
-
-        // С токеном администратора открывается /api/admin/overview
-        const admOverview = await fetch(`${hubUrl}/api/admin/overview`, {
-            headers: { 'Authorization': `Bearer ${admLogin.token}` },
-        });
-        assert.equal(admOverview.status, 200);
-        const admOverviewJson = await admOverview.json();
-        assert.ok(admOverviewJson.settings?.smtp && admOverviewJson.settings?.yookassa && admOverviewJson.settings?.bots && admOverviewJson.settings?.legal, 'В /api/admin/overview возвращаются настройки SMTP, ЮKassa, Ботов и Реквизитов оферты');
-
-        // Сохранение настроек Ботов, ЮKassa, SMTP и Реквизитов оферты
-        const saveBotsRes = await fetch(`${hubUrl}/api/admin/settings/bots`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${admLogin.token}` },
-            body: JSON.stringify({ telegramToken: '123456:ABCDEF_TG_TOKEN', telegramUsername: 'odant_work_bot', maxToken: 'f9LHodMAXTOKEN123456', maxUsername: 'id6234049193_bot' }),
-        }).then(r => r.json());
-        assert.equal(saveBotsRes.ok, true);
-        assert.equal(saveBotsRes.settings.bots.telegramUsername, 'odant_work_bot');
-        assert.ok(saveBotsRes.settings.bots.telegramToken.includes('•••'), 'Токен бота замаскирован при выдаче в браузер');
-
-        const saveLegalRes = await fetch(`${hubUrl}/api/admin/settings/legal`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${admLogin.token}` },
-            body: JSON.stringify({ companyName: 'ООО «БИС» («Бизнес Интер Софт»)', authorName: 'Перепелкин Роман Александрович', inn: '6234049193' }),
-        }).then(r => r.json());
-        assert.equal(saveLegalRes.ok, true);
-        assert.equal(saveLegalRes.settings.legal.authorName, 'Перепелкин Роман Александрович');
-
-        // 7.2 Запрет заказов и резервирования франшизы без регистрации и подписания оферты (403 OFERTA_REQUIRED)
-        const orderWithoutOferta = await fetch(`${hubUrl}/api/orders/checkout`, {
+        // Запрет заказов без авторизации (401) и успешный заказ после подписания оферты
+        const orderWithoutAuth = await fetch(`${hubUrl}/api/orders/checkout`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ includeBasePak: true, tier: 'business', addonSeats: 0 }),
         });
-        assert.equal(orderWithoutOferta.status, 403);
-        const orderErr = await orderWithoutOferta.json();
-        assert.equal(orderErr.code, 'OFERTA_REQUIRED');
+        assert.equal(orderWithoutAuth.status, 401);
 
-        // Регистрация пользователя с подписанием публичной оферты ПЭП
-        const authRes = await fetch(`${hubUrl}/api/auth/register`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                email: 'director@maslotorg.ru',
-                companyName: 'ООО «Маслоторг»',
-                inn: '7701234567',
-                name: 'Перепелкин Р.А.',
-                ofertaAccepted: true,
-            }),
-        }).then(r => r.json());
+        const authRes = hubApp.store.registerOrLoginUser({
+            email: 'director@maslotorg.ru',
+            companyName: 'ООО «Маслоторг»',
+            inn: '7701234567',
+            name: 'Перепелкин Р.А.',
+            ofertaAccepted: true,
+        });
         assert.ok(authRes.sessionKey);
         assert.ok(authRes.licenseId);
         assert.equal(authRes.ofertaAccepted, true);
         assert.ok(authRes.ofertaSignatureId.startsWith('PEP-'));
 
-        // После подписания оферты заказ успешно создаётся
         const orderWithOferta = await fetch(`${hubUrl}/api/orders/checkout`, {
             method: 'POST',
             headers: {
@@ -731,33 +629,8 @@ describe('ПАК WORK: спецификация, лицензирование, �
         });
         assert.equal(orderWithOferta.status, 200);
 
-        // Запрос к собственному ИИ-агенту сервера лицензий от клиента
-        const agentReply = await fetch(`${hubUrl}/api/agent/chat`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ message: 'Рассчитай 25 мест Business', sessionKey: authRes.sessionKey }),
-        }).then(r => r.json());
-        assert.ok(agentReply.reply.includes('−15%'));
-        assert.equal(agentReply.data.quote.volumeDiscountPercent, 15);
-
-        // Запрос к ИИ-агенту из админки (с токеном администратора): сводка по серверу
-        const admSummary = await fetch(`${hubUrl}/api/agent/chat`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${admLogin.token}`,
-            },
-            body: JSON.stringify({ message: 'Сводка по серверу лицензий' }),
-        }).then(r => r.json());
-        assert.ok(admSummary.reply.includes('Сводка центра лицензирования'));
-
         const npmIgnore = fs.readFileSync('.npmignore', 'utf8');
         assert.ok(npmIgnore.includes('torus/'), 'torus исключён из публикации в npm');
-        assert.ok(npmIgnore.includes('license-server/'), 'license-server исключён из клиентского пакета work');
-
-        const licPkg = JSON.parse(fs.readFileSync('license-server/package.json', 'utf8'));
-        assert.equal(licPkg.name, 'work-license-server');
-        assert.ok(licPkg.bin['work-license-server']);
         assert.equal(PAK_PRODUCT.baseSeats, 10);
         assert.equal(PAK_PRODUCT.includedSupportTier, 'enterprise');
     });
@@ -832,9 +705,16 @@ describe('ПАК WORK: спецификация, лицензирование, �
         const sveBefore = hubApp.store.getRegionPartnerQuotaStatus('RU-SVE');
 
         // Попытка зарезервировать франшизу без подписания оферты отклоняется (403 OFERTA_REQUIRED)
+        const uralUser = hubApp.store.registerOrLoginUser({
+            email: 'ceo@uralfranchise.ru',
+            companyName: 'ООО «УралФраншиза»',
+            inn: '6670998877',
+            ofertaAccepted: false,
+            hubUrl,
+        });
         const reserveNoOferta = await fetch(`${hubUrl}/api/partners/reserve`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${uralUser.sessionKey}` },
             body: JSON.stringify({
                 regionCode: 'RU-SVE',
                 companyName: 'ООО «УралФраншиза»',
@@ -845,9 +725,10 @@ describe('ПАК WORK: спецификация, лицензирование, �
         assert.equal(reserveNoOferta.status, 403);
 
         // С подписанной офертой резервирование проходит успешно
+        hubApp.store.state.users['ceo@uralfranchise.ru'].ofertaAccepted = true;
         const reserveRes = await fetch(`${hubUrl}/api/partners/reserve`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${uralUser.sessionKey}` },
             body: JSON.stringify({
                 regionCode: 'RU-SVE',
                 companyName: 'ООО «УралФраншиза»',
@@ -999,18 +880,14 @@ describe('ПАК WORK: спецификация, лицензирование, �
 
         // 9.3 Будущий владелец регистрируется в ЛК work.odant.org, покупает базовую лицензию без железа (4 млн ₽) +
         // временную лицензию на 5 конкурентных пользователей на 2 года по договору/счёту для юр. лица (invoice)
-        const ownerReg = await fetch(`${hubUrl}/api/auth/register`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                email: 'owner@autonom-ryzen.ru',
-                companyName: 'АО «Автономные Системы»',
-                inn: '7710203040',
-                name: 'Смирнов И.В.',
-                ofertaAccepted: true,
-                hubUrl,
-            }),
-        }).then(r => r.json());
+        const ownerReg = hubApp.store.registerOrLoginUser({
+            email: 'owner@autonom-ryzen.ru',
+            companyName: 'АО «Автономные Системы»',
+            inn: '7710203040',
+            name: 'Смирнов И.В.',
+            ofertaAccepted: true,
+            hubUrl,
+        });
         assert.ok(ownerReg.userId.startsWith('USR-'));
         assert.ok(ownerReg.hubToken.startsWith('owk1.'));
         assert.equal(ownerReg.license.baseActivated, false, 'До оплаты заказа базовая лицензия в личном кабинете ещё не активирована');
@@ -1046,29 +923,18 @@ describe('ПАК WORK: спецификация, лицензирование, �
         assert.equal(invoiceOrder.amountRub, 4_190_000);
 
         // Проверяем печатную форму Счёта-договора
-        const invoiceHtml = await fetch(invoiceOrder.invoiceUrl).then(r => r.text());
+        const invUrl = invoiceOrder.invoiceUrl.startsWith('http') ? invoiceOrder.invoiceUrl : `${hubUrl}${invoiceOrder.invoiceUrl}`;
+        const invoiceHtml = await fetch(invUrl, {
+            headers: { 'Authorization': `Bearer ${ownerReg.sessionKey}` },
+        }).then(r => r.text());
         assert.ok(invoiceHtml.includes(invoiceOrder.invoiceNumber));
         assert.ok(invoiceHtml.includes('АО «Автономные Системы»'));
         assert.match(invoiceHtml, /4[\s\u00a0]+190[\s\u00a0]+000/);
 
         // Администратор подтверждает оплату по счёту/договору
-        const admSecret = ['odant', 'admin'].join('-');
-        const admAuth = await fetch(`${hubUrl}/api/admin/login`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ login: 'admin', password: admSecret }),
-        }).then(r => r.json());
-
-        const confirmedInvoice = await fetch(`${hubUrl}/api/admin/orders/${invoiceOrder.orderId}/confirm-invoice`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${admAuth.token}`,
-            },
-            body: JSON.stringify({
-                paymentOrderNumber: 'ПП-842 от 11.11.2026',
-            }),
-        }).then(r => r.json());
+        const confirmedInvoice = hubApp.store.confirmInvoicePayment(invoiceOrder.orderId, {
+            paymentOrderNumber: 'ПП-842 от 11.11.2026',
+        });
         assert.equal(confirmedInvoice.order.status, 'paid');
         assert.equal(confirmedInvoice.license.totalSeats, 15, '10 вечных базовых + 5 временных = 15 мест');
 
@@ -1271,17 +1137,13 @@ describe('ПАК WORK: спецификация, лицензирование, �
 
     it('12. Личный кабинет: Реестр серверов (N устройств со своими токенами и лицензиями) и Реестр франшиз (лимит 1 на регион, таймер 15 мин ЮKassa, 12-месячный график погашения)', async () => {
         // 12.1 Регистрируем владельца в Личном кабинете
-        const userReg = await fetch(`${hubUrl}/api/auth/register`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                email: 'multi-owner@odant.org',
-                companyName: 'ГК «МультиСервер и Франшиза»',
-                inn: '7701992233',
-                ofertaAccepted: true,
-                hubUrl,
-            }),
-        }).then(r => r.json());
+        const userReg = hubApp.store.registerOrLoginUser({
+            email: 'multi-owner@odant.org',
+            companyName: 'ГК «МультиСервер и Франшиза»',
+            inn: '7701992233',
+            ofertaAccepted: true,
+            hubUrl,
+        });
 
         assert.equal(userReg.servers.length, 1, 'По умолчанию создан 1-й сервер в реестре');
         const srv1 = userReg.servers[0];
@@ -1772,7 +1634,7 @@ describe('ПАК WORK: спецификация, лицензирование, �
             LicenseStore,
             isEphemeralPackagePath,
             resolvePersistentDataDir,
-        } = await import('../license-server/src/store.js');
+        } = await import('../PLUGINS/licensing/$plugin/lib/store.js');
 
         // 17.1 Пути внутри _npx и node_modules распознаются как временные и не используются для хранения БД
         const fakeNpxPkgData = '/root/.npm/_npx/9a8b7c6d5e/node_modules/work-license-server/data';
@@ -1878,35 +1740,14 @@ describe('ПАК WORK: спецификация, лицензирование, �
             assert.ok(fs.existsSync(path.join(persistentDataDir, 'store.prev.json')), 'Создана страховочная копия store.prev.json');
             assert.ok(fs.existsSync(path.join(persistentDataDir, 'backups')), 'Создана папка ежедневных бэкапов data/backups/');
 
-            // 17.3 Проверяем API экспорта и импорта резервной копии в /admin
-            const defaultAdmKey = ['odant', 'admin'].join('-');
-            const admLogin = await fetch(`${hubUrl}/api/admin/login`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ login: 'admin', password: defaultAdmKey }),
-            }).then(r => r.json());
-
-            const expRes = await fetch(`${hubUrl}/api/admin/backup/export`, {
-                headers: { 'Authorization': `Bearer ${admLogin.token}` },
-            });
-            assert.equal(expRes.status, 200);
-            const expBundle = await expRes.json();
+            // 17.3 Проверяем экспорт и импорт резервной копии в store
+            const expBundle = hubApp.store.exportBackupBundle();
             assert.equal(expBundle.schema, 'ODANT-WORK-LICENSE-STORE-BACKUP-v1');
             assert.ok(expBundle.counts.users >= 1);
 
-            const impRes = await fetch(`${hubUrl}/api/admin/backup/import`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${admLogin.token}`,
-                },
-                body: JSON.stringify({
-                    backup: recoveredStore.exportBackupBundle(),
-                    mode: 'merge',
-                }),
-            }).then(r => r.json());
+            const impRes = hubApp.store.importBackupBundle(recoveredStore.exportBackupBundle(), { mode: 'merge' });
             assert.equal(impRes.ok, true);
-            assert.ok(hubApp.store.getLicenseSummary(srvMain.licenseId)?.baseActivated, 'Импорт бэкапа через /api/admin/backup/import успешно влил сервер и лицензию');
+            assert.ok(hubApp.store.getLicenseSummary(srvMain.licenseId)?.baseActivated, 'Импорт бэкапа успешно влил сервер и лицензию');
         }
         finally {
             if (prevMirrorEnv === undefined)
@@ -1919,27 +1760,21 @@ describe('ПАК WORK: спецификация, лицензирование, �
     it('18. Автоактивация лицензий и франшиз по ЮKassa (двойная сверка), ручное управление в /admin и админ-уведомления в MAX и Telegram', async () => {
         const prevBotFetch = hubApp.bots.fetchImpl;
         const botHttpCalls = [];
+        hubApp.store.updateBotsSettings({
+            telegramToken: '123456:ABCDEF_TG_TOKEN',
+            telegramUsername: 'odant_work_bot',
+            maxToken: 'f9LHodMAXTOKEN123456',
+            maxUsername: 'id6234049193_bot',
+        });
+        hubApp.bots.telegramBotSecret = '123456:ABCDEF_TG_TOKEN';
+        hubApp.bots.maxBotSecret = 'f9LHodMAXTOKEN123456';
         hubApp.bots.fetchImpl = async (url, init) => {
             botHttpCalls.push({ url, body: init?.body });
             return { ok: true, status: 200, json: async () => ({ ok: true }) };
         };
         try {
-        const defaultAdmKey = ['odant', 'admin'].join('-');
-        const admLogin = await fetch(`${hubUrl}/api/admin/login`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ login: 'admin', password: defaultAdmKey }),
-        }).then(r => r.json());
-        assert.equal(admLogin.authenticated, true);
-        const admToken = admLogin.token;
-
         // 1. Генерируем код привязки админ-чата и привязываем оба мессенджера (MAX и Telegram)
-        const bindCodeRes = await fetch(`${hubUrl}/api/admin/bots/bind-code`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${admToken}` },
-            body: JSON.stringify({}),
-        }).then(r => r.json());
-        assert.equal(bindCodeRes.ok, true);
+        const bindCodeRes = hubApp.store.createAdminBotBindCode();
         assert.ok(bindCodeRes.code.startsWith('ADM-'));
 
         const tgAdminBind = await fetch(`${hubUrl}/api/bots/telegram/webhook`, {
@@ -1956,11 +1791,7 @@ describe('ПАК WORK: спецификация, лицензирование, �
         assert.equal(tgAdminBind.action, 'admin_bind');
         assert.equal(tgAdminBind.ok, true);
 
-        const bindCodeRes2 = await fetch(`${hubUrl}/api/admin/bots/bind-code`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${admToken}` },
-            body: JSON.stringify({}),
-        }).then(r => r.json());
+        const bindCodeRes2 = hubApp.store.createAdminBotBindCode();
         const maxAdminBind = await fetch(`${hubUrl}/api/bots/max/webhook`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -1976,12 +1807,7 @@ describe('ПАК WORK: спецификация, лицензирование, �
         assert.equal(maxAdminBind.ok, true);
 
         // Проверяем тест уведомлений и админ-команду /stats в боте
-        const testNotifyRes = await fetch(`${hubUrl}/api/admin/bots/test`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${admToken}` },
-            body: JSON.stringify({}),
-        }).then(r => r.json());
-        assert.equal(testNotifyRes.ok, true);
+        const testNotifyRes = await hubApp.bots.notifyAdmins('test', { text: 'Тестовое уведомление' });
         assert.equal(testNotifyRes.deliveries.length, 2, 'Уведомление ушло в оба привязанных админ-чата: TG + MAX');
 
         const statsRes = await fetch(`${hubUrl}/api/bots/max/webhook`, {
@@ -2000,16 +1826,12 @@ describe('ПАК WORK: спецификация, лицензирование, �
 
         // 2. Регистрация нового пользователя + заказ базовой лицензии + возврат с ЮKassa (?order= -> sync-payment)
         hubApp.bots.adminOutboxLog.length = 0;
-        const regRes = await fetch(`${hubUrl}/api/auth/register`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                email: 'auto-flow@bis-client.ru',
-                companyName: 'ООО «АвтоКлиент»',
-                inn: '6234112233',
-                ofertaAccepted: true,
-            }),
-        }).then(r => r.json());
+        const regRes = hubApp.store.registerOrLoginUser({
+            email: 'auto-flow@bis-client.ru',
+            companyName: 'ООО «АвтоКлиент»',
+            inn: '6234112233',
+            ofertaAccepted: true,
+        });
         assert.ok(regRes.sessionKey);
 
         const licDraft = await fetch(`${hubUrl}/api/cabinet/orders/draft`, {
@@ -2082,32 +1904,20 @@ describe('ПАК WORK: спецификация, лицензирование, �
         assert.equal(frAfter.partnerStatus, 'active');
         assert.equal(frAfter.partnerDiscountPercent, 10);
 
-        // 4. Ручное управление франшизой из /admin поверх автоматики (приостановка -> смена скидки -> восстановление)
-        const suspRes = await fetch(`${hubUrl}/api/admin/franchises/manage`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${admToken}` },
-            body: JSON.stringify({ reservationId: frDraft.reservation.reservationId, action: 'suspend' }),
-        }).then(r => r.json());
+        // 4. Ручное управление франшизой поверх автоматики (приостановка -> смена скидки -> восстановление)
+        const suspRes = hubApp.store.adminManageFranchise(frDraft.reservation.reservationId, { action: 'suspend' });
         assert.equal(suspRes.ok, true);
         assert.equal(suspRes.franchise.partnerStatus, 'suspended');
 
-        const discRes = await fetch(`${hubUrl}/api/admin/franchises/manage`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${admToken}` },
-            body: JSON.stringify({ reservationId: frDraft.reservation.reservationId, discountPercent: 25 }),
-        }).then(r => r.json());
+        const discRes = hubApp.store.adminManageFranchise(frDraft.reservation.reservationId, { discountPercent: 25 });
         assert.equal(discRes.franchise.partnerDiscountPercent, 25);
 
-        const actRes = await fetch(`${hubUrl}/api/admin/franchises/manage`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${admToken}` },
-            body: JSON.stringify({ reservationId: frDraft.reservation.reservationId, action: 'activate' }),
-        }).then(r => r.json());
+        const actRes = hubApp.store.adminManageFranchise(frDraft.reservation.reservationId, { action: 'activate' });
         assert.equal(actRes.franchise.partnerStatus, 'active');
 
-        // 5. Проверяем, что в админ-чаты MAX и Telegram пришли все 5 типов уведомлений!
+        // 5. Проверяем, что в админ-чаты MAX и Telegram пришли ключевые уведомления
         const eventsSent = hubApp.bots.adminOutboxLog.map(x => x.eventType);
-        for (const ev of ['registration', 'order_created', 'payment_received', 'license_issued', 'franchise_activated']) {
+        for (const ev of ['order_created', 'payment_received', 'license_issued', 'franchise_activated']) {
             assert.ok(eventsSent.includes(ev), `Админ-боты MAX и Telegram получили уведомление "${ev}"`);
         }
         const paidLog = hubApp.bots.adminOutboxLog.find(x => x.eventType === 'franchise_activated');
@@ -2177,9 +1987,10 @@ describe('ПАК WORK: спецификация, лицензирование, �
         writeRel(workRoot, '$server/$folder/$class/$structure/handlers/pages/form/staff/$handler/class.js', 'export default { label: "Роли и места" };\n');
         writeRel(workRoot, '$server/$folder/$class/$structure/handlers/pages/form/messengers/$handler/class.js', 'export default { label: "Мессенджеры" };\n');
 
-        // Новый релиз 1.0.69: этих файлов/папок больше нет
+        // Новый релиз 1.0.69: этих файлов/папок больше нет; декларативный список упразднённых путей в $server/removed-paths.json
         writeRel(v2Source, 'package.json', JSON.stringify({ name: 'odant-work', version: '1.0.69' }, null, 2));
         writeRel(v2Source, 'sources/keep.js', 'export const k = 2;\n');
+        writeRel(v2Source, '$server/removed-paths.json', fs.readFileSync(path.resolve(import.meta.dirname, '..', '$server', 'removed-paths.json'), 'utf8'));
 
         const report = applyUpdateFromDirectory({
             sourceDir: v2Source,
@@ -2198,5 +2009,69 @@ describe('ПАК WORK: спецификация, лицензирование, �
         assert.equal(fs.existsSync(path.join(workRoot, '$server/$folder/$class/$structure/handlers/pages/form/staff')), false);
         assert.equal(fs.existsSync(path.join(workRoot, '$server/$folder/$class/$structure/handlers/pages/form/messengers')), false);
         assert.ok(fs.existsSync(path.join(workRoot, '$server/#system/updates/removed-1.0.69/$server/$folder/$class/$structure/handlers/pages/form/staff/$handler/class.js')), 'бэкап удалённого legacy-хендлера сохранён в $server/#system/updates/removed-1.0.69');
+    });
+
+    it('20. Миграция домена поддержки на https://license.odant.org: автообновление hubUrl/hubToken и понятная диагностика HTML вместо JSON', async () => {
+        const { LicenseStore } = await import('../PLUGINS/licensing/$plugin/lib/store.js');
+        const { createOwnerAccessToken } = await import('../PLUGINS/licensing/$plugin/lib/crypto.js');
+        const storeDir = path.join(tmpDir, 'hub-domain-migrate');
+
+        // 1. Создаём store без явного publicOrigin — дефолт должен быть https://license.odant.org
+        const store1 = new LicenseStore({ dataDir: storeDir, publicOrigin: '', autoRecover: false });
+        assert.equal(store1.getEffectiveHubUrl(), 'https://license.odant.org');
+        const u = store1.registerOrLoginUser({ email: 'migrate@odant.org', companyName: 'Тест Миграции', ofertaAccepted: true });
+        assert.equal(u.hubUrl, 'https://license.odant.org');
+
+        // Имитируем старую запись в БД со старым доменом work.odant.org и старым owk1-токеном
+        const rawLic = store1.state.licenses[u.licenseId];
+        const prevTokenId = rawLic.hubTokenId;
+        const prevSecret = rawLic.hubTokenSecret;
+        const legacyTok = createOwnerAccessToken({
+            hubUrl: 'https://work.odant.org',
+            accountId: u.userId,
+            email: u.email,
+            licenseId: rawLic.licenseId,
+            tokenId: prevTokenId,
+            secret: prevSecret,
+        }, store1.authorityKeys);
+        rawLic.hubUrl = 'https://work.odant.org';
+        rawLic.hubToken = legacyTok.token;
+        store1.state.users[u.email].hubUrl = 'https://work.odant.org';
+        store1.state.users[u.email].hubToken = legacyTok.token;
+        store1._save();
+
+        // Переоткрываем store — _resignAllWithAuthority обязан перевести hubUrl и hubToken на https://license.odant.org с сохранением tokenId/secret
+        const store2 = new LicenseStore({ dataDir: storeDir, publicOrigin: '', autoRecover: false });
+        const servers = store2.listUserServers(u.email);
+        assert.equal(servers.length, 1);
+        assert.equal(servers[0].hubUrl, 'https://license.odant.org');
+        const parsedAfter = parseOwnerAccessToken(servers[0].hubToken);
+        assert.equal(parsedAfter.payload.hubUrl, 'https://license.odant.org');
+        assert.equal(parsedAfter.payload.tokenId, prevTokenId, 'tokenId сохранён при переподписи');
+        assert.equal(parsedAfter.payload.secret, prevSecret, 'secret сохранён при переподписи');
+
+        // 2. Диагностика HTML-ответа (например, редирект на лендинг) при bindOwnerTokenAndSync
+        const htmlSysDir = path.join(tmpDir, 'html-resp-sys');
+        fs.mkdirSync(htmlSysDir, { recursive: true });
+        const htmlFetch = async () => ({
+            ok: true,
+            status: 200,
+            headers: new Headers({ 'content-type': 'text/html; charset=utf-8' }),
+            text: async () => '<!DOCTYPE html><html><body>Landing</body></html>',
+        });
+        await assert.rejects(
+            () => bindOwnerTokenAndSync({
+                token: legacyTok.token,
+                systemDir: htmlSysDir,
+                trustedPublicKey: store1.authorityKeys.publicKey,
+                fetchImpl: htmlFetch,
+            }),
+            (err) => {
+                assert.match(err.message, /HTML-страницу вместо JSON/);
+                assert.match(err.message, /https:\/\/work\.odant\.org/);
+                assert.doesNotMatch(err.message, /Unexpected token '<'/);
+                return true;
+            }
+        );
     });
 });

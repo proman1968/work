@@ -26,6 +26,9 @@ import {
     PUBLIC_OFERTA,
 } from './catalog.js';
 import {
+    DEFAULT_SUPPORT_HUB_URL,
+    LEGACY_SUPPORT_HUB_URLS,
+    resolveSupportPublicOrigin,
     loadOrCreateAuthorityKeys,
     signCertificate,
     signLicenseFile,
@@ -519,7 +522,7 @@ export function mergeStoreStates(baseState = {}, incomingState = {}) {
             hubToken: olderU.hubToken || newerU.hubToken || '',
             hubTokenId: olderU.hubTokenId || newerU.hubTokenId || '',
             hubTokenSecret: olderU.hubTokenSecret || newerU.hubTokenSecret || '',
-            hubUrl: newerU.hubUrl || olderU.hubUrl || 'https://work.odant.org',
+            hubUrl: newerU.hubUrl || olderU.hubUrl || DEFAULT_SUPPORT_HUB_URL,
             sessionKey: newerU.sessionKey || olderU.sessionKey || '',
             ofertaAccepted: Boolean(curUser.ofertaAccepted || incUser.ofertaAccepted),
             ofertaAcceptedAt: olderU.ofertaAcceptedAt || newerU.ofertaAcceptedAt || null,
@@ -645,10 +648,11 @@ export class LicenseStore {
         dbPath = '',
         adminLogin = '',
         adminPassword = '',
-        publicOrigin = process.env.PUBLIC_ORIGIN || '',
+        publicOrigin = resolveSupportPublicOrigin(),
         autoRecover = undefined,
         extraSearchRoots = [],
     } = {}) {
+        this.publicOrigin = String(publicOrigin || '').trim().replace(/\/+$/, '');
         const isExplicitDir = Boolean(
             dataDir && dataDir !== './data' && (autoRecover === false || !isEphemeralPackagePath(dataDir))
         );
@@ -1644,8 +1648,47 @@ export class LicenseStore {
         };
     }
 
+    /** Актуальный адрес сервера поддержки (свойство publicUrl сервера → env → https://license.odant.org). */
+    getEffectiveHubUrl(explicit = '') {
+        const clean = String(explicit || '').trim().replace(/\/+$/, '');
+        if (clean)
+            return clean;
+        if (this.publicOrigin)
+            return this.publicOrigin;
+        return DEFAULT_SUPPORT_HUB_URL;
+    }
+
     /**
-     * Гарантировать, что все токены владельцев и сертификаты лицензий в store подписаны текущим каноническим ключом ЦС.
+     * Вычислить целевой hubUrl для записи сервера/пользователя:
+     * если у сервера поддержки задан publicOrigin — он канонический;
+     * если сохранён пустой или устаревший домен (work.odant.org) — переводим на https://license.odant.org.
+     */
+    _resolveTargetHubUrl(curHubUrl = '') {
+        const cur = String(curHubUrl || '').trim().replace(/\/+$/, '');
+        if (this.publicOrigin)
+            return this.publicOrigin;
+        if (!cur || LEGACY_SUPPORT_HUB_URLS.includes(cur.toLowerCase()))
+            return DEFAULT_SUPPORT_HUB_URL;
+        return cur;
+    }
+
+    /** Нужно ли переподписать owk1-токен (отсутствует, неверная подпись или устаревший hubUrl внутри payload). */
+    _tokenNeedsResign(token, expectedHubUrl) {
+        if (!token || !verifyOwnerAccessToken(token, this.authorityKeys.publicKey))
+            return true;
+        try {
+            const parsed = parseOwnerAccessToken(token);
+            const tokHub = String(parsed?.payload?.hubUrl || '').trim().replace(/\/+$/, '');
+            return tokHub !== String(expectedHubUrl || '').trim().replace(/\/+$/, '');
+        }
+        catch {
+            return true;
+        }
+    }
+
+    /**
+     * Гарантировать, что все токены владельцев и сертификаты лицензий в store подписаны текущим каноническим ключом ЦС
+     * и содержат актуальный hubUrl сервера поддержки.
      */
     _resignAllWithAuthority() {
         let changed = false;
@@ -1655,9 +1698,10 @@ export class LicenseStore {
                 lic.serverName = 'Сервер WORK';
                 changed = true;
             }
-            if (!lic.hubToken || !verifyOwnerAccessToken(lic.hubToken, this.authorityKeys.publicKey)) {
+            const targetHubUrl = this._resolveTargetHubUrl(lic.hubUrl);
+            if (lic.hubUrl !== targetHubUrl || this._tokenNeedsResign(lic.hubToken, targetHubUrl)) {
                 const tokData = createOwnerAccessToken({
-                    hubUrl: lic.hubUrl || 'https://work.odant.org',
+                    hubUrl: targetHubUrl,
                     accountId: lic.ownerAccountId || ('USR-' + id),
                     email: lic.ownerEmail || lic.customer?.email || '',
                     licenseId: lic.licenseId || id,
@@ -1679,9 +1723,10 @@ export class LicenseStore {
         }
         for (const user of Object.values(this.state.users || {})) {
             if (!user) continue;
-            if (!user.hubToken || !verifyOwnerAccessToken(user.hubToken, this.authorityKeys.publicKey)) {
+            const targetHubUrl = this._resolveTargetHubUrl(user.hubUrl);
+            if (user.hubUrl !== targetHubUrl || this._tokenNeedsResign(user.hubToken, targetHubUrl)) {
                 const tokData = createOwnerAccessToken({
-                    hubUrl: user.hubUrl || 'https://work.odant.org',
+                    hubUrl: targetHubUrl,
                     accountId: user.userId,
                     email: user.email,
                     licenseId: user.licenseId || '',
@@ -1692,6 +1737,7 @@ export class LicenseStore {
                 user.hubToken = tokData.token;
                 user.hubTokenId = tokData.payload.tokenId;
                 user.hubTokenSecret = tokData.payload.secret;
+                user.hubUrl = tokData.payload.hubUrl;
                 changed = true;
             }
         }
@@ -1818,18 +1864,20 @@ export class LicenseStore {
             : null;
         const resolvedOwnerAccountId = String(ownerAccountId || existing?.ownerAccountId || matchedUser?.userId || '');
         const resolvedServerName = String(serverName || existing?.serverName || 'Сервер WORK #1').trim();
-        const resolvedHubUrl = String(hubUrl || existing?.hubUrl || 'https://license.odant.org').replace(/\/+$/, '');
+        const resolvedHubUrl = String(hubUrl ? hubUrl : this._resolveTargetHubUrl(existing?.hubUrl)).replace(/\/+$/, '');
 
         let hubToken = existing?.hubToken || '';
         let hubTokenId = existing?.hubTokenId || '';
         let hubTokenSecret = existing?.hubTokenSecret || '';
-        if (!hubToken || !verifyOwnerAccessToken(hubToken, this.authorityKeys.publicKey)) {
+        if (this._tokenNeedsResign(hubToken, resolvedHubUrl)) {
             const tokData = createOwnerAccessToken({
                 hubUrl: resolvedHubUrl,
                 accountId: resolvedOwnerAccountId || ('USR-' + id),
                 email: resolvedOwnerEmail,
                 licenseId: id,
                 serverName: resolvedServerName,
+                tokenId: hubTokenId || '',
+                secret: hubTokenSecret || '',
                 issuedAt: now,
             }, this.authorityKeys);
             hubToken = tokData.token;
@@ -2137,7 +2185,7 @@ export class LicenseStore {
             ownerEmail: lic.ownerEmail || lic.customer?.email || '',
             hubToken: lic.hubToken || '',
             hubTokenId: lic.hubTokenId || '',
-            hubUrl: lic.hubUrl || 'https://work.odant.org',
+            hubUrl: this._resolveTargetHubUrl(lic.hubUrl),
             hwidBound: Boolean(lic.hardware?.hwidBound),
             baseActivated: lic.baseActivated !== false,
             baseSku: lic.baseSku || PAK_PRODUCT.sku,
@@ -2395,7 +2443,7 @@ export class LicenseStore {
             paymentId: '',
             paymentOrderNumber: '',
             confirmationUrl: method === 'invoice' ? `/api/orders/${orderId}/invoice` : '',
-            returnUrl: returnUrl || 'https://work.odant.org',
+            returnUrl: returnUrl || this.getEffectiveHubUrl(),
             createdAt: now,
             paidAt: null,
         };
@@ -2751,7 +2799,7 @@ export class LicenseStore {
             throw new Error(
                 `Исчерпан годовой лимит обращений по тарифу ${summary.support.tierName} `
                 + `(${summary.support.ticketsUsed}/${summary.support.ticketsQuota}). `
-                + `Для увеличения лимита и ускорения реакции перейдите на тариф Business или Enterprise на https://work.odant.org`
+                + `Для увеличения лимита и ускорения реакции перейдите на тариф Business или Enterprise на ${this.getEffectiveHubUrl()}`
             );
         }
 
@@ -3214,7 +3262,26 @@ export class LicenseStore {
             ))
             .sort((a, b) => (a.issuedAt || 0) - (b.issuedAt || 0));
 
-        return serverLics.map((lic, idx) => {
+        let hubMigrated = false;
+        const result = serverLics.map((lic, idx) => {
+            const targetHubUrl = this._resolveTargetHubUrl(lic.hubUrl);
+            if (lic.hubUrl !== targetHubUrl || this._tokenNeedsResign(lic.hubToken, targetHubUrl)) {
+                const tokData = createOwnerAccessToken({
+                    hubUrl: targetHubUrl,
+                    accountId: lic.ownerAccountId || user.userId || ('USR-' + lic.licenseId),
+                    email: lic.ownerEmail || user.email || '',
+                    licenseId: lic.licenseId,
+                    serverName: lic.serverName || `Сервер WORK #${idx + 1}`,
+                    tokenId: lic.hubTokenId || '',
+                    secret: lic.hubTokenSecret || '',
+                    issuedAt: lic.issuedAt || Date.now(),
+                }, this.authorityKeys);
+                lic.hubToken = tokData.token;
+                lic.hubTokenId = tokData.payload.tokenId;
+                lic.hubTokenSecret = tokData.payload.secret;
+                lic.hubUrl = tokData.payload.hubUrl;
+                hubMigrated = true;
+            }
             const summary = this.getLicenseSummary(lic.licenseId, now);
             const serverOrders = Object.values(this.state.orders || {})
                 .filter(o => o.status !== 'canceled'
@@ -3226,11 +3293,16 @@ export class LicenseStore {
             return {
                 ...summary,
                 serverName: lic.serverName || `Сервер WORK #${idx + 1}`,
+                hubUrl: lic.hubUrl || targetHubUrl,
                 hubToken: lic.hubToken || user.hubToken || '',
                 hubTokenId: lic.hubTokenId || user.hubTokenId || '',
                 orders: serverOrders,
             };
         });
+        if (hubMigrated) {
+            try { this._save(); } catch { /* ignore */ }
+        }
+        return result;
     }
 
     /**
@@ -3239,7 +3311,7 @@ export class LicenseStore {
     createUserServer(sessionKeyOrEmail = '', {
         serverName = '',
         hwid = '',
-        hubUrl = 'https://work.odant.org',
+        hubUrl = '',
     } = {}) {
         const user = this._findUser(sessionKeyOrEmail);
         if (!user)
@@ -3252,7 +3324,7 @@ export class LicenseStore {
             baseActivated: false,
             ownerAccountId: user.userId,
             ownerEmail: user.email,
-            hubUrl: hubUrl || user.hubUrl || 'https://work.odant.org',
+            hubUrl: hubUrl || this._resolveTargetHubUrl(user.hubUrl),
             customer: {
                 name: (user.companyName && !String(user.companyName).includes('@')) ? user.companyName : '',
                 inn: user.inn || '',
@@ -3440,7 +3512,7 @@ export class LicenseStore {
             sessionKey: user.sessionKey,
             hubToken: user.hubToken || '',
             hubTokenId: user.hubTokenId || '',
-            hubUrl: user.hubUrl || 'https://work.odant.org',
+            hubUrl: this._resolveTargetHubUrl(user.hubUrl),
             ofertaAccepted: Boolean(user.ofertaAccepted),
             ofertaAcceptedAt: user.ofertaAcceptedAt || null,
             ofertaVersion: user.ofertaVersion || '',
@@ -3556,7 +3628,7 @@ export class LicenseStore {
         phone = '',
         licenseId = '',
         ofertaAccepted = true,
-        hubUrl = 'https://work.odant.org',
+        hubUrl = '',
     } = {}) {
         const cleanProvider = String(provider || 'email').trim().toLowerCase();
         let cleanEmail = String(email || '').trim().toLowerCase();
@@ -3589,7 +3661,7 @@ export class LicenseStore {
                 lic = summary.certificate;
             }
             const tokData = createOwnerAccessToken({
-                hubUrl: hubUrl || 'https://work.odant.org',
+                hubUrl: hubUrl || this.getEffectiveHubUrl(),
                 accountId: userId,
                 email: cleanEmail,
                 issuedAt: now,
@@ -3641,7 +3713,7 @@ export class LicenseStore {
             }
             if (!user.hubToken) {
                 const tokData = createOwnerAccessToken({
-                    hubUrl: hubUrl || user.hubUrl || 'https://work.odant.org',
+                    hubUrl: hubUrl || this._resolveTargetHubUrl(user.hubUrl),
                     accountId: user.userId,
                     email: user.email,
                     issuedAt: now,
@@ -3707,7 +3779,7 @@ export class LicenseStore {
         companyName = '',
         inn = '',
         phone = '',
-        hubUrl = 'https://work.odant.org',
+        hubUrl = '',
     } = {}) {
         const cleanEmail = String(email || '').trim().toLowerCase();
         const cleanAcc = String(hubAccountId || '').trim();
@@ -3744,7 +3816,7 @@ export class LicenseStore {
             hubToken: '',
             hubTokenId: '',
             hubTokenSecret: '',
-            hubUrl: String(hubUrl || 'https://work.odant.org').replace(/\/+$/, ''),
+            hubUrl: String(hubUrl || this.getEffectiveHubUrl()).replace(/\/+$/, ''),
             ofertaAccepted: false,
             ofertaAcceptedAt: null,
             ofertaVersion: '',
@@ -3763,14 +3835,14 @@ export class LicenseStore {
     /**
      * Сгенерировать (или перевыпустить) токен привязки сервера (или владельца) в личном кабинете (содержит URL сервера поддержки и ID сервера).
      */
-    generateUserHubToken(sessionKeyOrEmail = '', { licenseId = '', hubUrl = 'https://work.odant.org' } = {}) {
+    generateUserHubToken(sessionKeyOrEmail = '', { licenseId = '', hubUrl = '' } = {}) {
         const user = this._findUser(sessionKeyOrEmail);
         if (!user)
             throw new Error('Аккаунт владельца не найден в личном кабинете');
 
         const targetLicId = String(licenseId || user.licenseId || '').trim();
         const targetLic = targetLicId ? this.state.licenses[targetLicId] : null;
-        const resolvedHubUrl = String(hubUrl || targetLic?.hubUrl || user.hubUrl || 'https://work.odant.org').replace(/\/+$/, '');
+        const resolvedHubUrl = String(hubUrl || this._resolveTargetHubUrl(targetLic?.hubUrl || user.hubUrl)).replace(/\/+$/, '');
 
         const tokData = createOwnerAccessToken({
             hubUrl: resolvedHubUrl,
@@ -3906,7 +3978,7 @@ export class LicenseStore {
         }
         this._save();
 
-        const resolvedHubUrl = String(canonicalHubUrl || user.hubUrl || hubUrl || 'https://work.odant.org').replace(/\/+$/, '');
+        const resolvedHubUrl = String(canonicalHubUrl || this._resolveTargetHubUrl(user.hubUrl || hubUrl)).replace(/\/+$/, '');
         return {
             ok: true,
             accountId: user.userId,
@@ -4369,7 +4441,7 @@ export class LicenseStore {
             status: method === 'invoice' ? 'awaiting_invoice' : 'pending',
             paymentId: '',
             confirmationUrl: method === 'invoice' ? `/api/orders/${encodeURIComponent(orderId)}/invoice` : '',
-            returnUrl: returnUrl || 'https://work.odant.org/#addons',
+            returnUrl: returnUrl || `${this.getEffectiveHubUrl()}/#addons`,
             createdAt: now,
             paidAt: null,
         };
@@ -4573,7 +4645,7 @@ export class LicenseStore {
             status: 'pending',
             paymentId: '',
             confirmationUrl: '',
-            returnUrl: returnUrl || 'https://work.odant.org/#addons',
+            returnUrl: returnUrl || `${this.getEffectiveHubUrl()}/#addons`,
             createdAt: now,
             paidAt: null,
         };

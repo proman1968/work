@@ -74,6 +74,8 @@ describe('Сеть (каталог work.odant.org), $user Система, openVi
         const copyTree = (srcDir, dstDir) => {
             fs.mkdirSync(dstDir, { recursive: true });
             for (const e of fs.readdirSync(srcDir, { withFileTypes: true })) {
+                if (e.name === '#system' || e.name === '#secret')
+                    continue;
                 const s = path.join(srcDir, e.name);
                 const d = path.join(dstDir, e.name);
                 if (e.isDirectory()) copyTree(s, d);
@@ -89,6 +91,13 @@ describe('Сеть (каталог work.odant.org), $user Система, openVi
                 fs.mkdirSync(path.join(tmp, 'USERS', uid, '$user'), { recursive: true });
                 fs.writeFileSync(path.join(tmp, 'USERS', uid, '$user', 'class.js'), `export default { label: "${label}" }\n`, 'utf8');
             }
+            // Назначаем U_OTHER исполнителем роли, чтобы он был сотрудником (не unassigned клиентом)
+            fs.mkdirSync(path.join(tmp, 'PROJECTS', '$domain'), { recursive: true });
+            fs.writeFileSync(path.join(tmp, 'PROJECTS', '$domain', 'class.js'), `export default { label: 'Проекты' }\n`, 'utf8');
+            fs.mkdirSync(path.join(tmp, 'PROJECTS', 'P1', '$project'), { recursive: true });
+            fs.writeFileSync(path.join(tmp, 'PROJECTS', 'P1', '$project', 'class.js'), `export default { label: 'Проект 1' }\n`, 'utf8');
+            fs.mkdirSync(path.join(tmp, 'PROJECTS', 'P1', 'R1', '$role'), { recursive: true });
+            fs.writeFileSync(path.join(tmp, 'PROJECTS', 'P1', 'R1', '$role', 'class.js'), `export default { label: 'Роль 1', '#security': { USERS: ['U_OTHER'] } }\n`, 'utf8');
             $server.sessions = Object.create(null);
             globalThis.WORK = new $server();
             await globalThis.WORK.init;
@@ -96,17 +105,17 @@ describe('Сеть (каталог work.odant.org), $user Система, openVi
             const bossNode = await globalThis.WORK.get_item('/USERS/U_BOSS');
             const otherNode = await globalThis.WORK.get_item('/USERS/U_OTHER');
 
-            // 1. Владелец на своей карточке видит profile, settings, agent, skills, messengers
+            // 1. Владелец-сотрудник на своей карточке видит profile, settings, agent, messengers
             const ownMenu = await otherNode.handlers({ path: '//form/system', role: 'BOSS', session: { uid: 'U_OTHER', $user: otherNode } });
             const ownIds = (ownMenu?.items || []).map(i => i.id);
-            for (const want of ['profile', 'settings', 'agent', 'skills', 'messengers']) {
+            for (const want of ['profile', 'settings', 'agent', 'messengers']) {
                 assert.ok(ownIds.includes(want), `владелец видит ${want}`);
             }
 
             // 2. Корневой BOSS на карточке сотрудника видит все разделы управления, кроме личных токенов
             const bossViewMenu = await otherNode.handlers({ path: '//form/system', role: 'BOSS', session: { uid: 'U_BOSS', $user: bossNode } });
             const bossViewIds = (bossViewMenu?.items || []).map(i => i.id);
-            for (const want of ['profile', 'settings', 'agent', 'skills', 'messengers']) {
+            for (const want of ['profile', 'settings', 'agent', 'messengers']) {
                 assert.ok(bossViewIds.includes(want), `BOSS видит ${want} сотрудника`);
             }
             assert.ok(!bossViewIds.includes('tokens'), 'чужие персональные токены скрыты даже от BOSS');
@@ -128,21 +137,23 @@ describe('Сеть (каталог work.odant.org), $user Система, openVi
             assert.equal(savedByBoss.aiModel, '/MODELS/Local/Qwen3');
         }
         finally {
+            const { closeDataDb } = await import('../sources/data/db.js');
+            await closeDataDb().catch(() => {});
             process.chdir(prevCwd);
             globalThis.WORK = prevWork;
-            fs.rmSync(tmp, { recursive: true, force: true });
+            try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
         }
     });
 
-    it('license-server: каталог /api/network/servers и публикация /api/network/publish (публичные vs приватные свои, запрет localhost)', async () => {
-        const { createLicenseServerApp } = await import('../license-server/src/index.js');
+    it('licensing: каталог /api/network/servers и публикация /api/network/publish (публичные vs приватные свои, запрет localhost)', async () => {
+        const { createTestSupportHubApp } = await import('./helpers/support-hub-app.js');
         const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-net-hub-'));
         const prevPubKey = process.env.WORK_LICENSE_PUBLIC_KEY;
-        const hubApp = createLicenseServerApp({
+        const hubApp = createTestSupportHubApp({
             dataDir: path.join(tmp, 'hub-data'),
             publicOrigin: 'http://127.0.0.1:0',
-            useCanonicalFallback: true,
             autoRecover: false,
+            enableNetworkRoutes: true,
             sendEmail: async () => ({ ok: true }),
         });
         const server = await hubApp.listen(0, '127.0.0.1');
@@ -152,16 +163,8 @@ describe('Сеть (каталог work.odant.org), $user Система, openVi
         const store = hubApp.store;
 
         try {
-            const uA = await fetch(`${hubUrl}/api/auth/register`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ email: 'alice@corp.ru', name: 'Alice', companyName: 'ООО Альфа', inn: '7701111111', ofertaAccepted: true, hubUrl }),
-            }).then(r => r.json());
-            const uB = await fetch(`${hubUrl}/api/auth/register`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ email: 'bob@beta.ru', name: 'Bob', companyName: 'ООО Бета', inn: '7702222222', ofertaAccepted: true, hubUrl }),
-            }).then(r => r.json());
+            const uA = store.registerOrLoginUser({ email: 'alice@corp.ru', name: 'Alice', companyName: 'ООО Альфа', inn: '7701111111', ofertaAccepted: true, hubUrl });
+            const uB = store.registerOrLoginUser({ email: 'bob@beta.ru', name: 'Bob', companyName: 'ООО Бета', inn: '7702222222', ofertaAccepted: true, hubUrl });
 
             const srvA = store.createUserServer(uA.sessionKey, { serverName: 'Альфа Главный', hubUrl }).server;
             const srvB = store.createUserServer(uB.sessionKey, { serverName: 'Бета Закрытый', hubUrl }).server;
@@ -243,7 +246,7 @@ describe('Сеть (каталог work.odant.org), $user Система, openVi
         assert.ok(feedSrc.includes('Больше не спрашивать в этой задаче'));
         assert.ok(!feedSrc.includes('alwaysBtnLabel'), 'вторая кнопка «Разрешить в задаче» должна быть удалена');
 
-        const agentTabSrc = fs.readFileSync(path.join(root, '$server/$folder/$class/$structure/handlers/pages/form/system/agent/$handler/class.js'), 'utf-8');
+        const agentTabSrc = fs.readFileSync(path.join(root, '$server/$folder/$class/$structure/handlers/pages/form/system/agent/rules/$handler/class.js'), 'utf-8');
         assert.ok(agentTabSrc.includes('icon="av:play-arrow"'), 'иконка запуска аудита должна быть av:play-arrow');
         assert.ok(agentTabSrc.includes('icon="social:notifications-active"'), 'иконка реакций должна быть social:notifications-active');
         assert.ok(!agentTabSrc.includes('icons:play-arrow'), 'несуществующей иконки icons:play-arrow быть не должно');

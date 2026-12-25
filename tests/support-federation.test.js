@@ -6,8 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
-import { createLicenseServerApp } from '../license-server/src/index.js';
-import { FRANCHISE_PROGRAM, PUBLIC_OFERTA } from '../license-server/src/catalog.js';
+import { createTestSupportHubApp as createLicenseServerApp } from './helpers/support-hub-app.js';
+import { FRANCHISE_PROGRAM, PUBLIC_OFERTA } from '../PLUGINS/licensing/$plugin/lib/catalog.js';
 import { closeDataDb, dataDb } from '../sources/data/db.js';
 import { closeIndexDb } from '../sources/host/index-db.js';
 import {
@@ -124,7 +124,9 @@ describe('Полная система поддержки: франшиза (10 �
             userEmail: 'partner@region.ru',
             text: 'Тестовый тикет в ЛК',
         });
-        const cabRes = await fetch(`${hubUrl}/api/cabinet/tickets?sessionKey=${encodeURIComponent(partnerUser.sessionKey)}`).then(r => r.json());
+        const cabRes = await fetch(`${hubUrl}/api/cabinet/tickets`, {
+            headers: { 'Authorization': `Bearer ${partnerUser.sessionKey}` },
+        }).then(r => r.json());
         assert.equal(cabRes.ok, true);
         assert.ok(cabRes.tickets.some(t => t.messages?.[0]?.text === 'Тестовый тикет в ЛК'));
     });

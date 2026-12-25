@@ -2296,7 +2296,11 @@ export const classSecurityMethods = {
                 continue;
             const sub = await Promise.resolve(node.items).catch(() => []) || [];
             for (const s of sub) {
-                if (s && (s.type === '$structure' || s.DATA?.isStructure || s.DATA?.isRole || s.DATA?.isProject) && s.id?.[0] !== '$')
+                if (!s || s.id?.[0] === '$')
+                    continue;
+                if (s.meta_folder && typeof s.init?.then === 'function')
+                    await s.init.catch(() => {});
+                if (s.type === '$structure' || s.DATA?.isStructure || s.DATA?.isRole || s.DATA?.isProject)
                     stack.push({ node: s, depth: depth + 1 });
             }
         }

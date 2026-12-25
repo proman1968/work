@@ -29,6 +29,8 @@ describe('сканер секретов', () => {
         for (const line of [
             "token: 'secret:gigachat.json'",
             "apiKey: 'secret:odant.json'",
+            "secret: '1c.json#password'",
+            "password: 'Password'",
             "apiKey: 'env:GIGACHAT_KEY'",
             "const secret = '/ORG/$class/BOSS/plan.md';",
             'placeholder: "your-api-key-here"',

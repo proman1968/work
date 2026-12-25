@@ -131,8 +131,8 @@ owk1.<base64url(JSON_payload)>.<base64url(Ed25519_signature)>
 ### 6.1. Почему сторонний `license-server` не может выдать рабочую лицензию или токен
 1. **Закрытый ключ (`Private Key`) никогда не входит в код или npm-пакет:**
    * Закрытый ключ центра сертификации (`WORK_AUTHORITY_PRIVATE_KEY`) хранится **исключительно в секретном окружении боевого сервера поддержки**.
-   * В `production`-режиме (`NODE_ENV=production`) `license-server/src/crypto.js` запрещает автогенерацию случайных ключей и требует явной передачи `WORK_AUTHORITY_PRIVATE_KEY`.
-   * Сам пакет `work-license-server` помечен `"private": true` в `license-server/package.json`.
+   * В `production`-режиме (`WORK_REQUIRE_AUTHORITY_ENV=1`) `PLUGINS/licensing/$plugin/lib/crypto.js` запрещает автогенерацию случайных ключей и требует явной передачи `WORK_AUTHORITY_PRIVATE_KEY`.
+   * Плагин `PLUGINS/licensing` исключён из клиентского дистрибутива (`excludeFromDistro: true` и `.npmignore`).
 2. **Жёсткий пиннинг публичного ключа в клиенте (`TRUSTED_AUTHORITY_PUBLIC_KEYS` в `sources/modules/license/index.js`):**
    * В клиентский пакет `odant-work` жёстко вшиты только два официальных публичных ключа Правообладателя ODANT: основной боевой (`ODANT_AUTHORITY_PUBLIC_KEY`) и резервный холодный (`ODANT_BACKUP_PUBLIC_KEY`).
    * Функции проверки `verifyOwnerAccessToken()`, `verifyLicenseFile()` и `verifyLicenseCertificate()` проверяют подпись `Ed25519` **исключительно против вшитого списка `TRUSTED_AUTHORITY_PUBLIC_KEYS`**.
@@ -151,9 +151,9 @@ owk1.<base64url(JSON_payload)>.<base64url(Ed25519_signature)>
 * `sources/host/auto-updater.js` — манифест поставки `#system/package-manifest.json`, проверка релизов в `npm` и безопасное обновление с сохранением пользовательских баз, файлов, настроек и изменённых классов.
 * `sources/modules/license/index.js` — клиентское ядро лицензирования, пиннинг `TRUSTED_AUTHORITY_PUBLIC_KEYS`, проверка токена `owk1...`, чтение/запись файлов `*.lic.json` в `#system`, режим «Солопренер» (1 сессия с полной агентской ИИ-системой) и контроль одновременных сессий (`assertWorkplaceAvailableForLogin`).
 * `$server/$folder/$class/$structure/$server/handlers/pages/form/system/license/$handler/class.js` — интерфейс управления лицензиями, привязки токена владельца и автообновления в проводнике WORK.
-* `license-server/src/crypto.js`, `license-server/src/catalog.js`, `license-server/src/store.js`, `license-server/src/server.js` — прежний автономный сервер лицензирования (legacy до переключения продакшена); его преемник внутри WORK — корневой плагин `PLUGINS/licensing` (см. `docs/distro-marketplace-support.md`).
+* `PLUGINS/licensing/$plugin/lib/crypto.js`, `PLUGINS/licensing/$plugin/lib/catalog.js`, `PLUGINS/licensing/$plugin/lib/store.js`, `PLUGINS/licensing/$plugin/lib/http-router.js` — серверный движок центра лицензирования и поддержки внутри WORK (см. `docs/distro-marketplace-support.md`).
 * `PLUGINS/marketplace` и `PLUGINS/licensing` — корневые плагины сервера поддержки (единый домен WORK, API `/api/*`).
-* `tests/license-and-deploy.test.js` — комплексные автоматические тесты всех сценариев (включая защиту от поддельного `license-server` и автообновление через `npm`).
+* `tests/license-and-deploy.test.js` — комплексные автоматические тесты всех сценариев (включая защиту от поддельного сервера лицензий и автообновление через `npm`).
 
 
 ---
