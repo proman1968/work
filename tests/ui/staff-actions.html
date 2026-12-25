@@ -614,9 +614,9 @@ await test('Визард Создать: «Наследованием / из р�
                 id: 'actions',
                 items: [
                     { id: 'create', type: '$handler', label: 'Создать', order: 10, hasExecute: true },
-                    { id: 'export', type: '$handler', label: 'Сохранить в архив', category: 'Архив', order: 50, hasExecute: true },
-                    { id: 'export', type: '$handler', label: 'Сохранить в архив', category: 'Архив', order: 50, hasExecute: true },
-                    { id: 'update', type: '$handler', label: 'Обновить из архива', category: 'Архив', order: 55, hasExecute: true },
+                    { id: 'export', type: '$handler', label: 'Сохранить в файл', category: 'Дистрибутив', order: 50, hasExecute: true },
+                    { id: 'export', type: '$handler', label: 'Сохранить в файл', category: 'Дистрибутив', order: 50, hasExecute: true },
+                    { id: 'update', type: '$handler', label: 'Обновить из файла', category: 'Дистрибутив', order: 55, hasExecute: true },
                     { id: 'info', type: '$handler', label: 'Техническая информация (?info)', category: 'Диагностика', order: 90, hasExecute: true },
                     { id: 'delete', type: '$handler', label: 'Удалить', group: '$class', order: 999, hasExecute: true },
                 ],
@@ -633,9 +633,9 @@ await test('Визард Создать: «Наследованием / из р�
         await actView._loadTabs(actItem);
         eq(actView.tabs.length, 5, 'дубль export схлопнут (5 уникальных действий вместо 6)');
         const entries = actView.actionEntries;
-        const archGrp = entries.find(e => e.isGroup && e.label === 'Архив');
+        const archGrp = entries.find(e => e.isGroup && e.label === 'Дистрибутив');
         const diagGrp = entries.find(e => e.isGroup && e.label === 'Диагностика');
-        assert(Boolean(archGrp) && archGrp.items.length === 2, 'действия с category="Архив" сгруппированы вместе (2 шт.)');
+        assert(Boolean(archGrp) && archGrp.items.length === 2, 'действия с category="Дистрибутив" сгруппированы вместе (2 шт.)');
         assert(Boolean(diagGrp) && diagGrp.items.length === 1, 'действие с category="Диагностика" выделено в категорию');
         assert(entries.some(e => e.isSep), 'смена группы отделена разделителем');
         assert(entries.some(e => !e.isGroup && !e.isSep && e.id === 'create'), 'действие без category остаётся отдельной карточкой');

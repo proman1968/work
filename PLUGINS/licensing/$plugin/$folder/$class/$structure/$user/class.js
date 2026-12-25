@@ -32,6 +32,7 @@ export default {
         client_profile: 'user',
         client_my_servers: 'user',
         client_server_create: 'write',
+        client_server_ensure_by_hwid: 'write',
         client_server_rename: 'write',
         client_server_delete: 'write',
         client_ticket_create: 'write',
@@ -40,6 +41,7 @@ export default {
         client_profile: 'read',
         client_my_servers: 'read',
         client_server_create: 'write',
+        client_server_ensure_by_hwid: 'write',
         client_server_rename: 'write',
         client_server_delete: 'outbound',
         client_ticket_create: 'outbound',
@@ -56,6 +58,10 @@ export default {
     async client_server_create(params = {}, post) {
         assertOwnUserCabinet(this, params);
         return (await resolveLicensingForUser(this)).client_server_create(params, post);
+    },
+    async client_server_ensure_by_hwid(params = {}, post) {
+        assertOwnUserCabinet(this, params);
+        return (await resolveLicensingForUser(this)).client_server_ensure_by_hwid(params, post);
     },
     async client_server_rename(params = {}, post) {
         assertOwnUserCabinet(this, params);

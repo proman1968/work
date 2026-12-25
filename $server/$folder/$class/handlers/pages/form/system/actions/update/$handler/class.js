@@ -155,9 +155,9 @@ if (!customElements.get('work-class-update-dialog')) {
 
 export default {
     icon: 'carbon:upload',
-    label: 'Обновить из архива',
-    description: 'Обновить класс из архива (<name>.<type>)',
-    category: 'Архив',
+    label: 'Обновить из файла',
+    description: 'Обновить класс из файла (<name>.<type>)',
+    category: 'Дистрибутив',
     roles: ['BOSS'],
     order: 55,
     async allowUse($context, params) {

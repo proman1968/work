@@ -183,8 +183,10 @@ export default {
                 opacity: 0.72;
                 cursor: default;
             }
+            label.node-disabled,
             label.user-disabled{
                 text-decoration: line-through;
+                opacity: 0.48;
             }
             .self-badge{
                 @apply --no-flex;
@@ -331,7 +333,7 @@ export default {
             <div vertical flex :style="suffixInline ? 'min-width:0;flex:0 1 auto;' : 'min-width:0;'">
                 <div horizontal flex style="min-width: 0; align-items: center;">
                     <span class="self-badge" ~if="showSelfBadge" title="Текущий пользователь">Моё</span>
-                    <label flex style="min-width: 0;" :style="labelColorStyle" :bold="$item instanceof CORE.$class && !isLink && !compact" ~class="{link: isLink, virtual: isVirtual, 'ai-inactive': isStatusDimmed, 'transit-only': isTransitOnly, 'user-disabled': isUserDisabled}" :title="nodeTooltip" ~show="!hideLabel">{{labelText}}</label>
+                    <label flex style="min-width: 0;" :style="labelColorStyle" :bold="$item instanceof CORE.$class && !isLink && !compact" ~class="{link: isLink, virtual: isVirtual, 'ai-inactive': isStatusDimmed, 'transit-only': isTransitOnly, 'node-disabled': isNodeDisabled, 'user-disabled': isUserDisabled}" :title="nodeTooltip" ~show="!hideLabel">{{labelText}}</label>
                     <span class="virt-badge" ~if="isVirtual && !compact" title="Виртуальный справочник">вирт.</span>
                     <span class="history-time" ~if="historyTime && !compact" ~show="!hideLabel">{{historyTime}}</span>
                 </div>
@@ -541,12 +543,25 @@ export default {
     get showSelfBadge() {
         return Boolean(this.treeUserMode && this.isSelfUser);
     },
+    get isNodeDisabled() {
+        const it = this.$item;
+        if (!it || this.isLink)
+            return false;
+        it.__version;
+        const d = it.DATA;
+        return Boolean(d?.disabled === true || d?.enabled === false || d?.blocked === true || d?.parentDisabled === true || d?.systemBlocked === true);
+    },
     get isUserDisabled() {
         if (!this.treeUserMode || !this.isUser)
             return false;
-        this.$item?.__version;
-        const d = this.$item?.DATA;
-        return Boolean(d?.disabled === true || d?.enabled === false || d?.blocked === true);
+        return this.isNodeDisabled;
+    },
+    get isAllowUseFalse() {
+        const it = this.$item;
+        if (!it || this.isLink)
+            return false;
+        it.__version;
+        return it.DATA?.allowUse === false || it.allowUse === false;
     },
     get objectCount() {
         const it = this.$item;
@@ -557,7 +572,7 @@ export default {
     },
     get nodeColor() {
         const it = this.$item;
-        if (!it || !this.treeMarking || this.isUser || this.rootSection)
+        if (!it || !this.treeMarking || this.isExplorer || this.hasAttribute?.('is-explorer') || this.isUser || this.rootSection)
             return '';
         it.__version;
         return String(it.DATA?.color || (('color' in Object(it)) ? it.color : '') || '').trim();
@@ -565,7 +580,7 @@ export default {
     fill: {
         $def: '',
         get() {
-            if (!this.treeMarking || this.rootSection)
+            if (!this.treeMarking || this.isExplorer || this.hasAttribute?.('is-explorer') || this.rootSection)
                 return '';
             const it = this.$item;
             if (!it || this.isUser)
@@ -595,6 +610,8 @@ export default {
         if (!this.hasStatusDot)
             return '';
         this.$item.__version;
+        if (this.isAllowUseFalse && !this.isNodeDisabled)
+            return 'gray';
         const st = this.$item?.moduleStatus ?? this.$item?.DATA?.moduleStatus;
         if (st === 'green' || st === 'yellow' || st === 'red' || st === 'gray')
             return st;
@@ -615,7 +632,9 @@ export default {
         if (this.treeUserMode && this.isUser)
             return false;
         it.__version;
-        if (it.DATA?.disabled === true || it.DATA?.enabled === false || it.DATA?.blocked === true || it.DATA?.parentDisabled === true || it.DATA?.systemBlocked === true)
+        if (this.isNodeDisabled)
+            return true;
+        if (this.isAllowUseFalse)
             return true;
         if (!this.hasStatusDot)
             return false;
@@ -627,6 +646,7 @@ export default {
             return '';
         this.$item.__version;
         const r = this.$item?.moduleStatusReason || this.$item?.DATA?.moduleStatusReason
+            || this.$item?.DATA?.allowUseReason
             || this.$item?.aiStatusReason || this.$item?.DATA?.aiStatusReason;
         if (r)
             return String(r);
@@ -641,10 +661,14 @@ export default {
             return this.$item?.path;
         const mp = this.$item?.DATA?.marketplace;
         const saleNote = mp?.forSale === true ? ` · В продаже (${Number(mp.price) || 100} ₽)` : '';
+        if (this.isNodeDisabled)
+            return `${this.label} — отключён${saleNote}`;
+        if (this.isAllowUseFalse) {
+            const reason = this.$item?.DATA?.allowUseReason || this.$item?.DATA?.moduleStatusReason || 'Не настроено';
+            return `${this.label} — ${reason}${saleNote}`;
+        }
         if (this.hasStatusDot && this.statusDotReason)
             return `${this.label} — ${this.statusDotReason}${saleNote}`;
-        if (this.$item?.type === '$user' && (this.$item?.DATA?.disabled === true || this.$item?.DATA?.enabled === false))
-            return `${this.label} — учётная запись отключена`;
         if (this.showSelfBadge)
             return `Моё — ${this.label}`;
         return `${this.label}${saleNote}`;

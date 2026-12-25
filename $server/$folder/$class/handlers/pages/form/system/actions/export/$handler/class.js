@@ -117,9 +117,9 @@ if (!customElements.get('work-class-export-dialog')) {
 
 export default {
     icon: 'carbon:export',
-    label: 'Сохранить в архив',
-    description: 'Выгрузить класс в архив (<name>.<type>)',
-    category: 'Архив',
+    label: 'Сохранить в файл',
+    description: 'Выгрузить класс в файл (<name>.<type>)',
+    category: 'Дистрибутив',
     roles: ['BOSS'],
     order: 50,
     async allowUse($context, params) {

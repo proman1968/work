@@ -101,10 +101,39 @@ export function mountPage(host) {
         return Boolean(isLoggedIn() && currentUser && currentUser.ofertaAccepted);
     }
 
+    /** Сохранить параметры приходящего сервера (hwid, serverName, returnUrl) на время авторизации. */
+    function readPendingServerParams() {
+        const out = {};
+        try {
+            const sp = new URLSearchParams(location.search || '');
+            const hwid = String(sp.get('hwid') || '').trim();
+            const serverName = String(sp.get('serverName') || '').trim();
+            const returnUrl = String(sp.get('returnUrl') || '').trim();
+            if (hwid) {
+                out.hwid = hwid;
+                if (serverName) out.serverName = serverName;
+                if (returnUrl) out.returnUrl = returnUrl;
+                sessionStorage.setItem('work.pending_server_link', JSON.stringify(out));
+                return out;
+            }
+            const saved = JSON.parse(sessionStorage.getItem('work.pending_server_link') || 'null');
+            if (saved && saved.hwid) return saved;
+        } catch { /* ignore */ }
+        return out;
+    }
+    readPendingServerParams();
+
     /** Адрес единого личного кабинета пользователя WORK — форма «Поддержка» ($user). */
     function userCabinetUrl(uid = getWorkUid()) {
         const id = String(uid || '').trim();
-        return id ? `/USERS/${encodeURIComponent(id)}/~/handlers/pages/form/support/` : '';
+        if (!id) return '';
+        const pending = readPendingServerParams();
+        const qs = new URLSearchParams();
+        if (pending.hwid) qs.set('hwid', pending.hwid);
+        if (pending.serverName) qs.set('serverName', pending.serverName);
+        if (pending.returnUrl) qs.set('returnUrl', pending.returnUrl);
+        const q = qs.toString();
+        return `/USERS/${encodeURIComponent(id)}/~/handlers/pages/form/support/${q ? '?' + q : ''}`;
     }
     function goCabinet() {
         const url = userCabinetUrl();

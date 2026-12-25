@@ -436,7 +436,7 @@ function isStaticFieldFilledSync(item, field, rootDir) {
  *   'green'  — настроен, включён и работает;
  *   'red'    — настроен, включён, но последний коннект / вызов завершился ошибкой.
  */
-export function evaluateModuleStatusSync(item, { rootDir = process.cwd(), localEnabled = true, systemBlocked = false } = {}) {
+export function evaluateModuleStatusSync(item, { rootDir = process.cwd(), localEnabled = true, systemBlocked = false, allowUse = true } = {}) {
     if (!item)
         return { status: 'gray', reason: 'Узел не найден', configured: false, enabled: false };
     const type = item.type;
@@ -466,6 +466,16 @@ export function evaluateModuleStatusSync(item, { rootDir = process.cwd(), localE
                 licenseMissing: true,
             };
         }
+    }
+
+    // Пользовательский геттер get allowUse() на $class: включён, но не настроен
+    if (allowUse === false) {
+        return {
+            status: 'gray',
+            reason: (typeof item.DATA?.allowUseReason === 'string' && item.DATA.allowUseReason) || 'Не настроено',
+            configured: false,
+            enabled,
+        };
     }
 
     // Провайдеры ($provider) и модели ($ai)

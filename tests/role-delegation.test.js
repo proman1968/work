@@ -796,8 +796,8 @@ describe('Новая система делегирования ($role, моно�
         assert.ok(orgSpecs.specs.some(s => s.type === '$plugin' && !s.container), 'в create_specs есть $plugin без контейнера PLUGINS');
         assert.ok(!orgSpecs.specs.some(s => s.type === '$domain'), '$domain не предлагается для создания');
         assert.equal(actById.delegate, undefined, 'делегирование перенесено в Структуру (кнопка рядом с USER), дубль в Действиях удалён');
-        assert.equal(actById.export?.label, 'Сохранить в архив', 'Сохранить в архив унаследовано от $class');
-        assert.equal(actById.update?.label, 'Обновить из архива', 'Обновить из архива унаследовано от $class');
+        assert.equal(actById.export?.label, 'Сохранить в файл', 'Сохранить в файл унаследовано от $class');
+        assert.equal(actById.update?.label, 'Обновить из файла', 'Обновить из файла унаследовано от $class');
         assert.equal(actById.info?.hasExecute, true, 'info унаследован от $folder');
         assert.equal(actById.delete?.hasExecute, true, 'delete унаследован от $folder');
         assert.equal(actById.archive, undefined, 'дубль archive удалён');

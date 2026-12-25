@@ -307,7 +307,7 @@
             <div ~if="showDevMode">СЕРВЕР РАБОТАЕТ В РЕЖИМЕ ОТЛАДКИ</div>
             <oda-button ~if="showDevMode && showRebootButton" :disabled="disableButton" raised icon="carbon:reset" :label="buttonText" @click="reboot"></oda-button>
             <span class="sep" ~if="showDevMode && showUnlicensed">·</span>
-            <div ~if="showUnlicensed">ЛИЦЕНЗИЯ НЕ УСТАНОВЛЕНА (ИИ-агенты отключены)</div>
+            <div ~if="showUnlicensed">{{unlicensedBannerText}}</div>
             <oda-button ~if="showLicenseButton" raised icon="carbon:certificate" label="Получить лицензию" @click="openLicenseView"></oda-button>
             `,
             $item: null,
@@ -315,6 +315,12 @@
             rebooting: false,
             showDevMode: false,
             showUnlicensed: false,
+            aiAgentsEnabled: true,
+            get unlicensedBannerText() {
+                return this.aiAgentsEnabled === false
+                    ? 'ЛИЦЕНЗИЯ НЕ УСТАНОВЛЕНА (ИИ-агенты отключены)'
+                    : 'ЛИЦЕНЗИЯ НЕ УСТАНОВЛЕНА (базовый режим: 1 пользователь)';
+            },
             attached() {
                 if (window.top !== window || PUBLIC_PAGE) {
                     this.style.display = 'none';
@@ -327,6 +333,7 @@
                     const st = e?.detail;
                     if (st && typeof st.baseLicensed === 'boolean') {
                         this.showUnlicensed = !st.baseLicensed;
+                        this.aiAgentsEnabled = st.aiAgentsEnabled !== false;
                         this._syncVisibility();
                     }
                     else {
@@ -351,6 +358,7 @@
                     this.$item = root;
                     const st = await root?.fetch?.('license_status');
                     this.showUnlicensed = Boolean(st && st.baseLicensed === false);
+                    this.aiAgentsEnabled = st?.aiAgentsEnabled !== false;
                 }
                 catch {
                     this.showUnlicensed = false;

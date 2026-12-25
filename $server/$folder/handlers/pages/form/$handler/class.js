@@ -1411,7 +1411,7 @@ ODA({is: 'work-form',
             :style="'padding: 4px; gap: 8px; min-width: 0; align-items: ' + (ODA.states?.mobileMode ? 'flex-start' : 'center') + ';'">
             <div ~if="ODA.states?.mobileMode && !isEmbeddedNoTree" class="mobile-back-spacer" style="width: 36px; flex-shrink: 0;"></div>
             <div center flex horizontal class="form-header-inner" style="min-width: 0; flex-wrap: wrap; gap: 16px; margin: 4px; align-items: center;">
-                <item-node-explorer no-flex :$item="headerPoint" @node-tap="onHeaderNodeTap($event)"></item-node-explorer>
+                <item-node-explorer no-flex deep="3" :$item="headerPoint" @node-tap="onHeaderNodeTap($event)"></item-node-explorer>
                 <div ~if="headerTitle" class="form-header-title" flex :title="headerTitle">{{headerTitle}}</div>
                 <div ~if="!ODA.states?.mobileMode && !headerTitle" flex></div>
                 <slot name="top-panel"></slot>

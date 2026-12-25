@@ -616,6 +616,17 @@ export function createWorkSupportHub({
                     hubUrl: body.hubUrl || store.getEffectiveHubUrl(),
                 }));
             }
+            if (method === 'POST' && pathname === '/api/cabinet/servers/ensure') {
+                const body = await readJsonBody(req);
+                const raw = await findCustomer(req, body, url, ctx);
+                if (!raw)
+                    return sendJson(res, 401, { error: 'Требуется вход в Личный кабинет' });
+                return sendJson(res, 200, store.ensureUserServerByHwid(customerLookupKey(raw), {
+                    hwid: body.hwid || '',
+                    serverName: body.serverName || '',
+                    hubUrl: body.hubUrl || store.getEffectiveHubUrl(),
+                }));
+            }
             if (method === 'POST' && pathname === '/api/cabinet/servers/rename') {
                 const body = await readJsonBody(req);
                 const raw = await findCustomer(req, body, url, ctx);

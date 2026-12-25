@@ -1,0 +1,205 @@
+/**
+ * Регрессионные тесты по доработкам UX дерева, хлебных крошек, действий «Дистрибутив»
+ * и потока лицензирования / ЛК («Мои серверы», HWID, legacy hubUrl).
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { evaluateModuleStatusSync } from '../sources/server/class/module-status.js';
+import { bindOwnerTokenAndSync } from '../sources/modules/license/index.js';
+import { LicenseStore } from '../PLUGINS/licensing/$plugin/lib/store.js';
+import {
+    DEFAULT_SUPPORT_HUB_URL,
+    parseOwnerAccessToken,
+} from '../PLUGINS/licensing/$plugin/lib/crypto.js';
+
+const ROOT = process.cwd();
+
+test('module-status: allowUse === false на $class переводит узел в gray («не настроен»)', () => {
+    const fakePlugin = {
+        type: '$plugin',
+        path: '/PLUGINS/DemoPlugin',
+        DATA: { allowUseReason: 'Укажите API-ключ в свойствах' },
+    };
+    const st = evaluateModuleStatusSync(fakePlugin, {
+        rootDir: ROOT,
+        localEnabled: true,
+        systemBlocked: false,
+        allowUse: false,
+    });
+    assert.equal(st.status, 'gray');
+    assert.equal(st.configured, false);
+    assert.equal(st.reason, 'Укажите API-ключ в свойствах');
+});
+
+test('licensing store: legacy publicOrigin (work.odant.org) переводится на license.odant.org, ensureUserServerByHwid и защита от чужого HWID', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'work-lic-polish-'));
+    try {
+        const store = new LicenseStore({
+            dataDir: tmpDir,
+            publicOrigin: 'https://work.odant.org',
+        });
+        assert.equal(store.getEffectiveHubUrl(), DEFAULT_SUPPORT_HUB_URL);
+        assert.equal(store._resolveTargetHubUrl('https://work.odant.org'), DEFAULT_SUPPORT_HUB_URL);
+
+        const reg = store.registerOrLoginUser({ email: 'owner@example.com', companyName: 'ООО Тест' });
+        assert.ok((reg?.user?.email || reg?.email) === 'owner@example.com');
+
+        // 1. Авто-регистрация по HWID
+        const ens1 = store.ensureUserServerByHwid('owner@example.com', {
+            hwid: 'PAK-1111-2222-3333',
+            serverName: 'Офис-1',
+        });
+        assert.equal(ens1.ok, true);
+        assert.equal(ens1.created, true);
+        assert.equal(ens1.server.hardware.hwid, 'PAK-1111-2222-3333');
+        assert.equal(ens1.server.hwidBound, true);
+        assert.equal(ens1.server.hubUrl, DEFAULT_SUPPORT_HUB_URL);
+
+        const parsedTok = parseOwnerAccessToken(ens1.server.hubToken);
+        assert.equal(parsedTok.payload.hubUrl, DEFAULT_SUPPORT_HUB_URL);
+        assert.equal(parsedTok.payload.hwid, 'PAK-1111-2222-3333');
+
+        // 2. Повторный вызов с тем же HWID идемпотентен
+        const ens2 = store.ensureUserServerByHwid('owner@example.com', {
+            hwid: 'PAK-1111-2222-3333',
+            serverName: 'Офис-1',
+        });
+        assert.equal(ens2.ok, true);
+        assert.equal(ens2.created, false);
+        assert.equal(ens2.server.licenseId, ens1.server.licenseId);
+
+        // 3. syncByOwnerToken с тем же HWID проходит
+        const syncOk = store.syncByOwnerToken({
+            token: ens1.server.hubToken,
+            hwid: 'PAK-1111-2222-3333',
+            serverName: 'Офис-1',
+        });
+        assert.equal(syncOk.ok, true);
+        assert.equal(syncOk.licenseId, ens1.server.licenseId);
+
+        // 4. syncByOwnerToken с чужим HWID отклоняется (403)
+        assert.throws(() => {
+            store.syncByOwnerToken({
+                token: ens1.server.hubToken,
+                hwid: 'PAK-9999-8888-7777',
+                serverName: 'Чужой сервер',
+            });
+        }, (err) => err?.statusCode === 403);
+
+        // 5. syncByOwnerToken с пустым HWID тоже отклоняется (403 — нет обхода проверки)
+        assert.throws(() => {
+            store.syncByOwnerToken({
+                token: ens1.server.hubToken,
+                hwid: '',
+                serverName: 'Без HWID',
+            });
+        }, (err) => err?.statusCode === 403);
+    }
+    finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+});
+
+test('bindOwnerTokenAndSync: hubUrlOverride спасает старый токен с legacy hubUrl, возвращающим HTML', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'work-lic-bind-'));
+    try {
+        const store = new LicenseStore({ dataDir: path.join(tmpDir, 'hub') });
+        store.registerOrLoginUser({ email: 'bind@example.com', companyName: 'ООО Бинд' });
+        const srv = store.createUserServer('bind@example.com', {
+            serverName: 'Мой сервер',
+            hubUrl: 'https://legacy.example.test',
+        });
+        const calls = [];
+        const fetchImpl = async (url, opts) => {
+            calls.push(url);
+            if (url.startsWith('https://legacy.example.test')) {
+                return {
+                    ok: true,
+                    status: 200,
+                    headers: { get: () => 'text/html; charset=utf-8' },
+                    text: async () => '<!doctype html><html><body>Landing</body></html>',
+                };
+            }
+            const body = JSON.parse(opts.body);
+            const res = store.syncByOwnerToken({
+                ...body,
+                canonicalHubUrl: 'https://canonical.example.test',
+            });
+            return {
+                ok: true,
+                status: 200,
+                headers: { get: () => 'application/json' },
+                text: async () => JSON.stringify(res),
+            };
+        };
+        const status = await bindOwnerTokenAndSync({
+            token: srv.server.hubToken,
+            hubUrlOverride: 'https://canonical.example.test',
+            systemDir: path.join(tmpDir, 'sys'),
+            trustedPublicKey: store.authorityKeys.publicKey,
+            fetchImpl,
+        });
+        assert.ok(calls.some(u => u.startsWith('https://canonical.example.test/api/license/sync-by-token')));
+        assert.equal(status.tokenBinding.hubUrl, 'https://canonical.example.test');
+
+        // Невалидный hubUrlOverride (не http/https) отклоняется и не пишет owner-token.json
+        const badSysDir = path.join(tmpDir, 'sys-bad');
+        await assert.rejects(() => bindOwnerTokenAndSync({
+            token: srv.server.hubToken,
+            hubUrlOverride: 'javascript:alert(1)',
+            systemDir: badSysDir,
+            trustedPublicKey: store.authorityKeys.publicKey,
+            fetchImpl,
+        }));
+        assert.equal(fs.existsSync(path.join(badSysDir, 'owner-token.json')), false);
+
+        // При ошибке сети/403 owner-token.json не сохраняется на диск
+        const failSysDir = path.join(tmpDir, 'sys-fail');
+        await assert.rejects(() => bindOwnerTokenAndSync({
+            token: srv.server.hubToken,
+            hubUrlOverride: 'https://fail.example.test',
+            systemDir: failSysDir,
+            trustedPublicKey: store.authorityKeys.publicKey,
+            fetchImpl: async () => ({ ok: false, status: 403, text: async () => 'HWID mismatch' }),
+        }));
+        assert.equal(fs.existsSync(path.join(failSysDir, 'owner-token.json')), false);
+    }
+    finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+});
+
+test('ЛК и вкладка «Действия»: порядок вкладок и переименование категории «Дистрибутив»', async () => {
+    const analytics = (await import('../$server/$folder/$class/$structure/$user/handlers/pages/form/support/analytics/$handler/class.js')).default;
+    const myServers = (await import('../PLUGINS/licensing/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-servers/$handler/class.js')).default;
+    assert.ok(myServers.order < analytics.order, '«Мои серверы» должны открываться раньше «Обращений в поддержку»');
+    assert.equal(myServers.component._isSafeHttpUrl('https://evil.example/steal'), false, 'произвольный внешний URL без WORK-пути отклоняется');
+    assert.equal(myServers.component._isSafeHttpUrl('https://my.work.local/#/~/handlers/pages/form'), true, 'валидный WORK-путь формы допускается');
+
+    const prevCE = globalThis.customElements;
+    const prevODA = globalThis.ODA;
+    if (!globalThis.customElements)
+        globalThis.customElements = { get: () => true, define: () => {} };
+    if (!globalThis.ODA)
+        globalThis.ODA = () => {};
+    try {
+        const exp = (await import('../$server/$folder/$class/handlers/pages/form/system/actions/export/$handler/class.js')).default;
+        const upd = (await import('../$server/$folder/$class/handlers/pages/form/system/actions/update/$handler/class.js')).default;
+        const dst = (await import('../$server/$folder/$class/$structure/$server/handlers/pages/form/system/actions/distro/$handler/class.js')).default;
+        assert.equal(exp.category, 'Дистрибутив');
+        assert.equal(exp.label, 'Сохранить в файл');
+        assert.equal(upd.category, 'Дистрибутив');
+        assert.equal(upd.label, 'Обновить из файла');
+        assert.equal(dst.category, 'Дистрибутив');
+    }
+    finally {
+        if (prevCE === undefined) delete globalThis.customElements;
+        else globalThis.customElements = prevCE;
+        if (prevODA === undefined) delete globalThis.ODA;
+        else globalThis.ODA = prevODA;
+    }
+});

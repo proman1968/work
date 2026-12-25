@@ -95,6 +95,7 @@ export default {
         client_my_licenses: 'user',
         client_my_servers: 'user',
         client_server_create: 'user',
+        client_server_ensure_by_hwid: 'user',
         client_server_rename: 'user',
         client_server_delete: 'user',
         client_my_tickets: 'user',
@@ -448,6 +449,18 @@ export default {
             throw new Error('Аккаунт клиента не найден в лицензионном хранилище Хаба');
         const body = { ...parsePostPayload(params), ...(post && typeof post === 'object' ? post : {}) };
         return ctx.store.createUserServer(ctx.user.email, { serverName: body.serverName || '', hwid: body.hwid || '', hubUrl: body.hubUrl || ctx.store.getEffectiveHubUrl() });
+    },
+
+    async client_server_ensure_by_hwid(params = {}, post = {}) {
+        const ctx = await this._clientContext(params);
+        if (!ctx.user)
+            throw new Error('Аккаунт клиента не найден в лицензионном хранилище Хаба');
+        const body = { ...parsePostPayload(params), ...(post && typeof post === 'object' ? post : {}) };
+        return ctx.store.ensureUserServerByHwid(ctx.user.email, {
+            hwid: body.hwid || '',
+            serverName: body.serverName || '',
+            hubUrl: body.hubUrl || ctx.store.getEffectiveHubUrl(),
+        });
     },
 
     async client_server_rename(params = {}, post = {}) {

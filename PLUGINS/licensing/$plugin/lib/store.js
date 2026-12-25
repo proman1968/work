@@ -1648,38 +1648,45 @@ export class LicenseStore {
         };
     }
 
-    /** Актуальный адрес сервера поддержки (свойство publicUrl сервера → env → https://license.odant.org). */
+    /** Актуальный адрес сервера поддержки (свойство publicUrl сервера → env → https://license.odant.org; legacy-домены исключаются). */
     getEffectiveHubUrl(explicit = '') {
         const clean = String(explicit || '').trim().replace(/\/+$/, '');
-        if (clean)
+        if (clean && !LEGACY_SUPPORT_HUB_URLS.includes(clean.toLowerCase()))
             return clean;
-        if (this.publicOrigin)
-            return this.publicOrigin;
+        const pub = String(this.publicOrigin || '').trim().replace(/\/+$/, '');
+        if (pub && !LEGACY_SUPPORT_HUB_URLS.includes(pub.toLowerCase()))
+            return pub;
         return DEFAULT_SUPPORT_HUB_URL;
     }
 
     /**
      * Вычислить целевой hubUrl для записи сервера/пользователя:
-     * если у сервера поддержки задан publicOrigin — он канонический;
+     * если у сервера поддержки задан не-legacy publicOrigin — он канонический;
      * если сохранён пустой или устаревший домен (work.odant.org) — переводим на https://license.odant.org.
      */
     _resolveTargetHubUrl(curHubUrl = '') {
+        const pub = String(this.publicOrigin || '').trim().replace(/\/+$/, '');
+        if (pub && !LEGACY_SUPPORT_HUB_URLS.includes(pub.toLowerCase()))
+            return pub;
         const cur = String(curHubUrl || '').trim().replace(/\/+$/, '');
-        if (this.publicOrigin)
-            return this.publicOrigin;
         if (!cur || LEGACY_SUPPORT_HUB_URLS.includes(cur.toLowerCase()))
             return DEFAULT_SUPPORT_HUB_URL;
         return cur;
     }
 
-    /** Нужно ли переподписать owk1-токен (отсутствует, неверная подпись или устаревший hubUrl внутри payload). */
-    _tokenNeedsResign(token, expectedHubUrl) {
+    /** Нужно ли переподписать owk1-токен (отсутствует, неверная подпись, устаревший hubUrl или расхождение hwid). */
+    _tokenNeedsResign(token, expectedHubUrl, expectedHwid = '') {
         if (!token || !verifyOwnerAccessToken(token, this.authorityKeys.publicKey))
             return true;
         try {
             const parsed = parseOwnerAccessToken(token);
             const tokHub = String(parsed?.payload?.hubUrl || '').trim().replace(/\/+$/, '');
-            return tokHub !== String(expectedHubUrl || '').trim().replace(/\/+$/, '');
+            if (tokHub !== String(expectedHubUrl || '').trim().replace(/\/+$/, ''))
+                return true;
+            const expHw = String(expectedHwid || '').trim();
+            if (expHw && String(parsed?.payload?.hwid || '').trim() !== expHw)
+                return true;
+            return false;
         }
         catch {
             return true;
@@ -1699,13 +1706,15 @@ export class LicenseStore {
                 changed = true;
             }
             const targetHubUrl = this._resolveTargetHubUrl(lic.hubUrl);
-            if (lic.hubUrl !== targetHubUrl || this._tokenNeedsResign(lic.hubToken, targetHubUrl)) {
+            const boundHwid = lic.hardware?.hwidBound ? String(lic.hardware?.hwid || '').trim() : '';
+            if (lic.hubUrl !== targetHubUrl || this._tokenNeedsResign(lic.hubToken, targetHubUrl, boundHwid)) {
                 const tokData = createOwnerAccessToken({
                     hubUrl: targetHubUrl,
                     accountId: lic.ownerAccountId || ('USR-' + id),
                     email: lic.ownerEmail || lic.customer?.email || '',
                     licenseId: lic.licenseId || id,
                     serverName: lic.serverName,
+                    hwid: boundHwid,
                     tokenId: lic.hubTokenId || '',
                     secret: lic.hubTokenSecret || '',
                     issuedAt: lic.issuedAt || Date.now(),
@@ -1867,15 +1876,20 @@ export class LicenseStore {
         const resolvedHubUrl = String(hubUrl ? hubUrl : this._resolveTargetHubUrl(existing?.hubUrl)).replace(/\/+$/, '');
 
         let hubToken = existing?.hubToken || '';
+        const hwidBound = Boolean(hwid || nodeFingerprint || existing?.hardware?.hwidBound);
+        const resolvedHwid = hwid || existing?.hardware?.hwid || ('PAK-' + crypto.randomBytes(6).toString('hex').toUpperCase());
+        const tokenHwid = hwidBound ? resolvedHwid : '';
+
         let hubTokenId = existing?.hubTokenId || '';
         let hubTokenSecret = existing?.hubTokenSecret || '';
-        if (this._tokenNeedsResign(hubToken, resolvedHubUrl)) {
+        if (this._tokenNeedsResign(hubToken, resolvedHubUrl, tokenHwid)) {
             const tokData = createOwnerAccessToken({
                 hubUrl: resolvedHubUrl,
                 accountId: resolvedOwnerAccountId || ('USR-' + id),
                 email: resolvedOwnerEmail,
                 licenseId: id,
                 serverName: resolvedServerName,
+                hwid: tokenHwid,
                 tokenId: hubTokenId || '',
                 secret: hubTokenSecret || '',
                 issuedAt: now,
@@ -1884,8 +1898,6 @@ export class LicenseStore {
             hubTokenId = tokData.payload.tokenId;
             hubTokenSecret = tokData.payload.secret;
         }
-
-        const hwidBound = Boolean(hwid || nodeFingerprint || existing?.hardware?.hwidBound);
 
         const record = {
             licenseId: id,
@@ -1908,7 +1920,7 @@ export class LicenseStore {
                 phone: customer.phone || existing?.customer?.phone || matchedUser?.phone || '',
             },
             hardware: {
-                hwid: hwid || existing?.hardware?.hwid || ('PAK-' + crypto.randomBytes(6).toString('hex').toUpperCase()),
+                hwid: resolvedHwid,
                 nodeFingerprint: nodeFingerprint || existing?.hardware?.nodeFingerprint || '',
                 hwidBound,
                 sku: String(baseSku || existing?.hardware?.sku || PAK_PRODUCT.sku),
@@ -3346,6 +3358,44 @@ export class LicenseStore {
     }
 
     /**
+     * Идемпотентно найти сервер пользователя по HWID или автоматически зарегистрировать новый,
+     * сразу привязанный к этому HWID (модель «1 сервер = 1 HWID» при переходе в ЛК со своего сервера WORK).
+     */
+    ensureUserServerByHwid(sessionKeyOrEmail = '', {
+        hwid = '',
+        serverName = '',
+        hubUrl = '',
+    } = {}) {
+        const user = this._findUser(sessionKeyOrEmail);
+        if (!user)
+            throw new Error('Войдите в Личный кабинет, чтобы зарегистрировать сервер');
+        const cleanHwid = String(hwid || '').trim();
+        if (!cleanHwid)
+            throw new Error('Не указан HWID сервера');
+        const existingServers = this.listUserServers(user);
+        const matched = existingServers.find(s => String(s.hardware?.hwid || s.hwid || '').trim() === cleanHwid);
+        if (matched) {
+            const lic = this.state.licenses[matched.licenseId];
+            if (lic && lic.hardware && !lic.hardware.hwidBound) {
+                lic.hardware.hwidBound = true;
+                this._save();
+            }
+            return {
+                ok: true,
+                created: false,
+                server: this.getLicenseSummary(matched.licenseId),
+                user: this._formatUserResponse(user),
+            };
+        }
+        const res = this.createUserServer(sessionKeyOrEmail, {
+            serverName,
+            hwid: cleanHwid,
+            hubUrl: hubUrl || this._resolveTargetHubUrl(user.hubUrl),
+        });
+        return { ...res, created: true };
+    }
+
+    /**
      * Переименовать сервер (устройство) в реестре серверов пользователя.
      */
     renameUserServer(sessionKeyOrEmail = '', { licenseId = '', serverName = '' } = {}) {
@@ -3938,6 +3988,18 @@ export class LicenseStore {
         }
 
         const targetLicenseId = targetLic ? targetLic.licenseId : user.licenseId;
+        const incomingHwid = String(hwid || '').trim();
+        const tokenHwid = String(parsed.payload.hwid || '').trim();
+        if (tokenHwid && incomingHwid !== tokenHwid) {
+            const err = new Error(`Токен привязан к оборудованию ${tokenHwid}, а текущий сервер передал HWID «${incomingHwid || 'не указан'}».`);
+            err.statusCode = 403;
+            throw err;
+        }
+        if (targetLic?.hardware?.hwidBound && targetLic.hardware.hwid && incomingHwid !== targetLic.hardware.hwid) {
+            const err = new Error(`Сервер в личном кабинете уже привязан к оборудованию ${targetLic.hardware.hwid}. Для переноса сбросьте HWID в личном кабинете или откройте ЛК с нового сервера.`);
+            err.statusCode = 403;
+            throw err;
+        }
 
         // Обновляем привязку оборудования именно к этому серверу из реестра
         const summary = this.issueOrUpdateLicense({

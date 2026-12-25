@@ -333,6 +333,9 @@ export class $class extends $folder {
                     return undefined;
                 return this.DATA?.modality ?? this.DATA?.$public?.modality;
             },
+            get allowUse() {
+                return this._evalClassAllowUseSync();
+            },
             get moduleStatus() {
                 if (!isModuleType(this.type) && this.type !== '$ai')
                     return undefined;
@@ -343,6 +346,7 @@ export class $class extends $folder {
                     rootDir: globalThis.WORK?.real_dir || process.cwd(),
                     localEnabled,
                     systemBlocked: Boolean(this.DATA?.systemBlocked),
+                    allowUse: this._evalClassAllowUseSync(),
                 }).status;
             },
             get moduleStatusReason() {
@@ -355,6 +359,7 @@ export class $class extends $folder {
                     rootDir: globalThis.WORK?.real_dir || process.cwd(),
                     localEnabled,
                     systemBlocked: Boolean(this.DATA?.systemBlocked),
+                    allowUse: this._evalClassAllowUseSync(),
                 }).reason;
             },
             get aiActive() {
@@ -399,6 +404,53 @@ export class $class extends $folder {
         return obj;
     }
 
+    /** Вычислить `get allowUse()` / `allowUse` на классе (для `$handler` не применяется — у него свой `_usable`). */
+    _evalClassAllowUseSync() {
+        if (this.type === '$handler' || !this.DATA || typeof this.DATA !== 'object')
+            return true;
+        try {
+            const desc = Object.getOwnPropertyDescriptor(this.DATA, 'allowUse');
+            if (desc?.get) {
+                const res = desc.get.call(this);
+                if (res && typeof res.then === 'function')
+                    return true;
+                return res !== false;
+            }
+            const raw = this.DATA.allowUse;
+            if (typeof raw === 'boolean')
+                return raw;
+            if (typeof raw === 'function') {
+                const res = raw.call(this);
+                if (res && typeof res.then === 'function')
+                    return true;
+                return res !== false;
+            }
+        }
+        catch {
+            return true;
+        }
+        return true;
+    }
+
+    async _evalClassAllowUse() {
+        if (this.type === '$handler' || !this.DATA || typeof this.DATA !== 'object')
+            return true;
+        try {
+            const desc = Object.getOwnPropertyDescriptor(this.DATA, 'allowUse');
+            if (desc?.get)
+                return (await desc.get.call(this)) !== false;
+            const raw = this.DATA.allowUse;
+            if (typeof raw === 'boolean')
+                return raw;
+            if (typeof raw === 'function')
+                return (await raw.call(this)) !== false;
+        }
+        catch {
+            return true;
+        }
+        return true;
+    }
+
     async info(p = { deep: 0, reset: false }) {
         p.deep = +p.deep;
         if (p.reset)
@@ -410,11 +462,13 @@ export class $class extends $folder {
         const rootDir = globalThis.WORK?.real_dir || process.cwd();
         const disState = await this._syncDisabledState(p);
         this._syncInstanceLabel?.();
+        const classAllowUse = await this._evalClassAllowUse();
         if (isModuleType(this.type) && this.DATA) {
             const st = evaluateModuleStatusSync(this, {
                 rootDir,
                 localEnabled: !disState.localDisabled && !disState.parentDisabled,
                 systemBlocked: disState.systemBlocked,
+                allowUse: classAllowUse,
             });
             this.DATA.moduleStatus = st.status;
             this.DATA.moduleStatusReason = st.reason;
@@ -439,14 +493,20 @@ export class $class extends $folder {
                     rootDir,
                     localEnabled: !disState.disabled,
                     systemBlocked: disState.systemBlocked || disState.parentDisabled,
+                    allowUse: classAllowUse,
                 });
                 this.DATA.moduleStatus = st.status;
                 this.DATA.moduleStatusReason = st.reason;
             }
         }
-        this.invalidate?.('disabled', 'enabled', 'localDisabled', 'localEnabled', 'parentDisabled', 'systemBlocked', 'moduleStatus', 'moduleStatusReason', 'aiActive', 'aiStatusReason');
+        this.invalidate?.('disabled', 'enabled', 'localDisabled', 'localEnabled', 'parentDisabled', 'systemBlocked', 'allowUse', 'moduleStatus', 'moduleStatusReason', 'aiActive', 'aiStatusReason');
         const arg = Object.assign({}, p);
         const out = await super.info(arg);
+        if (classAllowUse === false && out && typeof out === 'object') {
+            out.allowUse = false;
+            if (typeof this.DATA?.allowUseReason === 'string' && this.DATA.allowUseReason)
+                out.allowUseReason = this.DATA.allowUseReason;
+        }
         if (this.DATA?.objects && out && typeof out === 'object')
             out.objects = true;
         if (this.DATA?.supportHub === true && out && typeof out === 'object')

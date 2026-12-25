@@ -976,6 +976,8 @@ export function evaluateLicenseState(lic = loadLocalLicense(), now = Date.now(),
         issuedAt: lic.issuedAt || now,
         customer: lic.customer || {},
         hardware: lic.hardware || {},
+        localHwid: hw.hwid,
+        serverName: resolveSelfServerName(),
         hardwareMatch,
         baseSeats,
         unlicensedBossSeats,
@@ -1372,43 +1374,84 @@ export async function publishNetworkServer({
  */
 export async function bindOwnerTokenAndSync({
     token,
+    hubUrlOverride = '',
     systemDir = defaultSystemDir(),
     licensePath,
     trustedPublicKey = '',
     fetchImpl = globalThis.fetch,
 } = {}) {
-    const binding = saveOwnerTokenBinding(token, { systemDir, trustedPublicKey });
+    const parsed = parseOwnerAccessToken(token);
+    if (!verifyOwnerAccessToken(token, trustedPublicKey)) {
+        const err = new Error(
+            'Токен владельца отклонён: подпись не принадлежит официальному центру сертификации ODANT '
+            + '(поддельный или неподтверждённый сервер лицензий).'
+        );
+        err.code = 'UNTRUSTED_LICENSE_SERVER';
+        throw err;
+    }
+    let cleanOverride = '';
+    if (String(hubUrlOverride || '').trim()) {
+        const u = new URL(String(hubUrlOverride).trim());
+        if (u.protocol !== 'http:' && u.protocol !== 'https:')
+            throw new Error('Некорректный URL сервера поддержки (ожидается http:// или https://)');
+        cleanOverride = `${u.origin}${u.pathname}`.replace(/\/+$/, '');
+    }
     const hw = getHardwareIdentity();
-    const baseUrl = binding.hubUrl;
-
-    const res = await fetchImpl(`${baseUrl}/api/license/sync-by-token`, {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${binding.token}`,
-        },
-        body: JSON.stringify({
-            token: binding.token,
-            hwid: hw.hwid,
-            nodeFingerprint: hw.nodeFingerprint,
-            nodePublicKey: hw.nodePublicKey,
-            serverId: hw.serverId,
-            publicOrigin: resolvePublishOrigin(),
-            serverName: resolveSelfServerName(),
-        }),
+    let baseUrl = String(cleanOverride || parsed.payload.hubUrl || DEFAULT_LICENSE_HUB_URL).replace(/\/+$/, '');
+    if (!baseUrl)
+        throw new Error('Не указан адрес сервера поддержки (hubUrl)');
+    const reqBody = JSON.stringify({
+        token: parsed.token,
+        hwid: hw.hwid,
+        nodeFingerprint: hw.nodeFingerprint,
+        nodePublicKey: hw.nodePublicKey,
+        serverId: hw.serverId,
+        publicOrigin: resolvePublishOrigin(),
+        serverName: resolveSelfServerName(),
     });
 
-    if (!res.ok) {
-        const text = await res.text().catch(() => '');
-        throw new Error(`Сервер поддержки (${baseUrl}) отклонил привязку токена (HTTP ${res.status}): ${text.slice(0, 200)}`);
-    }
+    const postSync = async (targetUrl) => {
+        const res = await fetchImpl(`${targetUrl}/api/license/sync-by-token`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${parsed.token}`,
+            },
+            body: reqBody,
+        });
+        if (!res.ok) {
+            const text = await res.text().catch(() => '');
+            throw new Error(`Сервер поддержки (${targetUrl}) отклонил привязку токена (HTTP ${res.status}): ${text.slice(0, 200)}`);
+        }
+        return await parseSupportHubJson(res, targetUrl, 'привязка токена');
+    };
 
-    const data = await parseSupportHubJson(res, baseUrl, 'привязка токена');
-    // Если сервер поддержки сообщил о переезде на новый домен (canonicalHubUrl) — обновляем сохранённый URL
-    const effectiveHubUrl = String(data.canonicalHubUrl || baseUrl).replace(/\/+$/, '');
-    if (effectiveHubUrl !== baseUrl) {
-        saveOwnerTokenBinding(token, { systemDir, canonicalHubUrl: effectiveHubUrl, trustedPublicKey });
+    let data;
+    try {
+        data = await postSync(baseUrl);
     }
+    catch (firstErr) {
+        // Если адрес в токене вернул HTML вместо JSON, пробуем резервные адреса (env / локальный origin)
+        const fallbacks = [
+            String(DEFAULT_LICENSE_HUB_URL || '').trim().replace(/\/+$/, ''),
+            String(resolvePublishOrigin() || '').trim().replace(/\/+$/, ''),
+        ].filter((u, i, arr) => u && u !== baseUrl && arr.indexOf(u) === i);
+        let recovered = null;
+        for (const fb of fallbacks) {
+            try {
+                recovered = await postSync(fb);
+                baseUrl = fb;
+                break;
+            }
+            catch { /* пробуем следующий */ }
+        }
+        if (!recovered)
+            throw firstErr;
+        data = recovered;
+    }
+    // Сохраняем owner-token.json только после успешного ответа сервера поддержки
+    const effectiveHubUrl = String(data.canonicalHubUrl || baseUrl).replace(/\/+$/, '');
+    const binding = saveOwnerTokenBinding(token, { systemDir, canonicalHubUrl: effectiveHubUrl, trustedPublicKey });
 
     if (Array.isArray(data.licenseFiles)) {
         saveLicenseFilesToSystem(data.licenseFiles, systemDir, { trustedPublicKey, replaceExisting: true });
@@ -1702,7 +1745,8 @@ export const LICENSE_METHODS = Object.freeze({
             const token = String(body.token || '').trim();
             if (!token)
                 throw new Error('Укажите токен владельца (owk1...), сгенерированный в личном кабинете');
-            return bindOwnerTokenAndSync({ token });
+            const hubUrlOverride = String(body.hubUrl || '').trim();
+            return bindOwnerTokenAndSync({ token, hubUrlOverride });
         },
     },
     license_unbind_token: {

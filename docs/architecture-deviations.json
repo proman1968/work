@@ -908,7 +908,7 @@
     "7": {
       "invariant": "Представления и вкладки — файлы типа; ветвлений по типу, видам и спец-каналам в формах и UI-библиотеках нет.",
       "measure": "Формы (handlers/pages) и UI-библиотеки ($server/$folder/lib): ветвления по типу, видам, расширениям, DOM и спец-каналам.",
-      "total": 103,
+      "total": 102,
       "files": {
         "$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/chat-task.js": {
           "ветвление по расширению \".task\"": 1
@@ -964,7 +964,7 @@
           "$plugin": 2,
           "$provider": 1,
           "$server": 1,
-          "$user": 2,
+          "$user": 1,
           "$virtual": 1
         },
         "$server/$folder/lib/prompt-bar/prompt-bar.js": {
