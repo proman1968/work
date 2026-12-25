@@ -68,8 +68,8 @@ export default {
     },
     hideRoots: 1,
     hideTops: 1,
-    /** Авто-раскрытие только двух уровней: «Формы»/страницы и их прямые дочерние группы; глубже — вручную. */
-    expandDepth: 1,
+    /** Авто-раскрытие только трёх уровней: «Формы»/страницы, их прямые дочерние группы и следующий уровень; глубже — вручную. */
+    expandDepth: 2,
     path: '',
     customTools: null,
     mode: {
@@ -143,7 +143,7 @@ export default {
      * Скрывает текстовые категории methods/pages (их строки не показываем), поднимая их
      * содержимое в один список: между блоками категорий остаётся только внешний разделитель.
      * В блоке pages `explorer` всегда первый, «Формы» — всегда последними.
-     * Верхние пункты раскрыты на один уровень (видны 2 уровня), вложенные группы свёрнуты.
+     * Верхние пункты и их прямые дочерние группы раскрыты (видны 3 уровня), следующий уровень свёрнут.
      */
     _normalizeMenuRoot(root) {
         if (!root || !Array.isArray(root.items))
@@ -181,8 +181,13 @@ export default {
                 continue;
             node.expanded = true;
             for (const child of node.items) {
-                if (child && Array.isArray(child.items) && child.items.length)
-                    child.expanded = false;
+                if (!child || !Array.isArray(child.items) || !child.items.length)
+                    continue;
+                child.expanded = true;
+                for (const grand of child.items) {
+                    if (grand && Array.isArray(grand.items) && grand.items.length)
+                        grand.expanded = false;
+                }
             }
         }
         root.items = flat;

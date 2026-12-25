@@ -34,7 +34,7 @@ async function waitVerFor(fn, label, ms = 2500) {
     throw new Error('не дождались: ' + (typeof label === 'function' ? label() : label));
 }
 
-await test('item-menu скрывает текстовые категории methods/pages, ставит explorer первым в pages, разделяет блоки линией и раскрывает 2 уровня', async () => {
+await test('item-menu скрывает текстовые категории methods/pages, ставит explorer первым в pages, разделяет блоки линией и раскрывает 3 уровня', async () => {
     await import('/$server/$folder/lib/menu/menu.js');
     await ODA.waitReg('item-menu');
     const menuEl = document.createElement('item-menu');
@@ -84,7 +84,7 @@ await test('item-menu скрывает текстовые категории met
     eq(Boolean(menuEl.handlersRoot.items.find(x => x.id === 'explorer')?.__menuCategoryDivider), true, 'начало блока pages отделено внешней линией');
     eq(Boolean(menuEl.handlersRoot.items.find(x => x.id === 'form')?.__menuCategoryDivider), false, 'внутри блока pages линий нет');
     const treeEl = await waitVerFor(() => menuEl.$?.('item-tree') || menuEl.querySelector?.('item-tree'), 'item-tree отрисован');
-    eq(treeEl.expandDepth, 1, 'авто-раскрытие только 2 уровней (expand-depth=1)');
+    eq(treeEl.expandDepth, 2, 'авто-раскрытие только 3 уровней (expand-depth=2)');
     eq(treeEl.hideRoots, 1, 'дерево меню без категорий (hide-roots=1)');
     eq(Boolean(treeEl.expandAll), false, 'expand-all отключён');
     const mounted = () => [...(treeEl._mountedNodes || [])].filter(n => n.isConnected);
@@ -98,13 +98,15 @@ await test('item-menu скрывает текстовые категории met
     eq(Boolean(findNode('pages')), false, 'строки категории pages в дереве нет');
     eq(findNode('explorer')?.hasMenuCategoryDivider, true, 'узел-start блока pages получает внешний разделитель');
     eq(findNode('form')?.hasMenuCategoryDivider, false, 'вложенные строки без разделителя');
-    eq(findNode('form')?.expanded, true, '«Формы» раскрыты на 2 уровня');
-    eq(findNode('system')?.expanded, false, 'прямые дочерние группы свёрнуты (2 уровня)');
-    eq(Boolean(findNode('agent')), false, 'третий уровень не раскрывается автоматически');
+    eq(findNode('form')?.expanded, true, '«Формы» раскрыты на 3 уровня');
+    eq(findNode('system')?.expanded, true, 'прямые дочерние группы раскрыты (3 уровня)');
+    await waitVerFor(() => mounted().some(n => n.$item?.id === 'agent'), 'третий уровень виден автоматически');
+    eq(findNode('agent')?.expanded, false, 'следующий уровень свёрнут');
+    eq(Boolean(findNode('instruction')), false, 'четвёртый уровень не раскрывается автоматически');
     await (async () => {
-        const sys = findNode('system');
-        sys.expanded = true;
-        await waitVerFor(() => mounted().some(n => n.$item?.id === 'agent'), 'ручное раскрытие «Системы» показывает «Агент»');
+        const agent = findNode('agent');
+        agent.expanded = true;
+        await waitVerFor(() => mounted().some(n => n.$item?.id === 'instruction'), 'ручное раскрытие «Агента» показывает «Инструкцию»');
     })();
 
     // Если в methods нет ни одного видимого хендлера — блок methods исчезает, разделитель не рисуется
