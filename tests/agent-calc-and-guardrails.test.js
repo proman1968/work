@@ -20,6 +20,8 @@ import {
     KEEP_FULL_TURNS, MICRO_COMPACT_AT, OLD_RESULT_MAX, LENGTH_NUDGE,
 } from '../sources/modules/agent/loop.js';
 import { calcTools, runCalcInWorker } from '../sources/modules/agent/tools/calc.js';
+import { decide } from '../sources/modules/agent/permissions.js';
+import { classifyOutOfScope } from '../sources/modules/agent/scope.js';
 import { docTools, formatTableWindow } from '../sources/modules/agent/tools/docs.js';
 import { workTools } from '../sources/modules/agent/tools/work.js';
 import { metaTools, SUBAGENT_MAX_OUTPUT, SUBAGENT_MAX_TURNS, SUBAGENT_SOFT_DEADLINE_NUDGE } from '../sources/modules/agent/tools/meta.js';
@@ -247,6 +249,102 @@ describe('eval_data + read_table на реальном дереве WORK (кон
         assert.equal(out.result.hSum4, out.result.expectedTotal4);
         assert.equal(entry.untrusted, undefined, 'своя таблица не помечает ход untrusted');
     });
+
+    it('transform_file: пишет результат строкой и { content, summary }, соблюдает лимиты и защиту памяти', async () => {
+        const transform = calcTools.find(t => t.name === 'transform_file');
+        const writeTool = workTools.find(t => t.name === 'write');
+        const readTool = workTools.find(t => t.name === 'read');
+        assert.ok(transform && !transform.readonly && transform.risk === 'write');
+
+        const wctx = { session: { uid: USER, principal: { kind: 'user', id: USER } }, place: null, entry: {} };
+        const writeRes = await writeTool.run({ path: '/ORG/in.xml', content: '<root><tariff>377.8</tariff><sum>100</sum></root>' }, wctx);
+        const inPath = String(writeRes).match(/(\/[^\s]+\.xml)/)?.[1] || '/ORG/in.xml';
+        const ctx = { session: { uid: USER }, role: 'BOSS', entry: {} };
+
+        const out1 = JSON.parse(await transform.run({
+            path: inPath,
+            output_path: '/ORG/out.xml',
+            code: "return text.replace('377.8', '384.75');",
+        }, ctx));
+        assert.equal(out1.ok, true);
+        assert.match(out1.path, /out\.xml$/);
+        assert.ok(out1.bytes > 0);
+        assert.equal(ctx.entry.path, out1.path, 'карточка вызова получает фактический путь записи');
+        assert.match(await readTool.run({ path: out1.path }, { ...ctx, entry: {} }), /<tariff>384\.75<\/tariff>/);
+
+        const out2 = JSON.parse(await transform.run({
+            data: { items: [1, 2, 3] },
+            output_path: '/ORG/out2.txt',
+            code: `
+                const total = sum(data.items);
+                return { content: 'total=' + total, summary: { count: data.items.length, total } };
+            `,
+        }, ctx));
+        assert.equal(out2.ok, true);
+        assert.deepEqual(out2.summary, { count: 3, total: 6 });
+        assert.match(await readTool.run({ path: out2.path }, { ...ctx, entry: {} }), /total=6/);
+
+        // документ .md подписывается так же, как write/append/edit
+        const mdOut = JSON.parse(await transform.run({
+            data: { title: 'Отчёт' },
+            output_path: '/ORG/report.md',
+            code: "return '# ' + data.title + '\\n\\nтело';",
+        }, ctx));
+        const mdText = await readTool.run({ path: mdOut.path }, { ...ctx, entry: {} });
+        assert.match(mdText, /work-doc-signature:start/);
+        assert.match(mdText, /Подготовлено в WORK/);
+
+        await assert.rejects(() => transform.run({
+            path: inPath, output_path: '/ORG/bad.txt', code: 'return 42;',
+        }, ctx), /должен вернуть строку/);
+        await assert.rejects(() => transform.run({
+            path: inPath, output_path: '/ORG/$class/BOSS/ai/memory.md', code: 'return "x";',
+        }, ctx), /только инструментом memory/);
+        // несериализуемый summary проверяется до записи: файл не должен появиться
+        await assert.rejects(() => transform.run({
+            path: inPath, output_path: '/ORG/nonserial.txt', code: "return { content: 'x', summary: { big: 1n } };",
+        }, ctx), /summary должен быть JSON-сериализуемым/);
+        await assert.rejects(() => readTool.run({ path: '/ORG/nonserial.txt' }, { ...ctx, entry: {} }), /не найдено/);
+        await assert.rejects(() => transform.run({
+            path: inPath, output_path: '/ORG/too-big.txt', code: "return 'a'.repeat(26 * 1024 * 1024);",
+        }, ctx), /результат больше 25/);
+    });
+
+    it('transform_file: вход читается по правилам чтения, запись — только в свой узел (конус роли)', async () => {
+        const transform = calcTools.find(t => t.name === 'transform_file');
+        const rolePlace = {
+            path: '/PROJECTS/Org/Role', DATA: { isRole: true },
+            $parent: { path: '/PROJECTS/Org', DATA: { isProject: true }, $parent: { path: '/PROJECTS', DATA: {} } },
+        };
+        const ctx = { place: rolePlace, session: { uid: USER } };
+        // общий вход из PLUGINS проекта (вверх/общая ветка) и запись в свой узел — можно
+        assert.equal(await classifyOutOfScope(transform, {
+            path: '/PROJECTS/Org/PLUGINS/Data/tariff.xml',
+            output_path: '/PROJECTS/Org/Role/out.xml',
+        }, ctx), null);
+        // вход из ядра — это чтение, а не изменение системы
+        assert.equal(await classifyOutOfScope(transform, {
+            path: '/sources/data.xml',
+            output_path: '/PROJECTS/Org/Role/out.xml',
+        }, ctx), null);
+        // запись за пределами своего узла — запрещена
+        const denied = await classifyOutOfScope(transform, {
+            path: '/PROJECTS/Org/Role/in.xml',
+            output_path: '/PROJECTS/Org/PLUGINS/Data/out.xml',
+        }, ctx);
+        assert.equal(denied.action, 'deny');
+    });
+
+    it('transform_file: политика прав — plan запрещает, защищённый путь требует подтверждения', async () => {
+        const transform = calcTools.find(t => t.name === 'transform_file');
+        const planVerdict = await decide(transform, { output_path: '/ORG/out.xml', purpose: 'пересчитать льготы' }, { host: { mode: 'plan' } });
+        assert.equal(planVerdict.verdict, 'deny');
+        const autoVerdict = await decide(transform, { output_path: '/ORG/out.xml', purpose: 'пересчитать льготы' }, { host: { mode: 'auto' } });
+        assert.equal(autoVerdict.verdict, 'allow');
+        const protectedVerdict = await decide(transform, { output_path: '/sources/hack.js', purpose: 'пересчитать льготы' }, { host: { mode: 'auto' } });
+        assert.equal(protectedVerdict.verdict, 'ask');
+        assert.equal(protectedVerdict.risk, 'system');
+    });
 });
 
 describe('loop.js: микросжатие, screen vs document, детектор циклов, length и task', () => {
@@ -284,7 +382,7 @@ describe('loop.js: микросжатие, screen vs document, детектор 
                 log.push(req);
                 turnIdx++;
                 if (turnIdx <= 9)
-                    yield { type: 'tool_calls', calls: [{ id: 'c' + turnIdx, name: 'big', arguments: {} }] };
+                    yield { type: 'tool_calls', calls: [{ id: 'c' + turnIdx, name: 'big', arguments: { step: turnIdx } }] };
                 else
                     yield 'готово';
                 // usage = 20 000 (< 50 000 = MICRO_COMPACT_AT * 100k)
@@ -368,6 +466,167 @@ describe('loop.js: микросжатие, screen vs document, детектор 
 
         const seventh = items[4].tools[6];
         assert.match(seventh.result, /eval_data/);
+    });
+
+    it('детектор повторов: memory(recall) — предупреждение, блокировка на 3-й и circuit breaker с готовым текстом', async () => {
+        let callsMade = 0;
+        const memoryTool = {
+            name: 'memory', risk: 'write',
+            parameters: { type: 'object', properties: { action: { type: 'string' }, scope: { type: 'string' } } },
+            outbound: args => args?.action === 'remember' || args?.action === 'forget',
+            permission: args => args?.action === 'recall' ? { verdict: 'allow' } : null,
+            run: () => { callsMade++; return 'память места: запись'; },
+        };
+        const log = [];
+        const llm = {
+            name: 'mock', contextTokens: 100_000,
+            async *stream(req) {
+                log.push(req);
+                const n = log.length;
+                yield 'Задача завершена.';
+                yield { type: 'tool_calls', calls: [{ id: 'm' + n, name: 'memory', arguments: { action: 'recall', scope: 'place' } }] };
+                yield { type: 'usage', prompt_tokens: 100, completion_tokens: 10, total_tokens: 110 };
+            },
+        };
+        const items = [{ id: 'u', type: 'user', content: 'тарифы' }];
+        const res = await runLoop({ llm, system: 'S', items, tools: [memoryTool], host: host() });
+        assert.equal(res.status, 'done');
+        assert.equal(res.content, 'Задача завершена.');
+        assert.equal(log.length, 4, 'цикл прерван после 2 подряд заблокированных ходов, а не крутится до 60 шагов');
+        const asst = items.filter(i => i.type === 'assistant');
+        assert.equal(asst.length, 4);
+        assert.equal(asst[0].tools[0].status, 'ok');
+        assert.equal(asst[1].tools[0].status, 'ok');
+        assert.match(asst[1].tools[0].result, /уже выполнялся ранее/);
+        assert.equal(asst[2].tools[0].status, 'error');
+        assert.match(asst[2].tools[0].error, /Предотвращено зацикливание/);
+        assert.equal(asst[3].tools[0].status, 'error');
+        assert.match(asst[3].tools[0].error, /Предотвращено зацикливание/);
+        assert.equal(callsMade, 2, '3-й и 4-й вызовы не выполняли tool.run');
+    });
+
+    it('детектор повторов: todo_write без текста — после 2 блокировок финальный ход без инструментов', async () => {
+        let callsMade = 0;
+        const todoTool = {
+            name: 'todo_write', planSafe: true,
+            parameters: { type: 'object', properties: {} },
+            run: () => { callsMade++; return 'план обновлён: 0/1 выполнено'; },
+        };
+        const log = [];
+        const todos = [{ content: 'Шаг 1', status: 'in_progress' }];
+        const llm = {
+            name: 'mock', contextTokens: 100_000,
+            async *stream(req) {
+                log.push(req);
+                const n = log.length;
+                if (n <= 4)
+                    yield { type: 'tool_calls', calls: [{ id: 't' + n, name: 'todo_write', arguments: { todos } }] };
+                else
+                    yield 'Финальный итог без инструментов';
+                yield { type: 'usage', prompt_tokens: 100, completion_tokens: 10, total_tokens: 110 };
+            },
+        };
+        const items = [{ id: 'u', type: 'user', content: 'сделай' }];
+        const res = await runLoop({ llm, system: 'S', items, tools: [todoTool], host: host() });
+        assert.equal(res.status, 'done');
+        assert.equal(res.content, 'Финальный итог без инструментов');
+        assert.equal(log.length, 5, '5-й ход — финальный без инструментов');
+        assert.ok(!log[4].tools || log[4].tools.length === 0, 'на финальном ходу инструменты не передаются');
+        const asst = items.filter(i => i.type === 'assistant');
+        assert.equal(asst[2].tools[0].status, 'error');
+        assert.equal(asst[3].tools[0].status, 'error');
+        assert.equal(callsMade, 2);
+    });
+
+    it('детектор повторов: polling agent_status не блокируется — штатный опрос дочерней задачи', async () => {
+        let callsMade = 0;
+        const statusTool = {
+            name: 'agent_status', readonly: true,
+            parameters: { type: 'object', properties: { path: { type: 'string' } } },
+            run: () => { callsMade++; return 'running'; },
+        };
+        const log = [];
+        const llm = {
+            name: 'mock', contextTokens: 100_000,
+            async *stream(req) {
+                log.push(req);
+                const n = log.length;
+                if (n <= 5)
+                    yield { type: 'tool_calls', calls: [{ id: 's' + n, name: 'agent_status', arguments: { path: '/child' } }] };
+                else
+                    yield 'готово';
+                yield { type: 'usage', prompt_tokens: 100, completion_tokens: 10, total_tokens: 110 };
+            },
+        };
+        const items = [{ id: 'u', type: 'user', content: 'дождись дочерней задачи' }];
+        const res = await runLoop({ llm, system: 'S', items, tools: [statusTool], host: host() });
+        assert.equal(res.status, 'done');
+        assert.equal(res.content, 'готово');
+        assert.equal(callsMade, 5, 'все 5 опросов выполнены');
+        const asst = items.filter(i => i.type === 'assistant');
+        assert.ok(asst.every(a => !a.tools || a.tools.every(t => t.status === 'ok')), 'опросы не помечены ошибкой зацикливания');
+    });
+
+    it('детектор повторов: большой результат (> RESULT_MAX) всё равно блокируется на 3-й повтор', async () => {
+        let callsMade = 0;
+        const bigRead = {
+            name: 'big_read', readonly: true,
+            parameters: { type: 'object', properties: {} },
+            run: () => { callsMade++; return 'X'.repeat(30000); },
+        };
+        const log = [];
+        const llm = {
+            name: 'mock', contextTokens: 100_000,
+            async *stream(req) {
+                log.push(req);
+                const n = log.length;
+                if (n <= 3)
+                    yield { type: 'tool_calls', calls: [{ id: 'b' + n, name: 'big_read', arguments: {} }] };
+                else
+                    yield 'итог';
+                yield { type: 'usage', prompt_tokens: 100, completion_tokens: 10, total_tokens: 110 };
+            },
+        };
+        const items = [{ id: 'u', type: 'user', content: 'читай' }];
+        await runLoop({ llm, system: 'S', items, tools: [bigRead], host: host() });
+        const asst = items.filter(i => i.type === 'assistant');
+        assert.equal(asst[0].tools[0].status, 'ok');
+        assert.equal(asst[1].tools[0].status, 'ok');
+        assert.match(asst[1].tools[0].result, /уже выполнялся ранее/);
+        assert.equal(asst[2].tools[0].status, 'error');
+        assert.match(asst[2].tools[0].error, /Предотвращено зацикливание/);
+        assert.equal(callsMade, 2);
+    });
+
+    it('детектор повторов: успешная запись сбрасывает счётчики для последующих чтений', async () => {
+        let reads = 0;
+        let writes = 0;
+        const readTool = { name: 'peek', readonly: true, parameters: { type: 'object', properties: {} }, run: () => { reads++; return 'state'; } };
+        const writeTool = { name: 'poke', risk: 'write', parameters: { type: 'object', properties: {} }, run: () => { writes++; return 'ok'; } };
+        const pattern = ['peek', 'peek', 'poke', 'peek'];
+        const log = [];
+        const llm = {
+            name: 'mock', contextTokens: 100_000,
+            async *stream(req) {
+                log.push(req);
+                const n = log.length;
+                if (n <= pattern.length)
+                    yield { type: 'tool_calls', calls: [{ id: 'p' + n, name: pattern[n - 1], arguments: {} }] };
+                else
+                    yield 'готово';
+                yield { type: 'usage', prompt_tokens: 100, completion_tokens: 10, total_tokens: 110 };
+            },
+        };
+        const items = [{ id: 'u', type: 'user', content: 'тест' }];
+        const res = await runLoop({ llm, system: 'S', items, tools: [readTool, writeTool], host: host() });
+        assert.equal(res.status, 'done');
+        const asst = items.filter(i => i.type === 'assistant');
+        assert.equal(asst[0].tools[0].status, 'ok');
+        assert.match(asst[1].tools[0].result, /уже выполнялся ранее/);
+        assert.equal(asst[2].tools[0].status, 'ok');
+        assert.equal(asst[3].tools[0].status, 'ok', 'после записи тот же readonly-вызов снова считается первым');
+        assert.equal(reads, 3);
+        assert.equal(writes, 1);
     });
 
     it('finish === length фиксирует retry в noteRetry, добавляет LENGTH_NUDGE и понижает effort до low', async () => {

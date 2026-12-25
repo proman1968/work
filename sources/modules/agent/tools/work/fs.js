@@ -14,7 +14,7 @@ import { invalidateWorkCaches } from '../../../../host/watch.js';
 import { IMAGE_EXT_HINT, sniffMediaKind, prepareAttachmentMedia, extractPdfVisionPages, parsePageRange } from '../../media.js';
 import { getDocumentProxy } from 'unpdf';
 
-function shouldInvalidate(p) {
+export function shouldInvalidate(p) {
     const n = normalizeWorkPath(p) || '';
     return n.startsWith('/$server') || n.startsWith('/PLUGINS') || n.startsWith('/MODULES') || /class\.js$/i.test(n);
 }

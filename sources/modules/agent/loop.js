@@ -50,6 +50,73 @@ export function openTodosOf(todos) {
         .map(t => ({ content: String(t.content), status: String(t.status || 'pending') }));
 }
 
+/** Стабильная сериализация аргументов (порядок ключей не важен) для ключа детектора повторов. */
+function stableStringify(value) {
+    if (value === null || typeof value !== 'object')
+        return JSON.stringify(value);
+    if (Array.isArray(value))
+        return '[' + value.map(stableStringify).join(',') + ']';
+    const keys = Object.keys(value).sort();
+    return '{' + keys.map(k => JSON.stringify(k) + ':' + stableStringify(value[k])).join(',') + '}';
+}
+
+/** Инструменты состояния/опроса внешней среды: их повтор — не зацикливание, а штатный polling/снимок. */
+const REPEAT_SKIP_PREFIXES = ['os_', 'net_', 'git_', 'lsp_', 'dev_', 'sandbox_', 'browser_', 'computer_', 'desktop_'];
+const REPEAT_SKIP_TOOLS = new Set([
+    'agent_status', 'mail_list', 'mail_read', 'calendar_list',
+    'connections', 'web_search', 'web_fetch', 'panel',
+]);
+
+function isRepeatTrackedReadonly(name) {
+    if (REPEAT_SKIP_TOOLS.has(name))
+        return false;
+    return !REPEAT_SKIP_PREFIXES.some(pre => name.startsWith(pre));
+}
+
+/**
+ * Ключ повторяющегося идемпотентного вызова (memory recall, todo_write, прочие readonly-инструменты WORK).
+ * Пустая строка — вызов не отслеживается общим детектором повторов (записи, polling, read/read_table).
+ * `stateGen` обновляется после успешной записи, чтобы легитимное чтение после изменения данных не считалось повтором.
+ */
+export function repeatKeyOf(tool, args, tracker) {
+    if (!tool || !tracker)
+        return '';
+    const name = String(tool.name || '');
+    const a = args && typeof args === 'object' ? args : {};
+    const gen = Number(tracker.stateGen) || 0;
+    if (name === 'memory')
+        return a.action === 'recall'
+            ? `mem|recall|${a.scope || 'place'}|${a.role || ''}|${gen}`
+            : '';
+    if (name === 'todo_write') {
+        const clean = {};
+        for (const [k, v] of Object.entries(a)) {
+            if (k !== 'purpose')
+                clean[k] = v;
+        }
+        return `todo|${stableStringify(clean)}|${gen}`;
+    }
+    if (tool.readonly === true && name !== 'read' && name !== 'read_table' && isRepeatTrackedReadonly(name)) {
+        const clean = {};
+        for (const [k, v] of Object.entries(a)) {
+            if (k !== 'purpose')
+                clean[k] = v;
+        }
+        return `ro|${name}|${stableStringify(clean)}|${gen}`;
+    }
+    return '';
+}
+
+/** Меняет ли успешный вызов состояние данных (чтобы сбросить счётчики повторов для последующих чтений). */
+function bumpsRepeatState(tool, args) {
+    if (!tool || tool.readonly === true)
+        return false;
+    const name = String(tool.name || '');
+    if (name === 'memory')
+        return args?.action === 'remember' || args?.action === 'forget';
+    return !['todo_write', 'set_task_title', 'ask_user', 'publish', 'escalate'].includes(name);
+}
+
 export const MAX_TURNS = 60;
 export const RESULT_MAX = 24000;
 export const OLD_RESULT_MAX = 1500;
@@ -234,6 +301,12 @@ async function runLoopCore(opts) {
     const maxTurns = opts.maxTurns ?? MAX_TURNS;
     const lazy = Boolean(opts.lazyTools && !opts.depth);
     const readTracker = opts.readTracker || { exactCounts: new Map(), tableReadCounts: new Map(), calcUsed: false };
+    if (!(readTracker.repeatCounts instanceof Map))
+        readTracker.repeatCounts = new Map();
+    if (!(readTracker.loopBlockedIds instanceof Set))
+        readTracker.loopBlockedIds = new Set();
+    if (!Number.isFinite(readTracker.stateGen))
+        readTracker.stateGen = 0;
     const taskBreaker = opts.taskBreaker || { consecutiveFailures: 0 };
     const runOpts = { ...opts, readTracker, taskBreaker };
     const allTools = visibleTools(opts.tools || [], host.mode);
@@ -276,10 +349,12 @@ async function runLoopCore(opts) {
         let pendingLengthNudge = false;
         let effortOverride = null;
         let selfChecked = false; // 9.5: самопроверка — не чаще одного раза на задачу (без зацикливания)
+        let loopBlockedTurns = 0; // circuit breaker: 2 хода подряд все вызовы заблокированы детектором повторов
+        let finalNoTools = false; // финальный ход без инструментов после срабатывания circuit breaker
         for (let turn = 0; ; turn++) {
             throwIfStopped(host.signal);
             syncLazyTools();
-            if (turn >= maxTurns) {
+            if (turn >= maxTurns && !finalNoTools) {
                 items.push({ id: genId(), type: 'error', time: Date.now(), content: 'Лимит шагов (' + maxTurns + ') исчерпан. Напишите «продолжай», чтобы идти дальше.' });
                 await host.save();
                 return { status: 'limit' };
@@ -294,7 +369,7 @@ async function runLoopCore(opts) {
                 }
             }
             const system = typeof opts.system === 'function' ? await opts.system(activeGroups) : (opts.system ?? '');
-            const toolsTokens = estimateTokens(schemas);
+            const toolsTokens = finalNoTools ? 0 : estimateTokens(schemas);
             const compactLlm = typeof opts.ctx?.env?.compactLlm === 'function'
                 ? await opts.ctx.env.compactLlm(llm.name).catch(() => llm)
                 : llm;
@@ -357,7 +432,7 @@ async function runLoopCore(opts) {
             try {
                 calls = await streamTurn({
                     llm, host, it, messages,
-                    schemas: schemas.length ? schemas : undefined,
+                    schemas: !finalNoTools && schemas.length ? schemas : undefined,
                     effort: turnEffort,
                     halogenKeep,
                     halogenFrom,
@@ -406,6 +481,27 @@ async function runLoopCore(opts) {
                     usage: it.usage,
                     cost,
                 });
+            }
+            if (finalNoTools) {
+                // реплики, пришедшие во время финального хода, возвращают обычный режим с инструментами
+                if (takeQueued(items, host, opts.depth)) {
+                    finalNoTools = false;
+                    loopBlockedTurns = 0;
+                    await host.save();
+                    continue;
+                }
+                // финальный ход без инструментов после circuit breaker: вызовы не выполняем, завершаем ответом модели
+                const lastText = it.content?.trim()
+                    ? it.content
+                    : ([...items].reverse().find(i => i.type === 'assistant' && i !== it && String(i.content || '').trim())?.content || '');
+                if (!String(lastText || '').trim()) {
+                    it.error = true;
+                    it.content = emptyReason(it);
+                    await host.save();
+                    return { status: 'error', content: it.content };
+                }
+                await host.save();
+                return { status: 'done', content: lastText };
             }
             if (!calls.length) {
                 // реплики, пришедшие во время хода, — в ленту и ещё один ход
@@ -482,6 +578,23 @@ async function runLoopCore(opts) {
             await runCalls({ it, byName, host, llm, opts: runOpts });
             if (takeQueued(items, host, opts.depth))
                 await host.save();
+            // Circuit breaker: 2 хода подряд все вызовы заблокированы детектором повторов
+            const allLoopBlocked = it.tools?.length > 0 && it.tools.every(t => readTracker.loopBlockedIds.has(t.id));
+            if (allLoopBlocked) {
+                loopBlockedTurns++;
+                if (loopBlockedTurns >= 2) {
+                    if (String(it.content || '').trim()) {
+                        await host.save();
+                        return { status: 'done', content: it.content };
+                    }
+                    finalNoTools = true;
+                    await host.save();
+                    continue;
+                }
+            }
+            else {
+                loopBlockedTurns = 0;
+            }
         }
     }
     catch (e) {
@@ -1343,6 +1456,7 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
         if (readPrevCount >= 2) {
             entry.status = 'error';
             entry.error = `Предотвращено зацикливание: этот диапазон файла уже прочитан (${readPrevCount} раза). Используй данные из контекста или eval_data для расчётов по таблице.`;
+            tracker.loopBlockedIds?.add(entry.id);
             entry.durationMs = Math.max(0, Date.now() - t0 - callWaitMs);
             await host.save();
             return;
@@ -1354,6 +1468,26 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
         }
     }
 
+    // Общий детектор повторов: memory(recall), todo_write и прочие readonly-вызовы с теми же аргументами.
+    // 2-й повтор — предупреждение в результате, 3-й — блокировка без выполнения.
+    let repeatKey = '';
+    let repeatPrevCount = 0;
+    if (tracker && !(isReadLoopTool && entry.args?.path)) {
+        repeatKey = repeatKeyOf(tool, entry.args, tracker);
+        if (repeatKey) {
+            repeatPrevCount = tracker.repeatCounts.get(repeatKey) || 0;
+            if (repeatPrevCount >= 2) {
+                entry.status = 'error';
+                entry.error = `Предотвращено зацикливание: этот вызов (${tool.name}) уже выполнялся ранее (${repeatPrevCount} раза) с теми же аргументами. Не повторяй его — используй данные из истории или переходи к следующему шагу.`;
+                tracker.loopBlockedIds?.add(entry.id);
+                entry.durationMs = Math.max(0, Date.now() - t0 - callWaitMs);
+                await host.save();
+                return;
+            }
+            tracker.repeatCounts.set(repeatKey, repeatPrevCount + 1);
+        }
+    }
+
     try {
         const value = await tool.run(entry.args || {}, ctx);
         throwIfStopped(host.signal);
@@ -1362,6 +1496,8 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
             entry.error = secretUid ? USER_SECRETS.scrubTextSync(secretUid, String(value.error)) : String(value.error);
             if (tracker && readExactKey)
                 tracker.exactCounts.set(readExactKey, readPrevCount);
+            if (tracker && repeatKey)
+                tracker.repeatCounts.set(repeatKey, repeatPrevCount);
         }
         else {
             entry.status = 'ok';
@@ -1383,6 +1519,13 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
                     }
                 }
             }
+            if (tracker && repeatKey) {
+                // даже если результат длинный и будет урезан, повтор считаем — иначе большой вывод обходил бы детектор
+                if (repeatPrevCount === 1)
+                    resStr += '\n\n[Система: этот вызов уже выполнялся ранее с теми же аргументами. Не повторяй его — используй данные из истории или переходи к следующему шагу.]';
+            }
+            if (tracker && bumpsRepeatState(tool, entry.args || {}))
+                tracker.stateGen = (Number(tracker.stateGen) || 0) + 1;
             entry.result = USER_SECRETS.scrubTextSync(secretUid, clip(resStr, RESULT_MAX));
             const rich = value && typeof value === 'object' && !Array.isArray(value) ? value.images : null;
             if (Array.isArray(rich) && rich.length)
@@ -1394,6 +1537,8 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
             delete entry.untrusted;
         if (tracker && readExactKey)
             tracker.exactCounts.set(readExactKey, readPrevCount);
+        if (tracker && repeatKey)
+            tracker.repeatCounts.set(repeatKey, repeatPrevCount);
         if (e instanceof StopError || host.signal?.aborted) {
             entry.status = 'interrupted';
             entry.durationMs = Math.max(0, Date.now() - t0 - callWaitMs);

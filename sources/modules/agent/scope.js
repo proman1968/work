@@ -48,7 +48,7 @@ const DESTRUCTIVE_OR_MOVE_TOOLS = new Set(['delete_class', 'move_class', 'delete
 
 const SCHEMA_OR_FILE_WRITE_TOOLS = new Set([
     'create_class', 'update_class', 'move_class', 'delete_class',
-    'write', 'edit', 'append', 'delete', 'apply_patch', 'assign',
+    'write', 'edit', 'append', 'transform_file', 'delete', 'apply_patch', 'assign',
 ]);
 
 /** Извлечь WORK-пути из текста apply_patch (`*** Add/Update/Delete/Move File: ...`). */
@@ -63,8 +63,35 @@ function patchTargetPaths(patchText) {
     return out;
 }
 
-/** Извлечь все WORK-пути, затрагиваемые вызовом инструмента. */
+/** Нормализовать список сырых WORK-путей (убрать внешние URL/пути ОС, дубли и выйти за `..`). */
+function normalizeToolPaths(raw, ctx = {}) {
+    const out = [];
+    const seen = new Set();
+    for (const item of Array.isArray(raw) ? raw : [raw]) {
+        if (!item || typeof item !== 'string')
+            continue;
+        // игнорируем внешние URL и абсолютные пути ОС с диском C:\...
+        if (/^[a-z]+:\/\//i.test(item) || /^[a-z]:[\\/]/i.test(item))
+            continue;
+        const abs = absPath(item, ctx);
+        const norm = normalizeWorkPath(abs);
+        if (norm && !seen.has(norm)) {
+            seen.add(norm);
+            out.push(norm);
+        }
+    }
+    return out;
+}
+
+/** Извлечь все WORK-пути, затрагиваемые вызовом инструмента (цели записи/основные пути). */
 export function extractToolWorkPaths(tool, args = {}, ctx = {}) {
+    if (typeof tool?.scopeWritePaths === 'function') {
+        try {
+            const raw = tool.scopeWritePaths(args, ctx);
+            return normalizeToolPaths(raw, ctx);
+        }
+        catch { return []; }
+    }
     const raw = [];
     if (typeof tool?.target === 'function') {
         try {
@@ -88,23 +115,17 @@ export function extractToolWorkPaths(tool, args = {}, ctx = {}) {
     }
     if (tool?.name === 'apply_patch' && typeof args?.patch === 'string')
         raw.push(...patchTargetPaths(args.patch));
+    return normalizeToolPaths(raw, ctx);
+}
 
-    const out = [];
-    const seen = new Set();
-    for (const item of raw) {
-        if (!item || typeof item !== 'string')
-            continue;
-        // игнорируем внешние URL и абсолютные пути ОС с диском C:\...
-        if (/^[a-z]+:\/\//i.test(item) || /^[a-z]:[\\/]/i.test(item))
-            continue;
-        const abs = absPath(item, ctx);
-        const norm = normalizeWorkPath(abs);
-        if (norm && !seen.has(norm)) {
-            seen.add(norm);
-            out.push(norm);
-        }
+/** Пути, которые инструмент только читает (например, исходные файлы transform_file, отдельно от output_path). */
+export function extractToolReadPaths(tool, args = {}, ctx = {}) {
+    if (typeof tool?.scopeReadPaths !== 'function')
+        return [];
+    try {
+        return normalizeToolPaths(tool.scopeReadPaths(args, ctx), ctx);
     }
-    return out;
+    catch { return []; }
 }
 
 /** Проверить, относится ли путь к ядру, канону или корневому типизатору WORK. */
@@ -232,7 +253,9 @@ export async function classifyOutOfScope(tool, args = {}, ctx = {}) {
         };
     }
 
-    const paths = extractToolWorkPaths(tool, args, ctx);
+    const writePaths = extractToolWorkPaths(tool, args, ctx);
+    const readPaths = extractToolReadPaths(tool, args, ctx).filter(p => !writePaths.includes(p));
+    const paths = [...writePaths, ...readPaths];
     if (!paths.length)
         return null;
 
@@ -240,9 +263,10 @@ export async function classifyOutOfScope(tool, args = {}, ctx = {}) {
     const readOnly = await isReadOnlyAction(tool, args, ctx) || tool?.scopeReadOnly === true;
     const isDryRunClassOp = (tool.name === 'delete_class' || tool.name === 'move_class') && args?.dry_run === true;
 
-    // 2. Изменение ядра, канона или системного типизатора — перенос в `/` (просмотр разрешён на месте)
+    // 2. Изменение ядра, канона или системного типизатора — перенос в `/` (просмотр разрешён на месте).
+    // Читаемые входы (readPaths) не считаются изменением системы, даже если лежат в /$server, /sources, /oda.
     if (!readOnly && !isDryRunClassOp) {
-        for (const p of paths) {
+        for (const p of writePaths) {
             if (isKernelOrTypifierPath(p)) {
                 return {
                     action: 'move',
@@ -262,6 +286,7 @@ export async function classifyOutOfScope(tool, args = {}, ctx = {}) {
 
     // 4. Прикладная структура (проект / роль): строгий вертикальный конус и запись только вниз
     const placeCone = contextConeOf(ctx);
+    const writeSet = new Set(writePaths);
 
     for (const p of paths) {
         if (isOwnCabinetPath(p, ctx?.session))
@@ -278,8 +303,9 @@ export async function classifyOutOfScope(tool, args = {}, ctx = {}) {
             };
         }
 
-        // 4б. Безопасное чтение вверх (общие ветки, метаданные, предки) — свободно на месте
-        if (readOnly || isDryRunClassOp)
+        // 4б. Безопасное чтение вверх (общие ветки, метаданные, предки) — свободно на месте;
+        //     читаемые входы инструмента записи (например исходник transform_file) тоже не подчиняются правилам записи.
+        if (readOnly || isDryRunClassOp || !writeSet.has(p))
             continue;
 
         // 4в. Удаление или перенос самого текущего узла либо узла за пределами своего поддерева
