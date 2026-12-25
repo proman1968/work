@@ -369,7 +369,8 @@ describe('методы учётного ядра у классов', () => {
         write('PLUGINS/MiniReg/CATALOGS/ITEMS/$catalog/class.js', `export default { label: 'Товары', ${SEC}, METADATA: { FIELDS: [{ id: 'name', required: true }] } }`);
         globalThis.WORK.reset();
 
-        await orgs.create({ id: 'ORG_NEW', type: '$project', label: 'ООО «Ромашка»', modules: 'MiniReg', ...as(ADMIN), post: `export default { label: 'ООО «Ромашка»', ${SEC} }` });
+        await orgs.create({ id: 'ORG_NEW', label: 'ООО «Ромашка»', modules: 'MiniReg', ...as(ADMIN), post: `export default { label: 'ООО «Ромашка»', ${SEC} }` });
+        assert.deepEqual(await orgs.allowed_child_types, ['$project'], 'библиотека /PLUGINS не расширяет типы домена /PROJECTS');
         const orgNewItems = await item('/PROJECTS/ORG_NEW/MiniReg/CATALOGS/ITEMS');
         assert.ok(orgNewItems, 'каркас классов плагина развёрнут внутри новой организации');
         assert.equal(orgNewItems.type, '$catalog');

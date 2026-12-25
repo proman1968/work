@@ -1423,8 +1423,13 @@ export class $class extends $folder {
             }
             catch { /* без типизатора */ }
             try {
-                for (const entry of await activePluginsFor(this))
+                for (const entry of await activePluginsFor(this)) {
+                    // Проекция типов плагина — только от точки установки и ниже:
+                    // библиотека /PLUGINS (уровень корня) не расширяет допустимые типы доменов и контейнеров.
+                    if (entry.levelNode === globalThis.WORK && this !== globalThis.WORK)
+                        continue;
                     add(readDeclaredChildTypesSync(ownerClassBranchDir(entry.plugin)));
+                }
             }
             catch { /* без плагинных типов */ }
             try {

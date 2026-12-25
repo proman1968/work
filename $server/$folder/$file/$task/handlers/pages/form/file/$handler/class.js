@@ -1048,7 +1048,9 @@ export default {
       return false;
     },
     _updateAttentionVisible() {
-      const scroller = this.$('.scroller');
+      // Асинхронный колбэк polling-цикла может пережить замену экземпляра формы:
+      // без DOM-базы селектора нет — тихо выходим, а не роняем страницу.
+      const scroller = typeof this.$ === 'function' ? this.$('.scroller') : null;
       if (!scroller) {
         if (this.attentionVisible) this.attentionVisible = false;
         return;

@@ -136,7 +136,10 @@ const mdViewer = {
     }
   }
 };
-applyTextFileState(mdViewer);
+// На сервере импорты стабятся: applyTextFileState может быть undefined —
+// клиентское состояние текстового файла применяем только при живом импорте.
+if (typeof applyTextFileState === 'function')
+  applyTextFileState(mdViewer);
 ODA(mdViewer);
 export default {
   component: {
