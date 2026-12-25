@@ -1128,6 +1128,7 @@ class WebSocketEvents {
             case 'chat:action':
             case 'chat:read':
             case 'chat:task_pins':
+            case 'feed:appended':
             case 'support:update':
             case 'search:overview': {
                 WORK.chatEvents ??= new EventTarget();

@@ -796,6 +796,33 @@ export async function appendRow(storage, row, params = {}) {
         }
         row.receivers = receivers;
     }
+    // Живая лента: адресное WS-событие получателям/автору/руководителю точки,
+    // чтобы кабинет обновлялся без перезагрузки страницы.
+    try {
+        const { broadcastChatEvent } = await import('../host/websocket.js');
+        const uids = new Set();
+        for (const r of (Array.isArray(row.receivers) ? row.receivers : []))
+            uids.add(r);
+        if (row.sender && row.sender !== 'system')
+            uids.add(row.sender);
+        const boss = storage.DATA?.['#security']?.BOSS;
+        for (const b of (Array.isArray(boss) ? boss : boss ? [boss] : []))
+            uids.add(b);
+        if (storage.DATA?.isUser && storage.id)
+            uids.add(storage.id);
+        if (uids.size) {
+            broadcastChatEvent(uids, {
+                type: 'feed:appended',
+                nodePath: storage.path || '/',
+                id: (row.sender || 'system') + ':' + row.time,
+                time: row.time,
+                kind: row.kind || 'message',
+                sender: row.sender || '',
+                receivers: Array.isArray(row.receivers) ? row.receivers : [],
+            });
+        }
+    }
+    catch { /* лента — вторично */ }
     return row;
 }
 

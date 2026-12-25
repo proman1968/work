@@ -1313,6 +1313,10 @@ ODA({
       globalThis.WORK.wsEvents.removeEventListener('ws:close', this._onWsClose);
       this._onWsClose = null;
     }
+    if (this._onWsFeedAppended && globalThis.WORK?.chatEvents) {
+      globalThis.WORK.chatEvents.removeEventListener('feed:appended', this._onWsFeedAppended);
+      this._onWsFeedAppended = null;
+    }
     if (this._onWsChatMsg && globalThis.WORK?.chatEvents) {
       globalThis.WORK.chatEvents.removeEventListener('chat:message', this._onWsChatMsg);
       globalThis.WORK.chatEvents.removeEventListener('chat:edit', this._onWsChatMsg);
@@ -1494,6 +1498,17 @@ ODA({
       globalThis.WORK.chatEvents.addEventListener('task.state', this._onWsPanelSync);
       globalThis.WORK.chatEvents.addEventListener('task.title', this._onWsPanelSync);
       globalThis.WORK.chatEvents.addEventListener('node.deleted', this._onWsPanelSync);
+    }
+    if (!this._onWsFeedAppended) {
+      this._onWsFeedAppended = (ev) => {
+        const d = ev?.detail || {};
+        const curPath = String(this.$item?.short || this.$item?.path || '/').replace(/\/+$/, '') || '/';
+        const np = String(d.nodePath || '').replace(/\/+$/, '') || '/';
+        if (np !== curPath)
+          return;
+        this.debounce?.('feed-appended', () => this.$('#ribbon')?.refreshFeed?.(), 180);
+      };
+      globalThis.WORK.chatEvents.addEventListener('feed:appended', this._onWsFeedAppended);
     }
     if (this._onWsChatMsg) return;
     this._onWsChatMsg = ev => {
