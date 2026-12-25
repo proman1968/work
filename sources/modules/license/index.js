@@ -1579,8 +1579,8 @@ export async function syncWithLicenseHub({ hubUrl, licensePath, systemDir, token
  * Отправить одноразовый код входа/регистрации на Email через сервер поддержки,
  * когда на локальном WORK не настроен собственный почтовый сервер (SMTP).
  *
- * Работает только для подключённых (активированных) клиентов: запрос подтверждается
- * парой licenseId + HWID/отпечатком узла или привязанным токеном владельца (owk1...).
+ * Подтверждение: привязанный токен владельца (owk1...), пара licenseId + HWID/отпечаток узла
+ * либо — для непривязанного клиента — один HWID (хаб ограничивает частоту по адресу, HWID и IP).
  */
 export async function sendLoginCodeViaLicenseHub({
     email = '',
@@ -1595,16 +1595,11 @@ export async function sendLoginCodeViaLicenseHub({
 } = {}) {
     const sysDir = systemDir || (licensePath ? path.dirname(licensePath) : defaultSystemDir());
     const lic = loadLocalLicense(licensePath || defaultLicenseFile(), { systemDir: sysDir, trustedPublicKey });
-    if (lic.unlicensed) {
-        throw new Error(
-            phone
-                ? 'Локальная система не подключена к серверу поддержки: привяжите лицензию владельца или настройте SMS-шлюз в «Система → SMS / Контакты»'
-                : 'Локальная система не подключена к серверу поддержки: привяжите лицензию владельца или настройте почтовый сервер в #system/mail.json'
-        );
-    }
+    // Непривязанный клиент тоже может получить код через хаб (подтверждение по HWID с лимитами):
+    // иначе вход невозможен до привязки лицензии — замкнутый круг.
 
     const binding = loadOwnerTokenBinding(sysDir);
-    const baseUrl = String(hubUrl || binding?.hubUrl || lic.hubUrl || DEFAULT_LICENSE_HUB_URL).replace(/\/+$/, '');
+    const baseUrl = String(hubUrl || binding?.hubUrl || lic.hubUrl || DEFAULT_LICENSE_HUB_URL || globalThis.WORK?.DATA?.supportHubUrl || '').replace(/\/+$/, '');
     const hw = getHardwareIdentity();
     const res = await fetchImpl(`${baseUrl}/api/license/send-login-code`, {
         method: 'POST',
@@ -1660,7 +1655,7 @@ export async function sendSystemEmailViaLicenseHub({
         throw new Error('Локальная система не подключена к серверу поддержки и не имеет собственного SMTP');
     }
     const binding = loadOwnerTokenBinding(sysDir);
-    const baseUrl = String(hubUrl || binding?.hubUrl || lic.hubUrl || DEFAULT_LICENSE_HUB_URL).replace(/\/+$/, '');
+    const baseUrl = String(hubUrl || binding?.hubUrl || lic.hubUrl || DEFAULT_LICENSE_HUB_URL || globalThis.WORK?.DATA?.supportHubUrl || '').replace(/\/+$/, '');
     const hw = getHardwareIdentity();
     const res = await fetchImpl(`${baseUrl}/api/license/send-system-email`, {
         method: 'POST',

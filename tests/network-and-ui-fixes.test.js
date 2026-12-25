@@ -170,7 +170,11 @@ describe('Сеть (каталог work.odant.org), $user Система, openVi
             const srvB = store.createUserServer(uB.sessionKey, { serverName: 'Бета Закрытый', hubUrl }).server;
 
             const fpA = 'AAAA-BBBB-CCCC-0001';
-            const fpB = 'DDDD-EEEE-FFFF-0002';
+            // Привязка сервера Беты идёт с реального железа тест-машины (bindOwnerTokenAndSync
+            // внутри берёт getHardwareIdentity), поэтому и предварительная привязка в кабинете
+            // должна использовать то же железо, иначе продукт законно отвечает 403.
+            const { getHardwareIdentity } = await import('../sources/modules/license/index.js');
+            const hw = getHardwareIdentity();
 
             store.syncByOwnerToken({
                 token: srvA.hubToken,
@@ -183,10 +187,10 @@ describe('Сеть (каталог work.odant.org), $user Система, openVi
             });
             store.syncByOwnerToken({
                 token: srvB.hubToken,
-                hwid: 'HWID-B',
-                nodeFingerprint: fpB,
-                nodePublicKey: crypto.generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
-                serverId: 'SRVB00000000002',
+                hwid: hw.hwid,
+                nodeFingerprint: hw.nodeFingerprint,
+                nodePublicKey: hw.nodePublicKey,
+                serverId: hw.serverId,
                 publicOrigin: 'https://beta.work.example.com',
                 discoverable: false,
             });
@@ -194,8 +198,8 @@ describe('Сеть (каталог work.odant.org), $user Система, openVi
             // Попытка опубликовать localhost должна отклоняться
             assert.throws(() => store.updateServerNetwork({
                 token: srvB.hubToken,
-                hwid: 'HWID-B',
-                nodeFingerprint: fpB,
+                hwid: hw.hwid,
+                nodeFingerprint: hw.nodeFingerprint,
                 publicOrigin: 'http://localhost:8001',
                 discoverable: true,
             }), /PUBLIC_ORIGIN|localhost/);

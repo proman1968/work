@@ -337,6 +337,35 @@ export class $server extends $class {
         });
         return { ok: true, phone, ...res };
     }
+    async mail_settings_get(params = {}) {
+        await this.assertAccess(params, $class.ACCESS_LEVEL.BOSS);
+        const { getMaskedMailSettings } = await import('../host/mail.js');
+        return getMaskedMailSettings();
+    }
+    async mail_settings_save(params = {}) {
+        await this.assertAccess(params, $class.ACCESS_LEVEL.BOSS);
+        const { writeMailConfig } = await import('../host/mail.js');
+        const body = (params.post && typeof params.post === 'object') ? params.post : params;
+        return writeMailConfig(body);
+    }
+    async mail_settings_test(params = {}) {
+        await this.assertAccess(params, $class.ACCESS_LEVEL.BOSS);
+        const { getMailer } = await import('../host/mail.js');
+        const body = (params.post && typeof params.post === 'object') ? params.post : params;
+        const to = String(body.to || '').trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))
+            throw new Error('Укажите корректный email для проверки (например, owner@example.com)');
+        const mailer = getMailer();
+        if (!mailer?.transport)
+            throw new Error('SMTP не настроен: заполните настройки почты и сохраните их');
+        await mailer.transport.sendMail({
+            from: `"ODANT-WORK" <${mailer.fromUser || 'noreply@localhost'}>`,
+            to,
+            subject: 'Проверка почты ODANT-WORK',
+            text: 'Тестовое письмо: локальный SMTP настроен корректно.',
+        });
+        return { ok: true, message: `Тестовое письмо отправлено на ${to}` };
+    }
     async http_routes_get(params = {}) {
         await this.assertAccess(params, $class.ACCESS_LEVEL.BOSS);
         const { readHttpRoutesConfig } = await import('../host/http-routes.js');

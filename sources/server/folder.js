@@ -331,8 +331,12 @@ export class $folder extends $item{
                 script = await this.constructor.importScript(script, this.path || this.id);
                 // Визуальный компонент (component) — только для клиента; на сервере его реактивация
                 // в DATA вызывает браузерные геттеры (ODA.states и т.п.) и роняет инициализацию узла.
-                if (script && typeof script === 'object' && Object.prototype.hasOwnProperty.call(script, 'component'))
+                // Факт наличия компонента сохраняем признаком: унаследованные представления без
+                // собственного class.js в точке не должны отсекаться сборкой handlers как пустые.
+                if (script && typeof script === 'object' && Object.prototype.hasOwnProperty.call(script, 'component')) {
+                    script.hasComponent = true;
                     delete script.component;
+                }
                 if (script)
                     this.DATA = script;
             }

@@ -216,9 +216,9 @@ export class $handler extends $class {
                 data.hasOwnClassFile = true;
         }
         catch { /* ignore */ }
-        if (this.DATA?.component)
+        if (this.DATA?.component || this.DATA?.hasComponent)
             data.hasComponent = true;
-        if (typeof this.DATA?.execute === 'function' && !this.DATA?.component)
+        if (typeof this.DATA?.execute === 'function' && !this.DATA?.component && !this.DATA?.hasComponent)
             data.hasExecute = true;
         if (this.DATA?.allowList)
             data.allowList = true;

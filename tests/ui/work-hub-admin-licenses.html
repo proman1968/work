@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>Сервер поддержки: лицензии и заказы в админке (UI-тесты)</title></head>
+<body>
+<script type="module">
+await import('/sources/client.js');
+await import('/oda/components/icon/icon.js');
+await import('/$server/$folder/handlers/pages/form/$handler/class.js');
+await ODA.waitReg('work-subview-container');
+await ODA.waitReg('oda-icon');
+
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try { await fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, error: String(e?.stack || e) }); }
+}
+const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
+const eq = (a, b, msg) => { if (a !== b) throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
+const tick = (ms = 80) => new Promise(r => setTimeout(r, ms));
+
+// Мок сводки хаба: мутируется ответами manage/confirm, чтобы проверить обновление списка после действия.
+function makeState() {
+    return {
+        ok: true,
+        publicOrigin: 'https://work.odant.org',
+        counts: { accounts: 3, servers: 2, licenses: 2, orders: 2, partners: 1, tickets: 4 },
+        licenses: [
+            {
+                licenseId: 'WORK-PAK-AAAA1111', serverName: 'Офис Москва', ownerEmail: 'client@example.ru',
+                customer: { name: 'ООО Клиент', email: 'client@example.ru' },
+                hardware: { hwid: 'PAK-HW1111', hwidBound: true },
+                baseActivated: false, addonSubscriptions: [], issuedAt: 1700000000000, baseSeats: 5,
+            },
+            {
+                licenseId: 'WORK-PAK-BBBB2222', serverName: 'Филиал Казань', ownerEmail: 'kazan@example.ru',
+                customer: { name: 'ООО Филиал', email: 'kazan@example.ru' },
+                hardware: { hwid: 'PAK-HW2222', hwidBound: true },
+                baseActivated: true, issuedAt: 1700000000000, baseSeats: 5,
+                addonSubscriptions: [{ id: 'SUB-1', tier: 'business', seats: 3, years: 1, issuedAt: 1700000000000, expiresAt: 1800000000000, status: 'active' }],
+            },
+        ],
+        orders: [
+            {
+                orderId: 'ORD-1', licenseId: 'WORK-PAK-AAAA1111', paymentMethod: 'invoice',
+                invoiceNumber: 'СЧ-20261201-AB12', status: 'awaiting_invoice', amountRub: 4000000,
+                tierName: 'Бизнес', customer: { name: 'ООО Клиент', email: 'client@example.ru' },
+                createdAt: 1700000000000, items: [],
+            },
+            {
+                orderId: 'ORD-2', licenseId: 'WORK-PAK-BBBB2222', paymentMethod: 'yookassa',
+                status: 'paid', amountRub: 120000, tierName: 'Бизнес',
+                customer: { name: 'ООО Филиал', email: 'kazan@example.ru' },
+                createdAt: 1700000100000, paidAt: 1700000200000, items: [],
+            },
+        ],
+        tickets: [],
+    };
+}
+
+async function mountLicenses(state, calls) {
+    const mod = (await import('/PLUGINS/licensing/$plugin/$folder/$class/$structure/$server/handlers/pages/form/admin/licenses/$handler/class.js')).default;
+    const comp = mod.component;
+    const proto = Object.defineProperties(Object.create(Object.getPrototypeOf(comp)), Object.getOwnPropertyDescriptors(comp));
+    proto.is = 'test-admin-licenses';
+    if (!customElements.get(proto.is))
+        await ODA(proto);
+    await ODA.waitReg(proto.is);
+    const fakePlugin = {
+        path: '/PLUGINS/licensing',
+        async fetch(method, params, post) {
+            const payload = post ? JSON.parse(post) : null;
+            calls.push({ method, payload });
+            if (method === 'support_overview')
+                return state;
+            if (method === 'support_manage_server') {
+                const lic = state.licenses.find(l => l.licenseId === payload.licenseId);
+                if (!lic) throw new Error('Сервер не найден: ' + payload.licenseId);
+                if (payload.baseActivated !== undefined) lic.baseActivated = Boolean(payload.baseActivated);
+                if (payload.resetHwid) lic.hardware = { ...lic.hardware, hwid: 'PAK-NEW9999', hwidBound: false };
+                if (Number(payload.addonSeats) > 0)
+                    lic.addonSubscriptions.push({ id: 'SUB-NEW', tier: payload.addonTier, seats: payload.addonSeats, years: payload.addonYears, issuedAt: Date.now(), expiresAt: Date.now() + 31536000000, status: 'active' });
+                return { ok: true, licenseId: lic.licenseId };
+            }
+            if (method === 'support_confirm_invoice') {
+                const ord = state.orders.find(o => o.orderId === payload.orderId);
+                if (!ord) throw new Error('Заказ не найден: ' + payload.orderId);
+                ord.status = 'paid';
+                ord.paidAt = Date.now();
+                return { ok: true, order: ord };
+            }
+            return { ok: true };
+        },
+    };
+    const el = ODA.createComponent(proto.is, {
+        pluginSource: fakePlugin,
+        // В реальном приложении $item — узел $server с прокси-методами плагина (шаблонный слой).
+        $item: { path: '/PLUGINS/licensing', fetch: (...args) => fakePlugin.fetch(...args) },
+    });
+    el.style.cssText = 'width:1000px;height:700px;';
+    document.body.appendChild(el);
+    await tick(300);
+    return el;
+}
+const textOf = el => String(el.__shadowRoot__?.textContent || '');
+const btnByText = (root, label) => [...root.querySelectorAll('button')].find(b => b.textContent.trim() === label);
+const cardOf = (el, licenseId) => [...el.__shadowRoot__.querySelectorAll('.lic-card')].find(c => c.textContent.includes(licenseId));
+const countCalls = (calls, method) => calls.filter(c => c.method === method).length;
+
+await test('licenses: сводка и реестр рендерятся из support_overview', async () => {
+    const state = makeState();
+    const calls = [];
+    const el = await mountLicenses(state, calls);
+    try {
+        assert(countCalls(calls, 'support_overview') >= 1, 'сводка загружается через support_overview');
+        const text = textOf(el);
+        for (const label of ['Аккаунты', 'Серверы', 'Лицензии', 'Заказы', 'Партнёры', 'Обращения'])
+            assert(text.includes(label), 'плашка счётчика: ' + label);
+        assert(text.includes('Офис Москва') && text.includes('Филиал Казань'), 'реестр показывает серверы');
+        assert(text.includes('client@example.ru') && text.includes('PAK-HW1111'), 'реестр показывает e-mail и HWID');
+        assert(text.includes('ООО Клиент'), 'реестр показывает клиента');
+        assert(text.includes('база не активна') && text.includes('база активна'), 'статусы базы отображаются');
+        assert(text.includes('+3 мест'), 'доп. подписка отображается');
+        assert(text.includes('СЧ-20261201-AB12') && text.includes('Ожидает оплаты по счёту'), 'заказ по счёту отображается');
+        assert(text.includes('https://work.odant.org'), 'публичный домен хаба отображается');
+        eq([...el.__shadowRoot__.querySelectorAll('button')].filter(b => b.textContent.trim() === 'Подтвердить оплату счёта').length, 1, 'кнопка подтверждения только у счёта в ожидании оплаты');
+    }
+    finally { el.remove(); }
+});
+
+await test('licenses: поиск по e-mail, имени и HWID фильтрует реестр на клиенте', async () => {
+    const state = makeState();
+    const calls = [];
+    const el = await mountLicenses(state, calls);
+    try {
+        el.query = 'казань';
+        await tick(150);
+        eq(el.filteredLicenses.length, 1, 'поиск по имени сервера');
+        assert(!textOf(el).includes('Офис Москва'), 'лишние карточки скрыты');
+        el.query = 'client@example.ru';
+        await tick(150);
+        eq(el.filteredLicenses.length, 1, 'поиск по e-mail');
+        assert(textOf(el).includes('Офис Москва'), 'найдена карточка по e-mail');
+        el.query = 'PAK-HW2222';
+        await tick(150);
+        eq(el.filteredLicenses.length, 1, 'поиск по HWID');
+        assert(textOf(el).includes('Филиал Казань'), 'найдена карточка по HWID');
+        el.query = '';
+        await tick(150);
+        eq(el.filteredLicenses.length, 2, 'пустой запрос возвращает весь реестр');
+    }
+    finally { el.remove(); }
+});
+
+await test('licenses: активация/деактивация базы вызывает support_manage_server и обновляет список', async () => {
+    const state = makeState();
+    const calls = [];
+    const el = await mountLicenses(state, calls);
+    const prevConfirm = window.confirm;
+    window.confirm = () => true;
+    try {
+        const overviewBefore = countCalls(calls, 'support_overview');
+        const card = cardOf(el, 'WORK-PAK-AAAA1111');
+        assert(card, 'карточка неактивированного сервера найдена');
+        const btn = btnByText(card, 'Активировать базу');
+        assert(btn, 'кнопка активации базы есть');
+        btn.click();
+        await tick(250);
+        const manage = calls.filter(c => c.method === 'support_manage_server');
+        eq(manage.length, 1, 'один вызов support_manage_server');
+        eq(manage[0].payload.licenseId, 'WORK-PAK-AAAA1111', 'licenseId передан');
+        eq(manage[0].payload.baseActivated, true, 'baseActivated: true передан');
+        assert(countCalls(calls, 'support_overview') > overviewBefore, 'список обновлён повторным support_overview');
+        assert(cardOf(el, 'WORK-PAK-AAAA1111').textContent.includes('база активна'), 'карточка показывает активную базу после обновления');
+        assert(el.notice.includes('База активирована'), 'сообщение об успехе');
+
+        const card2 = cardOf(el, 'WORK-PAK-BBBB2222');
+        const btn2 = btnByText(card2, 'Деактивировать базу');
+        assert(btn2, 'кнопка деактивации базы есть');
+        btn2.click();
+        await tick(250);
+        const manage2 = calls.filter(c => c.method === 'support_manage_server');
+        eq(manage2.length, 2, 'второй вызов support_manage_server');
+        eq(manage2[1].payload.baseActivated, false, 'baseActivated: false передан');
+        assert(cardOf(el, 'WORK-PAK-BBBB2222').textContent.includes('база не активна'), 'карточка показывает неактивную базу после обновления');
+    }
+    finally { window.confirm = prevConfirm; el.remove(); }
+});
+
+await test('licenses: форма доп. подписки передаёт места, тариф и срок в support_manage_server', async () => {
+    const state = makeState();
+    const calls = [];
+    const el = await mountLicenses(state, calls);
+    try {
+        const card = cardOf(el, 'WORK-PAK-AAAA1111');
+        btnByText(card, 'Выдать доп. подписку').click();
+        await tick(150);
+        assert(el.addonForm, 'форма доп. подписки открыта');
+        eq(el.addonForm.licenseId, 'WORK-PAK-AAAA1111', 'форма привязана к лицензии');
+        el.addonForm = { ...el.addonForm, seats: 4, tier: 'enterprise', years: 2 };
+        await tick(100);
+        btnByText(el.__shadowRoot__, 'Выдать подписку').click();
+        await tick(250);
+        const manage = calls.filter(c => c.method === 'support_manage_server');
+        eq(manage.length, 1, 'один вызов support_manage_server');
+        eq(manage[0].payload.addonSeats, 4, 'места переданы');
+        eq(manage[0].payload.addonTier, 'enterprise', 'тариф передан');
+        eq(manage[0].payload.addonYears, 2, 'срок передан');
+        eq(el.addonForm, null, 'форма закрыта после выдачи');
+        assert(cardOf(el, 'WORK-PAK-AAAA1111').textContent.includes('+4 мест'), 'реестр показывает новую подписку после обновления');
+    }
+    finally { el.remove(); }
+});
+
+await test('licenses: сброс HWID — с подтверждением вызывает RPC, без подтверждения — нет', async () => {
+    const state = makeState();
+    const calls = [];
+    const el = await mountLicenses(state, calls);
+    const prevConfirm = window.confirm;
+    try {
+        window.confirm = () => false;
+        btnByText(cardOf(el, 'WORK-PAK-AAAA1111'), 'Сбросить HWID').click();
+        await tick(150);
+        eq(countCalls(calls, 'support_manage_server'), 0, 'отказ в подтверждении не вызывает RPC');
+        window.confirm = () => true;
+        btnByText(cardOf(el, 'WORK-PAK-AAAA1111'), 'Сбросить HWID').click();
+        await tick(250);
+        const manage = calls.filter(c => c.method === 'support_manage_server');
+        eq(manage.length, 1, 'один вызов support_manage_server');
+        eq(manage[0].payload.resetHwid, true, 'resetHwid: true передан');
+        assert(cardOf(el, 'WORK-PAK-AAAA1111').textContent.includes('PAK-NEW9999'), 'реестр показывает новый HWID после обновления');
+    }
+    finally { window.confirm = prevConfirm; el.remove(); }
+});
+
+await test('licenses: подтверждение оплаты счёта вызывает support_confirm_invoice и обновляет заказ', async () => {
+    const state = makeState();
+    const calls = [];
+    const el = await mountLicenses(state, calls);
+    const prevConfirm = window.confirm;
+    window.confirm = () => true;
+    try {
+        const btn = btnByText(el.__shadowRoot__, 'Подтвердить оплату счёта');
+        assert(btn, 'кнопка подтверждения счёта есть');
+        btn.click();
+        await tick(250);
+        const confirmCalls = calls.filter(c => c.method === 'support_confirm_invoice');
+        eq(confirmCalls.length, 1, 'один вызов support_confirm_invoice');
+        eq(confirmCalls[0].payload.orderId, 'ORD-1', 'orderId передан');
+        assert(textOf(el).includes('Оплачен'), 'заказ показывает статус оплаты после обновления');
+        eq([...el.__shadowRoot__.querySelectorAll('button')].filter(b => b.textContent.trim() === 'Подтвердить оплату счёта').length, 0, 'кнопка подтверждения исчезла после оплаты');
+        assert(el.notice.includes('Оплата счёта'), 'сообщение об успехе');
+    }
+    finally { window.confirm = prevConfirm; el.remove(); }
+});
+
+window.__done = true;
+</script>
+</body>
+</html>

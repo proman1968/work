@@ -846,6 +846,9 @@ export function createWorkSupportHub({
                         canonicalHubUrl: canonical,
                     });
                 }
+                // Новизна лицензии определяется обеими ступенями поиска (licenseId, затем hwid),
+                // иначе неизвестный licenseId + чужой hwid погасил бы активированную базу.
+                const existingLic = store.findLicense(body.licenseId) || store.findLicense(body.hwid);
                 const summary = store.issueOrUpdateLicense({
                     licenseId: body.licenseId,
                     serverName: body.serverName || '',
@@ -856,6 +859,8 @@ export function createWorkSupportHub({
                     publicOrigin: body.publicOrigin || '',
                     discoverable: body.discoverable,
                     customer: body.customer,
+                    // Новая лицензия через sync без токена не активируется: активация — оплатой или админом.
+                    baseActivated: existingLic ? undefined : false,
                 });
                 return sendJson(res, 200, { ...summary, canonicalHubUrl: canonical });
             }
@@ -889,9 +894,16 @@ export function createWorkSupportHub({
                     hwid: body.hwid || '',
                     nodeFingerprint: body.nodeFingerprint || '',
                     token: authToken,
-                });
+                }, { allowUnbound: true });
                 const rateKey = wantPhone ? `phone:${normPhone}` : `email:${cleanEmail}`;
-                if (!consumeClientLoginCodeLimit(rateKey, 5) || !consumeClientLoginCodeLimit(`license:${client.licenseId}`, 60))
+                // Клиентские лимиты проверяются до адресного: исчерпанный клиент не выжигает квоту адреса.
+                const clientLimitOk = client.unbound
+                    ? (consumeClientLoginCodeLimit(`hwid:${client.hwid}`, 10)
+                        && consumeClientLoginCodeLimit(`ip:${req.socket?.remoteAddress || 'unknown'}`, 20))
+                    : consumeClientLoginCodeLimit(`license:${client.licenseId}`, 60);
+                if (!clientLimitOk)
+                    return sendJson(res, 429, { error: 'Слишком много запросов кода для этого адреса или клиента. Повторите позже.' });
+                if (!consumeClientLoginCodeLimit(rateKey, 5))
                     return sendJson(res, 429, { error: 'Слишком много запросов кода для этого адреса или клиента. Повторите позже.' });
                 const generated = !code;
                 if (generated)

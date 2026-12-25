@@ -1,0 +1,274 @@
+/**
+ * Подраздел «Лицензии и заказы» админки хаба поддержки (плагин licensing, `$server`).
+ * Сводка счётчиков, реестр лицензий/серверов с поиском, активация/деактивация базы,
+ * выдача доп. подписок, сброс HWID и подтверждение оплаты счетов юрлиц.
+ * Данные и действия — RPC плагина: support_overview, support_manage_server, support_confirm_invoice.
+ */
+export default {
+    label: 'Лицензии и заказы',
+    description: 'Реестр лицензий и серверов: активация базы, доп. подписки, сброс HWID, подтверждение оплаты счетов',
+    icon: 'carbon:certificate',
+    order: 10,
+    allowSave: false,
+    allowExternal: false,
+    component: {
+        imports: 'oda//icon',
+        template: /* html */`
+        <style>
+            :host { @apply --vertical; @apply --flex; overflow-y: auto; background: var(--content-background, #fff); color: var(--content-color, #0f172a); padding: 14px 16px 28px; gap: 14px; box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; font-size: 13px; }
+            .kpi-row { @apply --horizontal; flex-wrap: wrap; gap: 8px; flex-shrink: 0; }
+            .kpi { @apply --vertical; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--subtle-border, #e2e8f0); background: var(--subtle-background, #f8fafc); min-width: 96px; flex: 1 1 96px; box-sizing: border-box; }
+            .kpi-v { font-size: 18px; font-weight: 700; }
+            .kpi-l { font-size: 11px; opacity: .72; }
+            .bar { @apply --horizontal; flex-wrap: wrap; gap: 8px; align-items: center; flex-shrink: 0; }
+            .inp, .sel { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--subtle-border, #cbd5e1); background: var(--content-background, #fff); color: inherit; font: inherit; font-size: 12.5px; box-sizing: border-box; }
+            .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--subtle-border, #cbd5e1); background: var(--subtle-background, #f1f5f9); color: inherit; border-radius: 8px; padding: 6px 11px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+            .btn.primary { background: var(--accent-color, #4f46e5); border-color: var(--accent-color, #4f46e5); color: #fff; }
+            .btn.ok { background: #16a34a; border-color: #16a34a; color: #fff; }
+            .btn.warn { background: #d97706; border-color: #d97706; color: #fff; }
+            .btn:disabled { opacity: .55; cursor: default; }
+            .h { @apply --horizontal; font-size: 14.5px; font-weight: 700; align-items: center; gap: 8px; flex-wrap: wrap; }
+            .muted { font-size: 12px; opacity: .72; }
+            .notice { padding: 10px 13px; border-radius: 9px; font-size: 12.5px; background: rgba(16, 185, 129, 0.12); color: #047857; }
+            .notice[error] { background: rgba(239, 68, 68, 0.12); color: #b91c1c; }
+            .tag { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--subtle-background, #e2e8f0); white-space: nowrap; }
+            .tag.ok { background: #dcfce7; color: #15803d; }
+            .tag.warn { background: #fef3c7; color: #b45309; }
+            .tag.info { background: #e0f2fe; color: #0369a1; }
+            .lic-grid { @apply --horizontal; flex-wrap: wrap; gap: 12px; align-items: stretch; }
+            .lic-card { @apply --vertical; flex: 1 1 320px; max-width: 100%; min-width: 0; border: 1px solid var(--subtle-border, #e2e8f0); border-radius: 12px; padding: 12px 14px; gap: 8px; background: var(--content-background, #fff); box-sizing: border-box; }
+            .lic-head { @apply --horizontal; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+            .lic-title { font-size: 14px; font-weight: 700; word-break: break-word; }
+            .kv { @apply --vertical; gap: 3px; font-size: 12.5px; }
+            .kv-row { @apply --horizontal; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; }
+            .kv-k { opacity: .68; flex: 0 0 auto; }
+            .kv-v { word-break: break-word; min-width: 0; }
+            code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; word-break: break-all; }
+            .row { @apply --horizontal; gap: 6px; flex-wrap: wrap; align-items: center; }
+            .addon-box { @apply --vertical; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--subtle-border, #cbd5e1); background: var(--subtle-background, #f8fafc); gap: 10px; flex-shrink: 0; }
+            .addon-fields { @apply --horizontal; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+            .field { @apply --vertical; gap: 4px; flex: 1 1 140px; min-width: 120px; }
+            .order-list { @apply --vertical; border: 1px solid var(--subtle-border, #e2e8f0); border-radius: 10px; overflow: hidden; }
+            .order-row { @apply --horizontal; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--subtle-border, #e2e8f0); }
+            .order-row:last-child { border-bottom: none; }
+            .order-main { @apply --vertical; gap: 2px; flex: 1 1 240px; min-width: 0; }
+        </style>
+
+        <div class="kpi-row">
+            <div class="kpi"><div class="kpi-v">{{counts.accounts || 0}}</div><div class="kpi-l">Аккаунты</div></div>
+            <div class="kpi"><div class="kpi-v">{{counts.servers || 0}}</div><div class="kpi-l">Серверы</div></div>
+            <div class="kpi"><div class="kpi-v">{{counts.licenses || 0}}</div><div class="kpi-l">Лицензии</div></div>
+            <div class="kpi"><div class="kpi-v">{{counts.orders || 0}}</div><div class="kpi-l">Заказы</div></div>
+            <div class="kpi"><div class="kpi-v">{{counts.partners || 0}}</div><div class="kpi-l">Партнёры</div></div>
+            <div class="kpi"><div class="kpi-v">{{counts.tickets || 0}}</div><div class="kpi-l">Обращения</div></div>
+        </div>
+
+        <div class="bar">
+            <input type="search" class="inp" style="flex:1 1 220px" placeholder="Поиск по e-mail, имени сервера, клиенту, HWID…" ::value="query">
+            <button type="button" class="btn" :disabled="busy" @tap="refresh()">↻ Обновить</button>
+            <span class="muted" ~if="overview?.publicOrigin">Хаб: {{overview.publicOrigin}}</span>
+        </div>
+
+        <div ~if="error" class="notice" error>{{error}}</div>
+        <div ~if="notice" class="notice">{{notice}}</div>
+
+        <div ~if="addonForm" class="addon-box">
+            <div class="h"><oda-icon icon="carbon:add" :size="16"></oda-icon><span>Доп. подписка · {{addonForm.serverName || addonForm.licenseId}}</span></div>
+            <div class="addon-fields">
+                <label class="field"><span class="muted">Места (шт.)</span>
+                    <input type="number" class="inp" min="1" step="1" ::value="addonForm.seats">
+                </label>
+                <label class="field"><span class="muted">Тариф поддержки</span>
+                    <select class="sel" ::value="addonForm.tier">
+                        <option value="start">Start</option>
+                        <option value="business">Business</option>
+                        <option value="enterprise">Enterprise</option>
+                    </select>
+                </label>
+                <label class="field"><span class="muted">Срок (лет)</span>
+                    <select class="sel" ::value="addonForm.years">
+                        <option value="1">1 год</option>
+                        <option value="2">2 года</option>
+                        <option value="3">3 года</option>
+                        <option value="4">4 года</option>
+                        <option value="5">5 лет</option>
+                    </select>
+                </label>
+            </div>
+            <div class="row">
+                <button type="button" class="btn primary" :disabled="busy" @tap="submitAddon()">Выдать подписку</button>
+                <button type="button" class="btn" @tap="closeAddonForm()">Отмена</button>
+            </div>
+        </div>
+
+        <div class="h"><oda-icon icon="carbon:bare-metal-server" :size="18"></oda-icon><span>Лицензии и серверы ({{filteredLicenses.length}})</span></div>
+        <div ~if="!filteredLicenses.length" class="muted" style="padding:16px;text-align:center">
+            {{licenses.length ? 'По запросу ничего не найдено.' : 'Лицензий пока нет.'}}
+        </div>
+        <div class="lic-grid" ~if="filteredLicenses.length">
+            <div class="lic-card" ~for="filteredLicenses">
+                <div class="lic-head">
+                    <div class="lic-title">{{$for.item.serverName || $for.item.licenseId}}</div>
+                    <span class="tag" ~class="$for.item.baseActivated ? 'ok' : 'warn'">{{$for.item.baseActivated ? 'база активна' : 'база не активна'}}</span>
+                </div>
+                <div class="kv">
+                    <div class="kv-row"><span class="kv-k">Лицензия:</span><b class="kv-v">{{$for.item.licenseId}}</b></div>
+                    <div class="kv-row"><span class="kv-k">Клиент:</span><span class="kv-v">{{$for.item.customer?.name || '—'}}</span></div>
+                    <div class="kv-row"><span class="kv-k">E-mail:</span><span class="kv-v">{{$for.item.ownerEmail || $for.item.customer?.email || '—'}}</span></div>
+                    <div class="kv-row"><span class="kv-k">HWID:</span><code class="kv-v">{{$for.item.hardware?.hwid || '—'}}</code></div>
+                    <div class="kv-row"><span class="kv-k">Выдана:</span><span class="kv-v">{{fmtDate($for.item.issuedAt)}}</span></div>
+                </div>
+                <div class="row" ~if="$for.item.addonSubscriptions?.length">
+                    <span class="tag info" ~for="$for.item.addonSubscriptions">+{{$for.$for.item.seats}} мест · {{$for.$for.item.tier}} · до {{fmtDate($for.$for.item.expiresAt)}}</span>
+                </div>
+                <div class="row" style="margin-top:auto;padding-top:6px;border-top:1px solid var(--subtle-border,#e2e8f0)">
+                    <button type="button" class="btn" ~class="$for.item.baseActivated ? 'warn' : 'ok'" :disabled="busy" @tap="toggleBase($for.item)">{{$for.item.baseActivated ? 'Деактивировать базу' : 'Активировать базу'}}</button>
+                    <button type="button" class="btn" :disabled="busy" @tap="openAddonForm($for.item)">Выдать доп. подписку</button>
+                    <button type="button" class="btn" :disabled="busy" @tap="resetHwid($for.item)">Сбросить HWID</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="h"><oda-icon icon="carbon:shopping-cart" :size="18"></oda-icon><span>Заказы ({{orders.length}})</span></div>
+        <div ~if="!orders.length" class="muted" style="padding:16px;text-align:center">Заказов пока нет.</div>
+        <div class="order-list" ~if="orders.length">
+            <div class="order-row" ~for="orders">
+                <div class="order-main">
+                    <div class="row">
+                        <b>{{$for.item.orderId}}</b>
+                        <span class="tag" ~class="$for.item.status === 'paid' ? 'ok' : ($for.item.status === 'canceled' ? '' : 'warn')">{{orderStatusLabel($for.item.status)}}</span>
+                        <span class="tag info" ~if="$for.item.paymentMethod === 'invoice'">счёт</span>
+                    </div>
+                    <div class="muted">{{$for.item.customer?.name || $for.item.customer?.email || '—'}} · {{$for.item.licenseId || 'новый сервер'}} · {{fmtDate($for.item.createdAt)}}</div>
+                    <div class="muted" ~if="$for.item.invoiceNumber">Счёт: {{$for.item.invoiceNumber}}</div>
+                </div>
+                <b style="white-space:nowrap">{{fmtRub($for.item.amountRub)}}</b>
+                <button type="button" class="btn ok" ~if="isAwaitingInvoice($for.item)" :disabled="busy" @tap="confirmInvoice($for.item)">Подтвердить оплату счёта</button>
+            </div>
+        </div>
+        `,
+        pluginSource: { $def: null, set(n) { /* значение кэширует Reactor.set */ } },
+        overview: null,
+        query: '',
+        busy: false,
+        error: '',
+        notice: '',
+        addonForm: null,
+        get counts() {
+            return this.overview?.counts || {};
+        },
+        get licenses() {
+            return Array.isArray(this.overview?.licenses) ? this.overview.licenses : [];
+        },
+        get orders() {
+            const list = Array.isArray(this.overview?.orders) ? [...this.overview.orders] : [];
+            return list.sort((a, b) => (b?.createdAt || 0) - (a?.createdAt || 0));
+        },
+        get filteredLicenses() {
+            const q = String(this.query || '').trim().toLowerCase();
+            if (!q) return this.licenses;
+            return this.licenses.filter(l => [
+                l?.serverName, l?.licenseId, l?.ownerEmail,
+                l?.customer?.name, l?.customer?.email, l?.hardware?.hwid,
+            ].some(v => String(v || '').toLowerCase().includes(q)));
+        },
+        attached() {
+            this.refresh();
+        },
+        fmtDate(ms) {
+            if (!ms) return '—';
+            try { return new Date(ms).toLocaleDateString('ru-RU'); }
+            catch { return '—'; }
+        },
+        fmtRub(v) {
+            return `${Number(v || 0).toLocaleString('ru-RU')} ₽`;
+        },
+        orderStatusLabel(st) {
+            return { pending: 'Ожидает оплаты', awaiting_invoice: 'Ожидает оплаты по счёту', paid: 'Оплачен', canceled: 'Отменён' }[st] || st || '—';
+        },
+        isAwaitingInvoice(o) {
+            return o?.paymentMethod === 'invoice' && o?.status === 'awaiting_invoice';
+        },
+        async refresh() {
+            const api = this.pluginSource || this.$item;
+            if (typeof api?.fetch !== 'function') return;
+            try {
+                const res = await api.fetch('support_overview');
+                this.overview = res || null;
+            }
+            catch (err) {
+                this.error = String(err?.message || err);
+            }
+        },
+        openAddonForm(lic) {
+            this.addonForm = { licenseId: lic?.licenseId || '', serverName: lic?.serverName || '', seats: 1, tier: 'business', years: 1 };
+        },
+        closeAddonForm() {
+            this.addonForm = null;
+        },
+        async toggleBase(lic) {
+            const activate = !lic?.baseActivated;
+            const name = lic?.serverName || lic?.licenseId;
+            const question = activate
+                ? `Активировать базовую лицензию сервера «${name}»?`
+                : `Деактивировать базовую лицензию сервера «${name}»? Доступ к базовым местам будет приостановлен.`;
+            if (!window.confirm(question)) return;
+            await this._manage({ licenseId: lic.licenseId, baseActivated: activate }, activate ? 'База активирована.' : 'База деактивирована.');
+        },
+        async submitAddon() {
+            const f = this.addonForm;
+            if (!f?.licenseId) return;
+            const seats = Math.max(0, Math.round(Number(f.seats) || 0));
+            const years = Math.min(5, Math.max(1, Math.round(Number(f.years) || 1)));
+            if (seats < 1) {
+                this.error = 'Укажите количество мест (от 1).';
+                return;
+            }
+            const tier = ['start', 'business', 'enterprise'].includes(f.tier) ? f.tier : 'business';
+            await this._manage(
+                { licenseId: f.licenseId, addonSeats: seats, addonTier: tier, addonYears: years },
+                `Доп. подписка выдана: ${seats} мест, тариф ${tier}, срок ${years} г.`,
+            );
+            this.addonForm = null;
+        },
+        async resetHwid(lic) {
+            const name = lic?.serverName || lic?.licenseId;
+            if (!window.confirm(`Сбросить HWID сервера «${name}»? Привязка к текущему оборудованию будет снята.`)) return;
+            await this._manage({ licenseId: lic.licenseId, resetHwid: true }, 'HWID сброшен, привязка к оборудованию снята.');
+        },
+        async confirmInvoice(order) {
+            const num = order?.invoiceNumber || order?.orderId;
+            if (!window.confirm(`Подтвердить оплату счёта ${num} (${this.fmtRub(order?.amountRub)}) по заказу ${order?.orderId}? Лицензия будет выпущена или продлена автоматически.`)) return;
+            this.busy = true;
+            this.error = '';
+            this.notice = '';
+            try {
+                await (this.pluginSource || this.$item).fetch('support_confirm_invoice', {}, JSON.stringify({ orderId: order.orderId }));
+                this.notice = `Оплата счёта ${num} подтверждена.`;
+                await this.refresh();
+            }
+            catch (err) {
+                this.error = String(err?.message || err);
+            }
+            finally {
+                this.busy = false;
+            }
+        },
+        async _manage(payload, okText) {
+            this.busy = true;
+            this.error = '';
+            this.notice = '';
+            try {
+                await (this.pluginSource || this.$item).fetch('support_manage_server', {}, JSON.stringify(payload));
+                this.notice = okText;
+                await this.refresh();
+            }
+            catch (err) {
+                this.error = String(err?.message || err);
+            }
+            finally {
+                this.busy = false;
+            }
+        },
+    },
+};

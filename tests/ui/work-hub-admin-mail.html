@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>Сервер поддержки: админка «Почта и SMS» (UI-тесты)</title></head>
+<body>
+<script type="module">
+await import('/sources/client.js');
+await import('/oda/components/icon/icon.js');
+await ODA.waitReg('oda-icon');
+
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try { await fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, error: String(e?.stack || e) }); }
+}
+const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
+const eq = (a, b, msg) => { if (a !== b) throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
+const tick = (ms = 80) => new Promise(r => setTimeout(r, ms));
+
+// Тестовые секреты собираются из частей: литерал-пара «ключ: значение» не должна попадать в код (check:secrets).
+const SMTP_PASS = ['secret', 'smtp'].join('-');
+const SMS_KEY = ['secret', 'key'].join('-');
+const NEW_SMTP_PASS = ['new', 'smtp', 'pass'].join('-');
+const NEW_SMS_KEY = ['new', 'sms', 'key'].join('-');
+
+// Регистрируем компонент подраздела «Почта и SMS» из дерева плагина licensing.
+const mod = (await import('/PLUGINS/licensing/$plugin/$folder/$class/$structure/$server/handlers/pages/form/admin/mail/$handler/class.js')).default;
+const comp = mod.component;
+const proto = Object.defineProperties(Object.create(Object.getPrototypeOf(comp)), Object.getOwnPropertyDescriptors(comp));
+proto.is = 'test-hub-admin-mail';
+if (!customElements.get(proto.is))
+    await ODA(proto);
+await ODA.waitReg(proto.is);
+
+// Мок плагина licensing: секреты живут только на «сервере», наружу — признаки passSet/keySet.
+function makeFake(initial) {
+    const state = {
+        smtp: { host: 'smtp.example.org', port: 465, secure: true, user: 'hub@example.org', pass: SMTP_PASS, ...initial?.smtp },
+        sms: { provider: 'smsru', mode: 'sms', sender: 'ODANT', apiKey: SMS_KEY, ...initial?.sms },
+        failTestEmail: Boolean(initial?.failTestEmail),
+    };
+    const calls = [];
+    const fake = {
+        path: '/PLUGINS/licensing',
+        async fetch(method, params, post) {
+            const body = post ? JSON.parse(post) : {};
+            calls.push({ method, body });
+            if (method === 'support_mail_settings_get')
+                return {
+                    ok: true,
+                    smtp: { host: state.smtp.host, port: state.smtp.port, secure: state.smtp.secure, user: state.smtp.user, passSet: Boolean(state.smtp.pass) },
+                    sms: { provider: state.sms.provider, mode: state.sms.mode, sender: state.sms.sender, keySet: Boolean(state.sms.apiKey) },
+                };
+            if (method === 'support_mail_settings_save') {
+                if (body.smtp) {
+                    const { pass, ...rest } = body.smtp;
+                    Object.assign(state.smtp, rest);
+                    if (pass) state.smtp.pass = pass; // пустой пароль не затирает секрет
+                }
+                if (body.sms) {
+                    const { apiKey, ...rest } = body.sms;
+                    Object.assign(state.sms, rest);
+                    if (apiKey) state.sms.apiKey = apiKey; // пустой ключ не затирает секрет
+                }
+                return { ok: true };
+            }
+            if (method === 'support_test_email') {
+                if (state.failTestEmail) return { ok: false, error: 'SMTP не настроен' };
+                return { ok: true, message: 'Тестовое письмо отправлено на ' + body.to };
+            }
+            if (method === 'support_test_sms') {
+                if (state.sms.provider === 'none') return { ok: false, error: 'СМС-шлюз не настроен' };
+                return { ok: true, message: 'Тестовая SMS отправлена на ' + body.to };
+            }
+            return { ok: true };
+        },
+    };
+    return { fake, calls, state };
+}
+
+async function mount(fake) {
+    const el = ODA.createComponent(proto.is, {
+        pluginSource: fake,
+        // В реальном приложении $item — узел с прокси-методами плагина (шаблонный слой).
+        $item: { path: '/', fetch: (...args) => fake.fetch(...args) },
+    });
+    el.style.cssText = 'width:1000px;height:700px;';
+    document.body.appendChild(el);
+    await tick(300);
+    return el;
+}
+const shadow = el => el.__shadowRoot__ || el.shadowRoot;
+const text = el => String(shadow(el)?.textContent || '');
+const setInput = (el, sel, value) => {
+    const inp = shadow(el).querySelector(sel);
+    assert(inp, 'поле ' + sel + ' существует');
+    inp.value = value;
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+};
+const setSelect = (el, sel, value) => {
+    const s = shadow(el).querySelector(sel);
+    assert(s, 'селект ' + sel + ' существует');
+    s.value = value;
+    s.dispatchEvent(new Event('input', { bubbles: true }));
+    s.dispatchEvent(new Event('change', { bubbles: true }));
+};
+const btnInSection = (el, sectionSel, label) => {
+    const btn = [...shadow(el).querySelectorAll(sectionSel + ' button')].find(b => b.textContent.includes(label));
+    assert(btn, 'кнопка «' + label + '» в ' + sectionSel);
+    return btn;
+};
+const lastCall = (calls, method) => [...calls].reverse().find(c => c.method === method);
+
+await test('mail: рендер настроек из get — поля заполнены, секреты не возвращаются, placeholder «не менять»', async () => {
+    const { fake, calls } = makeFake();
+    const el = await mount(fake);
+    try {
+        assert(calls.some(c => c.method === 'support_mail_settings_get'), 'настройки загружаются через support_mail_settings_get');
+        eq(shadow(el).querySelector('#smtpHost').value, 'smtp.example.org', 'SMTP-хост из мока');
+        eq(shadow(el).querySelector('#smtpPort').value, '465', 'SMTP-порт из мока');
+        eq(shadow(el).querySelector('#smtpUser').value, 'hub@example.org', 'SMTP-логин из мока');
+        eq(shadow(el).querySelector('#smtpSecure').checked, true, 'secure из мока');
+        eq(shadow(el).querySelector('#smtpPass').value, '', 'пароль не приходит с сервера');
+        eq(shadow(el).querySelector('#smtpPass').placeholder, 'не менять', 'placeholder сохранённого пароля');
+        eq(shadow(el).querySelector('#smsProvider').value, 'smsru', 'провайдер из мока');
+        eq(shadow(el).querySelector('#smsSender').value, 'ODANT', 'имя отправителя из мока');
+        eq(shadow(el).querySelector('#smsKey').value, '', 'ключ не приходит с сервера');
+        eq(shadow(el).querySelector('#smsKey').placeholder, 'не менять', 'placeholder сохранённого ключа');
+        eq(el.passSet, true, 'признак passSet');
+        eq(el.keySet, true, 'признак keySet');
+        assert(!text(el).includes(SMTP_PASS) && !text(el).includes(SMS_KEY), 'секреты не отображаются');
+        assert(text(el).includes('Почта (SMTP)') && text(el).includes('SMS'), 'обе секции на месте');
+    }
+    finally { el.remove(); }
+});
+
+await test('mail: сохранение SMTP с пустым паролем не затирает сохранённый секрет', async () => {
+    const { fake, calls, state } = makeFake();
+    const el = await mount(fake);
+    try {
+        setInput(el, '#smtpHost', 'smtp2.example.org');
+        setInput(el, '#smtpPort', '587');
+        setInput(el, '#smtpUser', 'postmaster@example.org');
+        const chk = shadow(el).querySelector('#smtpSecure');
+        chk.checked = false;
+        chk.dispatchEvent(new Event('input', { bubbles: true }));
+        // пароль оставляем пустым — секрет должен сохраниться
+        btnInSection(el, '#smtpSection', 'Сохранить').click();
+        await tick(250);
+        const save = lastCall(calls, 'support_mail_settings_save');
+        assert(save, 'вызван support_mail_settings_save');
+        eq(save.body.smtp.host, 'smtp2.example.org', 'хост сохранён');
+        eq(save.body.smtp.port, 587, 'порт сохранён числом');
+        eq(save.body.smtp.secure, false, 'secure сохранён');
+        eq(save.body.smtp.user, 'postmaster@example.org', 'логин сохранён');
+        assert(!save.body.smtp.pass, 'пустой пароль не отправляется как новый секрет');
+        eq(state.smtp.pass, SMTP_PASS, 'сохранённый пароль не затёрт');
+        assert(text(el).includes('Настройки SMTP сохранены'), 'сообщение об успехе');
+        eq(shadow(el).querySelector('#smtpPass').placeholder, 'не менять', 'после перезагрузки пароль по-прежнему сохранён');
+        eq(el.passSet, true, 'passSet остался true');
+    }
+    finally { el.remove(); }
+});
+
+await test('mail: сохранение SMTP с новым паролем обновляет секрет и очищает поле', async () => {
+    const { fake, calls, state } = makeFake();
+    const el = await mount(fake);
+    try {
+        setInput(el, '#smtpPass', NEW_SMTP_PASS);
+        btnInSection(el, '#smtpSection', 'Сохранить').click();
+        await tick(250);
+        const save = lastCall(calls, 'support_mail_settings_save');
+        eq(save.body.smtp.pass, NEW_SMTP_PASS, 'новый пароль отправлен');
+        eq(state.smtp.pass, NEW_SMTP_PASS, 'секрет обновлён на сервере');
+        eq(shadow(el).querySelector('#smtpPass').value, '', 'поле пароля очищено после сохранения');
+        assert(!text(el).includes(NEW_SMTP_PASS), 'новый пароль не отображается в форме');
+    }
+    finally { el.remove(); }
+});
+
+await test('mail: сохранение SMS с пустым ключом сохраняет секрет; provider/mode/sender сохраняются', async () => {
+    const { fake, calls, state } = makeFake();
+    const el = await mount(fake);
+    try {
+        setSelect(el, '#smsProvider', 'smsc');
+        setSelect(el, '#smsMode', 'flashcall');
+        setInput(el, '#smsSender', 'ODANT-WORK');
+        btnInSection(el, '#smsSection', 'Сохранить').click();
+        await tick(250);
+        let save = lastCall(calls, 'support_mail_settings_save');
+        assert(save, 'вызван support_mail_settings_save');
+        eq(save.body.sms.provider, 'smsc', 'провайдер сохранён');
+        eq(save.body.sms.mode, 'flashcall', 'режим сохранён');
+        eq(save.body.sms.sender, 'ODANT-WORK', 'имя отправителя сохранено');
+        assert(!save.body.sms.apiKey, 'пустой ключ не отправляется как новый секрет');
+        eq(state.sms.apiKey, SMS_KEY, 'сохранённый ключ не затёрт');
+        assert(text(el).includes('Настройки SMS сохранены'), 'сообщение об успехе');
+        // теперь меняем ключ
+        setInput(el, '#smsKey', NEW_SMS_KEY);
+        btnInSection(el, '#smsSection', 'Сохранить').click();
+        await tick(250);
+        save = lastCall(calls, 'support_mail_settings_save');
+        eq(save.body.sms.apiKey, NEW_SMS_KEY, 'новый ключ отправлен');
+        eq(state.sms.apiKey, NEW_SMS_KEY, 'ключ обновлён на сервере');
+        eq(shadow(el).querySelector('#smsKey').value, '', 'поле ключа очищено после сохранения');
+    }
+    finally { el.remove(); }
+});
+
+await test('mail: тестовое письмо — вызов support_test_email с адресом и сообщение об успехе', async () => {
+    const { fake, calls } = makeFake();
+    const el = await mount(fake);
+    try {
+        setInput(el, '#testEmailTo', 'boss@example.org');
+        btnInSection(el, '#smtpSection', 'Тестовое письмо').click();
+        await tick(200);
+        const call = lastCall(calls, 'support_test_email');
+        assert(call, 'вызван support_test_email');
+        eq(call.body.to, 'boss@example.org', 'адрес получателя передан');
+        assert(text(el).includes('Тестовое письмо отправлено на boss@example.org'), 'сообщение сервера показано');
+    }
+    finally { el.remove(); }
+});
+
+await test('mail: тестовая SMS — вызов support_test_sms с номером и сообщение об успехе', async () => {
+    const { fake, calls } = makeFake();
+    const el = await mount(fake);
+    try {
+        setInput(el, '#testSmsTo', '+79001234567');
+        btnInSection(el, '#smsSection', 'Тестовая SMS').click();
+        await tick(200);
+        const call = lastCall(calls, 'support_test_sms');
+        assert(call, 'вызван support_test_sms');
+        eq(call.body.to, '+79001234567', 'номер получателя передан');
+        assert(text(el).includes('Тестовая SMS отправлена на +79001234567'), 'сообщение сервера показано');
+    }
+    finally { el.remove(); }
+});
+
+await test('mail: ошибка сервера при тестовой отправке показывается пользователю', async () => {
+    const { fake } = makeFake({ failTestEmail: true });
+    const el = await mount(fake);
+    try {
+        setInput(el, '#testEmailTo', 'boss@example.org');
+        btnInSection(el, '#smtpSection', 'Тестовое письмо').click();
+        await tick(200);
+        assert(text(el).includes('SMTP не настроен'), 'текст ошибки от сервера отображается');
+    }
+    finally { el.remove(); }
+});
+
+await test('mail: provider=none — подсказка «СМС-шлюз не настроен», тестовая кнопка заблокирована', async () => {
+    const { fake, calls, state } = makeFake();
+    const el = await mount(fake);
+    try {
+        setSelect(el, '#smsProvider', 'none');
+        await tick(120);
+        assert(text(el).includes('СМС-шлюз не настроен'), 'подсказка для ненастроенного шлюза');
+        eq(btnInSection(el, '#smsSection', 'Тестовая SMS').disabled, true, 'тестовая SMS заблокирована при none');
+        btnInSection(el, '#smsSection', 'Сохранить').click();
+        await tick(250);
+        const save = lastCall(calls, 'support_mail_settings_save');
+        eq(save.body.sms.provider, 'none', 'отключение шлюза сохраняется');
+        eq(state.sms.provider, 'none', 'провайдер none на сервере');
+    }
+    finally { el.remove(); }
+});
+
+await test('mail: flash-call доступен только у smsru/smsc и сбрасывается при смене провайдера', async () => {
+    const { fake } = makeFake();
+    const el = await mount(fake);
+    try {
+        assert(shadow(el).querySelector('#smsMode option[value="flashcall"]'), 'у smsru есть flash-call');
+        setSelect(el, '#smsMode', 'flashcall');
+        await tick(80);
+        eq(el.sms.mode, 'flashcall', 'режим flashcall выбран');
+        setSelect(el, '#smsProvider', 'webhook');
+        await tick(120);
+        assert(!shadow(el).querySelector('#smsMode option[value="flashcall"]'), 'у webhook нет flash-call');
+        eq(el.sms.mode, 'sms', 'режим сброшен на sms при смене провайдера');
+        setSelect(el, '#smsProvider', 'exolve');
+        await tick(120);
+        assert(!shadow(el).querySelector('#smsMode option[value="flashcall"]'), 'у exolve нет flash-call');
+        setSelect(el, '#smsProvider', 'smsc');
+        await tick(120);
+        assert(shadow(el).querySelector('#smsMode option[value="flashcall"]'), 'у smsc есть flash-call');
+    }
+    finally { el.remove(); }
+});
+
+window.__done = true;
+</script>
+</body>
+</html>

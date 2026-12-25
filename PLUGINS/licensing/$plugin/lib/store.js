@@ -1181,7 +1181,7 @@ export class LicenseStore {
         if (patch.port !== undefined) s.port = Number(patch.port || 465);
         if (patch.secure !== undefined) s.secure = Boolean(patch.secure);
         if (patch.user !== undefined) s.user = String(patch.user || '').trim();
-        if (patch.pass !== undefined && !isMaskedSecret(patch.pass)) {
+        if (patch.pass !== undefined && !isMaskedSecret(patch.pass) && String(patch.pass ?? '') !== '') {
             s.pass = String(patch.pass || '');
         }
         if (patch.fromEmail !== undefined) s.fromEmail = String(patch.fromEmail || '').trim();
@@ -1195,21 +1195,21 @@ export class LicenseStore {
         const s = this._ensureSettingsObject();
         s.sms ??= createDefaultPortalSettings().sms;
         const sms = s.sms;
-        if (patch.provider !== undefined && ['none', 'smsru', 'smsc', 'webhook'].includes(String(patch.provider).toLowerCase()))
+        if (patch.provider !== undefined && ['none', 'smsru', 'smsc', 'webhook', 'exolve'].includes(String(patch.provider).toLowerCase()))
             sms.provider = String(patch.provider).toLowerCase();
         if (patch.mode !== undefined)
             sms.mode = String(patch.mode).toLowerCase() === 'flashcall' ? 'flashcall' : 'sms';
-        if (patch.apiKey !== undefined && !isMaskedSecret(patch.apiKey))
+        if (patch.apiKey !== undefined && !isMaskedSecret(patch.apiKey) && String(patch.apiKey ?? '') !== '')
             sms.apiKey = String(patch.apiKey || '').trim();
         if (patch.login !== undefined)
             sms.login = String(patch.login || '').trim();
-        if (patch.password !== undefined && !isMaskedSecret(patch.password))
+        if (patch.password !== undefined && !isMaskedSecret(patch.password) && String(patch.password ?? '') !== '')
             sms.password = String(patch.password || '').trim();
         if (patch.sender !== undefined)
             sms.sender = String(patch.sender || '').trim();
         if (patch.webhookUrl !== undefined)
             sms.webhookUrl = String(patch.webhookUrl || '').trim();
-        if (patch.webhookToken !== undefined && !isMaskedSecret(patch.webhookToken))
+        if (patch.webhookToken !== undefined && !isMaskedSecret(patch.webhookToken) && String(patch.webhookToken ?? '') !== '')
             sms.webhookToken = String(patch.webhookToken || '').trim();
         this._save();
         return this.getAdminSettingsSummary();
@@ -1851,10 +1851,12 @@ export class LicenseStore {
         discoverable = undefined,
     } = {}) {
         const now = Date.now();
-        let existing = licenseId ? this.state.licenses[licenseId] : null;
-        if (!existing && hwid) {
-            existing = Object.values(this.state.licenses).find(l => l.hardware?.hwid === hwid) || null;
-        }
+        // Единый источник истины о существовании записи: тот же поиск, что и у вызывающих
+        // (регистронезависимо, по hwid и bindCode) — иначе варианты licenseId/bindCode
+        // создавали бы дубли с активной базой мимо оплаты.
+        let existing = licenseId ? this.findLicense(licenseId) : null;
+        if (!existing && hwid)
+            existing = this.findLicense(hwid);
 
         const partner = partnerId ? this.state.partners[partnerId] : (existing?.partner?.partnerId ? this.state.partners[existing.partner.partnerId] : null);
         const warrantyYears = Math.max(1, Number(hardwareWarrantyYears ?? 1));
@@ -2262,7 +2264,7 @@ export class LicenseStore {
      *
      * Возвращает данные сервера, от имени которого разрешено отправлять служебные письма.
      */
-    authorizeConnectedClient({ licenseId = '', hwid = '', nodeFingerprint = '', token = '' } = {}, { allowInactive = false } = {}) {
+    authorizeConnectedClient({ licenseId = '', hwid = '', nodeFingerprint = '', token = '' } = {}, { allowInactive = false, allowUnbound = false } = {}) {
         const cleanToken = String(token || '').trim();
         let lic = null;
         let owner = null;
@@ -2307,6 +2309,18 @@ export class LicenseStore {
         }
         else {
             const cleanHwid = String(hwid || '').trim().toUpperCase();
+            // Непривязанный клиент (лицензии ещё нет): код входа разрешён по HWID
+            // с отдельным лимитом частоты — иначе вход невозможен до привязки (замкнутый круг).
+            if (allowUnbound && !licenseId && cleanHwid) {
+                return {
+                    licenseId: '',
+                    serverName: '',
+                    unbound: true,
+                    hwid: cleanHwid,
+                    customer: {},
+                    ownerEmail: '',
+                };
+            }
             if (!licenseId || !cleanHwid) {
                 const err = new Error('Для подключения клиента нужны licenseId и hwid (или токен владельца)');
                 err.statusCode = 400;
@@ -2386,7 +2400,8 @@ export class LicenseStore {
             throw new Error('Сумма заказа должна быть больше 0 ₽');
 
         const forceNew = Boolean(createNewServer || String(licenseId).toUpperCase() === 'NEW');
-        let targetLic = forceNew ? null : this.findLicense(licenseId || hwid);
+        // Обе ступени поиска: неизвестный licenseId не должен скрывать существующую лицензию по hwid.
+        let targetLic = forceNew ? null : (this.findLicense(licenseId) || this.findLicense(hwid));
         if (!targetLic) {
             const existingCount = Object.values(this.state.licenses).filter(
                 l => (ownerAccountId && l.ownerAccountId === ownerAccountId)
@@ -2395,7 +2410,9 @@ export class LicenseStore {
             targetLic = this.issueOrUpdateLicense({
                 licenseId: (!forceNew && licenseId) ? licenseId : undefined,
                 serverName: serverName || `Сервер WORK #${existingCount + 1}`,
-                baseActivated: forceNew ? false : undefined,
+                // База активируется только оплатой (webhook/подтверждение счёта) или явным выпуском админом:
+                // создание заказа не должно выдавать активную базовую лицензию до оплаты.
+                baseActivated: false,
                 hwid,
                 nodeFingerprint,
                 customer,

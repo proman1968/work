@@ -1,6 +1,6 @@
 /**
  * Отправка 6-значных кодов входа/регистрации по телефону (SMS / Flash-Call) через настроенный провайдер хаба.
- * Поддерживает: SMS.ru, SMSC.ru, универсальный HTTP Webhook.
+ * Поддерживает: SMS.ru, SMSC.ru, МТС Exolve, универсальный HTTP Webhook.
  */
 
 export function normalizePhone(raw = '') {
@@ -29,6 +29,8 @@ export function isSmsConfigured(cfg = {}) {
         return Boolean(cfg.login && cfg.password);
     if (p === 'webhook')
         return Boolean(cfg.webhookUrl);
+    if (p === 'exolve')
+        return Boolean(cfg.apiKey && cfg.sender);
     return false;
 }
 
@@ -148,6 +150,29 @@ export async function sendHubOtpSms({
             mode: effMode,
             ...(data?.code ? { code: String(data.code).trim() } : {}),
         };
+    }
+
+    if (provider === 'exolve') {
+        // МТС Exolve: SendSMS, Bearer API-ключ приложения; отправитель — номер или альфа-имя.
+        if (effMode === 'flashcall')
+            throw new Error('МТС Exolve поддерживает только SMS-режим');
+        const res = await fetchImpl('https://api.exolve.ru/messaging/v1/SendSMS', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${config.apiKey}`,
+            },
+            body: JSON.stringify({
+                number: String(config.sender || '').trim(),
+                destination: digits,
+                text: message,
+            }),
+            signal,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.message_id)
+            throw new Error(data?.message || data?.error || `МТС Exolve ошибка (HTTP ${res.status})`);
+        return { ok: true, provider: 'exolve', mode: 'sms', messageId: String(data.message_id) };
     }
 
     throw new Error(`Неизвестный SMS-провайдер: ${provider}`);

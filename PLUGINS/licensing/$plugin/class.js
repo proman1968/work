@@ -77,6 +77,11 @@ export default {
         support_activate_routes: 'admin',
         support_confirm_invoice: 'admin',
         support_issue_license: 'admin',
+        support_manage_server: 'admin',
+        support_mail_settings_get: 'admin',
+        support_mail_settings_save: 'admin',
+        support_test_email: 'admin',
+        support_test_sms: 'admin',
         support_migrate_legacy_store: 'admin',
         support_sync_work_db: 'admin',
         support_desk_ingest: 'user',
@@ -142,8 +147,13 @@ export default {
                 tickets: Object.keys(st.tickets || {}).length,
             },
             orders: Object.values(st.orders || {}).slice(-50),
-            licenses: Object.values(st.licenses || {}).slice(-50),
-            tickets: Object.values(st.tickets || {}).slice(-50),
+            // Проекции без секретов: токены серверов и ключи доступа обращений в UI не отдаются.
+            licenses: Object.values(st.licenses || {}).slice(-50).map(l => {
+                const { hubToken, hubTokenSecret, ...rest } = l || {};
+                void hubToken; void hubTokenSecret;
+                return rest;
+            }),
+            tickets: Object.values(st.tickets || {}).slice(-50).map(t => hub.store._sanitizeTicketForClient(t, { includeAccessKey: false })),
         };
     },
 
@@ -165,6 +175,98 @@ export default {
         const { getWorkSupportHub } = await loadWorkSupportModule(this, 'handlers/http/index.js');
         const hub = await getWorkSupportHub(this);
         return hub.store.issueOrUpdateLicense(payload);
+    },
+
+    /** Административное управление сервером/лицензией: активация базы, доп. подписка, сброс HWID. */
+    async support_manage_server(params = {}) {
+        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
+        const payload = parsePostPayload(params);
+        if (!payload.licenseId)
+            throw new Error('Не указан licenseId');
+        const { getWorkSupportHub } = await loadWorkSupportModule(this, 'handlers/http/index.js');
+        const hub = await getWorkSupportHub(this);
+        return hub.store.adminManageServer(payload);
+    },
+
+    /** Настройки почты и SMS хаба без секретов (только признаки заполненности). */
+    async support_mail_settings_get(params = {}) {
+        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
+        const { getWorkSupportHub } = await loadWorkSupportModule(this, 'handlers/http/index.js');
+        const hub = await getWorkSupportHub(this);
+        const smtp = hub.store.getSmtpConfig() || {};
+        const sms = hub.store.getSmsConfig() || {};
+        return {
+            ok: true,
+            smtp: {
+                host: String(smtp.host || ''),
+                port: Number(smtp.port || 465),
+                secure: smtp.secure !== false,
+                user: String(smtp.user || ''),
+                passSet: Boolean(smtp.pass),
+            },
+            sms: {
+                provider: String(sms.provider || 'none'),
+                mode: String(sms.mode || 'sms'),
+                sender: String(sms.sender || ''),
+                keySet: Boolean(sms.apiKey || sms.password || sms.webhookToken),
+            },
+        };
+    },
+
+    /** Сохранить настройки почты/SMS хаба; пустой пароль/ключ не затирает сохранённый секрет. */
+    async support_mail_settings_save(params = {}) {
+        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
+        const payload = parsePostPayload(params);
+        const { getWorkSupportHub } = await loadWorkSupportModule(this, 'handlers/http/index.js');
+        const hub = await getWorkSupportHub(this);
+        if (payload.smtp && typeof payload.smtp === 'object')
+            hub.store.updateSmtpSettings(payload.smtp);
+        if (payload.sms && typeof payload.sms === 'object')
+            hub.store.updateSmsSettings(payload.sms);
+        return { ok: true };
+    },
+
+    /** Тестовое письмо через SMTP хаба (проверка настроек почты). */
+    async support_test_email(params = {}) {
+        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
+        const payload = parsePostPayload(params);
+        const to = String(payload.to || '').trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))
+            throw new Error('Укажите корректный email для проверки');
+        const { getWorkSupportHub } = await loadWorkSupportModule(this, 'handlers/http/index.js');
+        const hub = await getWorkSupportHub(this);
+        const cfg = hub.store.getSmtpConfig();
+        if (!cfg?.host || !cfg?.user || !cfg?.pass)
+            throw new Error('SMTP не настроен: заполните настройки почты');
+        const nm = await import('nodemailer');
+        const nodemailer = nm.default || nm;
+        const transporter = nodemailer.createTransport({
+            host: cfg.host,
+            port: Number(cfg.port || 465),
+            secure: cfg.secure !== undefined ? Boolean(cfg.secure) : Number(cfg.port || 465) === 465,
+            auth: { user: cfg.user, pass: cfg.pass },
+        });
+        await transporter.sendMail({
+            from: `"${cfg.senderName || 'ODANT-WORK'}" <${cfg.fromEmail || cfg.user}>`,
+            to,
+            subject: 'Проверка почты ODANT-WORK',
+            text: 'Тестовое письмо: SMTP сервера поддержки настроен корректно.',
+        });
+        return { ok: true, message: `Тестовое письмо отправлено на ${to}` };
+    },
+
+    /** Тестовая SMS через настроенного провайдера хаба (всегда SMS-режим). */
+    async support_test_sms(params = {}) {
+        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
+        const payload = parsePostPayload(params);
+        const { sendHubOtpSms, normalizePhone } = await loadWorkSupportModule(this, 'lib/sms.js');
+        const phone = normalizePhone(payload.to || '');
+        if (!phone)
+            throw new Error('Укажите корректный номер телефона для проверки');
+        const { getWorkSupportHub } = await loadWorkSupportModule(this, 'handlers/http/index.js');
+        const hub = await getWorkSupportHub(this);
+        const res = await sendHubOtpSms({ phone, code: '000000', mode: 'sms', config: hub.store.getSmsConfig() });
+        return { ok: true, message: `Тестовая SMS отправлена на ${phone} (${res.provider})` };
     },
 
     /** Одноразовая миграция из боевого legacy `license-server` (`store.json` + `authority-key.json`). */

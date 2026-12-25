@@ -6,6 +6,12 @@ export default {
             type: "string",
             placeholder: "https://work.example.org",
             description: "Внешний адрес сервера (origin) для WebSocket, федерации узлов сети и центра лицензирования"
+        }, {
+            id: "supportHubUrl",
+            label: "Адрес сервера поддержки",
+            type: "string",
+            placeholder: "https://license.odant.org",
+            description: "Канонический адрес сервера поддержки для кода входа и синхронизации лицензий клиентских потоков"
         }]
     },
     ACCESS: {
@@ -14,6 +20,9 @@ export default {
     },
     isServer: true,
     isSystem: true,
+    /** Канонический адрес сервера поддержки для клиентских потоков (код входа, синхронизация).
+     *  Единый источник адреса на клиенте; форма «Лицензия» и ядро читают это свойство. */
+    supportHubUrl: 'https://license.odant.org',
     icon: "./odant.png",
     createBossOnly: true,
     async distro_info(params = {}) {

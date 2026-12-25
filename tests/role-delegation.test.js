@@ -543,6 +543,8 @@ describe('Новая система делегирования ($role, моно�
         try {
             const licDir = path.join(tmp, '$server', '#system');
             fs.mkdirSync(licDir, { recursive: true });
+            const first = await syncWithLicenseHub({ hubUrl, systemDir: licDir, licensePath: path.join(licDir, 'license.json') });
+            hubApp.store.adminManageServer({ licenseId: first.licenseId, baseActivated: true });
             await syncWithLicenseHub({ hubUrl, systemDir: licDir, licensePath: path.join(licDir, 'license.json') });
 
             const accounting = await WORK.get_item('/PROJECTS/Org/accounting');

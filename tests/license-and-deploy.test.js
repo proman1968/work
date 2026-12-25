@@ -153,6 +153,11 @@ describe('ПАК WORK: спецификация, лицензирование, �
 
     it('3. Выпуск лицензии на work.odant.org, привязка HWID + node-key.json, 1 год включённой поддержки и проверка Ed25519', async () => {
         const clientLicFile = path.join(tmpDir, 'client-license.json');
+        // База не активируется синхронизацией: активация — оплатой или явным выпуском админом.
+        const first = await syncWithLicenseHub({ hubUrl, licensePath: clientLicFile });
+        assert.ok(first.licenseId);
+        assert.equal(first.baseLicensed, false, 'до оплаты/выпуска база не активна');
+        hubApp.store.adminManageServer({ licenseId: first.licenseId, baseActivated: true });
         const synced = await syncWithLicenseHub({ hubUrl, licensePath: clientLicFile });
 
         assert.ok(synced.licenseId);
@@ -175,6 +180,8 @@ describe('ПАК WORK: спецификация, лицензирование, �
     it('3.1 Отправка кода входа на Email через сервер поддержки для подключённого клиента без собственного SMTP', async () => {
         const clientDir = path.join(tmpDir, 'relay-client');
         const clientLicFile = path.join(clientDir, 'license.json');
+        const first = await syncWithLicenseHub({ hubUrl, licensePath: clientLicFile, systemDir: clientDir });
+        hubApp.store.adminManageServer({ licenseId: first.licenseId, baseActivated: true });
         await syncWithLicenseHub({ hubUrl, licensePath: clientLicFile, systemDir: clientDir });
 
         const local = loadLocalLicense(clientLicFile, { systemDir: clientDir });
@@ -299,6 +306,8 @@ describe('ПАК WORK: спецификация, лицензирование, �
     it('3.2 Отправка системных уведомлений на Email через сервер поддержки (/api/license/send-system-email)', async () => {
         const clientDir = path.join(tmpDir, 'sys-relay-client');
         const clientLicFile = path.join(clientDir, 'license.json');
+        const first = await syncWithLicenseHub({ hubUrl, licensePath: clientLicFile, systemDir: clientDir });
+        hubApp.store.adminManageServer({ licenseId: first.licenseId, baseActivated: true });
         await syncWithLicenseHub({ hubUrl, licensePath: clientLicFile, systemDir: clientDir });
         const local = loadLocalLicense(clientLicFile, { systemDir: clientDir });
 
@@ -428,6 +437,8 @@ describe('ПАК WORK: спецификация, лицензирование, �
 
     it('5. Интеграция ЮKassa: оформление заказа, чек 54-ФЗ и автовыпуск годовых мест по Webhook payment.succeeded', async () => {
         const clientLicFile = path.join(tmpDir, 'client-yk.json');
+        const first = await syncWithLicenseHub({ hubUrl, licensePath: clientLicFile });
+        hubApp.store.adminManageServer({ licenseId: first.licenseId, baseActivated: true });
         const initial = await syncWithLicenseHub({ hubUrl, licensePath: clientLicFile });
         assert.equal(initial.totalSeats, 10);
 

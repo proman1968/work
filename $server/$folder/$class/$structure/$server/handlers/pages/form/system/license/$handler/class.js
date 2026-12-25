@@ -328,7 +328,7 @@ export default {
       const fromToken = normalizeHubUrl(this._tokenHubUrl(this.ownerTokenInput || this.boundTokenValue));
       if (fromToken) return fromToken;
       // Без привязки шаг 1 ведёт на официальный сервер поддержки, а не на локальный узел.
-      return CANONICAL_HUB_URL;
+      return normalizeHubUrl(this.$item?.DATA?.supportHubUrl || globalThis.WORK?.DATA?.supportHubUrl) || CANONICAL_HUB_URL;
     },
     get portalCabinetUrl() {
       const base = String(this.portalUrl || '').replace(/\/+$/, '');

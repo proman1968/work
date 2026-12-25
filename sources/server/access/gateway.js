@@ -107,6 +107,7 @@ export const MEMBERS = Object.freeze({
     delete_log_entry: L.WRITE,
     distro_info: L.READ, export_distro: L.READ, version_status: L.READ, version_update_restart: L.BOSS,
     sms_settings_get: L.BOSS, sms_settings_save: L.BOSS, sms_settings_test: L.BOSS,
+    mail_settings_get: L.BOSS, mail_settings_save: L.BOSS, mail_settings_test: L.BOSS,
 });
 
 /** Никогда не вызываются снаружи, даже если объявлены в class.js. */
