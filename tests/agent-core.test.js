@@ -1277,6 +1277,40 @@ describe('сессия .task', () => {
         assert.equal((await session.getBody(file)).items.length, 2);
     });
 
+    it('effort: новый прогон и откат сбрасывают выбор агента, внешняя настройка configure сохраняется', async () => {
+        const file = await newTask('t-effort');
+        globalThis.__MOCK_STREAM__ = scripted([{ text: 'один' }, { text: 'два' }, { text: 'три' }]).stream;
+        await session.prompt(file, { prompt: 'первый' });
+        await session.idle(file);
+        // выбор агента (todo_write) залип в теле задачи — новый прогон не должен его наследовать
+        let body = await session.getBody(file);
+        body.effort = 'off';
+        fs.writeFileSync(file.dir, JSON.stringify(body));
+        await session.prompt(file, { prompt: 'второй' });
+        await session.idle(file);
+        body = await session.getBody(file);
+        assert.equal(body.effort, undefined, 'новый прогон сбросил залипший уровень рассуждений');
+        assert.equal(body.effortBy, undefined);
+
+        body.effort = 'off';
+        body.effortBy = 'agent';
+        fs.writeFileSync(file.dir, JSON.stringify(body));
+        const second = body.items.find(i => i.content === 'второй');
+        await session.revert(file, { id: second.id });
+        body = await session.getBody(file);
+        assert.equal(body.effort, undefined, 'откат обнулил план — выбор агента сброшен');
+
+        await session.configure(file, { effort: 'low' });
+        await session.prompt(file, { prompt: 'третий' });
+        await session.idle(file);
+        body = await session.getBody(file);
+        assert.equal(body.effort, 'low', 'внешняя настройка переживает новый прогон');
+        assert.equal(body.effortBy, 'external');
+        const third = body.items.find(i => i.content === 'третий');
+        await session.revert(file, { id: third.id });
+        assert.equal((await session.getBody(file)).effort, 'low', 'внешняя настройка переживает откат');
+    });
+
     it('реплика во время работы — в очередь, агент получает её следующим ходом', async () => {
         const file = await newTask('t5');
         const seen = [];

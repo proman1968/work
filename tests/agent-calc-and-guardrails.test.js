@@ -18,6 +18,8 @@ import { closeDataDb } from '../sources/data/db.js';
 import {
     runLoop, toMessages, normalizeShots, collectShots, collectDocumentImages,
     KEEP_FULL_TURNS, MICRO_COMPACT_AT, OLD_RESULT_MAX, LENGTH_NUDGE,
+    PROMISE_NUDGE, PROMISE_NUDGE_LAST, PLAN_NUDGE, PROMISE_MAX_CHARS, PROMISE_RETRIES, INSURANCE_TURNS_MAX,
+    isPromiseOnlyTurn, raiseEffortOf, resolveTurnEffort, SELF_CHECK_NUDGE,
 } from '../sources/modules/agent/loop.js';
 import { calcTools, runCalcInWorker } from '../sources/modules/agent/tools/calc.js';
 import { decide } from '../sources/modules/agent/permissions.js';
@@ -821,5 +823,175 @@ describe('loop.js: микросжатие, screen vs document, детектор 
             globalThis.WORK = prevWork;
             resetScopeCache();
         }
+    });
+});
+
+describe('loop.js: ход-обещание без вызовов, план и уровень рассуждений', () => {
+    const peek = { name: 'peek', readonly: true, parameters: { type: 'object', properties: {} }, run: () => 'данные' };
+    const usage = { type: 'usage', prompt_tokens: 100, completion_tokens: 10, total_tokens: 110 };
+    const mockLlm = (script, extra = {}) => {
+        const llm = {
+            name: 'mock', contextTokens: 100_000, log: [], ...extra,
+            async *stream(req) {
+                llm.log.push(req);
+                yield* script(llm.log.length, req);
+                yield usage;
+            },
+        };
+        return llm;
+    };
+
+    it('ход-обещание без вызовов не завершает задачу: скрытая подсказка, подъём effort и продолжение', async () => {
+        const retries = [];
+        const llm = mockLlm(function* (n) {
+            if (n === 1 || n === 3)
+                yield { type: 'tool_calls', calls: [{ id: 'p' + n, name: 'peek', arguments: {} }] };
+            else if (n === 2)
+                yield 'Разберусь с правилом округления и проверю остатки.';
+            else
+                yield 'Готово: пересчитано, файл записан.';
+        }, { efforts: ['off', 'low', 'medium', 'high'] });
+        const items = [{ id: 'u', type: 'user', content: 'пересчитай льготы' }];
+        const res = await runLoop({
+            llm, system: 'S', items, tools: [peek], effort: 'off',
+            host: host({ effort: 'off', noteRetry: r => retries.push(r) }),
+        });
+        assert.equal(res.status, 'done');
+        assert.equal(res.content, 'Готово: пересчитано, файл записан.');
+        assert.equal(llm.log.length, 4, 'ход-обещание продолжен, а не принят за итог');
+        assert.equal(llm.log[1].effort, 'off');
+        assert.equal(llm.log[2].effort, 'low', 'автопродолжение поднимает рассуждения на один шаг');
+        assert.equal(llm.log[2].messages.at(-1).content, PROMISE_NUDGE);
+        assert.ok(!items.some(i => i.type === 'assistant' && /Разберусь/.test(i.content || '')), 'ход-обещание не остаётся в ленте');
+        assert.deepEqual(retries.map(r => r.reason), ['promise']);
+    });
+
+    it('короткий итоговый ответ без вызовов — штатный финал; результаты и закрытый план тоже финал', async () => {
+        const llm = mockLlm(function* (n) {
+            if (n === 1)
+                yield { type: 'tool_calls', calls: [{ id: 'a1', name: 'peek', arguments: {} }] };
+            else
+                yield 'Готово, файл записан.';
+        });
+        const items = [{ id: 'u', type: 'user', content: 'сделай' }];
+        const res = await runLoop({ llm, system: 'S', items, tools: [peek], host: host() });
+        assert.equal(res.status, 'done');
+        assert.equal(llm.log.length, 2, 'итоговый ответ не продолжает цикл');
+
+        // есть результаты задачи — даже «проверю» считается итогом
+        const llm2 = mockLlm(function* (n) {
+            if (n === 1)
+                yield { type: 'tool_calls', calls: [{ id: 'b1', name: 'peek', arguments: {} }] };
+            else
+                yield 'Проверю ещё раз.';
+        });
+        const items2 = [{ id: 'u', type: 'user', content: 'сделай' }];
+        const res2 = await runLoop({
+            llm: llm2, system: 'S', items: items2, tools: [peek],
+            host: host({ getResults: () => [{ path: '/ORG/out.xml' }], getTodos: () => [{ content: 'шаг', status: 'completed' }] }),
+        });
+        assert.equal(res2.status, 'done');
+        assert.equal(llm2.log.length, 2);
+    });
+
+    it('лимит автопродолжений: 2 попытки с разными подсказками, затем финал', async () => {
+        const llm = mockLlm(function* (n) {
+            if (n === 1)
+                yield { type: 'tool_calls', calls: [{ id: 'c1', name: 'peek', arguments: {} }] };
+            else
+                yield 'Теперь проверю детали.';
+        });
+        const items = [{ id: 'u', type: 'user', content: 'сделай' }];
+        const res = await runLoop({ llm, system: 'S', items, tools: [peek], host: host() });
+        assert.equal(res.status, 'done');
+        assert.equal(res.content, 'Теперь проверю детали.');
+        assert.equal(llm.log.length, 1 + 1 + PROMISE_RETRIES);
+        assert.equal(llm.log[2].messages.at(-1).content, PROMISE_NUDGE);
+        assert.equal(llm.log[3].messages.at(-1).content, PROMISE_NUDGE_LAST);
+    });
+
+    it('мягкая подсказка todo_write после 3 результативных ходов без плана — один раз на прогон', async () => {
+        const retries = [];
+        const llm = mockLlm(function* (n) {
+            if (n <= 4)
+                yield { type: 'tool_calls', calls: [{ id: 'd' + n, name: 'peek', arguments: { step: n } }] };
+            else
+                yield 'Готово.';
+        });
+        const items = [{ id: 'u', type: 'user', content: 'многошаговая задача' }];
+        await runLoop({ llm, system: 'S', items, tools: [peek], host: host({ getTodos: () => [], noteRetry: r => retries.push(r) }) });
+        const withPlan = llm.log.filter(r => r.messages.some(m => m.content === PLAN_NUDGE));
+        assert.equal(withPlan.length, 1, 'подсказка плана даётся один раз');
+        assert.ok(llm.log[3].messages.some(m => m.content === PLAN_NUDGE), 'подсказка приходит на 4-м ходу');
+        assert.deepEqual(retries.map(r => r.reason), ['plan']);
+    });
+
+    it('финальный ход без инструментов (мягкий дедлайн субагента): обещание не продолжает', async () => {
+        const llm = mockLlm(function* () {
+            yield 'Проверю остальное и подведу итог.';
+        });
+        const items = [
+            { id: 'u', type: 'user', content: 'найди' },
+            { id: 'a', type: 'assistant', content: 'смотрю', tools: [{ id: 't1', name: 'peek', args: {}, status: 'ok', result: 'данные' }] },
+        ];
+        const res = await runLoop({ llm, system: 'S', items, tools: [], depth: 1, maxTurns: 1, host: host() });
+        assert.equal(res.status, 'done');
+        assert.equal(llm.log.length, 1, 'без инструментов автопродолжение не запускается');
+    });
+
+    it('режим plan: текстовый план без вызовов — штатный финал, автопродолжение не толкает к действиям', async () => {
+        const llm = mockLlm(function* (n) {
+            if (n === 1)
+                yield { type: 'tool_calls', calls: [{ id: 'f1', name: 'peek', arguments: {} }] };
+            else
+                yield 'Сначала проверю тарифы, теперь пересчитаю льготы и верну XML.';
+        });
+        const items = [{ id: 'u', type: 'user', content: 'составь план пересчёта' }];
+        const res = await runLoop({ llm, system: 'S', items, tools: [peek], host: host({ mode: 'plan' }) });
+        assert.equal(res.status, 'done');
+        assert.equal(llm.log.length, 2, 'в plan текстовый план — финал');
+        assert.ok(!llm.log.some(r => r.messages.some(m => m.content === PROMISE_NUDGE || m.content === PROMISE_NUDGE_LAST)));
+    });
+
+    it('бюджет страховочных ходов: не больше 4 на прогон, самопроверка сверх бюджета не даётся', async () => {
+        const llm = mockLlm(function* (n) {
+            if (n % 2 === 1)
+                yield { type: 'tool_calls', calls: [{ id: 'e' + n, name: 'peek', arguments: { step: n } }] };
+            else
+                yield 'Теперь проверю следующий блок.';
+        });
+        const items = [{ id: 'u', type: 'user', content: 'сделай' }];
+        const res = await runLoop({
+            llm, system: 'S', items, tools: [peek],
+            host: host({ getTodos: () => [{ content: 'шаг', status: 'in_progress' }] }),
+        });
+        assert.equal(res.status, 'done');
+        const nudges = llm.log.filter(r => r.messages.some(m => m.content === PROMISE_NUDGE || m.content === PROMISE_NUDGE_LAST)).length;
+        assert.equal(nudges, INSURANCE_TURNS_MAX);
+        assert.equal(llm.log.length, 10, 'после исчерпания бюджета цикл завершается');
+        assert.ok(!llm.log.some(r => r.messages.some(m => String(m.content).startsWith(SELF_CHECK_NUDGE))), 'самопроверка сверх бюджета не даётся');
+    });
+
+    it('isPromiseOnlyTurn: длина, итоговые маркеры, отсутствие работы, результаты и закрытый план', async () => {
+        const worked = [{ id: 'a', type: 'assistant', content: '', tools: [{ id: 't', name: 'peek', status: 'ok' }] }];
+        const turn = content => ({ id: 'x', type: 'assistant', content });
+        assert.equal(isPromiseOnlyTurn(turn('Разберусь с округлением и проверю остатки.'), [...worked, turn('Разберусь с округлением и проверю остатки.')], host()), true);
+        assert.equal(isPromiseOnlyTurn(turn('Проверю '.repeat(120)), worked, host()), false, 'длинный текст — не обещание');
+        assert.ok(PROMISE_MAX_CHARS < 'Проверю '.repeat(120).length);
+        assert.equal(isPromiseOnlyTurn(turn('Готово, проверю файл ещё раз.'), worked, host()), false, 'итоговый маркер');
+        assert.equal(isPromiseOnlyTurn(turn('Разберусь с задачей.'), [turn('Разберусь с задачей.')], host()), false, 'работа ещё не шла');
+        assert.equal(isPromiseOnlyTurn(turn('Разберусь с задачей.'), worked, host({ getResults: () => [{ path: '/f' }] })), false);
+        assert.equal(isPromiseOnlyTurn(turn('Разберусь с задачей.'), worked, host({ getTodos: () => [{ content: 'шаг', status: 'completed' }] })), false);
+    });
+
+    it('raiseEffortOf и resolveTurnEffort: подъём на шаг и инфинитивы в авто-выборе сложности', async () => {
+        assert.equal(raiseEffortOf('off', ['off', 'low', 'medium', 'high']), 'low');
+        assert.equal(raiseEffortOf('low', ['off', 'low', 'medium', 'high']), 'medium');
+        assert.equal(raiseEffortOf('high', ['off', 'low', 'medium', 'high']), 'high', 'выше доступного не поднимаем');
+        assert.equal(raiseEffortOf('off', ['low', 'medium']), 'low');
+        const items = [{ id: 'u', type: 'user', content: 'Надо поменять тарифы и пересчитать льготы, вернуть файл xml' }];
+        assert.equal(resolveTurnEffort(undefined, items, 0, ['off', 'low', 'medium', 'high']), 'medium');
+        assert.equal(resolveTurnEffort(undefined, [{ id: 'u', type: 'user', content: 'привет' }], 0, ['off', 'low', 'medium', 'high']), 'low');
+        assert.equal(resolveTurnEffort('off', items, 0, ['off', 'low', 'medium', 'high']), 'off', 'явный выбор не переопределяется');
     });
 });

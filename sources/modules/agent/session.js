@@ -3,7 +3,7 @@
  * Сессия задачи (.task, версия 2) — тонкий хост ленты для цикла агента.
  *
  * Тело файла (JSON):
- *   { type:'task', version:2, name, title, created, model, effort, mode:'auto'|'ask'|'plan',
+ *   { type:'task', version:2, name, title, created, model, effort, effortBy?:'agent'|'external', mode:'auto'|'ask'|'plan',
  *     status:'idle'|'running'|'waiting'|'needs_review'|'stopped'|'error'|'limit',
  *     items:[…лента, см. loop.js…], todos:[{content,status}], allowed:[имена инструментов],
 + *     results:[{snapshot,title,time}] — файлы-результаты, отмеченные publish для общей ленты,
@@ -551,8 +551,11 @@ function makeHost(s, session) {
         get mode() { return body.mode; },
         get effort() { return body.effort; },
         setEffort: level => {
-            if (['off', 'low', 'medium', 'high', 'xhigh'].includes(String(level || '')))
+            if (['off', 'low', 'medium', 'high', 'xhigh'].includes(String(level || ''))) {
                 body.effort = String(level);
+                // выбор агента живёт только в текущем прогоне: откат/новый прогон сбрасывают его
+                body.effortBy = 'agent';
+            }
         },
         get signal() { return s.controller?.signal; },
         allowed: {
@@ -563,6 +566,7 @@ function makeHost(s, session) {
         emit: e => send(s, session, { ...e, type: 'task.delta' }),
         setTodos: todos => { body.todos = todos; },
         getTodos: () => body.todos, // 9.5: самопроверка открытых пунктов перед завершением
+        getResults: () => body.results, // ход-обещание не считается итогом, только если результатов ещё нет
         /** Очередь реплик, пришедших во время работы: цикл забирает их между ходами. */
         takeQueue: () => {
             const q = body.queue || [];
@@ -571,7 +575,7 @@ function makeHost(s, session) {
         },
         /** Состав контекста последнего хода (оценка): лимит модели, system, схемы инструментов, диалог. */
         noteContext: c => { body.context = { ...c, time: Date.now() }; },
-        /** Учёт отброшенных неудачных попыток (length/empty/overflow), не остающихся в ленте items. */
+        /** Учёт отброшенных неудачных попыток и страховочных ходов (length/empty/overflow/promise/plan), не остающихся в ленте items. */
         noteRetry: r => {
             if (!r || typeof r !== 'object')
                 return;
@@ -1165,6 +1169,8 @@ export async function prompt(file, params = {}) {
         applyOffline(body, w.kind === 'question' ? { content: text } : { accept: false, content: text });
     }
     else if (text || attachments.length) {
+        // новый прогон задачи: уровень рассуждений, выбранный агентом в прошлом прогоне, не наследуем
+        resetAgentEffort(body);
         // Если человек перебил озвучку уже после того, как стрим модели завершился — фиксируем реально услышанную часть
         if (interrupt && spokenText !== undefined) {
             const lastAsst = [...body.items].reverse().find(i => i.type === 'assistant' && !i.error);
@@ -1450,6 +1456,7 @@ export async function performTaskMove({ file, s, body, session, waiting }) {
         updated: Date.now(),
         ...(body.model ? { model: body.model } : {}),
         ...(body.effort ? { effort: body.effort } : {}),
+        ...(body.effortBy ? { effortBy: body.effortBy } : {}),
         mode: body.mode || 'auto',
         role: targetRole,
         ...(targetPlace?.DATA?.isRole === true ? { rolePath: resolved.path } : {}),
@@ -1869,6 +1876,8 @@ export async function revert(file, params = {}) {
         for (const it of body.items)
             delete it.compacted;
     body.todos = lastTodos(body.items);
+    // план обнулён — выбранный под него уровень рассуждений больше не действителен
+    resetAgentEffort(body);
     if (body.timing) {
         body.timing = {
             activeMs: seedTimingFromItems(body.items),
@@ -1895,6 +1904,18 @@ function lastTodos(items) {
             return (t.args?.todos || []).map(x => ({ content: String(x.content), status: x.status }));
     }
     return [];
+}
+
+/**
+ * Сбросить уровень рассуждений, выбранный агентом (todo_write): он действует только в текущем прогоне.
+ * Откат ленты и новый прогон задачи возвращают авто-выбор сложности; внешняя настройка (configure) сохраняется.
+ * Унаследованный effort без отметки источника считаем агентским.
+ */
+function resetAgentEffort(body) {
+    if (body?.effort && body.effortBy !== 'external') {
+        delete body.effort;
+        delete body.effortBy;
+    }
 }
 
 /**
@@ -1957,8 +1978,18 @@ export async function configure(file, params = {}) {
     const body = await getBody(file);
     if (p.model)
         body.model = String(p.model);
-    if (p.effort != null)
-        body.effort = String(p.effort);
+    if (p.effort != null) {
+        const level = String(p.effort);
+        if (level) {
+            body.effort = level;
+            // внешняя настройка не сбрасывается откатом/новым прогоном (в отличие от выбора агента)
+            body.effortBy = 'external';
+        }
+        else {
+            delete body.effort;
+            delete body.effortBy;
+        }
+    }
     if (p.mode != null) {
         if (!MODES.includes(p.mode))
             return { ok: false, error: 'mode: ' + MODES.join('|') };

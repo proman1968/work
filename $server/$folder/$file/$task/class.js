@@ -96,14 +96,6 @@ export default {
     async compact(params = {}) {
         return (await WORK_AGENT()).compact(this, params);
     },
-    /** @deprecated configure({ model }) */
-    async change_model(params = {}) {
-        return (await WORK_AGENT()).configure(this, { session: params.session, model: params.model ?? params.post?.model });
-    },
-    /** @deprecated configure({ effort }) */
-    async change_effort(params = {}) {
-        return (await WORK_AGENT()).configure(this, { session: params.session, effort: params.effort ?? params.post?.effort });
-    },
     /** Голосовой режим: что доступно ({ tts, stt, lang, ttsModel, ttsVoice, ttsModels }). */
     async voice_config(params = {}) {
         await this.assertAccess(params, 'read');

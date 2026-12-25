@@ -93,31 +93,6 @@ export function setUserPreferredModel(modelPath) {
     catch { /* ignore */ }
 }
 
-export function getUserPreferredEfforts() {
-    if (typeof localStorage === 'undefined')
-        return {};
-    try {
-        const raw = localStorage.getItem(userAiStorageKey('efforts'))
-            || localStorage.getItem('work.user.ai:default:efforts');
-        const parsed = raw ? JSON.parse(raw) : null;
-        return parsed && typeof parsed === 'object' ? parsed : {};
-    }
-    catch {
-        return {};
-    }
-}
-
-export function setUserPreferredEfforts(efforts) {
-    if (!efforts || typeof efforts !== 'object' || typeof localStorage === 'undefined')
-        return;
-    try {
-        const str = JSON.stringify(efforts);
-        localStorage.setItem(userAiStorageKey('efforts'), str);
-        localStorage.setItem('work.user.ai:default:efforts', str);
-    }
-    catch { /* ignore */ }
-}
-
 /** Выпадающий список для WORK.showDropdown: выбор закрывает дропдаун со значением id. */
 ODA({ is: 'work-prompt-menu',
     imports: 'oda//icon',
@@ -503,7 +478,6 @@ ODA({ is: 'work-prompt-bar',
                 this.debounce?.('ai-status-model', () => this.refreshAiStatus(), 120);
         },
     },
-    effort: '',
     operationClasses: [],
     /** Совместимость со старыми хостами (TTS убран из бара). */
     ttsMode: 'off',

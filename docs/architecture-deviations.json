@@ -1022,13 +1022,10 @@
     "9": {
       "invariant": "Прослоек совместимости и устаревших псевдонимов нет.",
       "measure": "Ядро и системный типизатор: слова legacy, deprecated, backward, «устаревш», «для совместимости».",
-      "total": 91,
+      "total": 89,
       "files": {
         "$server/$folder/$file/$ics/handlers/preview/$handler/preview.js": {
           "legacy": 3
-        },
-        "$server/$folder/$file/$task/class.js": {
-          "deprecated": 2
         },
         "$server/$folder/$file/$task/handlers/pages/form/file/$handler/class.js": {
           "legacy": 3

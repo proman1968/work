@@ -149,6 +149,17 @@ export function parseContextOverflow(errOrText) {
     return { limit: Number.isFinite(limit) && limit >= 2048 ? limit : 0, message: msg };
 }
 
+/** Следующий более тяжёлый уровень рассуждения для автопродолжения хода-обещания (обрыв без вызовов). */
+export function raiseEffortOf(effort, allowedEfforts) {
+    const ladder = ['off', 'low', 'medium', 'high', 'xhigh'];
+    const norm = effort === false ? 'off' : String(effort || 'medium').toLowerCase();
+    const base = norm === 'none' ? 'off' : norm;
+    const idx = ladder.indexOf(base);
+    const candidate = idx >= 0 && idx + 1 < ladder.length ? ladder[idx + 1] : 'xhigh';
+    const picked = pickAllowedEffort(candidate, allowedEfforts);
+    return (EFFORT_RANK[picked] ?? 2) > (EFFORT_RANK[base] ?? 2) ? picked : base;
+}
+
 /** Следующий более лёгкий уровень рассуждения для автоповтора при обрыве по maxOutput. */
 export function lowerEffortOf(effort, allowedEfforts) {
     const norm = effort === false ? 'off' : String(effort || 'medium').toLowerCase();
@@ -163,7 +174,7 @@ export function lowerEffortOf(effort, allowedEfforts) {
 /** Заголовок служебного сообщения с изменчивой частью среды (время, режим…), см. splitSystem/toMessages. */
 export const VOLATILE_HEAD = '[Служебный контекст среды на этот ход — не реплика пользователя]\n';
 
-const DEEP_TASK_RE = /(?:проанализируй|разработай|напиши\s+код|исправь|почему\s+не|сверь|составь\s+план|сравни|рассчитай|пересчитай|архитектур|рефактор|оптимизируй|миграци|отлад|найди\s+ошибк|сделай\s+отч[её]т|сформируй)/iu;
+const DEEP_TASK_RE = /(?:проанализируй|проанализировать|разработай|разработать|напиши\s+код|исправь|исправить|почему\s+не|сверь|сверить|составь\s+план|сравни|сравнить|рассчитай|рассчитать|пересчитай|пересчитать|поменяй|поменять|измени|изменить|собери|собрать|сформируй|сформировать|проверь|проверить|посчитай|посчитать|найди|найти|верни|вернуть|архитектур|рефактор|оптимизируй|миграци|отлад|найди\s+ошибк|сделай\s+отч[её]т)/iu;
 const HIGH_TASK_RE = /(?:архитектур|рефактор|миграци|спроектируй|полн(?:ый|ую)\s+аудит|комплексн|многошагов|почему\s+падает|найди\s+причину)/iu;
 const EFFORT_RANK = { off: 0, none: 0, low: 1, medium: 2, high: 3, xhigh: 4, max: 5 };
 
@@ -252,6 +263,48 @@ export function systemText(system) {
 
 /** Скрытая подсказка после пустого хода (только в messages, в ленту не пишется). */
 export const EMPTY_NUDGE = '[Система] Твой предыдущий ответ был пустым: ни текста, ни вызова инструмента. Продолжай работу — вызови нужный инструмент или напиши итоговый ответ пользователю.';
+
+/** Ход-обещание: модель написала намерение продолжить, но не вызвала инструмент — задача не завершена. */
+export const PROMISE_NUDGE = '[Система] Твой предыдущий ход — намерение («разберусь», «проверю»…), но без вызова инструмента. Задача не завершена: вызови нужный инструмент сейчас и выполни следующий шаг. Не пиши план действий вместо действия.';
+export const PROMISE_NUDGE_LAST = '[Система] Снова намерение без вызова инструмента — последняя попытка. Либо вызови инструмент и выполни следующий шаг, либо дай итоговый ответ: что уже сделано (пути, числа) и что осталось.';
+/** Мягкая подсказка завести план: без него самопроверка перед завершением не работает. */
+export const PLAN_NUDGE = '[Система] Задача многошаговая, а плана нет. Заведи план через todo_write (ровно один пункт in_progress) и отмечай completed сразу по факту — так незавершённые шаги не потеряются.';
+
+/** Порог «короткого» хода-обещания: длинный текст с итогами — штатный финал. */
+export const PROMISE_MAX_CHARS = 500;
+/** Автопродолжений хода-обещания на прогон (сбрасываются после результативного хода). */
+export const PROMISE_RETRIES = 2;
+/** Результативных ходов без плана, после которых даётся мягкая подсказка todo_write (один раз). */
+export const PLAN_NUDGE_TURNS = 3;
+/** Общий бюджет страховочных ходов на прогон: обещания + план + самопроверка. */
+export const INSURANCE_TURNS_MAX = 4;
+
+/** Маркеры намерения продолжить работу (будущее время / связки шагов). */
+export const PROMISE_INTENT_RE = /(?:разберусь|проверю|посмотрю|уточню|изучу|соберу|пересчитаю|посчитаю|сверю|найду|сделаю|выполню|запущу|открою|прочитаю|проанализирую|сравню|теперь|сначала|дальше|перейду|приступлю|продолжу)/iu;
+/** Маркеры завершённого итога: такой ход финальный, даже если короткий. */
+export const PROMISE_FINAL_RE = /(?:готово|итог|сделано|записан|записал|сохран[её]н|файл\s+готов|выполнено|завершено|подготовлено|\[[^\]]+\]\([^)]+\))/iu;
+
+/**
+ * Ход без вызовов — это намерение продолжить, а не итог? Консервативная эвристика:
+ * короткий текст с маркером намерения и без итоговых маркеров, при уже идущей работе
+ * (были результативные ходы с инструментами) и без результатов/закрытого плана.
+ */
+export function isPromiseOnlyTurn(it, items, host) {
+    const text = String(it?.content || '').trim();
+    if (!text || text.length > PROMISE_MAX_CHARS)
+        return false;
+    if (!PROMISE_INTENT_RE.test(text) || PROMISE_FINAL_RE.test(text))
+        return false;
+    if (!(items || []).some(i => i !== it && i.type === 'assistant' && (i.tools || []).some(t => t.status === 'ok')))
+        return false;
+    const results = host?.getResults?.();
+    if (Array.isArray(results) && results.length)
+        return false;
+    const todos = host?.getTodos?.() || [];
+    if (todos.length && !openTodosOf(todos).length)
+        return false;
+    return true;
+}
 
 /**
  * Выполнить агента до ответа без вызовов инструментов (или стопа/лимита).
@@ -349,6 +402,12 @@ async function runLoopCore(opts) {
         let pendingLengthNudge = false;
         let effortOverride = null;
         let selfChecked = false; // 9.5: самопроверка — не чаще одного раза на задачу (без зацикливания)
+        let promiseRetries = 0; // автопродолжения хода-обещания (сброс после результативного хода)
+        let planNudged = false; // мягкая подсказка завести план — один раз на прогон
+        let insuranceTurns = 0; // общий бюджет страховочных ходов: обещания + план + самопроверка
+        let productiveTurns = 0; // результативные ходы с инструментами
+        let pendingPromiseNudge = false;
+        let pendingPlanNudge = false;
         let loopBlockedTurns = 0; // circuit breaker: 2 хода подряд все вызовы заблокированы детектором повторов
         let finalNoTools = false; // финальный ход без инструментов после срабатывания circuit breaker
         for (let turn = 0; ; turn++) {
@@ -400,6 +459,14 @@ async function runLoopCore(opts) {
                 messages.push({ role: 'user', content: LENGTH_NUDGE });
             if (empty)
                 messages.push({ role: 'user', content: EMPTY_NUDGE });
+            if (pendingPromiseNudge) {
+                messages.push({ role: 'user', content: promiseRetries >= PROMISE_RETRIES ? PROMISE_NUDGE_LAST : PROMISE_NUDGE });
+                pendingPromiseNudge = false;
+            }
+            if (pendingPlanNudge) {
+                messages.push({ role: 'user', content: PLAN_NUDGE });
+                pendingPlanNudge = false;
+            }
             let payloadBytes = Buffer.byteLength(JSON.stringify(messages));
             if (payloadBytes > LLM_REQUEST_MAX_BYTES && stripInlineImages(messages)) {
                 log.warn('runLoop: тело запроса ' + (payloadBytes / 1024 / 1024).toFixed(1) + ' МБ превысило потолок — inline-картинки убраны, оставлен манифест analyze_files');
@@ -552,12 +619,30 @@ async function runLoopCore(opts) {
                     await host.save();
                     return { status: 'error', content: it.content };
                 }
+                // ход-обещание без вызовов («разберусь…», «проверю…»): задача не завершена —
+                // автопродолжение со скрытой подсказкой и подъёмом effort на один шаг.
+                // Не работает без инструментов (финальный ход breaker / мягкий дедлайн субагента)
+                // и в режиме plan: там текстовый план — штатный финал, а не обрыв.
+                if (!finalNoTools && host.mode !== 'plan' && schemas.length && promiseRetries < PROMISE_RETRIES
+                    && insuranceTurns < INSURANCE_TURNS_MAX && isPromiseOnlyTurn(it, items, host)) {
+                    promiseRetries++;
+                    insuranceTurns++;
+                    pendingPromiseNudge = true;
+                    const raised = raiseEffortOf(turnEffort, llm.efforts);
+                    if (raised && raised !== turnEffort)
+                        effortOverride = raised;
+                    recordRetryAttempt(host, it, 'promise');
+                    items.splice(items.indexOf(it), 1);
+                    await host.save();
+                    continue;
+                }
                 // 9.5: самопроверка — в плане остались незакрытые пункты: реплика-подсказка и ещё ход
                 // (модель либо завершает их инструментами, либо объясняет в ответе, почему нельзя);
                 // даётся один раз и только основному агенту (!opts.depth) — у субагентов нет своего todo_write
                 const open = !opts.depth ? openTodosOf(host.getTodos?.()) : [];
-                if (open.length && !selfChecked) {
+                if (open.length && !selfChecked && insuranceTurns < INSURANCE_TURNS_MAX) {
                     selfChecked = true;
+                    insuranceTurns++;
                     items.push({
                         id: genId(), type: 'user', time: Date.now(),
                         content: SELF_CHECK_NUDGE + ':\n'
@@ -578,6 +663,18 @@ async function runLoopCore(opts) {
             await runCalls({ it, byName, host, llm, opts: runOpts });
             if (takeQueued(items, host, opts.depth))
                 await host.save();
+            // результативный ход: счётчик обещаний сброшен; после 3 ходов без плана — мягкая подсказка todo_write
+            if (it.tools?.some(t => t.status === 'ok')) {
+                productiveTurns++;
+                promiseRetries = 0;
+                if (!opts.depth && !planNudged && productiveTurns >= PLAN_NUDGE_TURNS
+                    && !(host.getTodos?.() || []).length && insuranceTurns < INSURANCE_TURNS_MAX) {
+                    planNudged = true;
+                    insuranceTurns++;
+                    pendingPlanNudge = true;
+                    host.noteRetry?.({ reason: 'plan', durationMs: 0, input: 0, output: 0 });
+                }
+            }
             // Circuit breaker: 2 хода подряд все вызовы заблокированы детектором повторов
             const allLoopBlocked = it.tools?.length > 0 && it.tools.every(t => readTracker.loopBlockedIds.has(t.id));
             if (allLoopBlocked) {
