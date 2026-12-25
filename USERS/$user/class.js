@@ -7,5 +7,5 @@ export default {
     allowTypes: '$user $plugin $data',
     usersContainer: true,
     createBossOnly: true,
-    mainTreeChildren: ['$user'],
+    mainTreeChildren: '$user',
 };

@@ -11,7 +11,7 @@ export default{
     isSystem: true,
     allowCheck: true,
     allowTypes: '',
-    mainTreeChildren: [],
+    mainTreeChildren: '',
     computeTreeSubtitle() {
         return '';
     },

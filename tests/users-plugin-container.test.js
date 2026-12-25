@@ -55,7 +55,7 @@ before(async () => {
     write('$server/class.js', `export default { label: 'WORK', '#security': { BOSS: '${ADMIN}' } }`);
     for (const p of ['$server/$folder', '$server/$folder/$class', '$server/$folder/$file'])
         write(p + '/class.js', 'export default {}');
-    write('$server/$folder/$class/$structure/class.js', 'export default { isStructure: true }');
+    write('$server/$folder/$class/$structure/class.js', 'export default { isStructure: true, mainTreeChildren: ["$role"] }');
     write('$server/$folder/$class/$structure/$project/class.js', 'export default { isProject: true, db: true, allowTypes: "$project $role $plugin $data" }');
     write('$server/$folder/$class/$structure/$role/class.js', 'export default { isRole: true }');
     copyRepo('$server/$folder/$class/$structure/$user/class.js');
@@ -160,6 +160,17 @@ describe('контейнер /USERS: плагины, проекция класс
         const walk = (n) => { if (!n) return; if (n.id) handlers.push(n.id); for (const ch of n.items || []) walk(ch); };
         walk(await userNode.handlers({ path: '//form', session: as(U1).session }));
         assert.ok(handlers.includes('my-servers'), 'личная субформа плагина видна в «Поддержке» $user');
+    });
+
+    it('$user в главном дереве — лист: не наследует mainTreeChildren $structure', async () => {
+        const u = await WORK.get_item(`/USERS/${U1}`);
+        assert.equal(u.DATA?.mainTreeChildren, '', '$user перекрывает массив $structure строкой');
+        assert.equal(u._isMainTreeLeaf(), true, '$user — лист главного дерева');
+        const info = await u.info({ deep: 1, tree: 'main' });
+        assert.equal(info.hasItems, false, 'в главном дереве у профиля нет детей');
+        assert.deepEqual(info.items, [], 'главное дерево не отдаёт дочерние узлы профилю');
+        const usersRoot = await WORK.get_item('/USERS');
+        assert.equal(usersRoot.DATA?.mainTreeChildren, '$user', 'контейнер /USERS показывает только пользователей');
     });
 
     it('set_enabled патчит только disabled в class.js, сохраняя импорты и верхнеуровневые функции', async () => {
