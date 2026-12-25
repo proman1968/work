@@ -1985,15 +1985,15 @@ ODA({is: 'oda-tree-node',
         void this._categoryModeTick;
         if (this.$item?.isCategoryGroup)
             return Promise.resolve(this.$item.items || []);
-        const userCabinetLinks = this.$item?.DATA?.isUser === true && this.$item?.DATA?.usersContainer !== true;
-        if (this.$pdp?.cleanStructure && isMainTreeLeaf(this.$item) && !userCabinetLinks)
+        const isLinkItem = isLinkNode(this.$item);
+        if (this.$pdp?.cleanStructure && !isLinkItem && isMainTreeLeaf(this.$item))
             return Promise.resolve([]);
         const sel = this.$pdp.itemsSelector;
         const loadRaw = () => {
             const rawTarget = this.$item?.[R]?.target || this.$item;
             const itemsDesc = rawTarget ? Object.getOwnPropertyDescriptor(rawTarget, 'items') : null;
             const hasOwnItems = Boolean(itemsDesc && !itemsDesc.get && Array.isArray(itemsDesc.value));
-            const isMainTreeTarget = this.$pdp?.cleanStructure && sel === 'items' && this.$item?.type !== '$file'
+            const isMainTreeTarget = this.$pdp?.cleanStructure && !isLinkItem && sel === 'items' && this.$item?.type !== '$file'
                 && !String(this.$item?.short || '').includes('~');
             if (isMainTreeTarget && !hasOwnItems && !Array.isArray(this.$item?.[R]?.cache?.items)) {
                 return WORK.fetch(location.origin + (this.$item.short || '/'), 'info', { deep: 1, tree: 'main' })
@@ -2046,11 +2046,11 @@ ODA({is: 'oda-tree-node',
                     items = items.filter(f => f instanceof CORE.$class);
                 }
             }
-            if (this.$pdp?.cleanStructure) {
+            if (this.$pdp?.cleanStructure && !isLinkItem) {
                 items = filterMainTreeItems(items, this.$item);
             }
             const flattenedSet = new Set();
-            if (this.$pdp?.cleanStructure && Array.isArray(items) && items.some(it => it?.DATA?.flattenInTree === true)) {
+            if (this.$pdp?.cleanStructure && !isLinkItem && Array.isArray(items) && items.some(it => it?.DATA?.flattenInTree === true)) {
                 items = await flattenTreeContainerItems(items, this.$pdp, flattenedSet);
             }
             this._flattenedKids = flattenedSet.size ? flattenedSet : null;
@@ -2087,13 +2087,13 @@ ODA({is: 'oda-tree-node',
                 }
                 catch { /* оставляем исходный список */ }
             }
-            // Виртуальные ссылки делегированных модулей и классов: у `$role` и личного кабинета `$user`
-            // (у `$project` в главном дереве Модули скрыты)
+            // Виртуальные ссылки делегированных рабочих классов: только у `$role`
+            // (у `$project` в главном дереве Модули скрыты, у `$user` в главном дереве — только сам пользователь).
             try {
                 const d = this.$item?.DATA || {};
                 const wantLinks = this.$item && !isLinkNode(this.$item)
                     && d.transitOnly !== true
-                    && (d.isRole === true || (d.isUser === true && d.usersContainer !== true));
+                    && d.isRole === true;
                 if (wantLinks && Array.isArray(items)) {
                     const keyObj = rawItem(this.$item);
                     let p = SEC_TREE_PROMISES.get(keyObj);
@@ -2252,7 +2252,7 @@ ODA({is: 'oda-tree-node',
         return this._cachedItems || [];
     },
     /**
-     * Виртуальные ссылки делегированных модулей и классов ($role / $project).
+     * Виртуальные ссылки делегированных рабочих классов у `$role`.
      * Один запрос link_tree на узел; результат кэшируется.
      */
     async _buildLinkNodes(item) {

@@ -840,7 +840,7 @@ export const classSecurityMethods = {
                     continue;
                 eff.set(l.id, { access: l.access, via: [container.path] });
             }
-            return this._linkTrie(eff);
+            return this._linkTrie(eff, container.path);
         }
         const roles = await this.roles(params).catch(() => []);
         const boss = DEV_MODE || roles.includes('BOSS') || await this._isWorkBoss(params).catch(() => false);
@@ -1663,9 +1663,25 @@ export const classSecurityMethods = {
         };
     },
 
+    /** Базовый контейнер рабочей точки (проект или `/USERS`) для корней `link_tree` без обёрток контейнера. */
+    async _linkBasePath() {
+        for (let cur = this; cur instanceof FS.$class; cur = cur.$parent) {
+            if (cur !== this)
+                await cur.init?.catch?.(() => {});
+            const d = cur.DATA || {};
+            if (d.usersContainer === true || d.isProject === true || d.db === true) {
+                const p = String(cur.path || '').replace(/\/+$/, '');
+                return p && p !== '/' ? p : '';
+            }
+        }
+        return '';
+    },
+
     /** Собрать цепочки ссылок от корней типов (включая модули и всё дочернее поддерево прилинкованного класса, с учётом переопределений RWCD и `none`). */
-    async _linkTrie(eff) {
+    async _linkTrie(eff, basePath = null) {
         const rank = WORKPLACES.ACCESS_RANK;
+        const base = String(basePath ?? await this._linkBasePath() ?? '').replace(/\/+$/, '');
+        const baseSegs = base ? base.split('/').filter(Boolean) : [];
         const byPath = new Map();
         const resolvedItems = new Map();
         const explicitPaths = new Map();
@@ -1743,8 +1759,15 @@ export const classSecurityMethods = {
                 targetPaths.push([id, e]);
                 continue;
             }
-            const segs = modPrefix ? restPath.split('/').filter(Boolean) : id.split('/').filter(Boolean);
+            let segs = modPrefix ? restPath.split('/').filter(Boolean) : idSegs;
             let prefix = modPrefix || '', parent = null;
+            if (!modPrefix && baseSegs.length && idSegs.length > baseSegs.length
+                && baseSegs.every((s, i) => idSegs[i] === s)) {
+                segs = idSegs.slice(baseSegs.length);
+                prefix = base;
+            }
+            if (!segs.length)
+                continue;
             segs.forEach((seg, i) => {
                 prefix += '/' + seg;
                 let n = byPath.get(prefix);

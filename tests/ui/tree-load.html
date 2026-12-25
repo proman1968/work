@@ -1834,6 +1834,31 @@ await test('Проводник: порядок вкладок [контекст,
     }
 });
 
+await test('Главное дерево: $user — лист без link_tree, цепочка виртуальной ссылки не режется cleanStructure', async () => {
+    const userItem = WORK.__bind({ path: '/USERS/U_LEAF', id: 'U_LEAF', type: '$user', isUser: true, mainTreeChildren: [] });
+    let userLinkCalls = 0;
+    userItem.fetch = async (method) => { if (method === 'link_tree') userLinkCalls++; return []; };
+    const makeItemsHost = (item) => ({
+        $item: item,
+        $pdp: { cleanStructure: true, itemsSelector: 'items', hideSystem: false, hideFiles: false, onlyClasses: false },
+        $: () => null,
+        isStructureNode: false,
+        hideTops: 0,
+    });
+    const treeItemsDesc = Object.getOwnPropertyDescriptor(customElements.get('oda-tree-node').prototype, 'items');
+    const treeItemsGetter = treeItemsDesc?.get?.getter || treeItemsDesc?.get;
+    assert(typeof treeItemsGetter === 'function', 'геттер items зарегистрирован на oda-tree-node');
+    const getItems = async (item) => treeItemsGetter.call(makeItemsHost(item));
+    eq((await getItems(userItem)).length, 0, '$user в главном дереве остаётся листом');
+    eq(userLinkCalls, 0, 'link_tree для $user в главном дереве не запрашивается');
+    const linkChild = { path: '/USERS/Серверы', id: 'Серверы', type: '$catalog', DATA: { label: 'Серверы' } };
+    const linkRoot = { path: '/USERS', id: 'USERS', type: '$user', DATA: { mainTreeChildren: ['$user'] }, items: [linkChild] };
+    Object.defineProperty(linkRoot, 'isLink', { value: true, enumerable: true });
+    const linkItems = await getItems(linkRoot);
+    eq(linkItems.length, 1, 'дочерние узлы виртуальной ссылки не вырезаются mainTreeChildren');
+    eq(linkItems[0].path, '/USERS/Серверы', 'ссылка отдаёт свою цепочку классов как есть');
+});
+
 window.__done = true;
 </script>
 </body>

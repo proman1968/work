@@ -38,6 +38,11 @@ before(async () => {
         write(`USERS/${uid}/$user/class.js`, `export default { label: '${label}' }`);
     write('$server/$folder/$class/$structure/class.js', `export default { isStructure: true }`);
     write('$server/$folder/$class/$structure/$role/class.js', `export default { isRole: true }`);
+    write('$server/$folder/$class/$structure/$project/class.js', `export default { isProject: true, db: true }`);
+    write('PROJECTS/Org/$project/class.js', `export default { label: 'Орг', isProject: true, db: true, '#security': { BOSS: '${ADMIN}' } }`);
+    write('PROJECTS/Org/Docs/$catalog/class.js', `export default { label: 'Документы', ${FIELDS} }`);
+    write('PROJECTS/Org/Sales/$role/class.js', `export default { label: 'Продажи',
+        '#security': { USERS: ['${USER1}'], LINKS: [{ id: '/PROJECTS/Org/Docs', access: 'write' }] } }`);
     write('BASE/direction/$role/class.js', `export default { label: 'Направление',
         '#security': {
             LINKS: [
@@ -171,5 +176,13 @@ describe('link_tree', () => {
                 }],
             }],
         });
+    });
+
+    it('контейнер проекта не оборачивает корни link_tree роли', async () => {
+        const role = await WORK.get_item('/PROJECTS/Org/Sales');
+        const tree = await role.link_tree(as(USER1));
+        assert.deepEqual(tree.map(t => t.path), ['/PROJECTS/Org/Docs'], 'корень — сразу рабочий класс проекта');
+        assert.equal(tree[0].label, 'Документы');
+        assert.equal(tree[0].access, 'write');
     });
 });

@@ -232,10 +232,14 @@ describe('контейнер /USERS: плагины, проекция класс
             return out;
         };
         const u1Node = await WORK.get_item(`/USERS/${U1}`);
-        const flat = flattenPaths(await u1Node.link_tree(as(U1)));
+        const tree1 = await u1Node.link_tree(as(U1));
+        const flat = flattenPaths(tree1);
+        assert.equal(tree1.some(n => n.path === '/USERS'), false, 'контейнер /USERS не появляется обёрткой-ссылкой');
         assert.ok(flat.includes('/USERS/Серверы'), 'класс из LINKS /USERS виден в link_tree личного кабинета $user');
         const u2Node = await WORK.get_item(`/USERS/${U2}`);
-        const flat2 = flattenPaths(await u2Node.link_tree(as(U2)));
+        const tree2 = await u2Node.link_tree(as(U2));
+        const flat2 = flattenPaths(tree2);
+        assert.equal(tree2.some(n => n.path === '/USERS'), false, 'у другого пользователя тоже нет обёртки /USERS');
         assert.ok(flat2.includes('/USERS/Серверы'), 'матрица /USERS действует на всех дочерних $user');
 
         const access = await users.role_access_info(as(ADMIN));
