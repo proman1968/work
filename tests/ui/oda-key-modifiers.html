@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>ODA: модификаторы клавиш событий (UI-тесты)</title></head>
+<body>
+<script type="module">
+await import('/sources/client.js');
+const { VNode } = await import('/oda/core/vnode.js');
+
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try { await fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, error: String(e?.stack || e) }); }
+}
+const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
+const eq = (a, b, msg) => { if (a !== b) throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
+const tick = (ms = 80) => new Promise(r => setTimeout(r, ms));
+const root = (el) => el.__shadowRoot__ || el.shadowRoot || el;
+
+await test('keydown.enter срабатывает только на Enter, обычные символы не вызывают обработчик', async () => {
+    if (!customElements.get('test-key-mod')) {
+        WORK({
+            is: 'test-key-mod',
+            hits: 0,
+            template: `<div><input class="probe" @keydown.enter="hits = hits + 1"><button class="b" @tap.stop.prevent="hits = hits + 100">x</button></div>`,
+        });
+    }
+    await ODA.waitReg('test-key-mod');
+    const el = ODA.createComponent('test-key-mod', {});
+    document.body.appendChild(el);
+    try {
+        await tick(150);
+        const input = root(el).querySelector('.probe');
+        assert(input, 'поле смонтировано');
+        for (const key of ['a', 'Shift', 'Backspace', 'Enter2']) {
+            input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+            await tick(20);
+        }
+        eq(el.hits, 0, 'обычные клавиши не вызывают обработчик .enter');
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        await tick(20);
+        eq(el.hits, 1, 'Enter вызывает обработчик один раз');
+        root(el).querySelector('.b').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        await tick(20);
+        eq(el.hits, 101, 'поведенческие модификаторы stop/prevent сохранены');
+    }
+    finally { el.remove(); }
+});
+
+await test('escape-фильтр и неизвестный модификатор: явная ошибка сборки', async () => {
+    if (!customElements.get('test-key-esc')) {
+        WORK({
+            is: 'test-key-esc',
+            hits: 0,
+            template: `<input class="probe" @keydown.escape="hits = hits + 1">`,
+        });
+    }
+    await ODA.waitReg('test-key-esc');
+    const el = ODA.createComponent('test-key-esc', {});
+    document.body.appendChild(el);
+    try {
+        await tick(150);
+        const input = root(el).querySelector('.probe');
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        await tick(20);
+        eq(el.hits, 0, 'Enter не вызывает обработчик .escape');
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await tick(20);
+        eq(el.hits, 1, 'Escape вызывает обработчик');
+    }
+    finally { el.remove(); }
+
+    const bad = document.createElement('input');
+    bad.setAttribute('@keydown.foo', 'x = 1');
+    let err = null;
+    try { new VNode(bad, null); }
+    catch (e) { err = e; }
+    assert(err && /модификатор/i.test(String(err?.message || err)), 'неизвестный модификатор даёт явную ошибку: ' + (err?.message || 'нет ошибки'));
+});
+
+window.__done = true;
+</script>
+</body>
+</html>

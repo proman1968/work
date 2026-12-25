@@ -184,7 +184,7 @@ ODA({ is: 'oda-menu-item', imports: 'oda//button',
         <div id="anchor" ~if="!isGroup && item?.items?.length" class="horizontal">
             <oda-button popovertarget="popover"
                 icon="icons:arrow-drop-up:90"
-                @tap.stop.prev="showSubmenu" :selected="subMenuOpened"
+                @tap.stop.prevent="showSubmenu" :selected="subMenuOpened"
             ></oda-button>
             <!-- oda-menu id="popover" :title="item?.label" ~if="subMenuOpened"  :items="item?.items"></oda-menu -->
         </div>

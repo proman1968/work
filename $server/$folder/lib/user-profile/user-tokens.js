@@ -330,8 +330,7 @@ ODA({ is: 'user-tokens',
                 <span>Доступ: <b>{{scopeLabel}}</b></span>
             </div>
             <div class="create-bar">
-                <input class="input" type="text" placeholder="Название (необязательно, например: OpenCode — аудит)" ::value="newLabel" @keydown.enter="mcp_token">
-                <button class="btn btn-primary" :disabled="creating" @tap.stop.prevent="mcp_token">
+                <button class="btn btn-primary" :disabled="creating" @tap.stop.prevent="issueWithPrompt">
                     <oda-icon icon="icons:add" icon-size="16"></oda-icon>
                     <span>{{creating ? 'Выпуск…' : 'Выпустить токен'}}</span>
                 </button>
@@ -567,6 +566,15 @@ ODA({ is: 'user-tokens',
             this.loading = false;
             this.loadedOnce = true;
         }
+    },
+    async issueWithPrompt() {
+        if (this.creating || !this.canManage)
+            return;
+        const label = window.prompt('Введите имя токена (необязательно, например: OpenCode — аудит):', '');
+        if (label === null)
+            return;
+        this.newLabel = String(label || '').trim();
+        await this.mcp_token();
     },
     async mcp_token() {
         if (this.creating || !this.canManage)

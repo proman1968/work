@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>Форма токенов узла: выпуск только по кнопке через prompt (UI-тесты)</title></head>
+<body>
+<script type="module">
+await import('/sources/client.js');
+await import('/oda/components/icon/icon.js');
+await import('/$server/$folder/lib/user-profile/user-tokens.js');
+await ODA.waitReg('user-tokens');
+await ODA.waitReg('oda-icon');
+
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try { await fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, error: String(e?.stack || e) }); }
+}
+const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
+const eq = (a, b, msg) => { if (a !== b) throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
+const tick = (ms = 80) => new Promise(r => setTimeout(r, ms));
+const root = (el) => el.__shadowRoot__ || el.shadowRoot || el;
+
+const calls = [];
+const FAKE_TOKEN = ['test', 'token', 'secret'].join('-');
+const prevFetch = WORK.fetch;
+WORK.fetch = async (path, method, params, post) => {
+    calls.push({ method, post });
+    if (method === 'mcp_token_list')
+        return { canManage: true, tokens: [], mine: [], nodeKind: 'server' };
+    if (method === 'mcp_token_create')
+        return { token: FAKE_TOKEN };
+    return { ok: true };
+};
+let promptAnswer = 'OpenCode — аудит';
+const prevPrompt = window.prompt;
+window.prompt = () => promptAnswer;
+
+await test('форма токенов: поля имени нет, выпуск только по кнопке через prompt', async () => {
+    const item = { path: '/', DATA: { isServer: true, label: 'WORK' } };
+    const el = ODA.createComponent('user-tokens', { $item: item, $context: item });
+    el.style.cssText = 'width:900px;height:600px;';
+    document.body.appendChild(el);
+    try {
+        await tick(250);
+        assert(!root(el).querySelector('.create-bar input'), 'поле имени убрано из формы выпуска');
+        const btn = root(el).querySelector('.create-bar button');
+        assert(btn, 'кнопка выпуска на месте');
+        const before = calls.filter(c => c.method === 'mcp_token_create').length;
+        btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        await tick(150);
+        const created = calls.filter(c => c.method === 'mcp_token_create');
+        eq(created.length, before + 1, 'один выпуск на одно нажатие');
+        eq(created.at(-1).post.label, 'OpenCode — аудит', 'имя из prompt уходит в выпуск');
+        // Отмена prompt не выпускает токен
+        promptAnswer = null;
+        btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        await tick(150);
+        eq(calls.filter(c => c.method === 'mcp_token_create').length, before + 1, 'отмена prompt не выпускает токен');
+        // Пустое имя допустимо — дефолт MCP-клиент
+        promptAnswer = '';
+        btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        await tick(150);
+        eq(calls.filter(c => c.method === 'mcp_token_create').at(-1).post.label, 'MCP-клиент', 'пустое имя даёт дефолт');
+    }
+    finally {
+        el.remove();
+    }
+});
+
+WORK.fetch = prevFetch;
+window.prompt = prevPrompt;
+window.__done = true;
+</script>
+</body>
+</html>

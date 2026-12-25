@@ -26,6 +26,17 @@ function bindingError(el, what, expr, e) {
     console.warn('[ODA] <' + host + '> ' + what + '="' + expr + '": ' + (e?.message || e));
 }
 
+/** Модификаторы-фильтры клавиш: обработчик срабатывает только на указанной клавише. */
+const KEY_MODIFIERS = {
+    enter: ['Enter'],
+    escape: ['Escape', 'Esc'],
+    space: [' ', 'Spacebar'],
+    tab: ['Tab'],
+    delete: ['Delete', 'Del'],
+};
+/** Допустимые модификаторы событий: поведение + фильтры клавиш; неизвестный — ошибка сборки. */
+const EVENT_MODIFIERS = new Set(['stop', 'prevent', 'passive', 'capture', ...Object.keys(KEY_MODIFIERS)]);
+
 export class VNode{
     id = VNode.counter();
     children = [];
@@ -110,10 +121,19 @@ export class VNode{
                         name = name.slice(1);
                         let modifiers = name.split('.');
                         name = modifiers.shift();
+                        for (const m of modifiers) {
+                            if (!EVENT_MODIFIERS.has(m))
+                                throw new Error(`Неизвестный модификатор события «.${m}» в @${name}="${expr}"`);
+                        }
                         let fn = compileEvent(expr, ('this._'+('on-' + name).toCamelCase()));
                         this.#listeners[name] = (e)=>{
                             if (e.currentTarget.nodeType !== 1) //todo а может и не 1 но точно не 42
                                 return;
+                            for(let m of modifiers){
+                                const keys = KEY_MODIFIERS[m];
+                                if (keys && !keys.includes(e.key))
+                                    return;
+                            }
                             for(let m of modifiers){
                                 switch (m){
                                     case 'stop':
