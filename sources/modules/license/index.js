@@ -1397,7 +1397,19 @@ export async function bindOwnerTokenAndSync({
         cleanOverride = `${u.origin}${u.pathname}`.replace(/\/+$/, '');
     }
     const hw = getHardwareIdentity();
-    let baseUrl = String(cleanOverride || parsed.payload.hubUrl || DEFAULT_LICENSE_HUB_URL).replace(/\/+$/, '');
+    // Адрес из сохранённой привязки того же токена важнее адреса внутри payload:
+    // привязка обновляется каноническим адресом сервера поддержки при успешном обмене.
+    const savedBinding = loadOwnerTokenBinding(systemDir);
+    let savedHubUrl = '';
+    if (savedBinding?.token === parsed.token && savedBinding?.hubUrl) {
+        try {
+            const su = new URL(String(savedBinding.hubUrl).trim());
+            if (su.protocol === 'http:' || su.protocol === 'https:')
+                savedHubUrl = `${su.origin}${su.pathname}`.replace(/\/+$/, '');
+        }
+        catch { /* некорректный адрес в привязке игнорируем */ }
+    }
+    let baseUrl = String(cleanOverride || savedHubUrl || parsed.payload.hubUrl || DEFAULT_LICENSE_HUB_URL).replace(/\/+$/, '');
     if (!baseUrl)
         throw new Error('Не указан адрес сервера поддержки (hubUrl)');
     const reqBody = JSON.stringify({
@@ -1510,6 +1522,7 @@ export async function syncWithLicenseHub({ hubUrl, licensePath, systemDir, token
     if (activeToken) {
         return bindOwnerTokenAndSync({
             token: activeToken,
+            hubUrlOverride: hubUrl || '',
             systemDir: sysDir,
             licensePath: licensePath || path.join(sysDir, 'license.json'),
             trustedPublicKey,

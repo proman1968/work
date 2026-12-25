@@ -1,3 +1,13 @@
+/** Официальный сервер поддержки и прежние адреса, подлежащие замене (миграция домена). */
+const CANONICAL_HUB_URL = 'https://license.odant.org';
+const PREVIOUS_HUB_URLS = ['https://work.odant.org', 'http://work.odant.org'];
+/** Привести адрес сервера поддержки к каноническому: прежний домен заменяется новым. */
+function normalizeHubUrl(raw) {
+  const s = String(raw || '').trim().replace(/\/+$/, '');
+  if (!s) return '';
+  return PREVIOUS_HUB_URLS.includes(s.toLowerCase()) ? CANONICAL_HUB_URL : s;
+}
+
 export default {
   label: 'Лицензия',
   title: 'Лицензирование ODANT-WORK',
@@ -299,26 +309,26 @@ export default {
       }
       return '';
     },
-    get portalUrl() {
-      const rawTok = String(this.ownerTokenInput || this.boundTokenValue || '').trim();
-      if (rawTok.startsWith('owk1.')) {
-        try {
-          const b64 = rawTok.split('.')[1]?.replace(/-/g, '+').replace(/_/g, '/');
-          if (b64) {
-            const parsed = JSON.parse(atob(b64));
-            if (parsed?.hubUrl) return String(parsed.hubUrl).replace(/\/+$/, '');
-          }
-        } catch {/* ignore */}
-      }
-      const configured = String(this.status?.tokenBinding?.hubUrl || this.status?.hubUrl || '').trim();
-      if (configured)
-        return configured.replace(/\/+$/, '');
+    /** Адрес сервера поддержки из payload токена (owk1.…), без проверки подписи. */
+    _tokenHubUrl(tok) {
+      const raw = String(tok || '').trim();
+      if (!raw.startsWith('owk1.')) return '';
       try {
-        const origin = String(globalThis.location?.origin || '').trim();
-        if (/^https?:\/\//i.test(origin))
-          return origin.replace(/\/+$/, '');
+        const b64 = raw.split('.')[1]?.replace(/-/g, '+').replace(/_/g, '/');
+        if (b64) return String(JSON.parse(atob(b64))?.hubUrl || '');
       } catch {/* ignore */}
       return '';
+    },
+    get portalUrl() {
+      // Сначала сохранённый адрес сервера поддержки (обновляется при успешном обмене),
+      // затем адрес из токена; прежний домен в обоих случаях заменяется каноническим.
+      const configured = normalizeHubUrl(this.status?.tokenBinding?.hubUrl || this.status?.hubUrl);
+      if (configured)
+        return configured;
+      const fromToken = normalizeHubUrl(this._tokenHubUrl(this.ownerTokenInput || this.boundTokenValue));
+      if (fromToken) return fromToken;
+      // Без привязки шаг 1 ведёт на официальный сервер поддержки, а не на локальный узел.
+      return CANONICAL_HUB_URL;
     },
     get portalCabinetUrl() {
       const base = String(this.portalUrl || '').replace(/\/+$/, '');
@@ -417,7 +427,9 @@ export default {
         this.setMessage('Привязка токена и загрузка лицензий…');
         this.status = await this.$item?.fetch('license_bind_token', {
           token: tok,
-          hubUrl: this.portalUrl || '',
+          // Адрес берём из вставляемого токена: новый токен может указывать на другой хаб,
+          // сохранённая привязка прежнего токена не должна уводить привязку на старый адрес.
+          hubUrl: normalizeHubUrl(this._tokenHubUrl(tok)) || this.portalUrl || '',
         });
         this.localUnbound = false;
         try {
@@ -466,7 +478,7 @@ export default {
       this.busy = true;
       try {
         this.setMessage('Загрузка лицензий из личного кабинета…');
-        this.status = await this.$item?.fetch('license_sync_hub');
+        this.status = await this.$item?.fetch('license_sync', { hubUrl: this.portalUrl || '' });
         window.top?.dispatchEvent?.(new CustomEvent('work:license-changed', {
           detail: this.status,
         }));

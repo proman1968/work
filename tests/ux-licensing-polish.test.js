@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { evaluateModuleStatusSync } from '../sources/server/class/module-status.js';
-import { bindOwnerTokenAndSync } from '../sources/modules/license/index.js';
+import { bindOwnerTokenAndSync, syncWithLicenseHub } from '../sources/modules/license/index.js';
 import { LicenseStore } from '../PLUGINS/licensing/$plugin/lib/store.js';
 import {
     DEFAULT_SUPPORT_HUB_URL,
@@ -221,5 +221,135 @@ test('ЛК и вкладка «Действия»: переименование 
         else globalThis.customElements = prevCE;
         if (prevODA === undefined) delete globalThis.ODA;
         else globalThis.ODA = prevODA;
+    }
+});
+
+test('форма «Лицензия»: синхронизация вызывает существующий метод license_sync и передаёт адрес хаба', () => {
+    const src = fs.readFileSync(path.join(ROOT, '$server/$folder/$class/$structure/$server/handlers/pages/form/system/license/$handler/class.js'), 'utf-8');
+    assert.ok(src.includes("fetch('license_sync', { hubUrl: this.portalUrl || '' })"), 'синхронизация идёт через license_sync с hubUrl');
+    assert.ok(!src.includes('license_sync_hub'), 'несуществующий метод license_sync_hub не вызывается');
+});
+
+test('форма «Лицензия»: portalUrl заменяет прежний домен хаба и предпочитает сохранённую привязку токену', async () => {
+    const license = (await import('../$server/$folder/$class/$structure/$server/handlers/pages/form/system/license/$handler/class.js')).default;
+    const getPortalUrl = Object.getOwnPropertyDescriptor(license.component, 'portalUrl').get;
+    const getPortalHost = Object.getOwnPropertyDescriptor(license.component, 'portalHost').get;
+    const payload = Buffer.from(JSON.stringify({ hubUrl: 'https://work.odant.org', accountId: 'USR-1', tokenId: 'T1' }))
+        .toString('base64').replace(/\+/g, '-').replace(/\//g, '_');
+    const oldTok = `owk1.${payload}.sig`;
+    const base = { ownerTokenInput: '', boundTokenValue: '' };
+    const call = (props) => {
+        const ctx = Object.create(license.component);
+        ctx.ownerTokenInput = props.ownerTokenInput ?? base.ownerTokenInput;
+        Object.defineProperty(ctx, 'boundTokenValue', { value: props.boundTokenValue ?? base.boundTokenValue });
+        ctx.status = props.status ?? null;
+        return getPortalUrl.call(ctx);
+    };
+
+    assert.equal(
+        call({ status: { tokenBinding: { hubUrl: 'https://work.odant.org' } } }),
+        'https://license.odant.org',
+        'прежний домен в привязке заменяется каноническим',
+    );
+    assert.equal(
+        call({ boundTokenValue: oldTok, status: { tokenBinding: { hubUrl: 'https://license.odant.org' } } }),
+        'https://license.odant.org',
+        'сохранённая привязка важнее адреса внутри токена',
+    );
+    assert.equal(
+        call({ boundTokenValue: oldTok, status: null }),
+        'https://license.odant.org',
+        'прежний домен внутри токена заменяется каноническим',
+    );
+    assert.equal(
+        call({ status: { tokenBinding: { hubUrl: 'https://hub.example.test' } } }),
+        'https://hub.example.test',
+        'произвольный адрес сервера поддержки сохраняется',
+    );
+    assert.equal(
+        call({ status: null }),
+        'https://license.odant.org',
+        'без привязки шаг 1 ведёт на официальный сервер поддержки',
+    );
+    assert.equal(getPortalHost.call({ portalUrl: 'https://license.odant.org' }), 'license.odant.org');
+});
+
+test('форма «Лицензия»: привязка нового токена берёт адрес хаба из вставляемого токена, а не из прежней привязки', async () => {
+    const license = (await import('../$server/$folder/$class/$structure/$server/handlers/pages/form/system/license/$handler/class.js')).default;
+    const payload = Buffer.from(JSON.stringify({ hubUrl: 'https://newhub.example.test', accountId: 'USR-2', tokenId: 'T2' }))
+        .toString('base64').replace(/\+/g, '-').replace(/\//g, '_');
+    const tok = `owk1.${payload}.sig`;
+    const calls = [];
+    const prevWindow = globalThis.window;
+    globalThis.window = { top: { dispatchEvent: () => {} } };
+    try {
+        const ctx = Object.create(license.component);
+        ctx.ownerTokenInput = tok;
+        ctx.busy = false;
+        ctx.status = { tokenBinding: { bound: true, hubUrl: 'https://license.odant.org' } };
+        ctx.$item = {
+            fetch: async (method, params) => {
+                calls.push([method, params]);
+                return { licenseFiles: [] };
+            },
+        };
+        await ctx.bindOwnerToken();
+        assert.equal(calls[0][0], 'license_bind_token');
+        assert.equal(calls[0][1].token, tok);
+        assert.equal(calls[0][1].hubUrl, 'https://newhub.example.test', 'адрес нового хаба берётся из вставляемого токена');
+    }
+    finally {
+        if (prevWindow === undefined) delete globalThis.window;
+        else globalThis.window = prevWindow;
+    }
+});
+
+test('syncWithLicenseHub передаёт hubUrl в токен-синхронизацию; вылеченная привязка того же токена важнее payload', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'work-lic-sync-'));
+    try {
+        const store = new LicenseStore({ dataDir: path.join(tmpDir, 'hub') });
+        store.registerOrLoginUser({ email: 'sync@example.com', companyName: 'ООО Синк' });
+        const srv = store.createUserServer('sync@example.com', {
+            serverName: 'Сервер',
+            hubUrl: 'https://previous.example.test',
+        });
+        const sysDir = path.join(tmpDir, 'sys');
+        const calls = [];
+        const fetchImpl = async (url, opts) => {
+            calls.push(url);
+            if (!url.startsWith('https://current.example.test'))
+                throw new Error('прежний адрес хаба недоступен: ' + url);
+            const body = JSON.parse(opts.body);
+            const res = store.syncByOwnerToken({ ...body, canonicalHubUrl: 'https://current.example.test' });
+            return {
+                ok: true,
+                status: 200,
+                headers: { get: () => 'application/json' },
+                text: async () => JSON.stringify(res),
+            };
+        };
+        const status = await syncWithLicenseHub({
+            hubUrl: 'https://current.example.test',
+            token: srv.server.hubToken,
+            systemDir: sysDir,
+            trustedPublicKey: store.authorityKeys.publicKey,
+            fetchImpl,
+        });
+        assert.ok(calls[0].startsWith('https://current.example.test/api/license/sync-by-token'), 'hubUrl доходит до токен-синхронизации');
+        assert.equal(status.tokenBinding.hubUrl, 'https://current.example.test', 'привязка вылечена каноническим адресом');
+
+        // Повторная синхронизация без hubUrl (как фоновый таймер): привязка важнее прежнего адреса в токене
+        calls.length = 0;
+        const again = await syncWithLicenseHub({
+            token: srv.server.hubToken,
+            systemDir: sysDir,
+            trustedPublicKey: store.authorityKeys.publicKey,
+            fetchImpl,
+        });
+        assert.ok(calls[0].startsWith('https://current.example.test/api/license/sync-by-token'), 'вылеченная привязка важнее payload токена');
+        assert.equal(again.tokenBinding.hubUrl, 'https://current.example.test');
+    }
+    finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
     }
 });
