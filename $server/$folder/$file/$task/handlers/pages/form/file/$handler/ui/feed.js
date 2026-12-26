@@ -16,6 +16,20 @@ export { segmentsOf } from './segments.js';
 const ACTIVE = ['pending', 'running', 'approval', 'waiting'];
 const COLLAPSE_FROM = 3;
 
+/** Есть ли в поддереве вызова запрос к человеку (approval/waiting) — карточку раскрываем принудительно,
+ *  иначе вложенное подтверждение субагента не видно, пока пользователь не раскроет панель сам. */
+function subtreeHasAttention(items) {
+    for (const it of items || []) {
+        for (const t of it?.tools || []) {
+            if (t.status === 'approval' || t.status === 'waiting')
+                return true;
+            if (subtreeHasAttention(t.items))
+                return true;
+        }
+    }
+    return false;
+}
+
 const SEG_TAG = {
     user: 'microchat-user',
     assistant: 'microchat-assistant',
@@ -362,7 +376,7 @@ ODA({ is: 'microchat-tool',
             .shots img { max-width: 100%; max-height: 220px; border: 1px solid var(--subtle-border); border-radius: var(--radius-s); cursor: zoom-in; background: #111; }
             .sub { padding: 8px 10px 10px 14px; border-top: 1px solid var(--subtle-border); }
         </style>
-        <div class="row" tabindex="0" role="button" :aria-expanded="open ? 'true' : 'false'" @tap="open = !open" @keydown="rowKey">
+        <div class="row" tabindex="0" role="button" :aria-expanded="open ? 'true' : 'false'" @tap="toggle()" @keydown="rowKey">
             <oda-icon no-flex :icon="meta.icon" :icon-size="16"></oda-icon>
             <span class="label" no-flex>{{meta.label}}</span>
             <span class="target" flex :title="linkPath ? 'Открыть ' + linkPath : target" :link="!!linkPath" @tap.stop="openArtifact">{{target}}</span>
@@ -510,10 +524,14 @@ ODA({ is: 'microchat-tool',
     `,
     data: null,
     turn: null,
-    open: false,
+    userOpen: false,
     comment: '',
     picked: [],
     values: {},
+    /** Запрос к человеку в поддереве (вложенный субагент) — раскрываем принудительно, как questions/подтверждения. */
+    get subtreeAttention() { return subtreeHasAttention(this.data?.items); },
+    get open() { return (this.attention || this.subtreeAttention) ? true : this.userOpen; },
+    toggle() { this.userOpen = !this.open; },
     get meta() { return toolMeta(this.data?.name, this.data); },
     get target() { return toolTarget(this.data); },
     get approvalInfo() {
@@ -671,7 +689,7 @@ ODA({ is: 'microchat-tool',
     get shotName() { return String(this.data?.args?.name || 'main'); },
     openComputer() { window.open('/~computer/' + encodeURIComponent(this.shotName), 'work-computer'); },
     attached() {
-        if (this.attention)
+        if (this.attention || this.subtreeAttention)
             this.async(() => this.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }), 50);
     },
     /** Строка вызова доступна с клавиатуры: Enter / Пробел раскрывают, как тап. */
@@ -679,13 +697,13 @@ ODA({ is: 'microchat-tool',
         if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' '))
             return;
         e.preventDefault();
-        this.open = !this.open;
+        this.toggle();
     },
     openArtifact() {
         if (this.linkPath)
             findShell(this)?.openWorkPath(this.linkPath);
         else
-            this.open = !this.open;
+            this.toggle();
     },
     inputType(t) {
         return t === 'number' ? 'number' : t === 'date' ? 'date' : 'text';

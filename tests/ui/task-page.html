@@ -362,6 +362,46 @@ await test('doc: длинный текстовый отчёт отрисовыв
     }
 });
 
+/** Обход вложенных shadow-корней (карточка субагента → лента → карточка вызова). */
+function deepAll(root, sel) {
+    const out = [];
+    const walk = node => {
+        const sr = node.__shadowRoot__ || node.shadowRoot;
+        if (!sr)
+            return;
+        out.push(...sr.querySelectorAll(sel));
+        for (const ch of sr.querySelectorAll('*'))
+            walk(ch);
+    };
+    walk(root);
+    return out;
+}
+
+await test('вложенный approval субагента: карточка-родитель раскрывается принудительно, подтверждение видно без ручного раскрытия', async () => {
+    const inner = { id: 'inner', name: 'call', status: 'approval', args: { path: '/PROJECTS/Org/1C', method: 'list_entities' }, purpose: 'диагностика' };
+    const parent = mount({ id: 'p1', name: 'ask_agent', status: 'running', args: { agent: 'expert', prompt: 'проверь 1C' }, items: [{ type: 'assistant', tools: [inner] }] });
+    try {
+        await waitFor(() => parent.open === true, 'карточка-родитель раскрылась принудительно');
+        eq(parent.subtreeAttention, true, 'запрос к человеку в поддереве обнаружен');
+        const ask = await waitFor(() => deepAll(parent, '.ask').find(a => a.textContent.includes('Разрешить действие')), 'вложенная карточка подтверждения');
+        assert(ask, 'вложенное подтверждение отрисовано без ручного раскрытия');
+        // контроль: без запроса в поддереве карточка свёрнута
+        const calm = mount({ id: 'p2', name: 'ask_agent', status: 'running', args: { agent: 'expert' }, items: [{ type: 'assistant', tools: [{ id: 'ok1', name: 'ls', status: 'ok', args: {} }] }] });
+        try {
+            await tick();
+            eq(calm.open, false, 'без запроса карточка свёрнута');
+            eq(calm.subtreeAttention, false, 'нет запроса в поддереве');
+        }
+        finally { calm.remove(); }
+        // реактивность: запрос снят — свернулась; появился снова — раскрылась
+        parent.data = { id: 'p1', name: 'ask_agent', status: 'running', args: { agent: 'expert' }, items: [{ type: 'assistant', tools: [{ id: 'ok2', name: 'ls', status: 'ok', args: {} }] }] };
+        await waitFor(() => parent.open === false, 'свернулась после снятия запроса');
+        parent.data = { id: 'p1', name: 'ask_agent', status: 'running', args: { agent: 'expert' }, items: [{ type: 'assistant', tools: [inner] }] };
+        await waitFor(() => parent.open === true, 'снова раскрылась при новом запросе');
+    }
+    finally { parent.remove(); }
+});
+
 window.__done = true;
 </script>
 </body>
