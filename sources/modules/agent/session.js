@@ -248,8 +248,12 @@ export async function sanitizeTaskOnOpen(file, session = null) {
 }
 
 /** Атомарная запись (tmp + rename), с коалесцированием частых сохранений.
- *  На Windows при занятом целевом файле пишем напрямую без unlink, чтобы файл ни на мс не исчезал с диска. */
-async function save(s, session) {
+ *  На Windows при занятом целевом файле пишем напрямую без unlink, чтобы файл ни на мс не исчезал с диска.
+ *  `body` — тело мутатора: пока шла асинхронная работа, фоновый idle-getBody мог перечитать диск и
+ *  подменить s.body; переданное тело становится авторитетным, чтобы save не сохранил подмененное. */
+async function save(s, session, body) {
+    if (body)
+        s.body = body;
     if (s.missingOnDisk)
         return;
     if (s.writing) {
@@ -1674,11 +1678,13 @@ export async function approve(file, params = {}) {
             existing.status = 'interrupted';
             if (body.waiting?.call === call)
                 delete body.waiting;
-            await save(s, p.session);
+            await save(s, p.session, body);
             return { ok: false, stale: true, error: 'Ожидание было прервано — обновляю задачу' };
         }
         return { ok: false, stale: true, error: 'нет ожидания' };
     }
+    // applyOffline мутировал локальное тело; start читает s.body — возвращаем ему авторитет.
+    s.body = body;
     start(s, p.session, file);
     return { ok: true, resumed: true };
 }
@@ -1774,7 +1780,7 @@ export async function explainCall(file, params = {}) {
             const clean = text.trim();
             if (clean) {
                 entry.explanation = clean;
-                await save(s, params.session);
+                await save(s, params.session, body);
                 return { ok: true, text: clean, model: llm.name || '' };
             }
         }
@@ -1808,7 +1814,7 @@ export async function stop(file, params = {}) {
         delete body.waiting;
     }
     body.status = 'stopped';
-    await save(s, params.session);
+    await save(s, params.session, body);
     send(s, params.session, { type: 'task.state', status: 'stopped' });
     send(s, params.session, { type: 'chat.done' });
     return { ok: true, stopped: true };
@@ -1842,7 +1848,7 @@ export async function interrupt(file, params = {}) {
         await s.running?.catch?.(() => {});
         body.status = 'idle';
     }
-    await save(s, params.session);
+    await save(s, params.session, body);
     send(s, params.session, { type: 'task.state', status: body.status });
     return { ok: true, interrupted: true };
 }
@@ -1905,7 +1911,7 @@ export async function revert(file, params = {}) {
     }
     delete body.waiting;
     body.status = 'idle';
-    await save(s, params.session);
+    await save(s, params.session, body);
     const first = removed[0];
     return {
         ok: true,
@@ -2029,7 +2035,7 @@ export async function compact(file, params = {}) {
         return { ok: false, error: 'задача выполняется' };
     const body = await getBody(file);
     const place = file.$class || file.$owner || null;
-    const host = { mode: body.mode, signal: undefined, save: () => save(s, params.session) };
+    const host = { mode: body.mode, signal: undefined, save: () => save(s, params.session, body) };
     const env = await createEnv({ place, session: params.session, host });
     // 9.2: compactModel — дешёвая модель для сжатия (ai/config.js или активная локальная Qwen3-4B), иначе — модель задачи
     const mainPath = body.model || await env.defaultModel();

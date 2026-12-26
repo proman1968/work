@@ -1220,10 +1220,11 @@ describe('сессия .task', () => {
         const point = await WORK.get_item('/BOX');
         const user = await (await WORK.$users).get_item('//' + CHILD_UID);
         const actor = { uid: CHILD_UID, $user: user, principal: { kind: 'user', id: CHILD_UID }, send() {} };
-        const env = await createEnv({ place: point, session: actor, host: mkHost(), role: 'USER' });
+        // роль — реальная роль пользователя на /BOX (WORKER); 'USER' — псевдо-роль только $role-узлов.
+        const env = await createEnv({ place: point, session: actor, host: mkHost(), role: 'WORKER' });
         // родитель — аудитор: call только members (набор как у работающей задачи)
         const parentTools = await env.makeTools({ name: 'auditor', meta: { tools: ['call'], call: ['members'] } }, 0);
-        const ctx = { task: parent, session: actor, role: 'USER', place: point, env, depth: 0, host: mkHost(),
+        const ctx = { task: parent, session: actor, role: 'WORKER', place: point, env, depth: 0, host: mkHost(),
             tools: parentTools, entry: {}, llm: { name: '/MODELS/mock' } };
         globalThis.__MOCK_STREAM__ = scripted([
             { calls: [{ name: 'call', args: { path: '/BOX', method: 'save_file', args: { filename: 'x.md', post: 'чужое' } } }] },
@@ -1596,6 +1597,22 @@ describe('откат ленты с файлами (undo.js)', () => {
         assert.equal(read('BOX/doc/rv-chain.md'), 'v1', 'версия первого хода сохранена');
         assert.equal(exists('BOX/doc/rv-second.md'), false);
         assert.equal((await session.getBody(file)).items.length, 3, 'остался первый ход: реплика и два ответа');
+    });
+
+    it('revert: конкурентный idle-getBody во время отката файлов не теряет обрезку ленты', async () => {
+        const file = await newTask('u-race');
+        await turn(file, 'первое', [W('/BOX/doc/race.md', 'v1')]);
+        const body = await turn(file, 'второе', [W('/BOX/doc/race.md', 'v2')]);
+        const [, secondUser] = users(body);
+        // Откат асинхронно возвращает файлы; пока он идёт, фоновое чтение ленты (idle-getBody)
+        // перечитывает диск и подменяет s.body старой версией. save обязан сохранить обрезанное тело.
+        const pending = session.revert(file, { id: secondUser.id, files: 1 });
+        await session.getBody(file);
+        const res = await pending;
+        assert.equal(res.ok, true);
+        assert.equal(res.files.reverted.length, 1, JSON.stringify(res.files.skipped));
+        assert.equal(read('BOX/doc/race.md'), 'v1');
+        assert.equal((await session.getBody(file)).items.length, 3, 'обрезка не потеряна при конкурентном getBody');
     });
 
     it('человек правил файл в обход истории между двумя записями агента: прежней версией становится его текст, а не устаревший снимок', async () => {
