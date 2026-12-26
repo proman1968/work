@@ -402,6 +402,30 @@ await test('вложенный approval субагента: карточка-р�
     finally { parent.remove(); }
 });
 
+await test('группа из 3+ вызовов со вложенным approval субагента раскрывается принудительно', async () => {
+    const mk = (id, name, status, items) => ({ kind: 'tool', tool: { id, name, status, args: {}, ...(items ? { items } : {}) } });
+    const nested = [{ type: 'assistant', tools: [{ id: 'inner', name: 'call', status: 'approval', args: { path: '/X', method: 'list' } }] }];
+    const steps = document.createElement('microchat-steps');
+    steps.group = { id: 'g-att', entries: [mk('t1', 'ls', 'ok'), mk('t2', 'read', 'ok'), mk('t3', 'ask_agent', 'running', nested)] };
+    document.body.appendChild(steps);
+    try {
+        eq(steps.collapsible, true, 'группа из 3 вызовов сворачиваемая');
+        await waitFor(() => steps.open === true, 'группа раскрылась из-за вложенного approval');
+        eq(steps.attention, true, 'attention учитывает поддерево');
+        // контроль: та же группа без вложенного запроса остаётся свёрнутой
+        const calm = document.createElement('microchat-steps');
+        calm.group = { id: 'g-calm', entries: [mk('c1', 'ls', 'ok'), mk('c2', 'read', 'ok'), mk('c3', 'ask_agent', 'running', [{ type: 'assistant', tools: [{ id: 'c4', name: 'ls', status: 'ok', args: {} }] }])] };
+        document.body.appendChild(calm);
+        try {
+            await tick();
+            eq(calm.attention, false, 'без запроса attention нет');
+            eq(calm.open, false, 'без запроса группа свёрнута');
+        }
+        finally { calm.remove(); }
+    }
+    finally { steps.remove(); }
+});
+
 window.__done = true;
 </script>
 </body>

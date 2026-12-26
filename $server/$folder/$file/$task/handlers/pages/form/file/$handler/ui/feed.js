@@ -241,7 +241,7 @@ ODA({ is: 'microchat-steps',
     nested: false,
     get entries() { return this.group?.entries || []; },
     get tools() { return this.entries.filter(e => e.kind === 'tool').map(e => e.tool); },
-    get attention() { return this.tools.some(t => t.status === 'approval' || t.status === 'waiting'); },
+    get attention() { return this.tools.some(t => t.status === 'approval' || t.status === 'waiting' || subtreeHasAttention(t.items)); },
     get active() {
         if (this.tools.some(t => ACTIVE.includes(t.status)))
             return true;
