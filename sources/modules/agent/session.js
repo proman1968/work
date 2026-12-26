@@ -545,6 +545,24 @@ export async function recover(file, session) {
     return { status: 'resumed' };
 }
 
+/**
+ * Задача без исполнителя после рестарта (владелец не найден ни в теле, ни среди руководителей):
+ * не оставляем её вечно «running» — штатный needs_review с записью-ошибкой, как при неопределённом действии.
+ */
+export async function markTaskNeedsReview(file, reason) {
+    const s = stateOf(file);
+    const body = await getBody(file);
+    if (body.status !== 'running' && body.status !== 'waiting')
+        return { status: 'skip' };
+    for (const t of uncertainCalls(body.items))
+        t.status = 'interrupted';
+    delete body.waiting;
+    body.status = 'needs_review';
+    body.items.push({ id: genId(), type: 'error', time: Date.now(), content: reason });
+    await save(s, null);
+    return { status: 'needs_review' };
+}
+
 function makeHost(s, session) {
     const body = s.body;
     return {

@@ -1,7 +1,7 @@
 /** Подъём .task после рестарта: сканируем рабочие зоны, не трогаем history и системные деревья. */
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { recover, idle } from './session.js';
+import { recover, idle, markTaskNeedsReview } from './session.js';
 
 const SKIP = new Set(['.git', '.index', '.RAG', 'node_modules', 'history', 'logs', '#secret', '#system', 'sources', 'oda', 'tests', 'scripts']);
 const TASK_PATH = /(?:^|\/)task\/\d{4}-\d{2}-\d{2}\/\d+\.([^./]+)\.task$/i;
@@ -36,7 +36,8 @@ export async function findPendingTasks(root = '.', max = 10_000) {
                         continue;
                     }
                     if (body.status === 'running' || body.status === 'waiting')
-                        found.push({ path: '/' + p, uid: match[1], status: body.status });
+                        found.push({ path: '/' + p, uid: match[1], status: body.status,
+                            owner: String(body.owner || body.authorUid || body.author || body.ownerUid || '').toUpperCase() });
                 }
                 catch (err) { console.warn('[agent recovery] unreadable', p, err.message); }
             }
@@ -54,19 +55,50 @@ export async function recoverTasks({ root = '.', maxActive = 3 } = {}) {
     const userCache = new Map();
     const restore = async job => {
         const WORK = globalThis.WORK;
-        let user = userCache.get(job.uid);
-        if (!user) {
-            user = await (await WORK.$users)?.get_item('//' + job.uid);
-            if (Array.isArray(user)) user = user[0];
-            if (!user) throw new Error('пользователь не найден: ' + job.uid);
-            userCache.set(job.uid, user);
-        }
         const file = await WORK.get_item(job.path);
         if (!file || Array.isArray(file) || typeof file.load !== 'function')
             throw new Error('задача не найдена: ' + job.path);
+        // Исполнитель: uid из имени файла → владелец из тела → BOSS точки задачи (руководитель
+        // вмешивается в любую задачу). 'system' в имени — сохранение без пользовательской сессии, не пользователь.
+        const resolveUser = async uid => {
+            const clean = String(uid || '').trim();
+            if (!clean || clean.toLowerCase() === 'system')
+                return null;
+            let u = userCache.get(clean);
+            if (!u) {
+                u = await (await WORK.$users)?.get_item('//' + clean);
+                if (Array.isArray(u)) u = u[0];
+                // Отключённый/заблокированный пользователь не может быть исполнителем (фильтр как в assignedUsers).
+                const enabled = u && (typeof u._ownUserEnabledSync === 'function'
+                    ? u._ownUserEnabledSync()
+                    : (u.DATA?.enabled !== false && u.DATA?.blocked !== true));
+                if (u && enabled) userCache.set(clean, u);
+                else u = null;
+            }
+            return u || null;
+        };
+        let user = await resolveUser(job.uid) || await resolveUser(job.owner);
+        if (!user) {
+            const place = file.$class || file.$owner || null;
+            const own = await Promise.resolve(place?.bosses).catch(() => []);
+            // Ближайший руководитель прежде вышестоящих (минимизация привилегий): локальный BOSS точки,
+            // иначе allBosses (от корня) разворачиваем к ближайшему; пропускаем отключённых.
+            const chain = own?.length ? [...own] : [...(await Promise.resolve(place?.allBosses).catch(() => []))].reverse();
+            for (const b of chain) {
+                user = await resolveUser(b?.id);
+                if (user) break;
+            }
+        }
+        if (!user) {
+            // Без исполнителя задачу не продолжаем автоматически и не оставляем вечно «running».
+            await markTaskNeedsReview(file, 'Сервер перезапущен, но исполнитель задачи не найден (задача сохранена без пользователя). Работа не продолжена автоматически — проверьте задачу вручную.');
+            console.warn('[agent recovery]', job.path, 'исполнитель не найден — задача переведена в needs_review');
+            return 'needs_review';
+        }
+        const uid = String(user.id || job.uid);
         let pause;
         const waitingAgain = new Promise(resolve => { pause = resolve; });
-        const session = { uid: job.uid, $user: user, principal: Object.freeze({ kind: 'user', id: job.uid }), recovered: true, sockets: {},
+        const session = { uid, $user: user, principal: Object.freeze({ kind: 'user', id: uid }), recovered: true, sockets: {},
             send(event) { if (event.type === 'task.state' && event.status === 'waiting') pause(); } };
         await file.assertAccess({ session }, 'read');
         const outcome = await recover(file, session);
