@@ -87,7 +87,10 @@ export default {
         const mcpFile = Array.isArray(rawMcp) ? rawMcp.at(-1) : rawMcp;
         if (!mcpFile?.real_dir)
             throw new Error('Файл ~/lib/mcp-server.js не найден');
-        const mod = await import(pathToFileURL(pathMod.join(mcpFile.real_dir, mcpFile.id || 'mcp-server.js')).href);
+        // $file.real_dir — путь к самому файлу, а не к папке: join с id задваивал имя (mcp-server.js/mcp-server.js).
+        const mcpAbs = pathMod.resolve(String(mcpFile.real_dir));
+        const mcpPath = pathMod.extname(mcpAbs) ? mcpAbs : pathMod.join(mcpAbs, mcpFile.id || 'mcp-server.js');
+        const mod = await import(pathToFileURL(mcpPath).href);
         const testRes = await mod.test1COdataConnection({
             url: sec?.url || sec?.baseUrl,
             login: sec?.login || sec?.user || sec?.username,

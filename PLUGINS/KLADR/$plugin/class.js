@@ -5,7 +5,10 @@ async function loadKladrLib(item) {
     const f = Array.isArray(raw) ? raw.at(-1) : raw;
     if (!f?.real_dir)
         throw new Error('Файл ~/lib/kladr.js не найден');
-    return import(pathToFileURL(pathMod.join(f.real_dir, f.id || 'kladr.js')).href);
+    // $file.real_dir — путь к самому файлу, а не к папке: join с id задваивал имя (kladr.js/kladr.js).
+    const abs = pathMod.resolve(String(f.real_dir));
+    const filePath = pathMod.extname(abs) ? abs : pathMod.join(abs, f.id || 'kladr.js');
+    return import(pathToFileURL(filePath).href);
 }
 
 export default {

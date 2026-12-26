@@ -48,7 +48,11 @@ async function getHub(targetItem) {
         return cachedHub;
     const rawLib = await targetItem?.get_item?.('~/lib/billing.js');
     const libFile = Array.isArray(rawLib) ? rawLib.at(-1) : rawLib;
-    const libPath = libFile?.real_dir ? path.join(libFile.real_dir, libFile.id || 'billing.js') : path.resolve(import.meta.dirname, '..', '..', 'lib', 'billing.js');
+    // $file.real_dir — путь к самому файлу; join с id задваивал имя (канонический паттерн — в class.js плагина).
+    const libAbs = libFile?.real_dir ? path.resolve(String(libFile.real_dir)) : '';
+    const libPath = libAbs
+        ? (path.extname(libAbs) ? libAbs : path.join(libAbs, libFile.id || 'billing.js'))
+        : path.resolve(import.meta.dirname, '..', '..', 'lib', 'billing.js');
     const mod = await import(pathToFileURL(libPath).href);
     cachedHub = mod.createBillingHub({
         dataDir,

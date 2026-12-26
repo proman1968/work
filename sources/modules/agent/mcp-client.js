@@ -271,7 +271,9 @@ export async function mcpRpcConfig(owner, cfg, method, params, opts = {}) {
             const layers = await owner.get_item('~/' + cleanRel).catch(() => null);
             const f = Array.isArray(layers) ? layers.at(-1) : layers;
             if (f?.real_dir) {
-                const candidate = path.join(f.real_dir, f.id || path.basename(cleanRel));
+                // $file.real_dir — путь к самому файлу, а не к папке: join с id задваивал имя.
+                const abs = path.resolve(String(f.real_dir));
+                const candidate = path.extname(abs) ? abs : path.join(abs, f.id || path.basename(cleanRel));
                 if (fs.existsSync(candidate))
                     resolved = candidate;
             }

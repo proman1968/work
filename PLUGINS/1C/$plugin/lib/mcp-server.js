@@ -42,7 +42,7 @@ export async function test1COdataConnection({ url, login, password }) {
 
     const target = baseUrl + '?$format=json';
     const auth = 'Basic ' + Buffer.from(`${String(login).trim()}:${String(password)}`, 'utf8').toString('base64');
-    const caPath = path.resolve(import.meta.dirname, '../../host/certs/russian_trusted_root_ca.pem');
+    const caPath = path.resolve(import.meta.dirname, '../../../../sources/host/certs/russian_trusted_root_ca.pem');
     const ca = fs.existsSync(caPath) ? [...tls.rootCertificates, fs.readFileSync(caPath, 'utf-8')] : undefined;
 
     try {
@@ -130,7 +130,7 @@ async function main() {
         return;
     }
 
-    const caPath = path.resolve(import.meta.dirname, '../../host/certs/russian_trusted_root_ca.pem');
+    const caPath = path.resolve(import.meta.dirname, '../../../../sources/host/certs/russian_trusted_root_ca.pem');
     if (!process.env.NODE_EXTRA_CA_CERTS && fs.existsSync(caPath))
         process.env.NODE_EXTRA_CA_CERTS = caPath;
 
