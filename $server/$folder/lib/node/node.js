@@ -734,6 +734,13 @@ export default {
                 return this._customLabel;
             if (this.rawNames)
                 return this.$item?.id || this.$item?.label || '';
+            // Датированный файл (время.пользователь.ext, в т.ч. снимок истории) — человекочитаемая
+            // подпись «дата · пользователь» вместо сырого id; модель $file.label остаётся сырым id.
+            if (this.isFileItem) {
+                const dated = CORE.$file?.formatDatedFileLabel?.(this.$item?.id, this.$item?.DATA?.label);
+                if (dated)
+                    return dated;
+            }
             return this.$item?.label;
         },
         set(n) {

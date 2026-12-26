@@ -472,6 +472,41 @@ await test('в slot="top-panel" формы work-form показаны стату
     finally { wf.remove(); }
 });
 
+await test('исторический/датированный файл: подпись «дата · пользователь» в крошке и свёрнутые крошки шапки', async () => {
+    await import('/$server/$folder/lib/node/node.js');
+    await ODA.waitReg('item-node');
+    await import('/$server/$folder/handlers/pages/form/$handler/class.js');
+    await ODA.waitReg('work-form');
+    const datedId = '1791000000888.U1.task';
+    const fileItem = WORK.__bind({ id: datedId, path: '/BASE/USER/task/2026-10-08/' + datedId, short: '/BASE/USER/task/2026-10-08/' + datedId, ext: 'task', type: '$file' });
+    // display-лейбл крошки: «дата · пользователь», а не сырой id (модель $file.label остаётся id)
+    const node = document.createElement('item-node');
+    node.$item = fileItem;
+    document.body.appendChild(node);
+    try {
+        const lbl = node.label;
+        assert(lbl && lbl !== datedId, 'лейбл не сырой id: ' + lbl);
+        assert(/\d{2}\.\d{2}\.\d{4}/.test(lbl), 'лейбл содержит дату: ' + lbl);
+        assert(!/\.task$/.test(lbl), 'лейбл без расширения .task: ' + lbl);
+        eq(fileItem.label, datedId, 'модель $file.label остаётся сырым id');
+    }
+    finally { node.remove(); }
+    // глубина крошек шапки: датированный файл и снимок истории — свёрнуты (0), обычный узел — раскрыты (3)
+    const wf = document.createElement('work-form');
+    document.body.appendChild(wf);
+    try {
+        wf.view_control = { headerItem: fileItem };
+        eq(wf.headerCrumbDeep, 0, 'датированный файл — крошки свёрнуты');
+        const folder = WORK.__bind({ id: '$project', path: '/BASE/$project', short: '/BASE/$project', type: '$class' });
+        wf.view_control = { headerItem: folder };
+        eq(wf.headerCrumbDeep, 3, 'обычный узел — крошки раскрыты');
+        const hist = WORK.__bind({ id: '1791000000999.U1.task', path: '/BASE/.x.task/history/2026-10-08/1791000000999.U1.task', short: '/BASE/.x.task/history/2026-10-08/1791000000999.U1.task', ext: 'task', type: '$file' });
+        wf.view_control = { headerItem: hist };
+        eq(wf.headerCrumbDeep, 0, 'снимок истории — крошки свёрнуты');
+    }
+    finally { wf.remove(); }
+});
+
 await test('при открытии готовой задачи с результатами правая панель остаётся закрытой по умолчанию', async () => {
     const shell = document.createElement('x-task-shell');
     shell.style.cssText = 'display:flex;width:1100px;height:700px';
