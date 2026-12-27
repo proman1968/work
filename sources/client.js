@@ -924,6 +924,9 @@ class WebSocketEvents {
             this.socket.onclose = this.onclose.bind(this.socket);
             this.socket.onerror = this.onerror.bind(this.socket);
             this.socket.onmessage = this.onmessage;
+            // Отслеживаем сокет сразу (в т.ч. в состоянии CONNECTING): иначе реконнект-таймер,
+            // сработав до onopen, видел WORK._ws=null и плодил второй сокет (гонка дублей).
+            WORK._ws = this.socket;
 
         }
         catch(e){

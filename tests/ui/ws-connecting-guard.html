@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>WS CONNECTING guard regression</title></head>
+<body>
+<script type="module">
+/**
+ * Регрессия гонки реконнекта WS: сокет отслеживается сразу (в т.ч. в состоянии CONNECTING),
+ * поэтому реконнект-таймер, сработав до onopen, не плодит второй сокет.
+ * До фикса WORK._ws ставился только в onopen → во время CONNECTING он null → гард создавал дубль.
+ */
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try { await fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, error: String(e?.stack || e) }); }
+}
+const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
+const eq = (a, b, msg) => { if (a !== b) throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
+setTimeout(() => { if (!window.__done) { results.push({ name: 'WATCHDOG', ok: false, error: 'stuck 30s' }); window.__done = true; } }, 30000);
+
+// mock WebSocket: остаётся CONNECTING, не открываем автоматически
+class MockWS {
+    static CONNECTING = 0; static OPEN = 1; static CLOSING = 2; static CLOSED = 3;
+    constructor(url) { this.url = url; this.readyState = 0; MockWS.instances.push(this); }
+    send() {}
+    close() { this.readyState = 3; }
+}
+MockWS.instances = [];
+const RealWS = window.WebSocket;
+window.WebSocket = MockWS;
+try {
+    await import('/sources/client.js');
+} catch (e) {
+    results.push({ name: 'import client.js', ok: false, error: String(e?.stack || e) });
+    window.__done = true;
+    throw e;
+}
+
+// гард реконнекта из onclose (client.js): создаёт новый сокет только если нет текущего или он закрыт
+const guardWouldCreate = () => !WORK._ws || WORK._ws.readyState > 1;
+
+await test('сокет отслеживается в состоянии CONNECTING (WORK._ws задан до onopen)', async () => {
+    assert(WORK._ws, 'WORK._ws задан сразу после создания соединения');
+    assert(WORK._ws instanceof MockWS, 'WORK._ws — нативный сокет');
+    eq(WORK._ws.readyState, 0, 'сокет в состоянии CONNECTING');
+});
+
+await test('гард реконнекта не создаёт дубль при CONNECTING и OPEN', async () => {
+    eq(guardWouldCreate(), false, 'CONNECTING — дубль не создаётся');
+    WORK._ws.readyState = 1;
+    eq(guardWouldCreate(), false, 'OPEN — дубль не создаётся');
+});
+
+await test('гард реконнекта разрешает новый сокет только после закрытия', async () => {
+    WORK._ws.readyState = 2;
+    eq(guardWouldCreate(), true, 'CLOSING — реконнект разрешён');
+    WORK._ws.readyState = 3;
+    eq(guardWouldCreate(), true, 'CLOSED — реконнект разрешён');
+});
+
+window.WebSocket = RealWS;
+window.__done = true;
+</script>
+</body>
+</html>
