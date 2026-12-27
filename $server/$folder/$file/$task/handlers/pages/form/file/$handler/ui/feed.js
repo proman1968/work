@@ -41,16 +41,35 @@ const SEG_TAG = {
 };
 
 ODA({ is: 'microchat-feed',
+    imports: 'oda//button',
     template: /*html*/`
         <style>
             :host { @apply --vertical; gap: 12px; min-width: 0; }
+            .earlier { align-self: center; font-size: var(--font-size-s); color: var(--muted-color); }
         </style>
-        <div ~for="segments" ~is="tag($for.item)" :data="$for.item.item" :group="$for.item" :artifacts="$for.item.artifacts" :nested></div>
+        <oda-button class="earlier" ~if="hasEarlier" @tap="showEarlier">Показать ранее ({{earlierCount}})</oda-button>
+        <div ~for="visibleSegments" ~is="tag($for.item)" :data="$for.item.item" :group="$for.item" :artifacts="$for.item.artifacts" :nested></div>
     `,
     items: [],
     nested: false,
+    // виртуализация: рендерим последние N сегментов, остальное — по кнопке «показать ранее».
+    // Тяжёлая задача (сотни реплик с markdown/скриншотами) иначе взрывает память при открытии.
+    shown: 60,
     get segments() {
         return segmentsOf(this.items, this.$pdp?.streams || {}, this.nested);
+    },
+    get visibleSegments() {
+        const s = this.segments;
+        return s.length > this.shown ? s.slice(-this.shown) : s;
+    },
+    get hasEarlier() {
+        return this.segments.length > this.shown;
+    },
+    get earlierCount() {
+        return Math.max(0, this.segments.length - this.shown);
+    },
+    showEarlier() {
+        this.shown += 60;
     },
     tag(seg) {
         return SEG_TAG[seg?.kind] || 'microchat-error';

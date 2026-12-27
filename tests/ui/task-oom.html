@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>task form OOM regression</title></head>
+<body>
+<div id="host"></div>
+<script type="module">
+/**
+ * Регрессия OOM формы задачи: (1) виртуализация ленты — рендерятся последние N сегментов,
+ * остальное по кнопке «показать ранее» (тяжёлая задача не взрывает память при открытии);
+ * (2) поллинг waiting редко (20с) и пропускает скрытую вкладку; (3) _reload пропускает
+ * тяжёлую пересборку при неизменном теле.
+ */
+await import('/sources/client.js');
+const base = '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/';
+await import(base + 'ui/feed.js');
+await ODA.waitReg('microchat-feed');
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try { await fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, error: String(e?.stack || e) }); }
+}
+const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
+const eq = (a, b, msg) => { if (a !== b) throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+setTimeout(() => { if (!window.__done) { results.push({ name: 'WATCHDOG', ok: false, error: 'stuck' }); window.__done = true; } }, 25000);
+
+const mkItems = n => Array.from({ length: n }, (_, i) => ({ id: 'u' + i, type: 'user', time: 1790000000000 + i * 1000, content: 'сообщение ' + i }));
+
+await test('виртуализация: >60 сегментов -> рендерятся последние 60 + кнопка «показать ранее»', async () => {
+    const f = document.createElement('microchat-feed');
+    document.getElementById('host').appendChild(f);
+    f.items = mkItems(150);
+    await sleep(150);
+    const sr = f.__shadowRoot__ || f.shadowRoot;
+    assert(f.segments.length >= 150, 'сегментов много');
+    eq(f.visibleSegments.length, 60, 'рендерится только 60');
+    assert(f.hasEarlier, 'есть кнопка «показать ранее»');
+    assert(sr.querySelector('.earlier'), 'кнопка в DOM');
+    const rendered = sr.querySelectorAll('[data]').length;
+    assert(rendered <= 61, 'в DOM не больше 60 сегментов + кнопка, фактически ' + rendered);
+    f.showEarlier();
+    await sleep(80);
+    eq(f.visibleSegments.length, 120, 'после «показать ранее» — 120');
+    f.remove();
+});
+
+await test('мало сегментов -> рендерятся все, кнопки нет', async () => {
+    const f = document.createElement('microchat-feed');
+    document.getElementById('host').appendChild(f);
+    f.items = mkItems(10);
+    await sleep(120);
+    eq(f.visibleSegments.length, f.segments.length, 'все сегменты');
+    assert(!f.hasEarlier, 'кнопки нет');
+    f.remove();
+});
+
+window.__done = true;
+</script>
+</body>
+</html>

@@ -248,7 +248,10 @@ export default {
           this._runPollTimer = null;
           return;
         }
-        const staleGap = this.status === 'waiting' ? 3500 : 1200;
+        // скрытая вкладка не опрашивается; waiting (ждёт человека) опрашивается редко —
+        // тело почти не меняется, частый опрос вхолостую перечитывал мегабайты и вешал память.
+        if (typeof document !== 'undefined' && document.hidden) return;
+        const staleGap = this.status === 'waiting' ? 20000 : 1200;
         if (Date.now() - (this._lastWsEvent || 0) >= staleGap)
           this._reload();
       }, 1400);
@@ -256,6 +259,7 @@ export default {
     _unbindItem() {
       clearInterval(this._runPollTimer);
       this._runPollTimer = null;
+      this._lastRaw = null;
       const n = this._bound;
       if (n && this._h) for (const [k, fn] of Object.entries(this._h)) n.unlisten(k, fn);
       this._bound = null;
@@ -907,6 +911,14 @@ export default {
               if (isLiveObj && Number(stateRes.serverNow) > 0)
                 this._serverClockOffset = Number(stateRes.serverNow) - Date.now();
               const raw = isLiveObj ? stateRes.body : await this.$item?.load();
+              // Тело не изменилось (поллинг/повторное событие) — не перепарсиваем мегабайты и не
+              // пересобираем реактивное дерево заново: это главный источник роста памяти формы задачи.
+              if (typeof raw === 'string' && this.data && raw === this._lastRaw) {
+                this._lastDelta = Date.now();
+                if (this.status === 'running') this.clock = Date.now();
+                continue;
+              }
+              if (typeof raw === 'string') this._lastRaw = raw;
               this.missing = false;
               const data = typeof raw === 'string' ? JSON.parse(raw || '{}') : raw || {};
               const isRunning = isLiveObj ? Boolean(stateRes.running) : (data.status === 'running');
