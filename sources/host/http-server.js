@@ -826,6 +826,12 @@ export function createRequestHandler() {
                 }
                 else
                     header["Content-Type"] = 'text/plain';
+                // Публичный код фреймворка (/oda, /sources, /$server) доступен кросс-origins без credentials:
+                // sandbox-превью динамических HTML (iframe без allow-same-origin, opaque origin) грузит
+                // ODA-модули через import, а module-скрипты требуют CORS. Allow-Credentials не ставится —
+                // cookie сессии не утекает; изоляция пользовательского HTML (SANDBOX_CSP) не ослабляется.
+                if (SYSTEM_PREFIX.test(path))
+                    header['Access-Control-Allow-Origin'] = '*';
                 // пользовательское активное содержимое (html/svg/js из зон) — в песочнице без allow-same-origin:
                 // скрипты работают (презентации, отчёты), но в изолированном источнике — без доступа
                 // к окну WORK, cookie сессии и API от имени пользователя
