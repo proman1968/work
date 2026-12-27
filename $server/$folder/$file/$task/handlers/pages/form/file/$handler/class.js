@@ -993,6 +993,7 @@ export default {
                 this.status = 'idle';
                 this._hasActiveRun = false;
                 this.optimistic = null;
+                this._lastRaw = null; // файл удалён: сброс кэша тела, иначе восстановление с тем же содержимым пропустится
                 break;
               }
               if (++tries > 5) break;

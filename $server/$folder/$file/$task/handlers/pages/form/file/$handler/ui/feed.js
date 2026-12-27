@@ -32,6 +32,19 @@ function subtreeHasAttention(items, depth = 0) {
     return false;
 }
 
+/** Сегмент несёт вопрос/разрешение (attention) — такие сегменты всегда видны, даже вне окна виртуализации. */
+function segHasAttention(seg) {
+    if (seg.item) return subtreeHasAttention([seg.item]);
+    // steps: entries — инструменты (tool) и think (item)
+    for (const e of seg.entries || []) {
+        const t = e.tool;
+        if (t && (t.status === 'approval' || t.status === 'waiting')) return true;
+        if (t && subtreeHasAttention(t.items)) return true;
+        if (e.item && subtreeHasAttention([e.item])) return true;
+    }
+    return false;
+}
+
 const SEG_TAG = {
     user: 'microchat-user',
     assistant: 'microchat-assistant',
@@ -60,13 +73,18 @@ ODA({ is: 'microchat-feed',
     },
     get visibleSegments() {
         const s = this.segments;
-        return s.length > this.shown ? s.slice(-this.shown) : s;
+        if (s.length <= this.shown) return s;
+        const tail = s.slice(-this.shown);
+        // вопрос/разрешение (attention) всегда в окне, даже если старше последних N —
+        // иначе кнопка «Агент ждёт вас» не смогла бы показать карточку ожидания.
+        const extra = s.slice(0, s.length - this.shown).filter(segHasAttention);
+        return extra.length ? [...extra, ...tail] : tail;
     },
     get hasEarlier() {
         return this.segments.length > this.shown;
     },
     get earlierCount() {
-        return Math.max(0, this.segments.length - this.shown);
+        return Math.max(0, this.segments.length - this.visibleSegments.length);
     },
     showEarlier() {
         this.shown += 60;

@@ -55,6 +55,23 @@ await test('мало сегментов -> рендерятся все, кноп
     f.remove();
 });
 
+await test('attention (вопрос/разрешение) вне окна 60 -> всё равно виден', async () => {
+    const f = document.createElement('microchat-feed');
+    document.getElementById('host').appendChild(f);
+    // первый сегмент — разрешение (approval), затем 150 обычных: attention старше окна
+    const items = [
+        { id: 'a0', type: 'assistant', time: 1790000000000, content: '', tools: [{ id: 't0', name: 'write', status: 'approval', path: '/x' }] },
+        ...mkItems(150).map((it, i) => ({ ...it, time: 1790000001000 + i * 1000 })),
+    ];
+    f.items = items;
+    await sleep(150);
+    assert(f.segments.length > 60, 'сегментов больше окна');
+    const visIds = f.visibleSegments.map(s => s.id);
+    assert(visIds.includes('g:a0'), 'attention-сегмент g:a0 виден, хотя вне последних 60');
+    assert(f.visibleSegments.length <= 62, 'окно не раздуто: ' + f.visibleSegments.length);
+    f.remove();
+});
+
 window.__done = true;
 </script>
 </body>
