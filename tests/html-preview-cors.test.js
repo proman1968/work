@@ -60,7 +60,7 @@ after(async () => {
 
 describe('CORS публичного кода фреймворка для sandbox-превью', () => {
     it('модули /oda и /sources отдаются с ACAO:* без credentials', async () => {
-        for (const p of ['/oda/oda.js', '/oda/core/component.js', '/sources/reactor.js']) {
+        for (const p of ['/oda/oda.js', '/oda/core/component.js', '/sources/reactor.js', '/$server/class.js']) {
             const r = await fetch(base + p);
             assert.equal(r.status, 200, p + ' статус');
             assert.equal(r.headers.get('access-control-allow-origin'), '*', p + ' ACAO:*');
