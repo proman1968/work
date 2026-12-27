@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ODA Theme Preview</title></head>
+<body>
+<script type="module">
+await import('/sources/client.js');
+const ODAStyles = (await import('/oda/tools/styles/styles.js')).default;
+await import('/oda/components/button/button.js');
+await ODA.waitReg('oda-button');
+
+const results = [];
+window.__results = results;
+
+const app = document.createElement('div');
+app.setAttribute('content', '');
+app.style.cssText = 'min-height:100vh;padding:24px;box-sizing:border-box;font-family:system-ui,sans-serif';
+document.body.appendChild(app);
+
+app.innerHTML = `
+<style>
+    .tp-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px;border-radius:var(--radius-m);background:var(--surface-1);border:1px solid var(--subtle-border);margin-bottom:20px}
+    .tp-bar .grp{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+    .tp-lbl{font-size:var(--font-size-s);color:var(--muted-color);margin-right:4px}
+    .tp-chip{padding:6px 12px;border-radius:var(--radius-round);border:1px solid var(--subtle-border);background:var(--surface-0);color:var(--content-color);cursor:pointer;font-size:var(--font-size-s)}
+    .tp-chip[aria-pressed="true"]{background:var(--accent-color);color:var(--accent-back);border-color:var(--accent-color)}
+    .tp-sw{width:22px;height:22px;border-radius:var(--radius-round);border:2px solid var(--subtle-border);cursor:pointer;padding:0}
+    .tp-sw[aria-pressed="true"]{border-color:var(--content-color);box-shadow:var(--elevation-1)}
+    .tp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+    .tp-card{padding:16px;border-radius:var(--radius-m);background:var(--surface-1);border:1px solid var(--subtle-border);box-shadow:var(--elevation-1)}
+    .tp-card h3{margin:0 0 12px;font-size:var(--font-size-m)}
+    .tp-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+    .tp-badge{padding:3px 10px;border-radius:var(--radius-round);font-size:var(--font-size-xs)}
+    .tp-input{height:var(--control-height);padding:var(--control-padding);border-radius:var(--control-radius);border:1px solid var(--control-border-color);background:var(--control-background);color:var(--control-color);font-size:var(--font-size-s);width:100%;box-sizing:border-box}
+    .tp-input:focus{outline:var(--focus-ring-width) solid var(--focus-ring-color);outline-offset:var(--focus-ring-offset);border-color:var(--control-border-focus)}
+    .tp-table{width:100%;border-collapse:collapse;font-size:var(--font-size-s)}
+    .tp-table th{text-align:left;padding:8px;color:var(--muted-color);border-bottom:1px solid var(--subtle-border)}
+    .tp-table td{padding:8px;border-bottom:1px solid var(--subtle-border)}
+    .tp-muted{color:var(--muted-color);font-size:var(--font-size-s)}
+</style>
+<div class="tp-bar">
+    <div class="grp"><span class="tp-lbl">Тема</span>
+        <button class="tp-chip" data-mode="light">Светлая</button>
+        <button class="tp-chip" data-mode="dark">Тёмная</button>
+        <button class="tp-chip" data-mode="system">Системная</button>
+    </div>
+    <div class="grp"><span class="tp-lbl">Акцент</span><span id="accents"></span></div>
+</div>
+<div class="tp-grid">
+    <div class="tp-card"><h3>Кнопки</h3>
+        <div class="tp-row"><oda-button>Обычная</oda-button><oda-button class="accent">Акцент</oda-button><oda-button disabled>Недоступна</oda-button></div>
+        <div class="tp-row"><oda-button icon="carbon:edit" title="Правка"></oda-button><oda-button icon="carbon:trash-can" title="Удалить"></oda-button></div>
+    </div>
+    <div class="tp-card"><h3>Поля ввода</h3>
+        <div class="tp-row"><input class="tp-input" placeholder="Текстовое поле"></div>
+        <div class="tp-row"><input class="tp-input" value="Фокусное поле"></div>
+        <p class="tp-muted">Приглушённый текст: подсказка или вторичная информация.</p>
+    </div>
+    <div class="tp-card"><h3>Статусы</h3>
+        <div class="tp-row">
+            <span class="tp-badge" style="background:var(--success-soft);color:var(--success-color)">Успех</span>
+            <span class="tp-badge" style="background:var(--error-soft);color:var(--error-color)">Ошибка</span>
+            <span class="tp-badge" style="background:var(--warning-soft);color:var(--warning-color)">Внимание</span>
+            <span class="tp-badge" style="background:var(--info-soft);color:var(--info-color)">Инфо</span>
+        </div>
+        <div class="tp-row"><span class="tp-badge" style="background:var(--accent-soft);color:var(--accent-color)">Акцент-soft</span></div>
+    </div>
+    <div class="tp-card"><h3>Поверхности</h3>
+        <div class="tp-row">
+            <div style="width:48px;height:48px;border-radius:var(--radius-s);background:var(--surface-0);border:1px solid var(--subtle-border)"></div>
+            <div style="width:48px;height:48px;border-radius:var(--radius-s);background:var(--surface-1);border:1px solid var(--subtle-border)"></div>
+            <div style="width:48px;height:48px;border-radius:var(--radius-s);background:var(--surface-2);border:1px solid var(--subtle-border)"></div>
+            <div style="width:48px;height:48px;border-radius:var(--radius-s);background:var(--surface-3);border:1px solid var(--subtle-border)"></div>
+        </div>
+        <p class="tp-muted">surface-0…3 — градация слоёв интерфейса.</p>
+    </div>
+    <div class="tp-card"><h3>Таблица</h3>
+        <table class="tp-table"><thead><tr><th>Имя</th><th>Статус</th><th>Роль</th></tr></thead>
+        <tbody>
+            <tr><td>Иванов И.И.</td><td><span class="tp-badge" style="background:var(--success-soft);color:var(--success-color)">активен</span></td><td class="tp-muted">BOSS</td></tr>
+            <tr><td>Петров П.П.</td><td><span class="tp-badge" style="background:var(--surface-2);color:var(--muted-color)">ожидает</span></td><td class="tp-muted">USER</td></tr>
+        </tbody></table>
+    </div>
+    <div class="tp-card"><h3>Выделение и фокус</h3>
+        <div class="tp-row"><div style="padding:8px 12px;border-radius:var(--radius-s);background:var(--selected-background);color:var(--selected-color)">Выбранный элемент</div></div>
+        <div class="tp-row"><div style="padding:8px 12px;border-radius:var(--radius-s);background:var(--hover-background)">Ховер-поверхность</div></div>
+        <div class="tp-row"><div style="padding:8px 12px;border-radius:var(--radius-s);background:var(--header-background);color:var(--header-color)">Шапка (header)</div></div>
+    </div>
+</div>
+`;
+
+const accentsBox = app.querySelector('#accents');
+accentsBox.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap';
+for (const [name, color] of Object.entries(ODAStyles.THEME_ACCENTS)) {
+    const b = document.createElement('button');
+    b.className = 'tp-sw';
+    b.style.background = color;
+    b.title = name;
+    b.dataset.accent = name;
+    b.setAttribute('aria-pressed', String(name === ODAStyles.getTheme().accent));
+    b.addEventListener('click', () => { ODAStyles.setTheme({ accent: name }); sync(); });
+    accentsBox.appendChild(b);
+}
+function sync() {
+    const t = ODAStyles.getTheme();
+    app.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === t.mode)));
+    app.querySelectorAll('[data-accent]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.accent === t.accent)));
+}
+app.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => { ODAStyles.setTheme({ mode: b.dataset.mode }); sync(); }));
+sync();
+
+await new Promise(r => setTimeout(r, 300));
+results.push({ name: 'theme preview rendered', ok: true, error: JSON.stringify(ODAStyles.getTheme()) });
+window.__done = true;
+</script>
+</body>
+</html>

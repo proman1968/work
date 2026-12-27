@@ -163,6 +163,24 @@ let style = /*css*/`
     --dialog-max-h: calc(100dvh - 24px - var(--safe-top) - var(--safe-bottom));
     --dialog-max-w: calc(100vw - 24px - var(--safe-left) - var(--safe-right));
 }
+/* Единые поверхности, слои, состояния — всё от ролей темы (без литералов в компонентах) */
+:root {
+    /* Градация поверхностей (слои интерфейса): карточки, панели, приподнятые элементы */
+    --surface-0: var(--content-background);
+    --surface-1: color-mix(in oklch, var(--content-color) 3%, var(--content-background));
+    --surface-2: color-mix(in oklch, var(--content-color) 6%, var(--content-background));
+    --surface-3: color-mix(in oklch, var(--content-color) 10%, var(--content-background));
+    --info-soft: color-mix(in oklch, var(--info-color) 12%, var(--content-background));
+    /* Z-index шкала (единые слои вместо разрозненных 1000/100/2/1) */
+    --z-dropdown: 1000;
+    --z-sticky: 1020;
+    --z-modal: 1050;
+    --z-popover: 1070;
+    --z-toast: 1090;
+    /* Ховер/актив — токены вместо filter:brightness (корректно в обеих темах) */
+    --hover-background: color-mix(in oklch, var(--content-color) 6%, transparent);
+    --active-background: color-mix(in oklch, var(--content-color) 12%, transparent);
+}
 :root {
     /* Единый трёхсекционный flex-каркас для диалогов и модальных окон (шапка / скролл-тело / закреплённый футер) */
     --dialog-card: {
@@ -955,10 +973,75 @@ if ('adoptedStyleSheets' in Document.prototype) {
     ss.replaceSync(style);
     globalThis.adopted = [ss];
 }
+
+/**
+ * Единое управление темой: режим (light/dark/system) + акцент из курируемых пресетов.
+ * Режим задаёт color-scheme на <html> (light-dark() следует ему), акцент — --main-color,
+ * от которого oklch-производные строят всю палитру. Выбор сохраняется в localStorage.
+ * Компоненты не хардкодят цвета — только токены/миксины, поэтому тема едина во всём интерфейсе.
+ */
+export const THEME_ACCENTS = {
+    indigo: 'indigo',
+    blue: 'oklch(0.5 0.18 250)',
+    emerald: 'oklch(0.55 0.15 160)',
+    violet: 'oklch(0.5 0.2 300)',
+    rose: 'oklch(0.55 0.2 15)',
+    amber: 'oklch(0.6 0.15 75)',
+    graphite: 'oklch(0.45 0.02 280)',
+};
+/** Брейкпоинты как единые константы (CSS @media не принимает var(); экспорт для JS и документации). */
+export const BREAKPOINTS = { xs: 480, sm: 640, md: 768, lg: 1024, xl: 1280 };
+const THEME_KEY = 'oda.theme';
+let _themeState = { mode: 'system', accent: 'indigo' };
+let _themeMql = null;
+
+function _applyTheme() {
+    const root = document.documentElement;
+    const { mode, accent } = _themeState;
+    root.style.colorScheme = mode === 'light' ? 'light' : mode === 'dark' ? 'dark' : 'light dark';
+    root.setAttribute('data-theme', mode);
+    root.style.setProperty('--main-color', THEME_ACCENTS[accent] || THEME_ACCENTS.indigo);
+}
+/** Установить тему: mode light/dark/system, accent — имя пресета. Сохраняет выбор. */
+export function setTheme({ mode, accent } = {}) {
+    if (mode === 'light' || mode === 'dark' || mode === 'system')
+        _themeState.mode = mode;
+    if (accent && THEME_ACCENTS[accent])
+        _themeState.accent = accent;
+    _applyTheme();
+    try { localStorage.setItem(THEME_KEY, JSON.stringify(_themeState)); } catch { /* приватный режим */ }
+    return { ..._themeState };
+}
+/** Текущая тема { mode, accent }. */
+export function getTheme() {
+    return { ..._themeState };
+}
+/** Применить сохранённую тему при загрузке (режим system следует prefers-color-scheme). */
+export function initTheme() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(THEME_KEY) || 'null');
+        if (saved)
+            _themeState = { mode: ['light', 'dark', 'system'].includes(saved.mode) ? saved.mode : 'system', accent: THEME_ACCENTS[saved.accent] ? saved.accent : 'indigo' };
+    } catch { /* повреждённое значение — дефолт */ }
+    _applyTheme();
+    if (!_themeMql && typeof matchMedia === 'function') {
+        _themeMql = matchMedia('(prefers-color-scheme: dark)');
+        _themeMql.addEventListener?.('change', () => { if (_themeState.mode === 'system') _applyTheme(); });
+    }
+    return { ..._themeState };
+}
+if (typeof document !== 'undefined' && typeof localStorage !== 'undefined')
+    initTheme();
+
 export default {
     cssRules: globalThis.cssRules,
     adopted: globalThis.adopted,
     extractCSSRules,
     applyStyleMixins,
-    cssRuleParse
+    cssRuleParse,
+    THEME_ACCENTS,
+    BREAKPOINTS,
+    setTheme,
+    getTheme,
+    initTheme
 };
