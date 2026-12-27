@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>OOM sleeping-element gap probe</title></head>
+<body>
+<div id="host"></div>
+<script type="module">
+await import('/sources/client.js');
+const results = [];
+window.__results = results;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+setTimeout(() => { if (!window.__done) { results.push({ name: 'WATCHDOG', ok: false, error: 'stuck' }); window.__done = true; } }, 25000);
+
+const ioTargets = new Set();
+const io = ODA.intersectionObserver;
+const oO = io.observe.bind(io), oU = io.unobserve.bind(io);
+io.observe = t => { ioTargets.add(t); return oO(t); };
+io.unobserve = t => { ioTargets.delete(t); return oU(t); };
+const detached = () => [...ioTargets].filter(t => !t.isConnected).length;
+
+// компонент со спящими (вне вьюпорта) не-компонентными потомками
+ODA({
+    is: 'oom-sleep',
+    template: `<div class="wrap" style="position:absolute;left:-9999px;top:-9999px"><div ~for="items" class="row"><span>{{$for.item.label}}</span></div></div>`,
+    items: [],
+});
+await ODA.waitReg('oom-sleep');
+const host = document.getElementById('host');
+const mk = (n, s) => Array.from({ length: n }, (_, i) => ({ label: 'k' + s + '-' + i }));
+
+const el = document.createElement('oom-sleep');
+host.appendChild(el);
+el.items = mk(40, 0);
+await sleep(400); // дать IO отметить спящие (isIntersecting=false)
+const sr = el.__shadowRoot__ || el.shadowRoot;
+const rows = [...sr.querySelectorAll('.row')];
+const before = detached();
+// удаляем спящие не-компонентные строки NATIVE .remove() (мимо removeElement/disconnectedCallback)
+for (const r of rows) r.remove();
+// триггерим IO-активность (видимый элемент -> entry -> sweep), чтобы catch-all отработал
+const trigger = document.createElement('div');
+trigger.style.cssText = 'width:10px;height:10px';
+document.body.appendChild(trigger);
+ODA.intersectionObserver.observe(trigger);
+await sleep(600);
+const after = detached();
+trigger.remove();
+results.push({ name: 'sleeping rows native remove', ok: after - before <= 2, error: JSON.stringify({ rows: rows.length, before, after, grew: after - before, ioTargets: ioTargets.size }) });
+el.remove();
+window.__done = true;
+</script>
+</body>
+</html>
