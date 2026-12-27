@@ -1843,7 +1843,7 @@ ODA({
             }
             .header,
             .year-whole {
-                background: light-dark(rgba(0, 0, 0, 0.035), rgba(255, 255, 255, 0.045));
+                background: var(--subtle-background);
             }
             .header {
                 margin-top: var(--space-xs);
@@ -1942,9 +1942,9 @@ ODA({
             input, select {
                 padding: 3px 6px;
                 font-size: 13px;
-                border: 1px solid light-dark(#999, #555);
+                border: 1px solid var(--border-color);
                 border-radius: 3px;
-                background: light-dark(#fff, #1e2026);
+                background: var(--control-background);
                 color: inherit;
             }
         </style>

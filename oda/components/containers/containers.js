@@ -194,13 +194,13 @@ ODA.toast = function (text, params = {}) {
         (document.body || document.documentElement).appendChild(host);
     }
     const palette = kind === 'error'
-        ? { bg: 'light-dark(#fef2f2,#450a0a)', color: 'light-dark(#991b1b,#fecaca)', border: 'light-dark(#fecaca,#7f1d1d)' }
+        ? { bg: 'var(--error-background)', color: 'var(--error-color)', border: 'color-mix(in oklch, var(--error-color) 35%, transparent)' }
         : (kind === 'success'
-            ? { bg: 'light-dark(#ecfdf5,#052e1b)', color: 'light-dark(#065f46,#bbf7d0)', border: 'light-dark(#a7f3d0,#14532d)' }
-            : { bg: 'light-dark(#eff6ff,#172554)', color: 'light-dark(#1e40af,#bfdbfe)', border: 'light-dark(#bfdbfe,#1e3a8a)' });
+            ? { bg: 'var(--success-background)', color: 'var(--success-color)', border: 'color-mix(in oklch, var(--success-color) 35%, transparent)' }
+            : { bg: 'var(--info-background)', color: 'var(--info-color)', border: 'color-mix(in oklch, var(--info-color) 35%, transparent)' });
     const el = document.createElement('div');
     el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
-    el.style.cssText = 'pointer-events:auto;display:flex;align-items:flex-start;gap:10px;box-sizing:border-box;max-width:100%;padding:10px 12px;border-radius:10px;font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;box-shadow:0 8px 24px rgba(15,23,42,.18);border:1px solid;transition:opacity .16s ease,transform .16s ease;opacity:0;transform:translateY(6px);';
+    el.style.cssText = 'pointer-events:auto;display:flex;align-items:flex-start;gap:10px;box-sizing:border-box;max-width:100%;padding:10px 12px;border-radius:var(--radius-m);font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;box-shadow:var(--elevation-3);border:1px solid;transition:opacity .16s ease,transform .16s ease;opacity:0;transform:translateY(6px);';
     el.style.background = palette.bg;
     el.style.color = palette.color;
     el.style.borderColor = palette.border;

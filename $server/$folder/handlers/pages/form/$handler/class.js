@@ -2805,7 +2805,7 @@ ODA({is: 'work-form',
         return this.currentItem?.role;
     },
     $observers: {
-        // смена роли (из формы, меню или другого окна): цвет страницы,
+        // смена роли (из формы, меню или другого окна):
         // пересоздание представлений и перепроверка вида
         async _roleChanged(itemRole) {
             if (this._initializingItem)

@@ -77,7 +77,7 @@ ODA({
                 border: 1px solid var(--border-color);
                 background: var(--content-background);
                 color: var(--content-color);
-                box-shadow: var(--elevation-1, 0 1px 2px rgba(0, 0, 0, 0.06));
+                box-shadow: var(--elevation-1);
                 transition: background-color var(--duration-fast, .15s), border-color var(--duration-fast, .15s), color var(--duration-fast, .15s);
             }
             .tool:hover:not([disabled]) {

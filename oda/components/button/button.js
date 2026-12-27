@@ -105,6 +105,10 @@ ODA({is: 'oda-button', extends: 'oda-icon',
             }
         }
     },
+    /** контрол поля button: значения нет, ограничений нет — всегда валиден (контракт контролов карты) */
+    validate() {
+        return true;
+    },
      $listeners: {
         tap(e) {
             if (this.allowToggle) {

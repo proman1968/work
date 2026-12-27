@@ -126,7 +126,7 @@ export default {
             }
             .node-subtitle{
                 font-size: 11px;
-                color: var(--muted-color, light-dark(#64748b, #94a3b8));
+                color: var(--muted-color);
                 white-space: nowrap;
                 overflow: hidden;
                 text-overflow: ellipsis;
@@ -135,11 +135,11 @@ export default {
             }
             :host([root-section]) .icon{
                 scale: 1;
-                color: var(--muted-color, light-dark(#64748b, #94a3b8));
+                color: var(--muted-color);
                 filter: grayscale(1);
             }
             :host([root-section]) label{
-                color: var(--muted-color, light-dark(#475569, #94a3b8));
+                color: var(--muted-color);
                 font-weight: 600;
             }
             .tree-count{
@@ -150,14 +150,14 @@ export default {
                 padding: 1px 6px;
                 margin-left: 4px;
                 border-radius: 999px;
-                background: light-dark(rgba(100, 116, 139, 0.10), rgba(148, 163, 184, 0.16));
-                color: var(--muted-color, light-dark(#64748b, #94a3b8));
+                background: var(--subtle-background);
+                color: var(--muted-color);
                 align-self: center;
                 white-space: nowrap;
                 user-select: none;
             }
             .tree-count.in-category{
-                background: light-dark(rgba(15, 23, 42, 0.12), rgba(248, 250, 252, 0.20));
+                background: var(--hover-background);
                 color: inherit;
                 opacity: 1;
             }
@@ -173,7 +173,7 @@ export default {
                 font-weight: normal;
             }
             label.virtual{
-                color: light-dark(#5b21b6, #c4b5fd);
+                color: var(--accent-color);
                 font-style: italic;
             }
             label.ai-inactive{
@@ -196,8 +196,8 @@ export default {
                 padding: 1px 6px;
                 margin: 0 4px 0 2px;
                 border-radius: 6px;
-                background: var(--accent-soft, light-dark(rgba(91, 33, 182, 0.12), rgba(167, 139, 250, 0.22)));
-                color: var(--accent-color, light-dark(#5b21b6, #ddd6fe));
+                background: var(--accent-soft);
+                color: var(--accent-color);
                 align-self: center;
                 white-space: nowrap;
                 user-select: none;
@@ -211,19 +211,19 @@ export default {
                 align-self: center;
             }
             .status-dot.green{
-                background: #22c55e;
-                box-shadow: 0 0 4px rgba(34, 197, 94, 0.55);
+                background: var(--success-color);
+                box-shadow: 0 0 4px color-mix(in oklch, var(--success-color) 55%, transparent);
             }
             .status-dot.yellow{
-                background: #eab308;
-                box-shadow: 0 0 4px rgba(234, 179, 8, 0.5);
+                background: var(--warning-color);
+                box-shadow: 0 0 4px color-mix(in oklch, var(--warning-color) 50%, transparent);
             }
             .status-dot.red{
-                background: #ef4444;
-                box-shadow: 0 0 4px rgba(239, 68, 68, 0.6);
+                background: var(--error-color);
+                box-shadow: 0 0 4px color-mix(in oklch, var(--error-color) 60%, transparent);
             }
             .status-dot.gray{
-                background: light-dark(#94a3b8, #52525b);
+                background: var(--muted-color);
                 opacity: 0.65;
             }
             .virt-badge{
@@ -233,8 +233,8 @@ export default {
                 padding: 1px 4px;
                 margin-right: 2px;
                 border-radius: 4px;
-                background: light-dark(#ede9fe, rgba(139, 92, 246, 0.25));
-                color: light-dark(#5b21b6, #ddd6fe);
+                background: var(--accent-soft);
+                color: var(--accent-color);
                 align-self: center;
             }
             .stat{
@@ -288,8 +288,8 @@ export default {
                 height: 18px;
                 padding: 0 5px;
                 border-radius: 999px;
-                background: var(--accent-color, #2563eb);
-                color: #fff;
+                background: var(--accent-color);
+                color: var(--accent-back);
                 font-size: 11px;
                 font-weight: 700;
                 line-height: 18px;
@@ -305,9 +305,9 @@ export default {
                 padding: 2px 7px;
                 margin-left: 6px;
                 border-radius: 999px;
-                border: 1px solid light-dark(rgba(100, 116, 139, 0.28), rgba(148, 163, 184, 0.28));
-                background: light-dark(rgba(100, 116, 139, 0.08), rgba(148, 163, 184, 0.12));
-                color: var(--muted-color, light-dark(#64748b, #94a3b8));
+                border: 1px solid var(--subtle-border);
+                background: var(--subtle-background);
+                color: var(--muted-color);
                 white-space: nowrap;
                 align-self: center;
                 user-select: none;
@@ -319,9 +319,9 @@ export default {
                 filter: brightness(0.95);
             }
             .work-ver.has-update{
-                border-color: light-dark(rgba(22, 163, 74, 0.45), rgba(74, 222, 128, 0.45));
-                background: light-dark(#dcfce7, rgba(22, 163, 74, 0.24));
-                color: light-dark(#15803d, #86efac);
+                border-color: color-mix(in oklch, var(--success-color) 45%, transparent);
+                background: var(--success-soft);
+                color: var(--success-color);
                 font-weight: 700;
             }
             .work-ver.busy{
@@ -917,8 +917,8 @@ export default {
         doc.getElementById('workRebootOverlay')?.remove();
         const overlay = doc.createElement('div');
         overlay.id = 'workRebootOverlay';
-        overlay.style.cssText = 'position:fixed;inset:0;z-index:999999;background:rgba(15,23,42,0.65);backdrop-filter:blur(2px);display:flex;align-items:center;justify-content:center;';
-        overlay.innerHTML = '<div style="background:#fff;color:#1e293b;padding:18px 28px;border-radius:10px;font-family:system-ui,sans-serif;font-size:15px;font-weight:600;box-shadow:0 12px 32px rgba(0,0,0,0.28);">Идёт перезагрузка сервера…</div>';
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:999999;background:color-mix(in oklch, var(--content-color) 65%, transparent);backdrop-filter:blur(2px);display:flex;align-items:center;justify-content:center;';
+        overlay.innerHTML = '<div style="background:var(--content-background);color:var(--content-color);padding:18px 28px;border-radius:var(--radius-m);font-family:system-ui,sans-serif;font-size:15px;font-weight:600;box-shadow:var(--elevation-3);">Идёт перезагрузка сервера…</div>';
         doc.body.appendChild(overlay);
         store.setBusy(busyLabel);
         try {

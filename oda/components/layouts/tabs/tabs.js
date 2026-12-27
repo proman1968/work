@@ -125,9 +125,9 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
             }
             .more-btn {
                 flex-shrink: 0;
-                border: 1px solid color-mix(in oklch, var(--accent-back, #fff) 35%, transparent);
-                background: color-mix(in oklch, var(--accent-back, #fff) 12%, transparent);
-                color: var(--accent-back, #fff);
+                border: 1px solid color-mix(in oklch, var(--accent-back) 35%, transparent);
+                background: color-mix(in oklch, var(--accent-back) 12%, transparent);
+                color: var(--accent-back);
                 border-radius: 8px;
                 height: 26px;
                 padding: 0 9px;
@@ -141,7 +141,7 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
             }
             .more-btn:hover {
                 opacity: 1;
-                background: color-mix(in oklch, var(--accent-back, #fff) 22%, transparent);
+                background: color-mix(in oklch, var(--accent-back) 22%, transparent);
             }
         </style>
         <slot name="left" class="no-flex horizontal-center" ~show="hasLeftSlot" @slotchange="_onSlotChange"></slot>
@@ -1111,10 +1111,10 @@ ODA({
                 position: relative;
                 height: 30px;
                 opacity: 1;
-                background: var(--tab-tint, #64748b);
+                background: var(--tab-tint, var(--muted-color));
                 box-shadow: none;
-                color: #fff;
-                fill: #fff;
+                color: var(--accent-back);
+                fill: var(--accent-back);
                 border-radius: 0;
                 overflow: hidden;
             }
@@ -1131,7 +1131,7 @@ ODA({
                             box-shadow var(--duration-fast) var(--easing);
             }
             :host([variant="rail"][in-group]:hover) {
-                background: color-mix(in srgb, var(--tab-tint, #64748b) 86%, #fff 14%);
+                background: color-mix(in srgb, var(--tab-tint, var(--muted-color)) 86%, #fff 14%);
                 box-shadow: none;
                 opacity: 1;
             }
@@ -1139,9 +1139,9 @@ ODA({
                 background: transparent;
             }
             :host([variant="rail"][in-group][aria-selected="true"]) {
-                background: var(--tab-tint, #64748b);
-                color: #fff;
-                fill: #fff;
+                background: var(--tab-tint, var(--muted-color));
+                color: var(--accent-back);
+                fill: var(--accent-back);
                 border: none;
                 border-radius: 0;
                 box-shadow: none;
@@ -1199,16 +1199,16 @@ ODA({
                 height: 30px;
                 margin-right: 0;
                 border-radius: 0 9px 9px 0;
-                background: var(--tab-tint, #64748b);
-                color: #fff;
-                fill: #fff;
+                background: var(--tab-tint, var(--muted-color));
+                color: var(--accent-back);
+                fill: var(--accent-back);
                 opacity: 0.94;
                 cursor: pointer;
                 overflow: hidden;
             }
             :host([kind="group-close"]:hover) {
                 opacity: 1;
-                background: var(--tab-tint, #64748b);
+                background: var(--tab-tint, var(--muted-color));
                 filter: brightness(1.08);
             }
             .group-close {
@@ -1226,14 +1226,14 @@ ODA({
                 height: 22px;
                 margin: 0 8px 0 4px;
                 border-radius: 1px;
-                background: color-mix(in oklch, var(--accent-back, #fff) 28%, transparent);
+                background: color-mix(in oklch, var(--accent-back) 28%, transparent);
                 box-shadow: none;
                 opacity: 1;
                 cursor: default;
             }
             :host([kind="divider"]:hover),
             :host([kind="divider"][aria-selected="true"]) {
-                background: color-mix(in oklch, var(--accent-back, #fff) 28%, transparent);
+                background: color-mix(in oklch, var(--accent-back) 28%, transparent);
                 box-shadow: none;
                 opacity: 1;
             }
@@ -1245,10 +1245,10 @@ ODA({
                 height: 100%;
                 padding: 0 8px;
                 border-radius: 9px;
-                border: 1px solid color-mix(in srgb, var(--tab-tint, #64748b) 70%, #fff 30%);
-                background: var(--tab-tint, #64748b);
-                color: #fff;
-                fill: #fff;
+                border: 1px solid color-mix(in srgb, var(--tab-tint, var(--muted-color)) 70%, #fff 30%);
+                background: var(--tab-tint, var(--muted-color));
+                color: var(--accent-back);
+                fill: var(--accent-back);
                 font-size: 11.5px;
                 font-weight: 700;
                 letter-spacing: 0.015em;
@@ -1257,7 +1257,7 @@ ODA({
                 cursor: pointer;
                 user-select: none;
                 opacity: 0.96;
-                box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+                box-shadow: 0 1px 2px var(--shadow-color);
                 transition: filter var(--duration-fast) var(--easing), opacity var(--duration-fast) var(--easing), box-shadow var(--duration-fast) var(--easing);
             }
             .group-pill:not(.collapsed) {
@@ -1271,7 +1271,7 @@ ODA({
             }
             .group-pill.has-active {
                 opacity: 1;
-                box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5), 0 1px 3px rgba(0, 0, 0, 0.28);
+                box-shadow: 0 0 0 1px color-mix(in oklch, var(--accent-back) 50%, transparent), 0 1px 3px var(--shadow-color);
             }
             .group-icon {
                 flex-shrink: 0;
@@ -1285,7 +1285,7 @@ ODA({
                 height: 16px;
                 padding: 0 5px;
                 border-radius: 999px;
-                background: rgba(255, 255, 255, 0.2);
+                background: color-mix(in oklch, var(--accent-back) 20%, transparent);
                 font-size: 10px;
                 line-height: 16px;
                 text-align: center;
@@ -1424,14 +1424,14 @@ ODA({
                 cursor: pointer;
                 opacity: 0;
                 pointer-events: none;
-                background: color-mix(in oklch, var(--content-background, #fff) 86%, transparent);
+                background: color-mix(in oklch, var(--content-background) 86%, transparent);
                 color: inherit;
-                box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+                box-shadow: 0 1px 3px var(--shadow-color);
                 transition: background-color var(--duration-fast) var(--easing), opacity var(--duration-fast) var(--easing);
             }
             :host([variant="rail"]) .close-btn {
-                background: color-mix(in oklch, var(--light-background, #fff) 88%, transparent);
-                color: var(--light-color, #1e293b);
+                background: color-mix(in oklch, var(--light-background) 88%, transparent);
+                color: var(--light-color);
             }
             :host([aria-selected="true"]) .close-btn,
             :host(:hover) .close-btn {
@@ -1441,7 +1441,7 @@ ODA({
             :host(:hover) .close-btn:hover,
             .close-btn:hover {
                 opacity: 1;
-                background: color-mix(in oklch, currentColor 14%, var(--content-background, #fff) 86%);
+                background: color-mix(in oklch, currentColor 14%, var(--content-background) 86%);
             }
             .pin-mark {
                 display: inline-flex;
@@ -1450,7 +1450,7 @@ ODA({
                 width: 18px;
                 height: 18px;
                 flex-shrink: 0;
-                color: #f59e0b;
+                color: var(--warning-color);
             }
             :host([kind="stack"]) .panel {
                 gap: 0;

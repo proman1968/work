@@ -1093,7 +1093,7 @@ ODA({is: 'oda-tree-node',
             }
             .node.is-stuck {
                 position: sticky !important;
-                background: light-dark(#f6f6f8, color-mix(in oklch, var(--content-color) 10%, var(--content-background)));
+                background: var(--surface-1);
             }
             .node.is-stuck-bottom {
                 border-bottom: 1px solid var(--subtle-border);
@@ -1103,10 +1103,10 @@ ODA({is: 'oda-tree-node',
                 background: color-mix(in oklch, var(--content-color) 6%, var(--content-background));
             }
             .node.is-stuck:hover:not(.node-focused) {
-                background: light-dark(#ededf2, color-mix(in oklch, var(--content-color) 14%, var(--content-background)));
+                background: var(--surface-2);
             }
             .node.node-focused {
-                background: light-dark(#e0e0e0, color-mix(in oklch, var(--content-color) 18%, var(--content-background)));
+                background: var(--surface-3);
             }
             .node.module-blocked item-node {
                 opacity: .5;
@@ -1123,7 +1123,7 @@ ODA({is: 'oda-tree-node',
             }
             .pin-indicator {
                 @apply --no-flex;
-                color: var(--muted-color, light-dark(#64748b, #94a3b8));
+                color: var(--muted-color);
                 opacity: .78;
                 margin: 0 4px;
                 cursor: inherit !important;
@@ -1171,8 +1171,8 @@ ODA({is: 'oda-tree-node',
                 font-size: var(--font-size-xs);
                 font-weight: 600;
                 background: light-dark(
-                    color-mix(in oklch, var(--dark-background) 18%, var(--content-background, #fff)),
-                    color-mix(in oklch, var(--dark-background) 34%, var(--content-background, #1b1b1b))
+                    color-mix(in oklch, var(--dark-background) 18%, var(--content-background)),
+                    color-mix(in oklch, var(--dark-background) 34%, var(--content-background))
                 );
                 color: var(--content-color);
             }

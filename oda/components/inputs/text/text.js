@@ -44,11 +44,11 @@ ODA({
             .dd-menu {
                 margin: 0;
                 padding: 4px;
-                border: 1px solid var(--subtle-border, var(--border-color, #d0d7de));
+                border: 1px solid var(--subtle-border);
                 border-radius: var(--radius-s, 8px);
-                background: var(--content-background, #fff);
+                background: var(--content-background);
                 color: var(--content-color, inherit);
-                box-shadow: var(--elevation-3, 0 8px 24px rgba(0, 0, 0, .14));
+                box-shadow: var(--elevation-3);
                 box-sizing: border-box;
                 overflow-y: auto;
                 max-height: 260px;
@@ -71,10 +71,10 @@ ODA({
             }
             .dd-item:hover,
             .dd-item.active {
-                background: var(--subtle-background, rgba(0, 0, 0, .05));
+                background: var(--subtle-background);
             }
             .dd-item.selected {
-                background: var(--accent-soft, rgba(37, 99, 235, .12));
+                background: var(--accent-soft);
                 color: var(--accent-color, inherit);
                 font-weight: 600;
             }

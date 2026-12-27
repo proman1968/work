@@ -82,7 +82,7 @@ ODA({is: 'oda-icon',
                 bottom: 0px;
                 border-radius: 50% !important;
                 overflow: hidden;
-                box-shadow: 0 0 0 3px var(--content-background, #ffffff);
+                box-shadow: 0 0 0 3px var(--content-background);
             }
             .subicon .icon{
                 border-radius: 50%;
@@ -317,7 +317,7 @@ ODA({is: 'oda-icon',
             style.fontSize = fontSize;
             style.transform = `rotate(${this.rotate + this._icon.rotation}deg)`;
             if (this._icon.lib === '@' && this.iconColor) {
-                style.color = '#ffffff';
+                style.color = 'var(--accent-back)';
                 style.fontWeight = '700';
             }
         }

@@ -20,9 +20,9 @@ ODA({
                 padding-right: var(--space-xs);
             }
             .chip.stale {
-                background: color-mix(in oklch, var(--error-color, #dc2626) 12%, transparent);
-                border: 1px dashed var(--error-color, #dc2626);
-                color: var(--error-color, #dc2626);
+                background: color-mix(in oklch, var(--error-color) 12%, transparent);
+                border: 1px dashed var(--error-color);
+                color: var(--error-color);
             }
             .chip oda-button {
                 padding: 0;

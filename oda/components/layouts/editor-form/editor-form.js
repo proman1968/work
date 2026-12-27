@@ -1247,33 +1247,33 @@ ODA({
         }
         :host([drop-to="left"])::before {
             content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 2px; z-index: 10; pointer-events: none;
-            background: var(--success-color, #16a34a);
+            background: var(--success-color);
         }
         :host([drop-to="right"])::after {
             content: ""; position: absolute; top: 0; bottom: 0; right: 0; width: 2px; z-index: 10; pointer-events: none;
-            background: var(--success-color, #16a34a);
+            background: var(--success-color);
         }
         :host([drop-to="top"])::before {
             content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; z-index: 10; pointer-events: none;
-            background: var(--success-color, #16a34a);
+            background: var(--success-color);
         }
         :host([drop-to="bottom"])::after {
             content: ""; position: absolute; bottom: 0; left: 0; right: 0; height: 2px; z-index: 10; pointer-events: none;
-            background: var(--success-color, #16a34a);
+            background: var(--success-color);
         }
         :host([drop-to="inside"]) {
-            outline: 2px solid var(--success-color, #16a34a) !important;
+            outline: 2px solid var(--success-color) !important;
             outline-offset: -1px;
-            background: color-mix(in oklch, var(--success-color, #16a34a) 18%, transparent) !important;
+            background: color-mix(in oklch, var(--success-color) 18%, transparent) !important;
         }
         :host([allow]) {
-            background: color-mix(in oklch, var(--success-color, #16a34a) 12%, transparent) !important;
+            background: color-mix(in oklch, var(--success-color) 12%, transparent) !important;
         }
         :host([allow][drag-over]) {
-            background: color-mix(in oklch, var(--success-color, #16a34a) 16%, transparent) !important;
+            background: color-mix(in oklch, var(--success-color) 16%, transparent) !important;
         }
         :host([denied]) {
-            background: color-mix(in oklch, var(--error-color, #dc2626) 13%, transparent) !important;
+            background: color-mix(in oklch, var(--error-color) 13%, transparent) !important;
             cursor: not-allowed !important;
         }
         .block-row {
@@ -1357,11 +1357,11 @@ ODA({
             padding-bottom: 7px;
         }
         .tab-btn[allow] {
-            background: color-mix(in oklch, var(--success-color, #16a34a) 13%, transparent);
-            border-color: var(--success-color, #16a34a);
+            background: color-mix(in oklch, var(--success-color) 13%, transparent);
+            border-color: var(--success-color);
         }
         .tab-btn[denied] {
-            background: color-mix(in oklch, var(--error-color, #dc2626) 13%, transparent);
+            background: color-mix(in oklch, var(--error-color) 13%, transparent);
             cursor: not-allowed;
         }
         .tab-close {
@@ -1888,7 +1888,7 @@ ODA({
             box-sizing: border-box;
         }
         .field-row.invalid .field-control {
-            border-color: var(--error-color, #dc2626) !important;
+            border-color: var(--error-color) !important;
         }
         .field-block {
             @apply --vertical;
@@ -1924,24 +1924,24 @@ ODA({
             box-sizing: border-box;
         }
         .children-box[allow] {
-            background: color-mix(in oklch, var(--success-color, #16a34a) 9%, transparent);
-            border-color: var(--success-color, #16a34a);
+            background: color-mix(in oklch, var(--success-color) 9%, transparent);
+            border-color: var(--success-color);
         }
         .children-box[denied] {
-            background: color-mix(in oklch, var(--error-color, #dc2626) 11%, transparent);
-            border-color: var(--error-color, #dc2626);
+            background: color-mix(in oklch, var(--error-color) 11%, transparent);
+            border-color: var(--error-color);
             cursor: not-allowed;
         }
         .req {
-            color: var(--error-color, #dc2626);
+            color: var(--error-color);
         }
         .field-error {
-            color: var(--error-color, #dc2626);
+            color: var(--error-color);
             font-size: smaller;
             padding: 2px 4px 0;
         }
         .field-hint {
-            color: var(--muted-color, #6b7280);
+            color: var(--muted-color);
             font-size: 11.5px;
             line-height: 1.35;
             padding: 2px 4px 0;
@@ -1955,14 +1955,14 @@ ODA({
             box-sizing: border-box;
         }
         .field-action-btn {
-            border: 1px solid var(--border-color, #cbd5e1);
+            border: 1px solid var(--border-color);
             border-radius: var(--control-radius, 6px);
             padding: 5px 12px;
             background: var(--content-background);
             color: var(--content-color);
             font-size: 13px;
             font-weight: 500;
-            box-shadow: var(--elevation-1, 0 1px 2px rgba(0, 0, 0, 0.05));
+            box-shadow: var(--elevation-1);
         }
     </style>
     <div class="field-button-row" ~if="isButtonField">

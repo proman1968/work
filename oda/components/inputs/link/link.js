@@ -75,8 +75,8 @@ ODA({is: 'oda-table-link-picker',
             min-width: min(620px, calc(100vw - 24px));
             max-width: 100%;
             max-height: 74dvh;
-            background: var(--content-background, #ffffff);
-            color: var(--content-color, #1f2937);
+            background: var(--content-background);
+            color: var(--content-color);
             font-size: 13px;
             box-sizing: border-box;
         }
@@ -87,7 +87,7 @@ ODA({is: 'oda-table-link-picker',
             gap: 8px;
             padding: 8px 12px;
             border-bottom: 1px solid var(--border-color);
-            background: var(--header-background, #f3f4f6);
+            background: var(--header-background);
             flex-shrink: 0;
         }
         .search-input {
@@ -97,8 +97,8 @@ ODA({is: 'oda-table-link-picker',
             font-size: 13px;
             border: 1px solid var(--border-color);
             border-radius: 3px;
-            background: var(--content-background, #fff);
-            color: var(--content-color, #111);
+            background: var(--content-background);
+            color: var(--content-color);
             outline: none;
         }
         .search-input:focus {
@@ -110,8 +110,8 @@ ODA({is: 'oda-table-link-picker',
             font-weight: 600;
             border: 1px solid var(--border-color);
             border-radius: 3px;
-            background: var(--content-background, #fff);
-            color: var(--content-color, #222);
+            background: var(--content-background);
+            color: var(--content-color);
             cursor: pointer;
             white-space: nowrap;
         }
@@ -131,15 +131,15 @@ ODA({is: 'oda-table-link-picker',
             align-items: center;
             gap: 8px;
             padding: 6px 12px;
-            border-bottom: 1px solid var(--subtle-border, #e5e7eb);
+            border-bottom: 1px solid var(--subtle-border);
             cursor: pointer;
             user-select: none;
         }
         .item-row:hover {
-            background: var(--hover-background, rgba(37, 99, 235, 0.06));
+            background: var(--hover-background);
         }
         .item-row[selected] {
-            background: var(--selected-background, rgba(37, 99, 235, 0.14));
+            background: var(--selected-background);
             font-weight: 600;
         }
         .item-check {
@@ -157,14 +157,14 @@ ODA({is: 'oda-table-link-picker',
         }
         .item-sub {
             font-size: 11.5px;
-            color: var(--muted-color, #6b7280);
+            color: var(--muted-color);
             white-space: nowrap;
             flex-shrink: 0;
         }
         .empty-msg {
             padding: 24px 16px;
             text-align: center;
-            color: var(--muted-color, #6b7280);
+            color: var(--muted-color);
         }
         .picker-footer {
             @apply --horizontal;
@@ -173,7 +173,7 @@ ODA({is: 'oda-table-link-picker',
             gap: 8px;
             padding: 8px 12px;
             border-top: 1px solid var(--border-color);
-            background: var(--header-background, #f3f4f6);
+            background: var(--header-background);
             flex-shrink: 0;
         }
         .footer-right {
@@ -188,17 +188,17 @@ ODA({is: 'oda-table-link-picker',
             font-weight: 600;
             border: 1px solid var(--border-color);
             border-radius: 3px;
-            background: var(--content-background, #fff);
-            color: var(--content-color, #222);
+            background: var(--content-background);
+            color: var(--content-color);
             cursor: pointer;
         }
         .btn:hover:not(:disabled) {
             border-color: var(--accent-color);
         }
         .btn.primary {
-            background: var(--accent-color, #2563eb);
-            border-color: var(--accent-color, #2563eb);
-            color: #ffffff;
+            background: var(--accent-color);
+            border-color: var(--accent-color);
+            color: var(--accent-back);
         }
         .btn:disabled {
             opacity: 0.45;
@@ -416,14 +416,14 @@ ODA({is: 'oda-link-input',
             border: none;
             border-radius: 3px;
             background: transparent;
-            color: var(--muted-color, #6b7280);
+            color: var(--muted-color);
             cursor: pointer;
             line-height: 1;
             flex-shrink: 0;
         }
         .pick:hover {
-            color: var(--accent-color, #2563eb);
-            background: var(--hover-background, rgba(0, 0, 0, 0.05));
+            color: var(--accent-color);
+            background: var(--hover-background);
         }
         .variants {
             @apply --vertical;
@@ -437,7 +437,7 @@ ODA({is: 'oda-link-input',
             cursor: pointer;
         }
         .variant:hover {
-            background-color: var(--active-background, #e8e8e8);
+            background-color: var(--active-background);
         }
         .variant[other], .variant[action] {
             opacity: .75;
@@ -472,21 +472,21 @@ ODA({is: 'oda-link-input',
         }
         :host([dense]:not([borderless])) .row {
             min-height: 28px;
-            border: 1px solid light-dark(#b8b7ae, #3e4049);
+            border: 1px solid var(--border-color);
             border-radius: 3px;
-            background: light-dark(#ffffff, #1b1c20);
-            color: light-dark(#1f1f1f, #e2e8f0);
+            background: var(--content-background);
+            color: var(--content-color);
             padding-right: 2px;
         }
         :host([readonly][dense]:not([borderless])) .row {
-            background: var(--subtle-background, #f3f4f6);
+            background: var(--subtle-background);
         }
         :host([dense]:not([borderless]):focus-within) .row {
-            border-color: var(--accent-color, #2563eb);
-            box-shadow: 0 0 0 1px var(--accent-color, #2563eb);
+            border-color: var(--accent-color);
+            box-shadow: 0 0 0 1px var(--accent-color);
         }
         input.resolved-link {
-            color: var(--accent-color, #2563eb);
+            color: var(--accent-color);
             text-decoration: underline;
             cursor: pointer;
         }
@@ -499,10 +499,10 @@ ODA({is: 'oda-link-input',
             left: 0;
             min-width: 100%;
             z-index: 100;
-            background: light-dark(#ffffff, #22232a);
-            border: 1px solid light-dark(#9a9990, #4a4c56);
+            background: var(--content-background);
+            border: 1px solid var(--border-color);
             border-radius: 4px;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+            box-shadow: 0 4px 12px var(--shadow-color);
         }
     </style>
     <div class="row">
