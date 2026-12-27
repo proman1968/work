@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>Chat fallback poll backoff regression</title></head>
+<body>
+<script type="module">
+/**
+ * Регрессия: опрос чата при мёртвом WS больше не долбит каждые 7 с в простое.
+ * Без новых данных интервал растёт 7→15→30 с, при новых данных/reconnect — сброс к 7 с.
+ * Меньше запросов и перерисовок (источник роста памяти в простое).
+ */
+await import('/sources/client.js');
+await import('/$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/class.js');
+await ODA.waitReg('oda-chat');
+
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try { await fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, error: String(e?.stack || e) }); }
+}
+const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
+const eq = (a, b, msg) => { if (a !== b) throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
+
+function makePanel() {
+    const el = document.createElement('oda-chat'); // не монтируем: attached не запускается
+    el._isWsConnected = () => false;
+    return el;
+}
+
+await test('лесенка задержек: 7с (пусто<4) → 15с (<8) → 30с; новые данные сбрасывают к 7с', async () => {
+    const el = makePanel();
+    el._fallbackPollEmpty = 0;
+    for (let i = 1; i <= 3; i++)
+        eq(el._fallbackPollNextDelay(false), 7000, 'пусто ' + i + ' -> 7с');
+    for (let i = 4; i <= 7; i++)
+        eq(el._fallbackPollNextDelay(false), 15000, 'пусто ' + i + ' -> 15с');
+    eq(el._fallbackPollNextDelay(false), 30000, 'пусто 8 -> 30с');
+    eq(el._fallbackPollNextDelay(false), 30000, 'пусто 9 -> 30с (потолок)');
+    eq(el._fallbackPollNextDelay(true), 7000, 'новые данные -> сброс 7с');
+    eq(el._fallbackPollEmpty, 0, 'счётчик пустых сброшен');
+});
+
+await test('адаптивное планирование: setTimeout растёт при пустых опросах и сбрасывается при данных', async () => {
+    const el = makePanel();
+    let ribbonData = false;
+    el.$ = sel => sel === '#ribbon' ? { pollDelta: async () => ribbonData } : null;
+    const realST = window.setTimeout, realCT = window.clearTimeout;
+    const hiddenDesc = Object.getOwnPropertyDescriptor(document, 'hidden');
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+    let queue = [], nextId = 1; const captured = new Set();
+    const isBackoff = d => d === 7000 || d === 15000 || d === 30000;
+    window.setTimeout = (fn, delay) => { if (!isBackoff(delay)) return realST(fn, delay); const id = nextId++; captured.add(id); queue.push({ id, fn, delay }); return id; };
+    window.clearTimeout = id => { if (captured.has(id)) { captured.delete(id); queue = queue.filter(q => q.id !== id); } else realCT(id); };
+    try {
+        el._startFallbackPoll();
+        eq(queue.length, 1, 'запланирован один тик');
+        eq(queue[0].delay, 7000, 'стартовый интервал 7с');
+        const drive = async () => { const q = queue.shift(); await q.fn(); };
+        ribbonData = false;
+        const trace = [];
+        for (let i = 0; i < 8; i++) { await drive(); trace.push(el._fallbackPollEmpty + ':' + (queue[0]?.delay)); }
+        eq(trace.join(','), '1:7000,2:7000,3:7000,4:15000,5:15000,6:15000,7:15000,8:30000', 'трасса пустых опросов');
+        ribbonData = true;
+        await drive();
+        eq(queue[0].delay, 7000, 'новые данные — сброс к 7с');
+        eq(el._fallbackPollEmpty, 0, 'счётчик пустых сброшен');
+    }
+    finally {
+        window.setTimeout = realST; window.clearTimeout = realCT;
+        if (hiddenDesc) Object.defineProperty(document, 'hidden', hiddenDesc);
+        else delete document.hidden;
+        el._stopFallbackPoll();
+    }
+});
+
+await test('повторный _startFallbackPoll не плодит циклы; _stopFallbackPoll сбрасывает', async () => {
+    const el = makePanel();
+    el.$ = () => ({ pollDelta: async () => false });
+    const realST = window.setTimeout, realCT = window.clearTimeout;
+    let queue = [], nextId = 1; const captured = new Set();
+    const isBackoff = d => d === 7000 || d === 15000 || d === 30000;
+    window.setTimeout = (fn, delay) => { if (!isBackoff(delay)) return realST(fn, delay); const id = nextId++; captured.add(id); queue.push({ id, fn, delay }); return id; };
+    window.clearTimeout = id => { if (captured.has(id)) { captured.delete(id); queue = queue.filter(q => q.id !== id); } else realCT(id); };
+    try {
+        el._startFallbackPoll();
+        el._startFallbackPoll();
+        eq(queue.length, 1, 'один активный цикл (без дублей)');
+        el._stopFallbackPoll();
+        eq(el._fallbackPollActive, false, 'цикл остановлен');
+        eq(el._fallbackPollDelay, 7000, 'задержка сброшена');
+        eq(queue.length, 0, 'таймер снят');
+    }
+    finally {
+        window.setTimeout = realST; window.clearTimeout = realCT;
+        el._stopFallbackPoll();
+    }
+});
+
+await test('гонка ws:connect→ws:close во время опроса не плодит второй цикл (epoch)', async () => {
+    const el = makePanel();
+    let resolvePoll;
+    el.$ = sel => sel === '#ribbon' ? { pollDelta: () => new Promise(r => { resolvePoll = r; }) } : null;
+    const realST = window.setTimeout, realCT = window.clearTimeout;
+    const hiddenDesc = Object.getOwnPropertyDescriptor(document, 'hidden');
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+    let queue = [], nextId = 1; const captured = new Set();
+    const isBackoff = d => d === 7000 || d === 15000 || d === 30000;
+    window.setTimeout = (fn, delay) => { if (!isBackoff(delay)) return realST(fn, delay); const id = nextId++; captured.add(id); queue.push({ id, fn, delay }); return id; };
+    window.clearTimeout = id => { if (captured.has(id)) { captured.delete(id); queue = queue.filter(q => q.id !== id); } else realCT(id); };
+    try {
+        el._startFallbackPoll();
+        eq(queue.length, 1, 'стартовый тик');
+        const tickPromise = queue.shift().fn(); // тик зависает на await pollDelta
+        el._stopFallbackPoll();   // ws:connect
+        el._startFallbackPoll();  // ws:close -> новое поколение
+        eq(queue.length, 1, 'новый цикл запланирован');
+        const newEpoch = el._fallbackPollEpoch;
+        resolvePoll(false);
+        await tickPromise;        // старый тик возобновляется и сверяет поколение
+        eq(queue.length, 1, 'старый тик не добавил второй таймер');
+        eq(el._fallbackPollEpoch, newEpoch, 'поколение стабильно');
+    }
+    finally {
+        window.setTimeout = realST; window.clearTimeout = realCT;
+        if (hiddenDesc) Object.defineProperty(document, 'hidden', hiddenDesc);
+        else delete document.hidden;
+        el._stopFallbackPoll();
+    }
+});
+
+window.__done = true;
+</script>
+</body>
+</html>

@@ -3,6 +3,10 @@ import { openInExplorerTab } from '/~/lib/open-tab.js';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const SORT_TIMES = new WeakMap();
 const RIBBON_MEMO = new WeakMap();
+// Лесенка backoff опроса чата при мёртвом WS (мс): без новых данных 7→15→30, при данных сброс к 7.
+const FALLBACK_POLL_BASE_MS = 7000;
+const FALLBACK_POLL_MID_MS = 15000;
+const FALLBACK_POLL_MAX_MS = 30000;
 function rMemo(el) {
   if (!el) return {};
   let m = RIBBON_MEMO.get(el);
@@ -1353,23 +1357,50 @@ ODA({
       this._stopFallbackPoll();
       return;
     }
-    if (this._fallbackPollTimer || (typeof globalThis.WORK?.fetch !== 'function' && typeof this.$item?.fetch !== 'function'))
+    if (this._fallbackPollActive || (typeof globalThis.WORK?.fetch !== 'function' && typeof this.$item?.fetch !== 'function'))
       return;
-    this._fallbackPollTimer = setInterval(() => {
+    // Адаптивный опрос при мёртвом WS: без новых данных интервал растёт 7→15→30 с,
+    // при новых данных или reconnect — сброс к 7 с. Меньше запросов/перерисовок в простое.
+    this._fallbackPollActive = true;
+    this._fallbackPollDelay = FALLBACK_POLL_BASE_MS;
+    this._fallbackPollEmpty = 0;
+    // Поколение цикла: если во время await опроса случится stop+start (ws:connect→ws:close),
+    // старый тик сверит поколение и не запланирует второй таймер (без дублей).
+    const epoch = (this._fallbackPollEpoch = (this._fallbackPollEpoch || 0) + 1);
+    const tick = async () => {
+      if (!this._fallbackPollActive || this._fallbackPollEpoch !== epoch) return;
       if (this._isWsConnected()) {
         this._stopFallbackPoll();
         return;
       }
-      if (typeof document !== 'undefined' && document.hidden)
+      if (typeof document !== 'undefined' && document.hidden) {
+        this._fallbackPollTimer = setTimeout(tick, this._fallbackPollDelay);
         return;
-      this.$('#ribbon')?.pollDelta?.();
-    }, 7000);
+      }
+      let hadData = false;
+      try { hadData = await this.$('#ribbon')?.pollDelta?.(); } catch { /* ignore */ }
+      if (!this._fallbackPollActive || this._fallbackPollEpoch !== epoch) return;
+      this._fallbackPollDelay = this._fallbackPollNextDelay(hadData);
+      this._fallbackPollTimer = setTimeout(tick, this._fallbackPollDelay);
+    };
+    this._fallbackPollTimer = setTimeout(tick, this._fallbackPollDelay);
+  },
+  _fallbackPollNextDelay(hadData) {
+    if (hadData) {
+      this._fallbackPollEmpty = 0;
+      return FALLBACK_POLL_BASE_MS;
+    }
+    this._fallbackPollEmpty = (this._fallbackPollEmpty || 0) + 1;
+    return this._fallbackPollEmpty >= 8 ? FALLBACK_POLL_MAX_MS : this._fallbackPollEmpty >= 4 ? FALLBACK_POLL_MID_MS : FALLBACK_POLL_BASE_MS;
   },
   _stopFallbackPoll() {
+    this._fallbackPollActive = false;
     if (this._fallbackPollTimer) {
-      clearInterval(this._fallbackPollTimer);
+      clearTimeout(this._fallbackPollTimer);
       this._fallbackPollTimer = 0;
     }
+    this._fallbackPollDelay = FALLBACK_POLL_BASE_MS;
+    this._fallbackPollEmpty = 0;
   },
   _bindTaskMoved() {
     if (!this._onLocalTaskMoved) {
@@ -3102,8 +3133,9 @@ ODA({
     return true;
   },
   async pollDelta() {
-    if (!this.$item) return;
+    if (!this.$item) return false;
     const rm = rMemo(this);
+    let hadData = false;
     try {
       if (this.isDialogFeed && typeof this.$item.fetch === 'function') {
         const isDm = Boolean(this.isPrivateFeed);
@@ -3115,14 +3147,19 @@ ODA({
         const msgs = Array.isArray(res?.messages) ? res.messages : [];
         const tid = res?.thread?.id || rm.threadId || '';
         for (const m of msgs) {
-          if (Number(m?.id) > 0 && !(rm.threadMessages || []).some(x => Number(x?.id) === Number(m.id)))
+          if (Number(m?.id) > 0 && !(rm.threadMessages || []).some(x => Number(x?.id) === Number(m.id))) {
             this.applyIncomingMessage(m, tid);
+            hadData = true;
+          }
         }
         this._markThreadReadIfNeeded(res);
       }
-      if (!this.isForeignUser && rm.feedCursorMode)
-        await this._fetchNewLogsDelta();
+      if (!this.isForeignUser && rm.feedCursorMode) {
+        if (await this._fetchNewLogsDelta())
+          hadData = true;
+      }
     } catch { /* ignore */ }
+    return hadData;
   },
   async loadOlder() {
     const rm = rMemo(this);
