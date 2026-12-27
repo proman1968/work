@@ -27,6 +27,7 @@ import { inferInitialGroups } from './tools/tool-groups.js';
 import { assertAgentSystemLicensed } from '../license/index.js';
 import { genId, isAuthErrorMessage, isRateLimitError, isTransientEngineError } from './util.js';
 import { collectUndo, applyUndo } from './undo.js';
+import { deleteShotFiles, shotPathsOf } from './shots.js';
 import { getItem, callAs, writeFile } from './tools/work.js';
 import { resolveTargetPlace, checkTargetMoveAccess } from './scope.js';
 import * as LOGS from '../../server/logs.js';
@@ -1895,6 +1896,8 @@ export async function revert(file, params = {}) {
         });
     }
     const removed = body.items.splice(idx);
+    // снимки удалённых ходов — эфемерные файлы: убираем, чтобы не оставлять сирот в папке задачи
+    await deleteShotFiles(shotPathsOf(removed), file);
     // сжатые элементы до точки отката снова живые, если сводка ушла
     if (removed.some(i => i.type === 'summary') && !body.items.some(i => i.type === 'summary'))
         for (const it of body.items)

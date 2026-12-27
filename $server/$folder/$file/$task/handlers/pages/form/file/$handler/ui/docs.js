@@ -8,7 +8,7 @@
  *                          ссылка на массив сохраняется, пока набор ключей не изменился.
  *   activityOf(...) — чем занят агент прямо сейчас (для строки состояния вместо «Работаю…»).
  */
-import { toolMeta, toolTarget, attachmentName, extOf } from './util.js';
+import { toolMeta, toolTarget, attachmentName, extOf, fileUrl } from './util.js';
 
 /** Тишина дольше — считаем зависшим ожиданием. */
 export const ACTIVITY_STALL_S = 120;
@@ -223,8 +223,8 @@ export function computerUse(items) {
                         out.name = String(t.args.name).trim() || 'main';
                     out.commands.push({ label: toolMeta(t.name, t).label, target: toolTarget(t), status: t.status, time: it.time });
                     for (const s of t.images || [])
-                        if (s?.url)
-                            out.screens.push({ url: s.url, label: s.label || 'экран', time: it.time });
+                        if (s?.url || s?.path)
+                            out.screens.push({ url: s.url || fileUrl(s.path), label: s.label || 'экран', time: it.time });
                 }
                 if (Array.isArray(t?.items))
                     walk(t.items);

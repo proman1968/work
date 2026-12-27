@@ -8,7 +8,7 @@
  */
 import {
     toolMeta, toolTarget, approvalDetailsOf, maskSensitiveValue, STATUS_META, fmtDuration, fmtTime, fmtTokens, modelShort,
-    copyText, findShell, liveText, resultMarkdown, isWorkPath, attachmentName, linkifyWork,
+    copyText, findShell, liveText, resultMarkdown, isWorkPath, attachmentName, linkifyWork, fileUrl,
 } from './util.js';
 import { segmentsOf } from './segments.js';
 export { segmentsOf } from './segments.js';
@@ -723,7 +723,7 @@ ODA({ is: 'microchat-tool',
     },
     get resultMd() { return linkifyWork(this.result); },
     /** Скриншоты вызова (computer_screenshot/action/handoff) — миниатюры в карточке. */
-    get shots() { return Array.isArray(this.data?.images) ? this.data.images.filter(s => s?.url) : []; },
+    get shots() { return Array.isArray(this.data?.images) ? this.data.images.filter(s => s?.url || s?.path).map(s => ({ ...s, url: s.url || fileUrl(s.path) })) : []; },
     get shotsLabel() { return this.shots.map(s => s.label).filter(Boolean).join('; ') || this.shots.length; },
     get shotName() { return String(this.data?.args?.name || 'main'); },
     openComputer() { window.open('/~computer/' + encodeURIComponent(this.shotName), 'work-computer'); },

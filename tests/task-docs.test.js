@@ -4,7 +4,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { collectDocs, taskFiles, computerUse, browserUse, realPathOfSnapshot, activityOf } from '../$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/docs.js';
-import { toolMeta } from '../$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/util.js';
+import { toolMeta, fileUrl } from '../$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/util.js';
 import { segmentsOf } from '../$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/segments.js';
 
 const snap = (path, day, ts, uid = 'U1') => {
@@ -135,6 +135,19 @@ describe('computerUse: вкладка «Монитор» нужна и посл�
         assert.equal(c.screens[1].label, 'экран');
         assert.equal(c.commands.length, 3);
         assert.match(c.commands.at(-1).target, /echo привет/);
+    });
+
+    it('скриншоты двух форматов: data-URL (старые) и WORK-путь (новые) рендерятся одинаково', () => {
+        const shotPath = '/USERS/U1/$user/task/2026-12-27/.1790.U1.task/png/shot-1.png';
+        const items = [
+            turn(1, [tool('computer_screenshot', { images: [{ url: 'data:image/png;base64,AAA', label: 'старый' }] })]),
+            turn(2, [tool('computer_action', { args: { action: 'click', x: 1, y: 2 }, images: [{ path: shotPath, label: 'новый' }] })]),
+        ];
+        const c = computerUse(items);
+        assert.equal(c.screens.length, 2);
+        assert.equal(c.screens[0].url, 'data:image/png;base64,AAA', 'старый формат — data-URL как есть');
+        assert.equal(c.screens[1].url, fileUrl(shotPath), 'новый формат — URL файла по WORK-пути');
+        assert.equal(c.screens[1].label, 'новый');
     });
 
     it('browserUse: отслеживает только browser_* (web_fetch не открывает браузер автоматически)', () => {

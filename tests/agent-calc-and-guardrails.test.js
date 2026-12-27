@@ -399,7 +399,7 @@ describe('loop.js: микросжатие, screen vs document, детектор 
     });
 
     it('картинки document (PDF из read) уходят только на следующий ход и не путаются со скриншотами пользователя', async () => {
-        const docShots = normalizeShots([{ png: PNG_1X1, label: 'pdf · стр 1', kind: 'document' }]);
+        const docShots = await normalizeShots([{ png: PNG_1X1, label: 'pdf · стр 1', kind: 'document' }]);
         assert.equal(docShots[0].kind, 'document');
 
         const itemsAfterRead = [

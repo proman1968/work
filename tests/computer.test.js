@@ -148,12 +148,12 @@ it('handoff: вопрос человеку и ответ; без host.wait — �
 
 it('цикл: normalize/collect/strip + toMessages; видимость и разрешения', async () => {
     assert.equal(SHOTS_IN_CONTEXT, 3);
-    const good = normalizeShots([{ png: PNG_1X1, label: 'экран' }]);
+    const good = await normalizeShots([{ png: PNG_1X1, label: 'экран' }]);
     assert.equal(good.length, 1);
     assert.ok(good[0].url.startsWith('data:image/png;base64,'));
-    assert.deepEqual(normalizeShots([{ png: Buffer.from('не png') }]), []);
-    assert.deepEqual(normalizeShots([{ png: Buffer.alloc(4 * 1024 * 1024) }]), []);
-    const four = normalizeShots([1, 2, 3, 4].map(i => ({ png: PNG_1X1, label: 's' + i })));
+    assert.deepEqual(await normalizeShots([{ png: Buffer.from('не png') }]), []);
+    assert.deepEqual(await normalizeShots([{ png: Buffer.alloc(4 * 1024 * 1024) }]), []);
+    const four = await normalizeShots([1, 2, 3, 4].map(i => ({ png: PNG_1X1, label: 's' + i })));
     assert.equal(four.length, 3);
     assert.equal(four[0].label, 's2');
 

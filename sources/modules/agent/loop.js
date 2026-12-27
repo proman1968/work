@@ -38,6 +38,7 @@ import { runPreTool, runAppend, runNotify } from './hooks.js';
 import { costOf, recordUsage, budgetExceeded } from './cost.js';
 import { collectActiveGroups, filterLazyTools, createToolsEnableTool } from './tools/tool-groups.js';
 import { IMAGE_MAX, IMAGE_EXT_HINT, prepareAttachmentMedia } from './media.js';
+import { saveShotFile, deleteShotFiles, shotPathsOf } from './shots.js';
 import * as USER_SECRETS from './user-secrets.js';
 
 /** 9.5: самопроверка перед завершением — открытые пункты плана (todo_write). */
@@ -453,6 +454,9 @@ async function runLoopCore(opts) {
             const measured = estimateContext({ items, system, toolsTokens, images });
             const useMicroCompact = measured.tokens >= ctxLimit * MICRO_COMPACT_AT;
             const messages = toMessages(system, items, images, { microCompact: useMicroCompact });
+            // снимки лежат файлами (path) — дозагружаем байты в data-URL перед отправкой и проверкой размера тела
+            if (images !== null)
+                await resolveShotUrls(messages, opts.loadImage);
             const useLengthNudge = pendingLengthNudge;
             pendingLengthNudge = false;
             if (useLengthNudge)
@@ -724,10 +728,14 @@ export const SHOT_MAX_BYTES = 3 * 1024 * 1024;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 /**
- * Картинки результата инструмента [{ png: Buffer|base64, label?, kind? }] → [{ url, label, kind? }] для ленты.
- * Хранятся data-URL в JSON задачи (экранные — последние 3, документы — только на следующий ход, см. toMessages).
+ * Картинки результата инструмента [{ png: Buffer|base64, label?, kind? }] → [{ path|url, label, kind? }] для ленты.
+ * Байты сохраняются файлом в папку задачи (storage_folder) — в JSON задачи лежит только WORK-путь,
+ * без base64 (иначе тело раздувается до мегабайт и роняет форму по OOM). Нет папки/запись не удалась —
+ * fallback на data-URL (надёжность). Экранные — последние 3, документы — только на следующий ход (см. toMessages).
+ * @param {Array} shots
+ * @param {object} [ctx]  контекст вызова (ctx.task.storage_folder для записи файла)
  */
-export function normalizeShots(shots) {
+export async function normalizeShots(shots, ctx) {
     const out = [];
     for (const s of Array.isArray(shots) ? shots : []) {
         const buf = Buffer.isBuffer(s?.png) ? s.png : (typeof s?.png === 'string' ? Buffer.from(s.png, 'base64') : null);
@@ -735,26 +743,36 @@ export function normalizeShots(shots) {
             continue;
         if (!buf.subarray(0, 8).equals(PNG_MAGIC))
             continue;
-        const item = { url: 'data:image/png;base64,' + buf.toString('base64'), label: String(s?.label || 'экран').slice(0, 200) };
+        const item = { label: String(s?.label || 'экран').slice(0, 200) };
         if (s?.kind === 'document')
             item.kind = 'document';
+        const path = await saveShotFile(buf, ctx);
+        if (path)
+            item.path = path;
+        else
+            item.url = 'data:image/png;base64,' + buf.toString('base64');
         out.push(item);
     }
     return out.slice(-SHOTS_IN_CONTEXT);
 }
 
-/** Оставить скриншоты только на последних shot-bearing ходах (вызывать перед toMessages/сжатием). */
-export function stripOldShots(items, keep = SHOTS_IN_CONTEXT) {
+/** Оставить скриншоты только на последних shot-bearing ходах (вызывать перед toMessages/сжатием).
+ *  `dropped` (необязательный массив) — собрать пути удалённых файлов снимков для GC (deleteShotFiles). */
+export function stripOldShots(items, keep = SHOTS_IN_CONTEXT, dropped = null) {
     const live = (items || []).filter(i => i.type === 'assistant' && !i.compacted && (i.tools || []).some(t => t?.images?.length));
     for (const it of live.slice(0, Math.max(0, live.length - keep)))
         for (const t of it.tools || [])
             if (t?.images) {
+                if (Array.isArray(dropped))
+                    for (const s of t.images)
+                        if (typeof s?.path === 'string' && s.path)
+                            dropped.push(s.path);
                 delete t.images;
                 t.shotDropped = true;
             }
 }
 
-/** Последние скриншоты экрана живой ленты → [{ url, label }]. */
+/** Последние скриншоты экрана живой ленты → [{ url, label }]. url — data-URL (старые) или WORK-путь (новые). */
 export function collectShots(items, keep = SHOTS_IN_CONTEXT) {
     const out = [];
     for (const it of items || []) {
@@ -762,8 +780,8 @@ export function collectShots(items, keep = SHOTS_IN_CONTEXT) {
             continue;
         for (const t of it.tools || [])
             for (const s of t?.images || [])
-                if (s?.url && s?.kind !== 'document')
-                    out.push({ url: s.url, label: s.label || 'экран' });
+                if ((s?.url || s?.path) && s?.kind !== 'document')
+                    out.push({ url: s.url || s.path, label: s.label || 'экран' });
     }
     return out.slice(-keep);
 }
@@ -777,9 +795,46 @@ export function collectDocumentImages(items) {
     const out = [];
     for (const t of last.tools || [])
         for (const s of t?.images || [])
-            if (s?.url && s?.kind === 'document')
-                out.push({ url: s.url, label: s.label || 'документ' });
+            if ((s?.url || s?.path) && s?.kind === 'document')
+                out.push({ url: s.url || s.path, label: s.label || 'документ' });
     return out;
+}
+
+/**
+ * Дозагрузить снимки в messages: image_url с WORK-путём (не data:) читается через loader(path) → Buffer
+ * и подменяется на data-URL. Вызывать сразу после toMessages и ДО проверки размера тела.
+ * Нечитаемый файл — картинка убирается с пометкой (запрос не роняем). Снимки в JSON не возвращаются.
+ * @param {Array} messages
+ * @param {Function} [loader]  path → Buffer (обычно opts.loadImage, с правами пользователя)
+ */
+export async function resolveShotUrls(messages, loader) {
+    for (const m of messages || []) {
+        if (!Array.isArray(m?.content))
+            continue;
+        const kept = [];
+        let dropped = 0;
+        for (const p of m.content) {
+            const url = p?.type === 'image_url' ? p.image_url?.url : null;
+            if (typeof url === 'string' && !url.startsWith('data:')) {
+                let buf = null;
+                try { buf = typeof loader === 'function' ? await loader(url) : null; }
+                catch (e) { log.debug('shot.resolve', url, e?.message || e); }
+                if (buf && buf.length) {
+                    const b = Buffer.isBuffer(buf) ? buf : Buffer.from(buf);
+                    p.image_url.url = 'data:image/png;base64,' + b.toString('base64');
+                    kept.push(p);
+                }
+                else
+                    dropped++;
+            }
+            else
+                kept.push(p);
+        }
+        if (dropped) {
+            kept.push({ type: 'text', text: `[Система: ${dropped} скриншот(ов) недоступны (файл не прочитан) и убраны из запроса.]` });
+            m.content = kept;
+        }
+    }
 }
 
 /**
@@ -1626,7 +1681,7 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
             entry.result = USER_SECRETS.scrubTextSync(secretUid, clip(resStr, RESULT_MAX));
             const rich = value && typeof value === 'object' && !Array.isArray(value) ? value.images : null;
             if (Array.isArray(rich) && rich.length)
-                entry.images = normalizeShots(rich);
+                entry.images = await normalizeShots(rich, ctx);
         }
     }
     catch (e) {
@@ -1993,12 +2048,12 @@ export function estimateContext({ items, system, toolsTokens = 0, images = undef
 }
 
 /** Агрессивное детерминированное ужатие результатов старых вызовов, когда LLM-сводка невозможна или cut <= 0. */
-function emergencyShrink(items, aggressive = false) {
+function emergencyShrink(items, aggressive = false, dropped = null) {
     let changed = false;
     const live = (items || []).filter(i => !i.compacted);
     const keepShots = aggressive ? 0 : 1;
     const beforeShots = collectShots(live, SHOTS_IN_CONTEXT).length;
-    stripOldShots(items, keepShots);
+    stripOldShots(items, keepShots, dropped);
     if (collectShots(live, SHOTS_IN_CONTEXT).length !== beforeShots)
         changed = true;
     const maxLen = aggressive ? 600 : OLD_RESULT_MAX;
@@ -2034,7 +2089,9 @@ function emergencyShrink(items, aggressive = false) {
 
 /** Сжатие: контекст близок к пределу — старая часть ленты → сводка. */
 export async function maybeCompact({ llm, fallbackLlm = null, items, host, system, force = false, toolsTokens = 0, hooks, task, contextTokens = undefined, images = undefined, vision = false }) {
-    stripOldShots(items);
+    const droppedShots = [];
+    stripOldShots(items, SHOTS_IN_CONTEXT, droppedShots);
+    await deleteShotFiles(droppedShots, task);
     const limit = Number(contextTokens || llm?.contextTokens) || 128000;
     const est = estimateContext({ items, system, toolsTokens, images, vision });
     if (!force && est.tokens < limit * COMPACT_AT)
@@ -2081,7 +2138,8 @@ export async function maybeCompact({ llm, fallbackLlm = null, items, host, syste
     if (!old.length || !hasNonSummary(old)) {
         // Нечего отрезать без потери последних шагов либо в old один прежний summary —
         // не пересжимаем summary по кругу впустую, а ужимаем тяжёлые результаты на месте
-        if (emergencyShrink(items, true)) {
+        if (emergencyShrink(items, true, droppedShots)) {
+            await deleteShotFiles(droppedShots, task);
             await host.save();
             return true;
         }
@@ -2172,8 +2230,10 @@ export async function maybeCompact({ llm, fallbackLlm = null, items, host, syste
     const summaryTime = beforeTime > 1 && beforeTime <= now ? (beforeTime - 1) : now;
     if (!summary) {
         // Обе модели не смогли сгенерировать целую сводку — не оставляем задачу в стене: делаем аварийное сжатие
-        const shrank = emergencyShrink(items, true);
+        const shrank = emergencyShrink(items, true, droppedShots);
+        await deleteShotFiles(droppedShots, task);
         if (force && old.length >= 2) {
+            await deleteShotFiles(shotPathsOf(old), task);
             for (const it of old)
                 it.compacted = true;
             const idx = items.indexOf(insertBeforeItem);
@@ -2190,6 +2250,7 @@ export async function maybeCompact({ llm, fallbackLlm = null, items, host, syste
         }
         return false;
     }
+    await deleteShotFiles(shotPathsOf(old), task);
     for (const it of old)
         it.compacted = true;
     const wasUntrusted = untrustedNames(old).size > 0 || old.some(it => it.type === 'summary' && it.untrusted);
