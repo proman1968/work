@@ -87,6 +87,9 @@ if (typeof ODA !== 'undefined' && !customElements.get('oda-text-file-viewer')) {
             }
         },
     };
-    applyTextFileState(textFileViewer);
+    // На сервере импорты стабятся: applyTextFileState может быть undefined —
+    // клиентское состояние текстового файла применяем только при живом импорте.
+    if (typeof applyTextFileState === 'function')
+        applyTextFileState(textFileViewer);
     ODA(textFileViewer);
 }

@@ -25,4 +25,10 @@ describe('форма HTML-файла: серверная загрузка обр
         const mod = await $folder.importScript(src, '$server/$folder/$file/$md/handlers/pages/form/file');
         assert.ok(mod, 'md-обработчик загрузился');
     });
+
+    it('lib/text-file-viewer грузится на сервере без падения (гард applyTextFileState)', async () => {
+        const src = read('$server/$folder/lib/text-file-viewer.js');
+        const mod = await $folder.importScript(src, '$server/$folder/lib/text-file-viewer.js');
+        assert.notEqual(mod, null, 'библиотека не упала на стабнутом импорте');
+    });
 });
