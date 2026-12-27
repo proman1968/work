@@ -650,7 +650,7 @@ export default {
                 click: () => globalThis.ODA?.openSupportReportDialog?.(),
             });
         }
-        const isConnected = Boolean(WORK?.uid && (WORK.connected || WORK._ws?.socket?.readyState === 1));
+        const isConnected = Boolean(WORK?.uid && (WORK.connected || WORK._ws?.readyState === 1));
         const wsRejectNote = WORK?._wsRejectReason ? `: ${WORK._wsRejectReason}` : '';
         buttons.push({
             round: true,

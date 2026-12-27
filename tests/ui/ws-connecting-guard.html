@@ -30,6 +30,8 @@ const RealWS = window.WebSocket;
 window.WebSocket = MockWS;
 try {
     await import('/sources/client.js');
+    await import('/$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/class.js');
+    await ODA.waitReg('oda-chat');
 } catch (e) {
     results.push({ name: 'import client.js', ok: false, error: String(e?.stack || e) });
     window.__done = true;
@@ -56,6 +58,18 @@ await test('гард реконнекта разрешает новый соке
     eq(guardWouldCreate(), true, 'CLOSING — реконнект разрешён');
     WORK._ws.readyState = 3;
     eq(guardWouldCreate(), true, 'CLOSED — реконнект разрешён');
+});
+
+await test('проверка живости WS использует readyState нативного сокета (без мёртвого .socket)', async () => {
+    assert(!('socket' in WORK._ws), 'у WORK._ws нет свойства .socket (нативный сокет)');
+    const prevConnected = WORK.connected;
+    WORK.connected = false;
+    WORK._ws.readyState = 1;
+    const chat = document.createElement('oda-chat');
+    eq(chat._isWsConnected(), true, 'открытый сокет (readyState=1) -> подключён');
+    WORK._ws.readyState = 0;
+    eq(chat._isWsConnected(), false, 'CONNECTING при connected=false -> не подключён');
+    WORK.connected = prevConnected;
 });
 
 window.WebSocket = RealWS;

@@ -1350,7 +1350,7 @@ ODA({
     }
   },
   _isWsConnected() {
-    return Boolean(globalThis.WORK?.connected || globalThis.WORK?._ws?.readyState === 1 || globalThis.WORK?._ws?.socket?.readyState === 1);
+    return Boolean(globalThis.WORK?.connected || globalThis.WORK?._ws?.readyState === 1);
   },
   _startFallbackPoll() {
     if (this._isWsConnected()) {

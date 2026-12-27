@@ -608,7 +608,7 @@ WORK.login = async function(force = false){
                     }
                     if (authChanged || !WORK.USER)
                         await WORK.syncAuthUI();
-                    const isWsAlive = Boolean(WORK.connected || WORK._ws?.socket?.readyState === 1);
+                    const isWsAlive = Boolean(WORK.connected || WORK._ws?.readyState === 1);
                     const isSelfOnline = Boolean(isWsAlive || WORK.USER?.DATA?.online);
                     const ownMatches = Object.values(CORE.$item.ITEMS || {}).filter(
                         i => i && (i === WORK.USER || (WORK.USER?.short && i.short === WORK.USER.short) || (i.id === uid && i.DATA?.isUser))
