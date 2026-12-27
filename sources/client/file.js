@@ -242,6 +242,30 @@ export class $file extends $folder{
         return who ? `${parsed.dateTime} · ${who}` : parsed.dateTime;
     }
 
+    /** Чистый вариант для горячих реактивных геттеров (лейбл каждого узла дерева): только уже
+     *  закэшированные имена, без fetch и реактивных чтений — иначе на реальном дереве лавина
+     *  get_item/инвалидаций вешает поток. Нет имени в кэше — uid. Имена гидратируются отдельно. */
+    static formatDatedFileLabelCached(idOrPath, serverHint = '') {
+        if (serverHint && typeof serverHint === 'string' && serverHint.includes(' · '))
+            return serverHint;
+        const parsed = this.parseDatedFileName(idOrPath);
+        if (!parsed) return '';
+        const who = this.__user_labels__[parsed.userId] || parsed.userId;
+        return `${parsed.dateTime} · ${who}`;
+    }
+
+    /** Разово кэширует имя текущего пользователя (вне реактивных геттеров), чтобы свои файлы
+     *  показывали имя, а не uid. Вызывается при инициализации клиента. */
+    static primeCurrentUserLabel() {
+        const uid = globalThis.WORK?.uid;
+        const user = globalThis.WORK?.USER;
+        if (!uid || !user || this.__user_labels__[uid])
+            return;
+        const lbl = user.DATA?.label || user.label;
+        if (lbl && typeof lbl === 'string' && lbl !== uid)
+            this.__user_labels__[uid] = lbl;
+    }
+
     static parseHistoryEntryPath(path) {
         if (!path) return null;
         const parts = path.split('/');

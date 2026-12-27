@@ -402,6 +402,7 @@ WORK.clearSessionCache = function () {
 
 WORK.syncAuthUI = async function () {
     WORK.USER = WORK.uid ? await WORK.get_$user(WORK.uid) : undefined;
+    CORE.$file?.primeCurrentUserLabel?.();
     const explorer = window.explorer;
     if (!explorer)
         return;

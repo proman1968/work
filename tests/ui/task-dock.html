@@ -610,6 +610,37 @@ await test('кнопка «ИИ разбор» видна только при al
     finally { shell.remove(); WORK.get_item = realGetItem; }
 });
 
+await test('лейбл датированных файлов в дереве не запускает fetch пользователей (защита от freeze на реальных данных)', async () => {
+    await import('/$server/$folder/lib/node/node.js');
+    await ODA.waitReg('item-node');
+    const realGetItem = WORK.get_item;
+    let calls = 0;
+    WORK.get_item = async function (...a) { calls++; return realGetItem.apply(this, a); };
+    const nodes = [];
+    try {
+        for (let i = 0; i < 60; i++) {
+            const uid = 'U' + String(i).padStart(15, '0');
+            const id = '1791000000' + String(i).padStart(3, '0') + '.' + uid + '.task';
+            const it = WORK.__bind({ id, path: '/BASE/task/2026-10-08/' + id, short: '/BASE/task/2026-10-08/' + id, ext: 'task', type: '$file' });
+            const n = document.createElement('item-node');
+            n.$item = it;
+            document.body.appendChild(n);
+            nodes.push(n);
+        }
+        await sleep(120);
+        calls = 0;
+        // многократное чтение лейблов (имитация перерисовок дерева) не должно дёргать get_item
+        for (let r = 0; r < 5; r++)
+            for (const n of nodes)
+                assert(/\d{2}\.\d{2}\.\d{4}/.test(n.label), 'дата в лейбле: ' + n.label);
+        eq(calls, 0, 'геттер лейбла не запускает get_item — нет fetch-лавины, вешающей поток');
+    }
+    finally {
+        for (const n of nodes) n.remove();
+        WORK.get_item = realGetItem;
+    }
+});
+
 window.fetch = realFetch;
 window.__done = true;
 </script>

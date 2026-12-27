@@ -736,8 +736,10 @@ export default {
                 return this.$item?.id || this.$item?.label || '';
             // Датированный файл (время.пользователь.ext, в т.ч. снимок истории) — человекочитаемая
             // подпись «дата · пользователь» вместо сырого id; модель $file.label остаётся сырым id.
+            // Только чистый кэш-форматтер: fetch/реактивные чтения внутри геттера каждого узла дерева
+            // на реальных данных дают лавину инвалидаций и вешают поток.
             if (this.isFileItem) {
-                const dated = CORE.$file?.formatDatedFileLabel?.(this.$item?.id, this.$item?.DATA?.label);
+                const dated = CORE.$file?.formatDatedFileLabelCached?.(this.$item?.id, this.$item?.DATA?.label);
                 if (dated)
                     return dated;
             }

@@ -18,12 +18,14 @@ const COLLAPSE_FROM = 3;
 
 /** Есть ли в поддереве вызова запрос к человеку (approval/waiting) — карточку раскрываем принудительно,
  *  иначе вложенное подтверждение субагента не видно, пока пользователь не раскроет панель сам. */
-function subtreeHasAttention(items) {
+function subtreeHasAttention(items, depth = 0) {
+    if (depth > 32)
+        return false;
     for (const it of items || []) {
         for (const t of it?.tools || []) {
             if (t.status === 'approval' || t.status === 'waiting')
                 return true;
-            if (subtreeHasAttention(t.items))
+            if (subtreeHasAttention(t.items, depth + 1))
                 return true;
         }
     }
