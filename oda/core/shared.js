@@ -36,9 +36,9 @@ export function unobserveTree(root, includeLightChildren = true) {
         if (!node || seen.has(node)) continue;
         seen.add(node);
         if (node.nodeType === 1) {
-            if (node.__odaIO || node.isComponent)
+            if (node.__odaIO)
                 io?.unobserve?.(node);
-            if (node.__odaRO || node.$listeners?.resize)
+            if (node.__odaRO)
                 ro?.unobserve?.(node);
         }
         const repl = node[R]?.cache?.replacer;

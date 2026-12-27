@@ -355,18 +355,23 @@ ODA({ is: 'oda-jupyter-cell-out',
         if (!iframe.contentDocument) return;
         iframe.style.height = '40px';
         this.row.item.elem = iframe.contentDocument.body.firstChild;
-        // console.log(this.row.item.elem);
-        const resizeObserver = new ResizeObserver((e) => {
-            let h = iframe.contentDocument.body.scrollHeight;
-            iframe.style.height = h + 'px';
-            // if (h === iframe.contentDocument.body.scrollHeight) {
-            //     resizeObserver.unobserve(iframe.contentDocument.body);
-            // }
-        })
+        // Предыдущий наблюдатель снимаем: иначе при перезагрузке iframe ResizeObserver копятся
+        // и держат body отсоединённого документа (утечка памяти).
+        this._outResizeObserver?.disconnect();
+        const resizeObserver = new ResizeObserver(() => {
+            const body = iframe.contentDocument?.body;
+            if (!body) return;
+            iframe.style.height = body.scrollHeight + 'px';
+        });
         resizeObserver.observe(iframe.contentDocument.body);
+        this._outResizeObserver = resizeObserver;
         this.async(() => {
             this.$('#out-frame')?.scrollIntoView({ block: "end" });
         }, 500)
+    },
+    detached() {
+        this._outResizeObserver?.disconnect();
+        this._outResizeObserver = null;
     },
     get srcdoc() {
         if (this.row?.key !== 'jupyter/iframe') return '';
