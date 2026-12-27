@@ -80,6 +80,47 @@ export function shotPathsOf(items) {
 }
 
 /**
+ * Ленивая миграция старых скриншотов: data-URL в теле задачи → файлы в папке задачи.
+ * Тело облегчается ДО возврата клиенту (тяжёлый base64 не едет на клиент — критично для
+ * устройств с ограниченной памятью). Идёт рекурсивно по вложенным лентам субагентов.
+ * Не удалось сохранить файл — снимок остаётся data-URL (надёжность). Возвращает true, если что-то изменено.
+ * @param {object} body  тело задачи
+ * @param {object} task  элемент .task (ctx.task.storage_folder для записи)
+ * @returns {Promise<boolean>}
+ */
+export async function migrateShotsToFiles(body, task) {
+    const PREFIX = 'data:image/png;base64,';
+    const ctx = { task };
+    let changed = false;
+    const walk = async list => {
+        for (const it of list || []) {
+            if (it?.type !== 'assistant')
+                continue;
+            for (const t of it.tools || []) {
+                for (const s of t?.images || []) {
+                    if (typeof s?.url !== 'string' || !s.url.startsWith(PREFIX) || s.path)
+                        continue;
+                    try {
+                        const buf = Buffer.from(s.url.slice(PREFIX.length), 'base64');
+                        const p = await saveShotFile(buf, ctx);
+                        if (p) {
+                            s.path = p;
+                            delete s.url;
+                            changed = true;
+                        }
+                    }
+                    catch (e) { log.debug('shot.migrate', e?.message || e); }
+                }
+                if (Array.isArray(t?.items))
+                    await walk(t.items);
+            }
+        }
+    };
+    await walk(body?.items);
+    return changed;
+}
+
+/**
  * GC: удалить файлы снимков этой задачи (только под storage_folder, только .png).
  * Массив `paths` опустошается (drain) — повторный вызов безопасен. Ошибка удаления не роняет цикл.
  * @param {string[]} paths

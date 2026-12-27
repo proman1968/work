@@ -15,7 +15,7 @@ import { closeIndexDb } from '../sources/host/index-db.js';
 import {
     normalizeShots, collectShots, collectDocumentImages, stripOldShots, resolveShotUrls, toMessages, SHOTS_IN_CONTEXT,
 } from '../sources/modules/agent/loop.js';
-import { saveShotFile, deleteShotFiles, shotPathsOf } from '../sources/modules/agent/shots.js';
+import { saveShotFile, deleteShotFiles, shotPathsOf, migrateShotsToFiles } from '../sources/modules/agent/shots.js';
 import { PNG_1X1 } from './helpers/fake-docker.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -205,6 +205,42 @@ describe('GC: stripOldShots/сжатие/откат убирают файлы с
             { id: 'b', type: 'assistant', tools: [{ id: 'x', name: 'task', items: [{ id: 'c', type: 'assistant', tools: [{ id: 'y', name: 'computer_action', images: [{ path: '/BOX/s2.png' }] }] }] }] },
         ];
         assert.deepEqual(shotPathsOf(items), ['/BOX/s1.png', '/BOX/s2.png']);
+    });
+});
+
+describe('ленивая миграция старых задач: data-URL → файлы при открытии', () => {
+    it('migrateShotsToFiles конвертирует data-URL в файл (path), рекурсивно вложенные ленты', async () => {
+        const task = await makeTask('/BOX', UID);
+        const dataUrl = 'data:image/png;base64,' + PNG_1X1.toString('base64');
+        const body = {
+            items: [
+                { id: 'a', type: 'assistant', tools: [{ id: 't', name: 'computer_screenshot', images: [{ url: dataUrl, label: 'старый' }] }] },
+                { id: 'b', type: 'assistant', tools: [{ id: 'x', name: 'task', items: [{ id: 'c', type: 'assistant', tools: [{ id: 'y', name: 'computer_action', images: [{ url: dataUrl, label: 'субагент' }] }] }] }] },
+            ],
+        };
+        const changed = await migrateShotsToFiles(body, task);
+        assert.equal(changed, true);
+        const s1 = body.items[0].tools[0].images[0];
+        const s2 = body.items[1].tools[0].items[0].tools[0].images[0];
+        for (const s of [s1, s2]) {
+            assert.ok(s.path && !s.url, 'data-URL заменён на path');
+            assert.ok(s.path.startsWith(task.storage_folder.path + '/'), 'файл в папке задачи');
+            const data = await (await WORK.get_item(s.path)).load({ session: { uid: UID } });
+            assert.ok(Buffer.isBuffer(data) && data.equals(PNG_1X1), 'байты совпадают');
+        }
+        // повторный вызов — нечего мигрировать
+        assert.equal(await migrateShotsToFiles(body, task), false);
+    });
+
+    it('снимки уже с path не трогает; без папки задачи data-URL остаётся (надёжность)', async () => {
+        const task = await makeTask('/BOX', UID);
+        const body = { items: [{ id: 'a', type: 'assistant', tools: [{ id: 't', name: 'computer_screenshot', images: [{ path: '/BOX/x/shot.png', label: 'новый' }] }] }] };
+        assert.equal(await migrateShotsToFiles(body, task), false);
+        assert.equal(body.items[0].tools[0].images[0].path, '/BOX/x/shot.png');
+        const dataUrl = 'data:image/png;base64,' + PNG_1X1.toString('base64');
+        const noFolder = { items: [{ id: 'a', type: 'assistant', tools: [{ id: 't', name: 'computer_screenshot', images: [{ url: dataUrl }] }] }] };
+        assert.equal(await migrateShotsToFiles(noFolder, {}), false, 'без storage_folder — fallback, url остаётся');
+        assert.ok(noFolder.items[0].tools[0].images[0].url.startsWith('data:'));
     });
 });
 

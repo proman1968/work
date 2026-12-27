@@ -27,7 +27,7 @@ import { inferInitialGroups } from './tools/tool-groups.js';
 import { assertAgentSystemLicensed } from '../license/index.js';
 import { genId, isAuthErrorMessage, isRateLimitError, isTransientEngineError } from './util.js';
 import { collectUndo, applyUndo } from './undo.js';
-import { deleteShotFiles, shotPathsOf } from './shots.js';
+import { deleteShotFiles, shotPathsOf, migrateShotsToFiles } from './shots.js';
 import { getItem, callAs, writeFile } from './tools/work.js';
 import { resolveTargetPlace, checkTargetMoveAccess } from './scope.js';
 import * as LOGS from '../../server/logs.js';
@@ -196,10 +196,24 @@ export async function getBody(file) {
     return s.body;
 }
 
-/** Ленивая миграция старой задачи при открытии: перехватить секреты из реплик в #system и убрать их из name/title. */
+/** Ленивая миграция старой задачи при открытии: скриншоты data-URL → файлы (тело облегчается до возврата
+ *  клиенту) и перехват секретов из реплик в #system с уборкой их из name/title. */
 export async function sanitizeTaskOnOpen(file, session = null) {
     const s = stateOf(file);
     const body = await getBody(file);
+    // Ленивая миграция старых скриншотов data-URL → файлы: тело облегчается ДО возврата клиенту.
+    // Накопленный base64 не едет на клиент (критично для устройств с ограниченной памятью, напр. Mac).
+    // Только вне running (не гонимся с агентом); один скан за сессию состояния.
+    if (!s.running && !s._shotsMigrated) {
+        s._shotsMigrated = true;
+        if (await migrateShotsToFiles(body, file)) {
+            s.body = body;
+            // ошибка записи не роняет открытие: тело в памяти уже лёгкое (его и вернём),
+            // флаг сбрасываем — миграция повторится при следующем открытии.
+            try { await save(s, session); }
+            catch (e) { s._shotsMigrated = false; log.debug('shot.migrate.save', e?.message || e); }
+        }
+    }
     const uid = String(session?.uid || s.uid || '');
     if (!uid)
         return body;
