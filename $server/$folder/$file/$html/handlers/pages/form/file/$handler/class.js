@@ -151,7 +151,10 @@ const htmlViewer = {
     }
   }
 };
-applyTextFileState(htmlViewer);
+// На сервере импорты стабятся: applyTextFileState может быть undefined —
+// клиентское состояние текстового файла применяем только при живом импорте.
+if (typeof applyTextFileState === 'function')
+  applyTextFileState(htmlViewer);
 ODA(htmlViewer);
 export default {
   component: {

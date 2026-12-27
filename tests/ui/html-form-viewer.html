@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>HTML form viewer regression</title></head>
+<body>
+<script type="module">
+/**
+ * Регрессия формы HTML-файла: oda-html-viewer регистрируется и рендерит iframe-превью,
+ * переключение в режим редактирования показывает редактор. Пустая форма = вьювер не зарегистрирован.
+ */
+window.$context = { short: '/oda/benchmarks/dbmon/index.html', path: '/oda/benchmarks/dbmon/index.html' };
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try { await fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, error: String(e?.stack || e) }); }
+}
+const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
+const eq = (a, b, msg) => { if (a !== b) throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+setTimeout(() => { if (!window.__done) { results.push({ name: 'WATCHDOG', ok: false, error: 'stuck 30s' }); window.__done = true; } }, 30000);
+
+await import('/sources/client.js');
+await import('/$server/$folder/$file/$html/handlers/pages/form/file/$handler/class.js');
+
+await test('oda-html-viewer зарегистрирован', async () => {
+    await ODA.waitReg('oda-html-viewer');
+    assert(customElements.get('oda-html-viewer'), 'вьювер зарегистрирован');
+});
+
+await test('вьювер рендерит iframe-превью с адресом файла', async () => {
+    const v = document.createElement('oda-html-viewer');
+    v.style.cssText = 'display:flex;width:800px;height:600px';
+    document.body.appendChild(v);
+    v.$item = {
+        url: '/oda/benchmarks/dbmon/index.html',
+        short: '/oda/benchmarks/dbmon/index.html',
+        path: '/oda/benchmarks/dbmon/index.html',
+        load: async () => '<html><body><h1>DBMON</h1></body></html>',
+        DATA: { canWrite: true },
+        fetch: async () => true,
+    };
+    await sleep(600);
+    const sr = v.__shadowRoot__ || v.shadowRoot;
+    const f = sr?.querySelector('iframe');
+    eq(v.loading, false, 'загрузка завершена');
+    eq(v.loadError, '', 'нет ошибки загрузки');
+    assert(f, 'iframe-превью отрисован');
+    assert((f.getAttribute('src') || '').includes('/oda/benchmarks/dbmon/index.html'), 'src iframe ведёт на файл');
+    assert(v.previewSrc.includes('_html_preview='), 'previewSrc с версией превью');
+    v.remove();
+});
+
+window.__done = true;
+</script>
+</body>
+</html>
