@@ -65,7 +65,7 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
             display: flex;
             width: 100%;
             gap: 6px;
-            background: rgba(100,116,139,0.12);
+            background: var(--active-background);
             padding: 4px;
             border-radius: 10px;
             box-sizing: border-box;
@@ -82,8 +82,8 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
             color: inherit;
         }
         .mode-switch button.active {
-            background: var(--content-background, #ffffff);
-            box-shadow: 0 1px 3px rgba(0,0,0,0.12);
+            background: var(--content-background);
+            box-shadow: 0 1px 3px var(--shadow-color);
         }
         .disabled-box {
             display: flex;
@@ -92,16 +92,16 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
             width: 100%;
             padding: 14px;
             border-radius: 12px;
-            border: 1px solid rgba(239,68,68,0.35);
-            background: rgba(239,68,68,0.06);
+            border: 1px solid color-mix(in oklch, var(--error-color) 35%, transparent);
+            background: var(--error-soft);
             box-sizing: border-box;
             text-align: center;
         }
         .support-card {
             padding: 8px 10px;
             border-radius: 8px;
-            background: rgba(255,255,255,0.7);
-            border: 1px solid rgba(148,163,184,0.35);
+            background: color-mix(in oklch, var(--content-background) 70%, transparent);
+            border: 1px solid var(--subtle-border);
             font-size: 13px;
             line-height: 1.45;
             text-align: left;
@@ -124,7 +124,7 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
         }
     </style>
     <div no-flex vertical class="profile-wrap">
-        <div ~if="pendingInvite?.valid" style="padding:10px 12px;border-radius:8px;border:1px solid #10b981;background:rgba(16,185,129,0.1);font-size:small;line-height:1.4;text-align:center;">
+        <div ~if="pendingInvite?.valid" style="padding:10px 12px;border-radius:8px;border:1px solid var(--success-color);background:color-mix(in srgb, var(--success-color) 10%, var(--content-background));font-size:small;line-height:1.4;text-align:center;">
             <b>Приглашение:</b> {{pendingInvite.pointLabel}} → <b>{{pendingInvite.placeLabel}}</b>
         </div>
         <div vertical style="gap: 14px; align-items: center;">
@@ -148,7 +148,7 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
                     <input id="profilePhone" :disabled="showBindPhoneCode" placeholder="Телефон (+79991234567)" ::value="bindPhoneInput" type="tel">
                     <button type="button" class="info-invert" :disabled="!correctBindPhone || showBindPhoneCode" @tap.stop.prevent="bindPhoneStart">{{params.phone ? 'Сменить' : 'Привязать'}}</button>
                 </div>
-                <div ~if="params.phone" style="font-size:12px;color:#059669;">Подтверждённый телефон для входа: <b>{{params.phone}}</b></div>
+                <div ~if="params.phone" style="font-size:12px;color:var(--success-color);">Подтверждённый телефон для входа: <b>{{params.phone}}</b></div>
                 <oda-otp-input ~if="showBindPhoneCode" center @complete="_onBindPhoneCode"></oda-otp-input>
                 <div ~if="bindPhoneText" style="font-size:12.5px;text-align:center;" :error="!!bindPhoneError">{{bindPhoneText}}</div>
             </div>
@@ -160,7 +160,7 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
             </button>
 
             <div ~if="!isOtherUser && state.name === 'disabled'" class="disabled-box">
-                <div style="font-weight:700;color:#b91c1c;">Учётная запись отключена администратором</div>
+                <div style="font-weight:700;color:var(--error-color);">Учётная запись отключена администратором</div>
                 <div style="font-size:13.5px;line-height:1.45;">Обратитесь к администратору или войдите с другой учётной записью.</div>
                 <div ~if="supportContact" class="support-card">
                     <div ~if="supportContact.label"><b>Контакт:</b> {{supportContact.label}}</div>
@@ -178,9 +178,9 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
                             <button type="button" @tap.stop.prevent="showAppeal = false">Отмена</button>
                         </div>
                     </div>
-                    <div ~if="appealSent" style="font-size:13px;color:#059669;font-weight:600;">{{appealStatusText}}</div>
-                    <div ~if="appealError" style="font-size:12.5px;color:#b91c1c;">{{appealError}}</div>
-                    <button type="button" style="min-height:34px;font-size:13px;background:transparent;border:1px solid rgba(100,116,139,0.4);" @tap.stop.prevent="check(true)">Проверить снова</button>
+                    <div ~if="appealSent" style="font-size:13px;color:var(--success-color);font-weight:600;">{{appealStatusText}}</div>
+                    <div ~if="appealError" style="font-size:12.5px;color:var(--error-color);">{{appealError}}</div>
+                    <button type="button" style="min-height:34px;font-size:13px;background:transparent;border:1px solid var(--border-color);" @tap.stop.prevent="check(true)">Проверить снова</button>
                 </div>
             </div>
     </div>

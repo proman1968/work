@@ -157,10 +157,10 @@ ODA({
                 box-sizing: border-box;
                 padding: 7px 14px;
                 border-radius: 20px;
-                background: #0f172a;
-                color: #f8fafc;
-                border: 1px solid rgba(56, 189, 248, 0.45);
-                box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+                background: var(--content-color);
+                color: var(--content-background);
+                border: 1px solid color-mix(in oklch, var(--info-color) 45%, transparent);
+                box-shadow: var(--elevation-3);
                 font-size: 12.5px;
                 text-align: center;
             }
@@ -181,14 +181,14 @@ ODA({
                 width: 9px;
                 height: 9px;
                 border-radius: 50%;
-                background: #ef4444;
-                box-shadow: 0 0 8px #ef4444;
+                background: var(--error-color);
+                box-shadow: 0 0 8px var(--error-color);
                 flex-shrink: 0;
             }
             .mode-btn {
-                border: 1px solid rgba(255, 255, 255, 0.22);
-                background: rgba(255, 255, 255, 0.1);
-                color: #fff;
+                border: 1px solid color-mix(in oklch, var(--content-background) 22%, transparent);
+                background: color-mix(in oklch, var(--content-background) 10%, transparent);
+                color: var(--content-background);
                 border-radius: 999px;
                 padding: 4px 10px;
                 font: inherit;
@@ -197,13 +197,13 @@ ODA({
                 cursor: pointer;
             }
             .mode-btn.control {
-                background: #16a34a;
-                border-color: #4ade80;
+                background: var(--success-color);
+                border-color: color-mix(in oklch, var(--success-color) 55%, var(--content-background));
             }
             .stop-btn {
                 border: none;
-                background: #dc2626;
-                color: #fff;
+                background: var(--error-color);
+                color: var(--content-background);
                 border-radius: 999px;
                 padding: 4px 11px;
                 font: inherit;
@@ -224,18 +224,18 @@ ODA({
                 width: 14px;
                 height: 14px;
                 border-radius: 50%;
-                background: rgba(239, 68, 68, 0.9);
-                border: 2px solid #fff;
-                box-shadow: 0 0 10px rgba(239, 68, 68, 0.85);
+                background: color-mix(in oklch, var(--error-color) 90%, transparent);
+                border: 2px solid var(--content-background);
+                box-shadow: 0 0 10px color-mix(in oklch, var(--error-color) 85%, transparent);
             }
             .cursor-tag {
                 padding: 2px 7px;
                 border-radius: 6px;
-                background: #ef4444;
-                color: #fff;
+                background: var(--error-color);
+                color: var(--content-background);
                 font-size: 11px;
                 font-weight: 600;
-                box-shadow: 0 2px 8px rgba(0,0,0,.3);
+                box-shadow: 0 2px 8px var(--shadow-color);
             }
         </style>
         <div class="pill">
@@ -456,10 +456,10 @@ ODA({
                 justify-content: center;
                 padding: max(12px, var(--safe-top, 0px)) max(12px, var(--safe-right, 0px)) max(12px, var(--safe-bottom, 0px)) max(12px, var(--safe-left, 0px));
                 box-sizing: border-box;
-                background: rgba(15, 23, 42, 0.45);
+                background: color-mix(in oklch, var(--content-color) 45%, transparent);
                 backdrop-filter: blur(3px);
                 font-family: system-ui, -apple-system, sans-serif;
-                color: var(--content-color, #0f172a);
+                color: var(--content-color);
             }
             :host([minimized]) {
                 background: transparent;
@@ -487,16 +487,16 @@ ODA({
                 box-sizing: border-box;
                 padding: 10px 16px;
                 border-radius: 20px;
-                background: #0f172a;
-                color: #fff;
-                box-shadow: 0 12px 32px rgba(0,0,0,.35);
+                background: var(--content-color);
+                color: var(--content-background);
+                box-shadow: var(--elevation-3);
                 font-size: 13px;
             }
             .rec-dot {
                 width: 10px;
                 height: 10px;
                 border-radius: 50%;
-                background: #ef4444;
+                background: var(--error-color);
                 animation: pulse 1s infinite;
                 flex-shrink: 0;
             }
@@ -516,8 +516,8 @@ ODA({
             .head {
                 @apply --dialog-head;
                 padding: 10px 14px;
-                background: var(--subtle-background, #f8fafc);
-                border-bottom: 1px solid var(--subtle-border, #e2e8f0);
+                background: var(--subtle-background);
+                border-bottom: 1px solid var(--subtle-border);
             }
             .head-brand {
                 display: flex;
@@ -540,8 +540,8 @@ ODA({
                 min-width: 0;
             }
             .tab-btn {
-                border: 1px solid var(--subtle-border, #cbd5e1);
-                background: var(--content-background, #fff);
+                border: 1px solid var(--subtle-border);
+                background: var(--content-background);
                 color: inherit;
                 border-radius: 8px;
                 padding: 6px 12px;
@@ -553,15 +553,15 @@ ODA({
                 box-sizing: border-box;
             }
             .tab-btn.active {
-                background: var(--accent-color, #4f46e5);
-                color: #fff;
-                border-color: var(--accent-color, #4f46e5);
+                background: var(--accent-color);
+                color: var(--accent-back);
+                border-color: var(--accent-color);
             }
             .close-x {
                 margin-left: auto;
                 border: none;
                 background: transparent;
-                color: var(--muted-color, #64748b);
+                color: var(--muted-color);
                 font-size: 20px;
                 line-height: 1;
                 cursor: pointer;
@@ -574,8 +574,8 @@ ODA({
                 flex-shrink: 0;
             }
             .close-x:hover {
-                background: var(--subtle-background, #e2e8f0);
-                color: var(--content-color, #0f172a);
+                background: var(--subtle-background);
+                color: var(--content-color);
             }
             .body {
                 @apply --dialog-body;
@@ -590,8 +590,8 @@ ODA({
             .footer {
                 @apply --dialog-footer;
                 padding: 10px 16px;
-                background: var(--subtle-background, #f8fafc);
-                border-top: 1px solid var(--subtle-border, #e2e8f0);
+                background: var(--subtle-background);
+                border-top: 1px solid var(--subtle-border);
             }
             .capture-row {
                 display: flex;
@@ -601,8 +601,8 @@ ODA({
                 min-width: 0;
             }
             .btn {
-                border: 1px solid var(--subtle-border, #cbd5e1);
-                background: var(--subtle-background, #f1f5f9);
+                border: 1px solid var(--subtle-border);
+                background: var(--subtle-background);
                 color: inherit;
                 border-radius: 8px;
                 padding: 7px 12px;
@@ -620,19 +620,19 @@ ODA({
             }
             .btn:hover { filter: brightness(0.96); }
             .btn.primary {
-                background: var(--accent-color, #4f46e5);
-                border-color: var(--accent-color, #4f46e5);
-                color: #fff;
+                background: var(--accent-color);
+                border-color: var(--accent-color);
+                color: var(--accent-back);
             }
             .btn.ok {
-                background: #16a34a;
-                border-color: #16a34a;
-                color: #fff;
+                background: var(--success-color);
+                border-color: var(--success-color);
+                color: var(--content-background);
             }
             .btn.danger {
-                background: #dc2626;
-                border-color: #dc2626;
-                color: #fff;
+                background: var(--error-color);
+                border-color: var(--error-color);
+                color: var(--content-background);
             }
             textarea, input[type="text"] {
                 width: 100%;
@@ -640,18 +640,18 @@ ODA({
                 box-sizing: border-box;
                 padding: 9px 12px;
                 border-radius: 8px;
-                border: 1px solid var(--subtle-border, #cbd5e1);
-                background: var(--content-background, #fff);
+                border: 1px solid var(--subtle-border);
+                background: var(--content-background);
                 color: inherit;
                 font: inherit;
                 font-size: 13px;
                 resize: vertical;
             }
             .preview-box {
-                border: 1px solid var(--subtle-border, #cbd5e1);
+                border: 1px solid var(--subtle-border);
                 border-radius: 10px;
                 padding: 10px;
-                background: var(--subtle-background, #f8fafc);
+                background: var(--subtle-background);
                 display: flex;
                 flex-direction: column;
                 gap: 8px;
@@ -663,10 +663,10 @@ ODA({
                 width: auto;
                 height: auto;
                 border-radius: 6px;
-                border: 1px solid var(--subtle-border, #cbd5e1);
+                border: 1px solid var(--subtle-border);
                 cursor: crosshair;
                 align-self: center;
-                background: #0f172a;
+                background: var(--content-color);
             }
             .shot-editor-overlay {
                 position: fixed;
@@ -714,19 +714,19 @@ ODA({
             }
             .ed-btn:hover { background: rgba(255, 255, 255, 0.16); }
             .ed-btn.active {
-                background: #4f46e5;
-                border-color: #818cf8;
-                color: #fff;
+                background: var(--accent-color);
+                border-color: color-mix(in oklch, var(--accent-color) 55%, var(--content-background));
+                color: var(--accent-back);
             }
             .ed-btn.ok {
-                background: #16a34a;
-                border-color: #4ade80;
-                color: #fff;
+                background: var(--success-color);
+                border-color: color-mix(in oklch, var(--success-color) 55%, var(--content-background));
+                color: var(--content-background);
             }
             .ed-btn.warn {
-                background: #d97706;
-                border-color: #fbbf24;
-                color: #fff;
+                background: var(--warning-color);
+                border-color: color-mix(in oklch, var(--warning-color) 55%, var(--content-background));
+                color: var(--content-background);
             }
             .ed-color {
                 width: 22px;
@@ -740,7 +740,7 @@ ODA({
             }
             .ed-color.active {
                 border-color: #fff;
-                box-shadow: 0 0 0 2px #6366f1;
+                box-shadow: 0 0 0 2px var(--accent-color);
                 transform: scale(1.12);
             }
             .shot-ed-stage {
@@ -780,7 +780,7 @@ ODA({
             .t-list {
                 width: 255px;
                 flex-shrink: 0;
-                border: 1px solid var(--subtle-border, #e2e8f0);
+                border: 1px solid var(--subtle-border);
                 border-radius: 10px;
                 overflow-y: auto;
                 min-height: 0;
@@ -789,23 +789,23 @@ ODA({
             }
             .t-item {
                 padding: 10px 12px;
-                border-bottom: 1px solid var(--subtle-border, #e2e8f0);
+                border-bottom: 1px solid var(--subtle-border);
                 cursor: pointer;
                 display: flex;
                 flex-direction: column;
                 gap: 4px;
                 min-width: 0;
             }
-            .t-item:hover { background: var(--subtle-background, #f8fafc); }
+            .t-item:hover { background: var(--subtle-background); }
             .t-item.active {
-                background: color-mix(in srgb, var(--accent-color, #4f46e5) 10%, var(--content-background, #fff));
-                border-left: 3px solid var(--accent-color, #4f46e5);
+                background: color-mix(in srgb, var(--accent-color) 10%, var(--content-background));
+                border-left: 3px solid var(--accent-color);
             }
             .t-thread {
                 flex: 1 1 auto;
                 min-width: 0;
                 min-height: 0;
-                border: 1px solid var(--subtle-border, #e2e8f0);
+                border: 1px solid var(--subtle-border);
                 border-radius: 10px;
                 padding: 12px;
                 display: flex;
@@ -827,19 +827,19 @@ ODA({
             .msg {
                 padding: 8px 11px;
                 border-radius: 10px;
-                background: var(--subtle-background, #f1f5f9);
+                background: var(--subtle-background);
                 font-size: 13px;
                 max-width: 92%;
                 word-break: break-word;
             }
             .msg.support {
                 align-self: flex-start;
-                background: color-mix(in srgb, #2563eb 11%, var(--content-background, #fff));
-                border: 1px solid color-mix(in srgb, #2563eb 25%, transparent);
+                background: color-mix(in srgb, var(--info-color) 11%, var(--content-background));
+                border: 1px solid color-mix(in srgb, var(--info-color) 25%, transparent);
             }
             .msg.client {
                 align-self: flex-end;
-                background: color-mix(in srgb, var(--accent-color, #4f46e5) 10%, var(--content-background, #fff));
+                background: color-mix(in srgb, var(--accent-color) 10%, var(--content-background));
             }
             .reply-bar {
                 display: flex;
@@ -859,24 +859,24 @@ ODA({
                 border-radius: 999px;
                 font-size: 11px;
                 font-weight: 600;
-                background: var(--subtle-background, #e2e8f0);
+                background: var(--subtle-background);
             }
-            .tag.ok { background: #dcfce7; color: #15803d; }
-            .tag.warn { background: #fef3c7; color: #b45309; }
-            .tag.info { background: #e0f2fe; color: #0369a1; }
+            .tag.ok { background: var(--success-soft); color: var(--success-color); }
+            .tag.warn { background: var(--warning-soft); color: var(--warning-color); }
+            .tag.info { background: var(--info-soft); color: var(--info-color); }
             .remote-banner {
                 padding: 10px 12px;
                 border-radius: 10px;
-                border: 1px solid #38bdf8;
-                background: color-mix(in srgb, #0284c7 10%, var(--content-background, #fff));
+                border: 1px solid var(--info-color);
+                background: color-mix(in srgb, var(--info-color) 10%, var(--content-background));
                 display: flex;
                 flex-direction: column;
                 gap: 8px;
                 font-size: 13px;
                 flex-shrink: 0;
             }
-            .err { color: #dc2626; font-size: 12.5px; }
-            .muted { color: var(--muted-color, #64748b); font-size: 12px; }
+            .err { color: var(--error-color); font-size: 12.5px; }
+            .muted { color: var(--muted-color); font-size: 12px; }
             @media (max-width: 680px) {
                 .tickets-split {
                     flex-direction: column;
@@ -973,7 +973,7 @@ ODA({
                             <button type="button" class="btn primary" style="padding:4px 10px;font-size:12px" @tap="openShotEditor()">✏️ Редактор (масштаб · обрезка · стрелки)</button>
                             <button type="button" class="btn" style="padding:4px 9px;font-size:12px" @tap="undoScreenshotStep()" ~if="shotCanUndo">↩ Отменить</button>
                             <button type="button" class="btn" style="padding:4px 9px;font-size:12px" @tap="clearScreenshotMarkup()">Сбросить пометки</button>
-                            <button type="button" class="btn" style="padding:4px 9px;font-size:12px;color:#dc2626" @tap="removeScreenshot()">Удалить скриншот</button>
+                            <button type="button" class="btn" style="padding:4px 9px;font-size:12px;color:var(--error-color)" @tap="removeScreenshot()">Удалить скриншот</button>
                         </div>
                     </div>
                     <canvas id="shotCanvas" class="shot-canvas"
@@ -988,7 +988,7 @@ ODA({
                 <div class="preview-box" ~if="videoDataUrl">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
                         <span class="muted">Записанное видео ({{videoName}})</span>
-                        <button type="button" class="btn" style="padding:4px 9px;font-size:12px;color:#dc2626" @tap="removeVideo()">Удалить видео</button>
+                        <button type="button" class="btn" style="padding:4px 9px;font-size:12px;color:var(--error-color)" @tap="removeVideo()">Удалить видео</button>
                     </div>
                     <video controls :src="videoDataUrl" style="max-width:100%;max-height:min(240px,32dvh);border-radius:6px;background:#000"></video>
                 </div>
@@ -1039,7 +1039,7 @@ ODA({
                     </div>
 
                     <div class="t-thread" ~if="selectedTicket">
-                        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--subtle-border,#e2e8f0);padding-bottom:8px;flex-shrink:0">
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--subtle-border);padding-bottom:8px;flex-shrink:0">
                             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0">
                                 <button type="button" class="btn t-back" style="padding:4px 8px;font-size:12px" @tap="mobileTicketOpen = false">← Список</button>
                                 <b>{{selectedTicket.ticketId}}</b>

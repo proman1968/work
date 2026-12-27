@@ -11,7 +11,7 @@ function bossAvatarInfo(u) {
             icon = '@:' + initials;
     }
     const isText = typeof icon === 'string' && icon.startsWith('@');
-    const color = isText ? (u.iconColor || '#3b82f6') : (icon ? '#ffffff' : '');
+    const color = isText ? (u.iconColor || 'var(--accent-color)') : (icon ? 'var(--content-background)' : '');
     return { icon, color, label: lbl };
 }
 
@@ -123,7 +123,7 @@ export default {
         get (){
             if (!this.isUser) {
                 if (this.$item?.type === '$virtual')
-                    return '#ede9fe';
+                    return 'var(--accent-soft)';
                 if (this._bossUsers)
                     return Promise.resolve(this._bossUsers).then(list => bossAvatarInfo(Array.isArray(list) ? list[0] : null).color);
                 return this.$item?.subIconColor || '';

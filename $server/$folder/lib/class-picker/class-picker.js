@@ -282,11 +282,11 @@ export const CLASS_PICKER_DEF = {
         }
         .tree-row.leaf:hover:not([selected]),
         .tree-row.group:hover {
-            background: var(--accent-soft, rgba(59, 130, 246, 0.08));
+            background: var(--accent-soft);
         }
         .tree-row[selected] {
-            background: var(--selected-background, #3b82f6);
-            color: var(--selected-color, #ffffff);
+            background: var(--selected-background);
+            color: var(--selected-color);
         }
         .indent-guide {
             display: inline-block;
@@ -317,7 +317,7 @@ export const CLASS_PICKER_DEF = {
         }
         .node-icon {
             flex-shrink: 0;
-            color: light-dark(#d97706, #fbbf24);
+            color: var(--warning-color);
         }
         .tree-row[selected] .node-icon {
             color: inherit;
@@ -326,12 +326,12 @@ export const CLASS_PICKER_DEF = {
             font-size: 13px;
         }
         .tree-row.group .node-label {
-            color: light-dark(#64748b, #94a3b8);
+            color: var(--muted-color);
             font-weight: 600;
         }
         .node-count {
             font-size: 12.5px;
-            color: light-dark(#8a8a8a, #94a3b8);
+            color: var(--muted-color);
             margin-left: 4px;
         }
         .tree-row[selected] .node-count {

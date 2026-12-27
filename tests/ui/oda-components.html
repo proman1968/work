@@ -146,11 +146,11 @@ await test('oda-table: обёртки из metadata, сортировка по �
 
 await test('ODA.showConfirm: OK → результат, клик вне → отмена', async () => {
     let p = ODA.showConfirm('?');
-    await tick(400);
+    for (let i = 0; i < 200 && !ODA.popovers?.length; i++) await tick(1);
     ODA.popovers.at(-1).ok();
     eq(await p, 'ok');
     p = ODA.showConfirm('?');
-    await tick(300);
+    for (let i = 0; i < 200 && !ODA.popovers?.length; i++) await tick(1);
     document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     eq(await p.then(() => 'ok', e => e instanceof ODA.CancelError), true);
 });

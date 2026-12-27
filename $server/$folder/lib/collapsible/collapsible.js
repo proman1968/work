@@ -35,7 +35,7 @@ ODA({
                 bottom: 0;
                 height: 64px;
                 pointer-events: none;
-                background: linear-gradient(to bottom, transparent, var(--collapsible-fade-bg, var(--content-background, #ffffff)));
+                background: linear-gradient(to bottom, transparent, var(--collapsible-fade-bg, var(--content-background)));
             }
             .controls {
                 display: flex;
@@ -46,7 +46,7 @@ ODA({
             .more-btn {
                 border: none;
                 background: transparent;
-                color: var(--accent-color, #4f46e5);
+                color: var(--accent-color);
                 font: inherit;
                 font-size: 12px;
                 font-weight: 600;
@@ -56,7 +56,7 @@ ODA({
                 cursor: pointer;
             }
             .more-btn:hover {
-                background: color-mix(in srgb, var(--accent-color, #4f46e5) 10%, transparent);
+                background: color-mix(in srgb, var(--accent-color) 10%, transparent);
             }
         </style>
         <div class="viewport" ~class="{collapsed: !disabled && overflowing && !expanded}" ~style="{'--collapsible-max': (Number(maxHeight) || 240) + 'px'}">

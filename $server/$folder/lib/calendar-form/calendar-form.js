@@ -54,7 +54,7 @@ ODA({
                 color: var(--content-color);
             }
             fieldset {
-                border: 1px solid var(--subtle-border, #cbd5e1);
+                border: 1px solid var(--subtle-border);
                 border-radius: 8px;
                 padding: 3px 10px 6px;
                 margin: 0;
@@ -115,15 +115,15 @@ ODA({
                 gap: 5px;
                 padding: 4px 10px;
                 border-radius: 999px;
-                border: 1px solid var(--subtle-border, #cbd5e1);
+                border: 1px solid var(--subtle-border);
                 cursor: pointer;
                 font-size: 12px;
-                background: var(--subtle-background, #f8fafc);
+                background: var(--subtle-background);
                 user-select: none;
             }
             .cat-chip.active {
-                border-color: var(--accent-color, #2563eb);
-                background: color-mix(in srgb, var(--accent-color, #2563eb) 10%, var(--content-background, #fff));
+                border-color: var(--accent-color);
+                background: color-mix(in srgb, var(--accent-color) 10%, var(--content-background));
                 font-weight: 600;
             }
             .cat-dot {
@@ -145,19 +145,19 @@ ODA({
                 gap: 4px;
                 padding: 3px 8px;
                 border-radius: 999px;
-                border: 1px solid var(--subtle-border, #cbd5e1);
+                border: 1px solid var(--subtle-border);
                 font-size: 12px;
                 cursor: pointer;
-                background: var(--subtle-background, #f8fafc);
+                background: var(--subtle-background);
             }
             .att-chip.selected {
-                border-color: var(--accent-color, #2563eb);
-                background: color-mix(in srgb, var(--accent-color, #2563eb) 14%, var(--content-background, #fff));
-                color: var(--accent-color, #2563eb);
+                border-color: var(--accent-color);
+                background: color-mix(in srgb, var(--accent-color) 14%, var(--content-background));
+                color: var(--accent-color);
                 font-weight: 600;
             }
             .att-search {
-                border-bottom: 1px solid var(--subtle-border, #e2e8f0) !important;
+                border-bottom: 1px solid var(--subtle-border) !important;
                 margin-bottom: 4px;
                 font-size: 12.5px;
             }
@@ -167,9 +167,9 @@ ODA({
                 gap: 6px;
                 padding: 6px 8px;
                 border-radius: 8px;
-                border: 1px solid color-mix(in srgb, #dc2626 30%, transparent);
-                background: color-mix(in srgb, #dc2626 6%, transparent);
-                color: #b91c1c;
+                border: 1px solid color-mix(in srgb, var(--error-color) 30%, transparent);
+                background: color-mix(in srgb, var(--error-color) 6%, transparent);
+                color: var(--error-color);
                 cursor: pointer;
             }
         </style>

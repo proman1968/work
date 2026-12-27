@@ -13,8 +13,8 @@ const TRANSFER_STYLE = /*css*/`
         max-height: 78dvh;
         overflow-y: auto;
         box-sizing: border-box;
-        background: var(--content-background, #ffffff);
-        color: var(--content-color, #1e293b);
+        background: var(--content-background);
+        color: var(--content-color);
         font-size: 13px;
     }
     .row {
@@ -33,17 +33,17 @@ const TRANSFER_STYLE = /*css*/`
         gap: 6px;
         padding: 5px 11px;
         border-radius: 6px;
-        border: 1px solid var(--border-color, #cbd5e1);
-        background: var(--subtle-background, #f8fafc);
+        border: 1px solid var(--border-color);
+        background: var(--subtle-background);
         color: inherit;
         font-size: 12px;
         font-weight: 600;
         cursor: pointer;
     }
     .pill.active {
-        background: var(--accent-color, #2563eb);
-        border-color: var(--accent-color, #2563eb);
-        color: #ffffff;
+        background: var(--accent-color);
+        border-color: var(--accent-color);
+        color: var(--accent-back);
     }
     .card {
         display: flex;
@@ -51,8 +51,8 @@ const TRANSFER_STYLE = /*css*/`
         gap: 8px;
         padding: 11px 13px;
         border-radius: 8px;
-        border: 1px solid var(--border-color, #cbd5e1);
-        background: var(--subtle-background, #f8fafc);
+        border: 1px solid var(--border-color);
+        background: var(--subtle-background);
     }
     .sec-title {
         font-size: 11.5px;
@@ -72,27 +72,27 @@ const TRANSFER_STYLE = /*css*/`
         gap: 6px;
         padding: 5px 10px;
         border-radius: 6px;
-        border: 1px solid var(--border-color, #cbd5e1);
-        background: var(--content-background, #ffffff);
+        border: 1px solid var(--border-color);
+        background: var(--content-background);
         color: inherit;
         font-size: 12px;
         cursor: pointer;
     }
     .root-chip:hover {
-        border-color: var(--accent-color, #2563eb);
-        background: var(--accent-soft, rgba(37, 99, 235, 0.08));
+        border-color: var(--accent-color);
+        background: var(--accent-soft);
     }
     .root-chip.selected {
-        border-color: var(--accent-color, #2563eb);
-        background: var(--accent-soft, rgba(37, 99, 235, 0.12));
+        border-color: var(--accent-color);
+        background: var(--accent-soft);
         font-weight: 600;
     }
     .dirs-list {
         max-height: 155px;
         overflow-y: auto;
-        border: 1px solid var(--border-color, #cbd5e1);
+        border: 1px solid var(--border-color);
         border-radius: 6px;
-        background: var(--content-background, #ffffff);
+        background: var(--content-background);
     }
     .dir-item {
         display: flex;
@@ -101,11 +101,11 @@ const TRANSFER_STYLE = /*css*/`
         gap: 8px;
         padding: 5px 10px;
         cursor: pointer;
-        border-bottom: 1px solid var(--border-color, #e2e8f0);
+        border-bottom: 1px solid var(--border-color);
         font-size: 12.5px;
     }
     .dir-item:last-child { border-bottom: none; }
-    .dir-item:hover { background: var(--accent-soft, rgba(37, 99, 235, 0.08)); }
+    .dir-item:hover { background: var(--accent-soft); }
     .items-list {
         max-height: 210px;
         overflow-y: auto;
@@ -120,8 +120,8 @@ const TRANSFER_STYLE = /*css*/`
         gap: 10px;
         padding: 6px 10px;
         border-radius: 6px;
-        border: 1px solid var(--border-color, #cbd5e1);
-        background: var(--content-background, #ffffff);
+        border: 1px solid var(--border-color);
+        background: var(--content-background);
         font-size: 12.5px;
     }
     .badge {
@@ -134,23 +134,23 @@ const TRANSFER_STYLE = /*css*/`
         white-space: nowrap;
     }
     .badge.ok {
-        background: light-dark(#dcfce7, #14532d);
-        color: light-dark(#166534, #bbf7d0);
+        background: var(--success-background);
+        color: var(--success-color);
     }
     .badge.warn {
-        background: light-dark(#fef3c7, #451a03);
-        color: light-dark(#92400e, #fde68a);
+        background: var(--warning-background);
+        color: var(--warning-color);
     }
     .badge.info {
-        background: var(--accent-soft, rgba(37, 99, 235, 0.12));
-        color: var(--accent-color, #2563eb);
+        background: var(--accent-soft);
+        color: var(--accent-color);
     }
     input[type="text"], input:not([type]) {
         padding: 6px 10px;
         font-size: 12.5px;
-        border: 1px solid var(--border-color, #cbd5e1);
+        border: 1px solid var(--border-color);
         border-radius: 6px;
-        background: var(--content-background, #ffffff);
+        background: var(--content-background);
         color: inherit;
         min-width: 0;
     }
@@ -162,8 +162,8 @@ const TRANSFER_STYLE = /*css*/`
         font-size: 12.5px;
         font-weight: 600;
         border-radius: 6px;
-        border: 1px solid var(--border-color, #cbd5e1);
-        background: var(--content-background, #ffffff);
+        border: 1px solid var(--border-color);
+        background: var(--content-background);
         color: inherit;
         cursor: pointer;
         white-space: nowrap;
@@ -173,13 +173,13 @@ const TRANSFER_STYLE = /*css*/`
         cursor: not-allowed;
     }
     .btn.primary {
-        background: var(--accent-color, #2563eb);
-        border-color: var(--accent-color, #2563eb);
-        color: #ffffff;
+        background: var(--accent-color);
+        border-color: var(--accent-color);
+        color: var(--accent-back);
     }
     .btn.danger {
-        color: light-dark(#b91c1c, #fca5a5);
-        border-color: light-dark(#fecaca, #7f1d1d);
+        color: var(--error-color);
+        border-color: color-mix(in oklch, var(--error-color) 35%, transparent);
     }
     .msg {
         padding: 8px 11px;
@@ -187,23 +187,23 @@ const TRANSFER_STYLE = /*css*/`
         font-size: 12.5px;
     }
     .msg.ok {
-        background: light-dark(#dcfce7, #14532d);
-        color: light-dark(#166534, #bbf7d0);
+        background: var(--success-background);
+        color: var(--success-color);
     }
     .msg.err {
-        background: light-dark(#fee2e2, #450a0a);
-        color: light-dark(#991b1b, #fecaca);
+        background: var(--error-background);
+        color: var(--error-color);
     }
     .progress-track {
         width: 100%;
         height: 7px;
-        background: var(--border-color, #e2e8f0);
+        background: var(--border-color);
         border-radius: 4px;
         overflow: hidden;
     }
     .progress-fill {
         height: 100%;
-        background: var(--accent-color, #2563eb);
+        background: var(--accent-color);
         transition: width 0.2s ease;
     }
 `;

@@ -28,7 +28,7 @@ ODA({
                 font-size: var(--font-size-s, 12.5px);
             }
             .expr-error {
-                color: var(--error-color, #dc2626);
+                color: var(--error-color);
                 font-size: 11.5px;
                 line-height: 1.3;
                 white-space: pre-wrap;
@@ -36,7 +36,7 @@ ODA({
                 padding: 0 4px;
             }
             .expr-hint {
-                color: var(--muted-color, #6b7280);
+                color: var(--muted-color);
                 font-size: 11px;
                 line-height: 1.25;
                 padding: 0 4px;

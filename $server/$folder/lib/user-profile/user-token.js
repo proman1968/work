@@ -19,8 +19,8 @@ ODA({
         .warn {
             padding: 10px 12px;
             border-radius: 8px;
-            background: var(--accent-soft, #eff6ff);
-            border: 1px solid var(--border-color, #d1d5db);
+            background: var(--accent-soft);
+            border: 1px solid var(--border-color);
             font-size: 13px;
             line-height: 1.45;
         }
@@ -43,8 +43,8 @@ ODA({
             min-width: 0;
             padding: 8px 10px;
             border-radius: 6px;
-            border: 1px solid var(--border-color, #d1d5db);
-            background: var(--subtle-background, #f8fafc);
+            border: 1px solid var(--border-color);
+            background: var(--subtle-background);
             font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
             font-size: 12.5px;
             line-height: 1.4;
@@ -55,15 +55,15 @@ ODA({
             flex-shrink: 0;
             padding: 0 12px;
             border-radius: 6px;
-            border: 1px solid var(--border-color, #d1d5db);
-            background: var(--content, #fff);
+            border: 1px solid var(--border-color);
+            background: var(--content-background);
             cursor: pointer;
             font-size: 12.5px;
             white-space: nowrap;
         }
         .copy-btn.ok {
-            border-color: var(--success-color, #16a34a);
-            color: var(--success-color, #16a34a);
+            border-color: var(--success-color);
+            color: var(--success-color);
         }
         .hint {
             font-size: 12px;

@@ -42,7 +42,7 @@ export const FOLDER_BROWSER_COMPONENT = {
             }
             .search-wrap:focus-within {
                 background: var(--content-background);
-                box-shadow: 0 0 0 2px color-mix(in oklch, var(--accent-back, #fff) 35%, transparent);
+                box-shadow: 0 0 0 2px color-mix(in oklch, var(--accent-back) 35%, transparent);
             }
             .search-input {
                 flex: 1;
@@ -201,7 +201,7 @@ export const FOLDER_BROWSER_COMPONENT = {
                 height: 100%;
                 border: none;
                 min-height: 0;
-                background: #fff;
+                background: var(--content-background);
             }
             .preview-empty {
                 @apply --vertical;

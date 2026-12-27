@@ -125,7 +125,7 @@ await test('суб-форма $user/support/analytics и модуль Подде
         el.remove();
     }
 
-    const deskMod = (await import('/MODULES/Поддержка/$module/handlers/pages/form/support-desk/$handler/class.js')).default;
+    const deskMod = (await import('/PLUGINS/licensing/$plugin/$folder/$class/$structure/$server/handlers/pages/form/admin/support-desk/$handler/class.js')).default;
     assert(deskMod.label === 'Рабочее место поддержки', 'метаданные рабочего места поддержки на месте');
     if (!customElements.get('test-support-desk-view')) {
         ODA(Object.defineProperties({ is: 'test-support-desk-view' }, Object.getOwnPropertyDescriptors(deskMod.component)));

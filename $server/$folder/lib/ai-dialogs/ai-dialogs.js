@@ -29,8 +29,8 @@ const COMMON_STYLE = /* css */`
         font-size: 12.5px;
         font-weight: 600;
         border-radius: 6px;
-        border: 1px solid var(--border-color, #cbd5e1);
-        background: var(--subtle-background, #f1f5f9);
+        border: 1px solid var(--border-color);
+        background: var(--subtle-background);
         color: inherit;
         cursor: pointer;
     }
@@ -39,24 +39,24 @@ const COMMON_STYLE = /* css */`
         cursor: not-allowed;
     }
     .btn.primary {
-        background: var(--accent-color, #2563eb);
-        border-color: var(--accent-color, #2563eb);
-        color: #ffffff;
+        background: var(--accent-color);
+        border-color: var(--accent-color);
+        color: var(--accent-back);
     }
     .pill {
         font-size: 11px;
         padding: 2px 8px;
         border-radius: 4px;
-        border: 1px solid var(--border-color, #cbd5e1);
-        background: var(--subtle-background, #f8fafc);
+        border: 1px solid var(--border-color);
+        background: var(--subtle-background);
     }
     textarea, input, select {
         padding: 7px 10px;
         font-size: 13px;
         font-family: inherit;
-        border: 1px solid var(--border-color, #cbd5e1);
+        border: 1px solid var(--border-color);
         border-radius: 6px;
-        background: var(--content-background, #ffffff);
+        background: var(--content-background);
         color: inherit;
         box-sizing: border-box;
     }
@@ -64,19 +64,19 @@ const COMMON_STYLE = /* css */`
     details.reasoning summary {
         cursor: pointer;
         font-size: 12px;
-        color: var(--muted-color, #64748b);
+        color: var(--muted-color);
         user-select: none;
     }
     details.reasoning .reply-box {
         margin-top: 6px;
-        color: var(--muted-color, #64748b);
+        color: var(--muted-color);
         font-size: 12px;
     }
     .reply-box {
         padding: 10px 12px;
         border-radius: 6px;
-        background: var(--subtle-background, #f8fafc);
-        border: 1px solid var(--border-color, #e2e8f0);
+        background: var(--subtle-background);
+        border: 1px solid var(--border-color);
         white-space: pre-wrap;
         line-height: 1.45;
         max-height: 300px;
@@ -88,20 +88,20 @@ const COMMON_STYLE = /* css */`
         font-size: 12.5px;
     }
     .msg.ok {
-        background: light-dark(#dcfce7, #14532d);
-        color: light-dark(#166534, #bbf7d0);
+        background: var(--success-background);
+        color: var(--success-color);
     }
     .msg.err {
-        background: light-dark(#fee2e2, #450a0a);
-        color: light-dark(#991b1b, #fecaca);
+        background: var(--error-background);
+        color: var(--error-color);
     }
     .msg.info {
-        background: light-dark(#eff6ff, #172554);
-        color: light-dark(#1d4ed8, #bfdbfe);
+        background: var(--info-background);
+        color: var(--info-color);
     }
     .hint {
         font-size: 12px;
-        color: var(--muted-color, #64748b);
+        color: var(--muted-color);
     }
 `;
 
@@ -158,22 +158,22 @@ ODA({
             <textarea rows="2" :value="testTtsText" placeholder="Текст для озвучивания…" @input="testTtsText = $this.value"></textarea>
             <div class="toolbar" ~if="ttsKind === 'piper'">
                 <button type="button" class="btn" ~for="piperVoicePresets"
-                    :style="testPiperVoice === $for.item.speaker ? 'border-color:var(--accent-color,#4f46e5);color:var(--accent-color,#4f46e5);' : ''"
+                    :style="testPiperVoice === $for.item.speaker ? 'border-color:var(--accent-color);color:var(--accent-color);' : ''"
                     @tap="testPiperVoice = $for.item.speaker">{{$for.item.label}}</button>
             </div>
             <div class="toolbar" ~if="ttsKind === 'silero'">
                 <button type="button" class="btn" ~for="sileroVoicePresets"
-                    :style="testSileroVoice === $for.item.speaker ? 'border-color:var(--accent-color,#4f46e5);color:var(--accent-color,#4f46e5);' : ''"
+                    :style="testSileroVoice === $for.item.speaker ? 'border-color:var(--accent-color);color:var(--accent-color);' : ''"
                     @tap="testSileroVoice = $for.item.speaker">{{$for.item.label}}</button>
             </div>
             <div class="toolbar" ~if="ttsKind === 'kokoro'">
                 <button type="button" class="btn" ~for="kokoroVoicePresets"
-                    :style="testKokoroVoice === $for.item.speaker ? 'border-color:var(--accent-color,#4f46e5);color:var(--accent-color,#4f46e5);' : ''"
+                    :style="testKokoroVoice === $for.item.speaker ? 'border-color:var(--accent-color);color:var(--accent-color);' : ''"
                     @tap="testKokoroVoice = $for.item.speaker">{{$for.item.label}}</button>
             </div>
             <div class="toolbar" ~if="ttsKind !== 'base' && ttsKind !== 'piper' && ttsKind !== 'kokoro' && ttsKind !== 'silero'">
                 <button type="button" class="btn" ~for="ttsVoicePresets"
-                    :style="(isCustomVoice06B ? testTtsVoice === $for.item.speaker : testTtsInstructions === $for.item.value) ? 'border-color:var(--accent-color,#4f46e5);color:var(--accent-color,#4f46e5);' : ''"
+                    :style="(isCustomVoice06B ? testTtsVoice === $for.item.speaker : testTtsInstructions === $for.item.value) ? 'border-color:var(--accent-color);color:var(--accent-color);' : ''"
                     @tap="selectTtsPreset($for.item)">{{$for.item.label}}</button>
             </div>
             <textarea ~if="ttsKind === 'voice_design' || (ttsKind === 'custom_voice' && !isCustomVoice06B)" rows="2" :value="testTtsInstructions" placeholder="Описание голоса и манеры (instruct)…" @input="testTtsInstructions = $this.value"></textarea>
@@ -228,7 +228,7 @@ ODA({
         </details>
         <div class="reply-box" ~if="testReply">{{testReply}}</div>
         <audio controls ~if="testAudioUrl" :src="testAudioUrl" style="width:100%;"></audio>
-        <img ~if="testImageUrl" :src="testImageUrl" style="max-width:100%;max-height:320px;object-fit:contain;border-radius:6px;border:1px solid var(--border-color, #cbd5e1);">
+        <img ~if="testImageUrl" :src="testImageUrl" style="max-width:100%;max-height:320px;object-fit:contain;border-radius:6px;border:1px solid var(--border-color);">
         <video controls autoplay loop muted ~if="testVideoUrl && !testVideoIsGif" :src="testVideoUrl" style="max-width:100%;max-height:320px;border-radius:6px;background:#000;"></video>
         <img ~if="testVideoUrl && testVideoIsGif" :src="testVideoUrl" style="max-width:100%;max-height:320px;object-fit:contain;border-radius:6px;">
     `,
@@ -510,7 +510,7 @@ ODA({
         <div class="hint">Выберите голос по умолчанию для модели <b>{{modelLabel}}</b>:</div>
         <div class="toolbar" ~if="presets.length">
             <button type="button" class="btn" ~for="presets"
-                :style="(isCustomVoice06B ? voice === $for.item.speaker : (voice === $for.item.speaker || instructions === $for.item.value)) ? 'border-color:var(--accent-color,#4f46e5);color:var(--accent-color,#4f46e5);' : ''"
+                :style="(isCustomVoice06B ? voice === $for.item.speaker : (voice === $for.item.speaker || instructions === $for.item.value)) ? 'border-color:var(--accent-color);color:var(--accent-color);' : ''"
                 @tap="pickPreset($for.item)">{{$for.item.label}}</button>
         </div>
         <input ~if="needsSpeakerInput" :value="voice" placeholder="Голос (speaker)" @input="voice = $this.value">

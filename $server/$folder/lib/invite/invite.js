@@ -32,8 +32,8 @@ if (typeof ODA === 'function' && !customElements.get('work-invite-dialog')) {
                     gap: 12px;
                     box-sizing: border-box;
                     overflow-y: auto;
-                    background: var(--content-background, #ffffff);
-                    color: var(--content-color, #0f172a);
+                    background: var(--content-background);
+                    color: var(--content-color);
                     font-size: 13.5px;
                 }
                 .field {
@@ -44,14 +44,14 @@ if (typeof ODA === 'function' && !customElements.get('work-invite-dialog')) {
                 .field label {
                     font-size: 12px;
                     font-weight: 600;
-                    color: var(--muted-color, #64748b);
+                    color: var(--muted-color);
                 }
                 .field input, .field select, .field textarea {
                     padding: 8px 10px;
                     border-radius: 8px;
-                    border: 1px solid var(--subtle-border, #cbd5e1);
-                    background: var(--content-background, #fff);
-                    color: var(--content-color, #0f172a);
+                    border: 1px solid var(--subtle-border);
+                    background: var(--content-background);
+                    color: var(--content-color);
                     font: inherit;
                     box-sizing: border-box;
                     width: 100%;
@@ -64,8 +64,8 @@ if (typeof ODA === 'function' && !customElements.get('work-invite-dialog')) {
                 .tab-btn {
                     padding: 6px 10px;
                     border-radius: 8px;
-                    border: 1px solid var(--subtle-border, #cbd5e1);
-                    background: var(--subtle-background, #f8fafc);
+                    border: 1px solid var(--subtle-border);
+                    background: var(--subtle-background);
                     color: inherit;
                     font: inherit;
                     font-size: 12.5px;
@@ -73,15 +73,15 @@ if (typeof ODA === 'function' && !customElements.get('work-invite-dialog')) {
                     cursor: pointer;
                 }
                 .tab-btn.active {
-                    background: var(--accent-color, #2563eb);
-                    color: #ffffff;
+                    background: var(--accent-color);
+                    color: var(--accent-back);
                     border-color: transparent;
                 }
                 .existing-box {
                     padding: 10px 12px;
                     border-radius: 10px;
-                    border: 1px solid rgba(16, 185, 129, 0.4);
-                    background: rgba(16, 185, 129, 0.08);
+                    border: 1px solid color-mix(in oklch, var(--success-color) 40%, transparent);
+                    background: var(--success-soft);
                     display: flex;
                     flex-direction: column;
                     gap: 8px;
@@ -89,8 +89,8 @@ if (typeof ODA === 'function' && !customElements.get('work-invite-dialog')) {
                 .result-box {
                     padding: 10px 12px;
                     border-radius: 10px;
-                    border: 1px solid var(--subtle-border, #cbd5e1);
-                    background: var(--subtle-background, #f8fafc);
+                    border: 1px solid var(--subtle-border);
+                    background: var(--subtle-background);
                     display: flex;
                     flex-direction: column;
                     gap: 8px;
@@ -101,8 +101,8 @@ if (typeof ODA === 'function' && !customElements.get('work-invite-dialog')) {
                     font-size: 12px;
                     padding: 6px 8px;
                     border-radius: 6px;
-                    background: var(--content-background, #fff);
-                    border: 1px solid var(--subtle-border, #cbd5e1);
+                    background: var(--content-background);
+                    border: 1px solid var(--subtle-border);
                 }
                 .row-btns {
                     display: flex;
@@ -114,7 +114,7 @@ if (typeof ODA === 'function' && !customElements.get('work-invite-dialog')) {
                     display: flex;
                     flex-direction: column;
                     gap: 6px;
-                    border-top: 1px solid var(--subtle-border, #e2e8f0);
+                    border-top: 1px solid var(--subtle-border);
                     padding-top: 10px;
                 }
                 .inv-item {
@@ -123,19 +123,19 @@ if (typeof ODA === 'function' && !customElements.get('work-invite-dialog')) {
                     gap: 8px;
                     padding: 6px 8px;
                     border-radius: 8px;
-                    border: 1px solid var(--subtle-border, #e2e8f0);
+                    border: 1px solid var(--subtle-border);
                     font-size: 12.5px;
                 }
                 .warn {
-                    color: #b45309;
+                    color: var(--warning-color);
                     font-size: 12.5px;
                 }
                 .err {
-                    color: #dc2626;
+                    color: var(--error-color);
                     font-size: 12.5px;
                 }
                 .ok {
-                    color: #059669;
+                    color: var(--success-color);
                     font-size: 12.5px;
                     font-weight: 600;
                 }
@@ -170,7 +170,7 @@ if (typeof ODA === 'function' && !customElements.get('work-invite-dialog')) {
             <div ~if="existingUser" class="existing-box">
                 <div>
                     Пользователь уже зарегистрирован на сервере: <b>{{existingUser.label}}</b>
-                    <span ~if="existingUser.enabled === false" style="color:#dc2626;"> (отключён)</span>
+                    <span ~if="existingUser.enabled === false" style="color:var(--error-color);"> (отключён)</span>
                 </div>
                 <div class="row-btns" ~if="existingUser.enabled !== false">
                     <oda-button ~if="!isUsersContainer" primary icon="icons:check" label="Назначить сразу" @tap="assignExisting" :disabled="busy || !trail"></oda-button>
@@ -201,7 +201,7 @@ if (typeof ODA === 'function' && !customElements.get('work-invite-dialog')) {
             </div>
 
             <div class="inv-list" ~if="activeInvites.length">
-                <label style="font-size:12px;font-weight:600;color:var(--muted-color,#64748b);">Активные приглашения ({{activeInvites.length}})</label>
+                <label style="font-size:12px;font-weight:600;color:var(--muted-color);">Активные приглашения ({{activeInvites.length}})</label>
                 <div class="inv-item" ~for="activeInvites">
                     <div style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
                         <b>{{$for.item.placeLabel}}</b> · {{$for.item.channel}}{{$for.item.recipient ? ': ' + $for.item.recipient : ''}}

@@ -28,7 +28,7 @@ if (typeof ODA === 'function' && typeof customElements !== 'undefined' && !custo
                     font-weight: 700;
                     letter-spacing: .04em;
                     text-transform: uppercase;
-                    color: var(--muted-color, #64748b);
+                    color: var(--muted-color);
                 }
                 .tab-popover-entry + .tab-popover-entry .tab-popover-heading {
                     margin-top: 2px;
@@ -42,7 +42,7 @@ if (typeof ODA === 'function' && typeof customElements !== 'undefined' && !custo
                     min-width: 0;
                 }
                 .tab-popover-row:hover { background: var(--accent-soft); }
-                .tab-popover-row.active { background: color-mix(in oklch, var(--accent-color, #2563eb) 12%, transparent); }
+                .tab-popover-row.active { background: color-mix(in oklch, var(--accent-color) 12%, transparent); }
                 .tab-popover-icon { flex-shrink: 0; margin-top: 2px; }
                 .tab-popover-main {
                     @apply --vertical;
@@ -60,7 +60,7 @@ if (typeof ODA === 'function' && typeof customElements !== 'undefined' && !custo
                 .tab-popover-path,
                 .tab-popover-status {
                     font-size: 11px;
-                    color: var(--muted-color, #64748b);
+                    color: var(--muted-color);
                     overflow-wrap: anywhere;
                     word-break: break-word;
                     white-space: normal;
@@ -86,7 +86,7 @@ if (typeof ODA === 'function' && typeof customElements !== 'undefined' && !custo
                 .tab-popover-close-all {
                     flex-shrink: 0;
                     margin-top: 4px;
-                    border: 1px solid var(--subtle-border, #cbd5e1);
+                    border: 1px solid var(--subtle-border);
                     border-radius: 7px;
                     background: transparent;
                     color: inherit;
@@ -657,7 +657,7 @@ export default {
             icon: userIcon,
             default: 'icons:account-circle',
             subIcon: WORK?.uid ? (isConnected ? 'unicon:check-circle' : 'icons:error-outline') : '',
-            subIconColor: WORK?.uid ? (isConnected ? 'lime' : '#f59e0b') : '',
+            subIconColor: WORK?.uid ? (isConnected ? 'lime' : 'var(--warning-color)') : '',
             title: (user?.label || 'Профиль') + (WORK?.uid ? (isConnected ? ' (подключён к серверу)' : ` (нет подключения к серверу${wsRejectNote})`) : ''),
             rainbow: false,
             style: `color: white; fill: white; background:${userColor}`,

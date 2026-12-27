@@ -78,8 +78,8 @@ export const MESSENGER_SETTINGS_DEF = {
                 border: 1px solid var(--border-color);
             }
             .badge.warn {
-                background: rgba(245, 158, 11, 0.14);
-                color: #d97706;
+                background: var(--warning-soft);
+                color: var(--warning-color);
             }
             .chip {
                 @apply --horizontal;
@@ -129,12 +129,12 @@ export const MESSENGER_SETTINGS_DEF = {
                 font-size: 12px;
             }
             .msg-ok {
-                color: #059669;
+                color: var(--success-color);
                 font-size: 12px;
                 font-weight: 600;
             }
             .msg-err {
-                color: var(--error-color, #dc2626);
+                color: var(--error-color);
                 font-size: 12px;
                 font-weight: 600;
             }

@@ -79,8 +79,8 @@ if (typeof ODA === 'function' && !customElements.get('work-delegation-dialog')) 
                     padding: 8px 10px;
                     border-radius: 7px;
                     font-size: 12.5px;
-                    background: rgba(239, 68, 68, 0.12);
-                    color: light-dark(#b91c1c, #f87171);
+                    background: var(--error-soft);
+                    color: var(--error-color);
                 }
                 .field {
                     @apply --vertical;
@@ -109,7 +109,7 @@ if (typeof ODA === 'function' && !customElements.get('work-delegation-dialog')) 
                     font-size: 13px;
                     outline: none;
                 }
-                input:focus, select:focus { border-color: var(--accent-color, #2563eb); }
+                input:focus, select:focus { border-color: var(--accent-color); }
                 .user-list {
                     max-height: 220px;
                     overflow-y: auto;
@@ -127,8 +127,8 @@ if (typeof ODA === 'function' && !customElements.get('work-delegation-dialog')) 
                 }
                 .user-row:hover { background: var(--subtle-background); }
                 .user-row.selected {
-                    background: color-mix(in srgb, var(--accent-color, #2563eb) 12%, transparent);
-                    color: var(--accent-color, #2563eb);
+                    background: color-mix(in srgb, var(--accent-color) 12%, transparent);
+                    color: var(--accent-color);
                     font-weight: 600;
                 }
                 .user-name {

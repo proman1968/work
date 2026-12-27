@@ -244,12 +244,12 @@ ODA({ is: 'work-prompt-bar',
                 z-index: 250;
                 max-height: 292px;
                 overflow-y: auto;
-                background: var(--content-background, #1e293b);
-                color: var(--content-color, #f8fafc);
-                border: 1px solid var(--border-color, rgba(148, 163, 184, 0.28));
+                background: var(--content-background);
+                color: var(--content-color);
+                border: 1px solid var(--border-color);
                 border-radius: 12px;
                 padding: 5px;
-                box-shadow: 0 10px 28px -6px rgba(0, 0, 0, 0.28), 0 2px 8px rgba(0, 0, 0, 0.12);
+                box-shadow: var(--elevation-3);
                 display: flex;
                 flex-direction: column;
                 gap: 1px;
@@ -268,7 +268,7 @@ ODA({ is: 'work-prompt-bar',
             }
             .mention-item:hover,
             .mention-item[active] {
-                background: var(--accent-soft, rgba(59, 130, 246, 0.14));
+                background: var(--accent-soft);
             }
             .mention-ic {
                 flex-shrink: 0;
@@ -286,7 +286,7 @@ ODA({ is: 'work-prompt-bar',
                 overflow: hidden;
                 text-overflow: ellipsis;
                 white-space: nowrap;
-                color: var(--muted-color, #94a3b8);
+                color: var(--muted-color);
                 font-size: 13px;
             }
             .mention-tag {
@@ -296,7 +296,7 @@ ODA({ is: 'work-prompt-bar',
                 padding: 1px 6px;
                 border-radius: 999px;
                 opacity: 0.7;
-                background: var(--subtle-background, rgba(148, 163, 184, 0.14));
+                background: var(--subtle-background);
             }
             .box {
                 @apply --vertical; @apply --content;
@@ -322,16 +322,16 @@ ODA({ is: 'work-prompt-bar',
                 border: 1px solid transparent; background: transparent; color: inherit; fill: currentColor; font: inherit; font-size: small; cursor: pointer; white-space: nowrap;
                 transition: background-color .15s, border-color .15s, color .15s;
             }
-            .pill:hover { background: var(--code-background, rgba(0,0,0,.05)); }
+            .pill:hover { background: var(--code-background); }
             .pill[ai-error] {
-                color: var(--error-color, #dc2626);
-                fill: var(--error-color, #dc2626);
-                background: var(--error-soft, rgba(220, 38, 38, .10));
-                border-color: rgba(220, 38, 38, .35);
+                color: var(--error-color);
+                fill: var(--error-color);
+                background: var(--error-soft);
+                border-color: color-mix(in oklch, var(--error-color) 35%, transparent);
                 font-weight: 600;
             }
             .pill[ai-error]:hover {
-                background: rgba(220, 38, 38, .17);
+                background: color-mix(in oklch, var(--error-color) 17%, transparent);
             }
             .pill span { overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
             .icon-btn { width: 32px; height: 32px; border-radius: 50%; padding: 0; flex-shrink: 0; }
@@ -348,7 +348,7 @@ ODA({ is: 'work-prompt-bar',
                 fill: currentColor;
             }
             .send[mic]:hover {
-                background: var(--code-background, rgba(0,0,0,.06));
+                background: var(--code-background);
             }
             .send[rec] {
                 background: var(--error-soft);

@@ -14,8 +14,8 @@ ODA({ is: 'user-tokens',
             overflow: auto;
             padding: 20px 24px 32px;
             box-sizing: border-box;
-            background: var(--content-background, #ffffff);
-            color: var(--content-color, #1f2937);
+            background: var(--content-background);
+            color: var(--content-color);
             font-family: var(--font-family, system-ui, -apple-system, sans-serif);
         }
         .page {
@@ -26,9 +26,9 @@ ODA({ is: 'user-tokens',
             gap: 16px;
         }
         .card {
-            border: 1px solid var(--subtle-border, var(--border-color, rgba(128, 128, 128, 0.25)));
+            border: 1px solid var(--subtle-border);
             border-radius: 12px;
-            background: var(--subtle-background, rgba(128, 128, 128, 0.03));
+            background: var(--subtle-background);
             padding: 16px;
             display: flex;
             flex-direction: column;
@@ -40,8 +40,8 @@ ODA({ is: 'user-tokens',
             gap: 8px;
             padding: 9px 12px;
             border-radius: 8px;
-            background: color-mix(in srgb, var(--accent-color, #2563eb) 7%, var(--content-background, #ffffff));
-            border: 1px solid color-mix(in srgb, var(--accent-color, #2563eb) 22%, transparent);
+            background: color-mix(in srgb, var(--accent-color) 7%, var(--content-background));
+            border: 1px solid color-mix(in srgb, var(--accent-color) 22%, transparent);
             font-size: 13px;
         }
         .scope-line b { font-weight: 700; }
@@ -63,9 +63,9 @@ ODA({ is: 'user-tokens',
             min-width: 150px;
             padding: 9px 12px;
             border-radius: 8px;
-            border: 1px solid var(--control-border-color, var(--border-color, #cbd5e1));
-            background: var(--content-background, #ffffff);
-            color: var(--content-color, #1f2937);
+            border: 1px solid var(--control-border-color);
+            background: var(--content-background);
+            color: var(--content-color);
             font: inherit;
             font-size: 13.5px;
             box-sizing: border-box;
@@ -89,9 +89,9 @@ ODA({ is: 'user-tokens',
             min-width: 200px;
             padding: 9px 12px;
             border-radius: 8px;
-            border: 1px solid var(--control-border-color, var(--border-color, #cbd5e1));
-            background: var(--content-background, #ffffff);
-            color: var(--content-color, #1f2937);
+            border: 1px solid var(--control-border-color);
+            background: var(--content-background);
+            color: var(--content-color);
             font: inherit;
             font-size: 13.5px;
             box-sizing: border-box;
@@ -104,9 +104,9 @@ ODA({ is: 'user-tokens',
             min-height: 36px;
             padding: 0 14px;
             border-radius: 8px;
-            border: 1px solid var(--control-border-color, var(--border-color, #cbd5e1));
-            background: var(--content-background, #ffffff);
-            color: var(--content-color, #1f2937);
+            border: 1px solid var(--control-border-color);
+            background: var(--content-background);
+            color: var(--content-color);
             font: inherit;
             font-size: 13.5px;
             font-weight: 600;
@@ -115,26 +115,26 @@ ODA({ is: 'user-tokens',
             transition: background 0.14s ease, border-color 0.14s ease;
         }
         .btn:hover:not(:disabled) {
-            background: color-mix(in srgb, var(--accent-color, #2563eb) 7%, var(--content-background, #ffffff));
+            background: color-mix(in srgb, var(--accent-color) 7%, var(--content-background));
         }
         .btn:disabled {
             opacity: 0.55;
             cursor: not-allowed;
         }
         .btn-primary {
-            background: var(--accent-color, #2563eb);
-            border-color: var(--accent-color, #2563eb);
-            color: #ffffff;
+            background: var(--accent-color);
+            border-color: var(--accent-color);
+            color: var(--accent-back);
         }
         .btn-primary:hover:not(:disabled) {
-            background: color-mix(in srgb, var(--accent-color, #2563eb) 88%, #000000);
+            background: color-mix(in srgb, var(--accent-color) 88%, #000000);
         }
         .btn-danger-outline {
-            border-color: color-mix(in srgb, var(--error-color, #dc2626) 45%, transparent);
-            color: var(--error-color, #dc2626);
+            border-color: color-mix(in srgb, var(--error-color) 45%, transparent);
+            color: var(--error-color);
         }
         .btn-danger-outline:hover:not(:disabled) {
-            background: color-mix(in srgb, var(--error-color, #dc2626) 10%, transparent);
+            background: color-mix(in srgb, var(--error-color) 10%, transparent);
         }
         .btn-sm {
             min-height: 30px;
@@ -142,9 +142,9 @@ ODA({ is: 'user-tokens',
             font-size: 12.5px;
         }
         .secret-banner {
-            border: 1px solid #10b981;
+            border: 1px solid var(--success-color);
             border-radius: 12px;
-            background: color-mix(in srgb, #10b981 9%, var(--content-background, #ffffff));
+            background: color-mix(in srgb, var(--success-color) 9%, var(--content-background));
             padding: 14px 16px;
             display: flex;
             flex-direction: column;
@@ -160,7 +160,7 @@ ODA({ is: 'user-tokens',
         .secret-title {
             font-weight: 700;
             font-size: 14px;
-            color: #047857;
+            color: var(--success-color);
             display: flex;
             align-items: center;
             gap: 6px;
@@ -188,8 +188,8 @@ ODA({ is: 'user-tokens',
             font-size: 12.5px;
             padding: 7px 10px;
             border-radius: 6px;
-            border: 1px solid var(--subtle-border, var(--border-color, #cbd5e1));
-            background: var(--content-background, #ffffff);
+            border: 1px solid var(--subtle-border);
+            background: var(--content-background);
             user-select: all;
             overflow-x: auto;
             white-space: nowrap;
@@ -224,8 +224,8 @@ ODA({ is: 'user-tokens',
             flex-wrap: wrap;
             padding: 12px 14px;
             border-radius: 10px;
-            border: 1px solid var(--subtle-border, var(--border-color, rgba(128, 128, 128, 0.24)));
-            background: var(--content-background, #ffffff);
+            border: 1px solid var(--subtle-border);
+            background: var(--content-background);
         }
         .token-main {
             display: flex;
@@ -241,8 +241,8 @@ ODA({ is: 'user-tokens',
             display: flex;
             align-items: center;
             justify-content: center;
-            background: color-mix(in srgb, var(--accent-color, #2563eb) 10%, transparent);
-            color: var(--accent-color, #2563eb);
+            background: color-mix(in srgb, var(--accent-color) 10%, transparent);
+            color: var(--accent-color);
             flex-shrink: 0;
         }
         .token-info {
@@ -268,20 +268,20 @@ ODA({ is: 'user-tokens',
             border-radius: 999px;
             font-size: 11.5px;
             font-weight: 600;
-            background: color-mix(in srgb, var(--accent-color, #2563eb) 12%, transparent);
-            color: var(--accent-color, #2563eb);
+            background: color-mix(in srgb, var(--accent-color) 12%, transparent);
+            color: var(--accent-color);
         }
         .badge.ok {
-            background: rgba(16, 185, 129, 0.14);
-            color: #047857;
+            background: var(--success-soft);
+            color: var(--success-color);
         }
         .badge.expired {
-            background: rgba(220, 38, 38, 0.12);
-            color: #dc2626;
+            background: var(--error-soft);
+            color: var(--error-color);
         }
         .badge.warn {
-            background: rgba(245, 158, 11, 0.16);
-            color: #b45309;
+            background: var(--warning-soft);
+            color: var(--warning-color);
         }
         .token-meta {
             font-size: 12.5px;
@@ -294,9 +294,9 @@ ODA({ is: 'user-tokens',
             text-align: center;
             gap: 8px;
             padding: 24px 16px;
-            border: 1px dashed var(--subtle-border, var(--border-color, #cbd5e1));
+            border: 1px dashed var(--subtle-border);
             border-radius: 10px;
-            background: var(--content-background, #ffffff);
+            background: var(--content-background);
             opacity: 0.82;
             font-size: 13.5px;
         }
@@ -305,16 +305,16 @@ ODA({ is: 'user-tokens',
             border-radius: 8px;
             font-size: 13px;
             font-weight: 500;
-            background: rgba(16, 185, 129, 0.12);
-            color: #047857;
+            background: var(--success-soft);
+            color: var(--success-color);
         }
         .notice[error] {
-            background: rgba(220, 38, 38, 0.1);
-            color: var(--error-color, #dc2626);
+            background: var(--error-soft);
+            color: var(--error-color);
         }
         .notice.info {
-            background: color-mix(in srgb, var(--accent-color, #2563eb) 10%, transparent);
-            color: var(--content-color, #1f2937);
+            background: color-mix(in srgb, var(--accent-color) 10%, transparent);
+            color: var(--content-color);
         }
     </style>
 

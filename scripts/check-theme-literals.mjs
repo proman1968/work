@@ -24,9 +24,9 @@ const SKIP = [
     /\.min\.js$/,
     /index\.html$/,
 ];
-const SCAN_DIRS = ['oda/components', 'oda/tools', '$server/$folder/lib', '$server/$folder/$class', '$server/$folder/$file', 'PLUGINS'];
-// цветовые литералы: #rgb/#rrggbb/#rrggbbaa, rgb/rgba(), light-dark( с литералом
-const LITERAL = /#[0-9a-fA-F]{3,8}\b|rgba?\(\s*\d|light-dark\(\s*#/g;
+const SCAN_DIRS = ['oda/components', 'oda/tools', '$server/$folder/lib', '$server/$folder/handlers', '$server/$folder/$class', '$server/$folder/$file', 'PLUGINS'];
+// цветовые литералы: #rgb/#rrggbb/#rrggbbaa, rgb/rgba()/hsl/hsla(), light-dark( с литералом
+const LITERAL = /#[0-9a-fA-F]{3,8}\b|rgba?\(\s*\d|hsla?\(\s*\d|light-dark\(\s*#/g;
 
 function walk(dir, out) {
     let entries;
@@ -69,7 +69,7 @@ if (arg === '--init') {
 }
 if (!fs.existsSync(regPath)) {
     console.log('реестр не найден; создайте: node scripts/check-theme-literals.mjs --init');
-    process.exit(0);
+    process.exit(1);
 }
 const baseline = JSON.parse(fs.readFileSync(regPath, 'utf8'));
 if (arg === '--prune') {

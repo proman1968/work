@@ -1113,8 +1113,8 @@ ODA({
                 opacity: 1;
                 background: var(--tab-tint, var(--muted-color));
                 box-shadow: none;
-                color: var(--accent-back);
-                fill: var(--accent-back);
+                color: #fff;
+                fill: #fff;
                 border-radius: 0;
                 overflow: hidden;
             }
@@ -1140,8 +1140,8 @@ ODA({
             }
             :host([variant="rail"][in-group][aria-selected="true"]) {
                 background: var(--tab-tint, var(--muted-color));
-                color: var(--accent-back);
-                fill: var(--accent-back);
+                color: #fff;
+                fill: #fff;
                 border: none;
                 border-radius: 0;
                 box-shadow: none;
@@ -1200,8 +1200,8 @@ ODA({
                 margin-right: 0;
                 border-radius: 0 9px 9px 0;
                 background: var(--tab-tint, var(--muted-color));
-                color: var(--accent-back);
-                fill: var(--accent-back);
+                color: #fff;
+                fill: #fff;
                 opacity: 0.94;
                 cursor: pointer;
                 overflow: hidden;
@@ -1247,8 +1247,8 @@ ODA({
                 border-radius: 9px;
                 border: 1px solid color-mix(in srgb, var(--tab-tint, var(--muted-color)) 70%, #fff 30%);
                 background: var(--tab-tint, var(--muted-color));
-                color: var(--accent-back);
-                fill: var(--accent-back);
+                color: #fff;
+                fill: #fff;
                 font-size: 11.5px;
                 font-weight: 700;
                 letter-spacing: 0.015em;

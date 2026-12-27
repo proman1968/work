@@ -22,14 +22,14 @@ export default {
             .assign-btn {
                 opacity: .55;
                 padding: 2px 4px;
-                background: rgba(0, 0, 0, .06);
+                background: var(--hover-background);
                 border-radius: 4px;
                 cursor: pointer;
                 transition: opacity .15s, background .15s;
             }
             .assign-btn:hover {
                 opacity: 1;
-                background: rgba(59, 29, 94, .12);
+                background: var(--accent-soft);
             }
             item-user.inherited-boss {
                 opacity: .72;

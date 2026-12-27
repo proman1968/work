@@ -133,7 +133,7 @@ ODA({is: 'chat-item',
                 bottom: 0px;
                 max-height: none;
                 overflow: auto;
-                background: var(--content-background, #fff);
+                background: var(--content-background);
             }
             :host([expanded]) .card{
                 border-radius: 0px;
@@ -177,7 +177,7 @@ ODA({is: 'chat-item',
             }
             .pin-btn[pinned] {
                 opacity: 1;
-                color: var(--accent-color, #4f46e5);
+                color: var(--accent-color);
             }
 
             .card {
@@ -292,15 +292,15 @@ ODA({is: 'chat-item',
                 border-radius: 15px;
                 font-size: 14px;
                 line-height: 1.42;
-                color: var(--content-color, #0f172a);
-                background: var(--content-background, #ffffff);
-                border: 1px solid color-mix(in oklch, var(--border-color, #cbd5e1) 55%, transparent);
-                box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+                color: var(--content-color);
+                background: var(--content-background);
+                border: 1px solid color-mix(in oklch, var(--border-color) 55%, transparent);
+                box-shadow: var(--elevation-1);
                 transition: background-color .15s ease, box-shadow .15s ease;
             }
             .bubble.own {
-                background: color-mix(in oklch, var(--accent-color, #4f46e5) 14%, var(--content-background, #ffffff));
-                border-color: color-mix(in oklch, var(--accent-color, #4f46e5) 26%, transparent);
+                background: color-mix(in oklch, var(--accent-color) 14%, var(--content-background));
+                border-color: color-mix(in oklch, var(--accent-color) 26%, transparent);
             }
             .bubble.peer.grp-last {
                 border-bottom-left-radius: 4px;
@@ -318,8 +318,8 @@ ODA({is: 'chat-item',
                 opacity: .78;
             }
             .bubble.send-error {
-                border-color: var(--error-color, #dc2626);
-                background: color-mix(in oklch, var(--error-color, #dc2626) 8%, var(--content-background, #ffffff));
+                border-color: var(--error-color);
+                background: color-mix(in oklch, var(--error-color) 8%, var(--content-background));
             }
             .bubble-author {
                 font-size: 12px;
@@ -336,8 +336,8 @@ ODA({is: 'chat-item',
                 gap: 1px;
                 padding: 4px 8px;
                 border-radius: 8px;
-                border-left: 3px solid var(--accent-color, #4f46e5);
-                background: color-mix(in oklch, var(--accent-color, #4f46e5) 9%, transparent);
+                border-left: 3px solid var(--accent-color);
+                background: color-mix(in oklch, var(--accent-color) 9%, transparent);
                 cursor: pointer;
                 font-size: 12px;
                 line-height: 1.3;
@@ -345,11 +345,11 @@ ODA({is: 'chat-item',
                 box-sizing: border-box;
             }
             .reply-quote:hover {
-                background: color-mix(in oklch, var(--accent-color, #4f46e5) 15%, transparent);
+                background: color-mix(in oklch, var(--accent-color) 15%, transparent);
             }
             .reply-quote-author {
                 font-weight: 700;
-                color: var(--accent-color, #4f46e5);
+                color: var(--accent-color);
                 overflow: hidden;
                 text-overflow: ellipsis;
                 white-space: nowrap;
@@ -387,7 +387,7 @@ ODA({is: 'chat-item',
                 border-radius: 10px;
                 object-fit: cover;
                 cursor: pointer;
-                background: rgba(0, 0, 0, 0.04);
+                background: var(--subtle-background);
             }
             .att-video {
                 display: block;
@@ -406,8 +406,8 @@ ODA({is: 'chat-item',
                 gap: 4px;
                 padding: 4px 6px;
                 border-radius: 10px;
-                background: color-mix(in oklch, var(--content-background, #fff) 75%, var(--subtle-background, #f1f5f9));
-                border: 1px solid color-mix(in oklch, var(--border-color, #cbd5e1) 70%, transparent);
+                background: color-mix(in oklch, var(--content-background) 75%, var(--subtle-background));
+                border: 1px solid color-mix(in oklch, var(--border-color) 70%, transparent);
                 cursor: pointer;
                 flex: 0 1 auto;
                 min-width: 0;
@@ -416,14 +416,14 @@ ODA({is: 'chat-item',
                 overflow: hidden;
             }
             .att-node:hover {
-                border-color: var(--accent-color, #4f46e5);
+                border-color: var(--accent-color);
             }
             .bubble-collapsible {
-                --collapsible-fade-bg: var(--content-background, #ffffff);
+                --collapsible-fade-bg: var(--content-background);
                 min-width: 0;
             }
             .bubble.own .bubble-collapsible {
-                --collapsible-fade-bg: color-mix(in oklch, var(--accent-color, #4f46e5) 14%, var(--content-background, #ffffff));
+                --collapsible-fade-bg: color-mix(in oklch, var(--accent-color) 14%, var(--content-background));
             }
             .preview-collapsible,
             .card-text-collapsible {
@@ -498,7 +498,7 @@ ODA({is: 'chat-item',
                 color: currentColor;
             }
             .ticks.read {
-                color: var(--accent-color, #2563eb);
+                color: var(--accent-color);
                 opacity: 1;
             }
             .send-err-box {
@@ -508,7 +508,7 @@ ODA({is: 'chat-item',
                 gap: 6px;
                 margin-top: 2px;
                 font-size: 12px;
-                color: var(--error-color, #dc2626);
+                color: var(--error-color);
             }
             .send-err-btn {
                 border: 1px solid currentColor;
@@ -522,7 +522,7 @@ ODA({is: 'chat-item',
                 cursor: pointer;
             }
             .send-err-btn:hover {
-                background: color-mix(in oklch, var(--error-color, #dc2626) 12%, transparent);
+                background: color-mix(in oklch, var(--error-color) 12%, transparent);
             }
             .hover-actions {
                 display: flex;
@@ -539,11 +539,11 @@ ODA({is: 'chat-item',
                 position: sticky;
                 top: var(--chat-sticky-top, 8px);
                 z-index: 1;
-                background: color-mix(in oklch, var(--content-background, #fff) 92%, transparent);
-                border: 1px solid color-mix(in oklch, var(--border-color, #cbd5e1) 60%, transparent);
+                background: color-mix(in oklch, var(--content-background) 92%, transparent);
+                border: 1px solid color-mix(in oklch, var(--border-color) 60%, transparent);
                 border-radius: 999px;
                 padding: 3px 4px;
-                box-shadow: 0 2px 6px rgba(15, 23, 42, 0.1);
+                box-shadow: 0 2px 6px var(--shadow-color);
             }
             .bubble-row:hover .hover-actions,
             .bubble-row:focus-within .hover-actions,
@@ -554,7 +554,7 @@ ODA({is: 'chat-item',
             .hover-btn {
                 border: none;
                 background: transparent;
-                color: var(--content-color, #334155);
+                color: var(--content-color);
                 width: 22px;
                 height: 22px;
                 border-radius: 50%;
@@ -565,8 +565,8 @@ ODA({is: 'chat-item',
                 padding: 0;
             }
             .hover-btn:hover {
-                background: color-mix(in oklch, var(--accent-color, #4f46e5) 14%, transparent);
-                color: var(--accent-color, #4f46e5);
+                background: color-mix(in oklch, var(--accent-color) 14%, transparent);
+                color: var(--accent-color);
             }
             @media (max-width: 768px) {
                 .bubble-row.own {
@@ -604,8 +604,8 @@ ODA({is: 'chat-item',
                     <div ~if="!isAgentSender" class="bubble-text">{{logContent}}</div>
                 </div>
                 <div class="approval-box" ~if="log?.chatMessage?.kind === 'approval'" horizontal style="align-items: center; gap: 8px; padding: 4px 0 2px;">
-                    <span ~if="approvalStatus === 'approved'" style="font-size: 12px; font-weight: 700; color: #059669;">✓ Утверждено</span>
-                    <span ~if="approvalStatus === 'rejected'" style="font-size: 12px; font-weight: 700; color: #dc2626;">✕ Отклонено</span>
+                    <span ~if="approvalStatus === 'approved'" style="font-size: 12px; font-weight: 700; color: var(--success-color);">✓ Утверждено</span>
+                    <span ~if="approvalStatus === 'rejected'" style="font-size: 12px; font-weight: 700; color: var(--error-color);">✕ Отклонено</span>
                     <oda-button ~if="approvalStatus === 'pending'" icon="icons:check" info-invert label="Утвердить" @down.stop @tap.stop="_resolveChatApproval('approve')" style="border-radius: 6px; padding: 3px 10px; scale: 1;"></oda-button>
                     <oda-button ~if="approvalStatus === 'pending'" icon="icons:close" label="Отклонить" @down.stop @tap.stop="_resolveChatApproval('reject')" style="border-radius: 6px; padding: 3px 10px; scale: 1;"></oda-button>
                 </div>
@@ -617,7 +617,7 @@ ODA({is: 'chat-item',
                 <div class="bubble-meta" ~if="shortTime || isSender">
                     <span class="edited-tag" ~if="isEdited">изм.</span>
                     <span class="msg-time" ~if="shortTime">{{shortTime}}</span>
-                    <span ~if="isSender && sendError" class="ticks" style="color: var(--error-color, #dc2626);" :title="sendError">!</span>
+                    <span ~if="isSender && sendError" class="ticks" style="color: var(--error-color);" :title="sendError">!</span>
                     <span ~if="isSender && !sendError && isPending" class="ticks" title="Отправляется…">
                         <oda-icon icon="icons:schedule" :icon-size="12"></oda-icon>
                     </span>
@@ -654,7 +654,7 @@ ODA({is: 'chat-item',
                 </div>
             </div>
             <div class="preview missing-file-box" ~if="!expanded && missingTargetPath" horizontal style="align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px;">
-                <div horizontal style="align-items: center; gap: 8px; min-width: 0; color: var(--error-color, #dc2626);">
+                <div horizontal style="align-items: center; gap: 8px; min-width: 0; color: var(--error-color);">
                     <oda-icon icon="icons:warning" :icon-size="18" style="flex-shrink: 0;"></oda-icon>
                     <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" :title="missingTargetPath">
                         Такого файла нет: <b>{{missingTargetLabel}}</b>
@@ -670,8 +670,8 @@ ODA({is: 'chat-item',
                 <div ~if="!isAgentSender" style="white-space: pre-wrap;">{{logContent}}</div>
             </div>
             <div class="approval-box" ~if="!compact && !expanded && log?.chatMessage?.kind === 'approval'" horizontal style="align-items: center; gap: 8px; padding: 4px 12px 8px;">
-                <span ~if="approvalStatus === 'approved'" style="font-size: 12px; font-weight: 700; color: #059669;">✓ Утверждено</span>
-                <span ~if="approvalStatus === 'rejected'" style="font-size: 12px; font-weight: 700; color: #dc2626;">✕ Отклонено</span>
+                <span ~if="approvalStatus === 'approved'" style="font-size: 12px; font-weight: 700; color: var(--success-color);">✓ Утверждено</span>
+                <span ~if="approvalStatus === 'rejected'" style="font-size: 12px; font-weight: 700; color: var(--error-color);">✕ Отклонено</span>
                 <oda-button ~if="approvalStatus === 'pending'" icon="icons:check" info-invert label="Утвердить" @down.stop @tap.stop="_resolveChatApproval('approve')" style="border-radius: 6px; padding: 3px 10px; scale: 1;"></oda-button>
                 <oda-button ~if="approvalStatus === 'pending'" icon="icons:close" label="Отклонить" @down.stop @tap.stop="_resolveChatApproval('reject')" style="border-radius: 6px; padding: 3px 10px; scale: 1;"></oda-button>
             </div>
@@ -751,7 +751,7 @@ ODA({is: 'chat-item',
         const b = this.$?.('.bubble') || this.$?.('.card');
         if (!b) return;
         b.style.transition = 'box-shadow .25s ease';
-        b.style.boxShadow = '0 0 0 3px var(--accent-color, #4f46e5)';
+        b.style.boxShadow = '0 0 0 3px var(--accent-color)';
         setTimeout(() => {
             if (b) b.style.boxShadow = '';
         }, 1400);
