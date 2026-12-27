@@ -103,7 +103,7 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
                 font-size: 12px;
                 cursor: pointer;
             }
-            .back-btn:hover { border-color: var(--accent-color, #2563eb); color: var(--accent-color, #2563eb); }
+            .back-btn:hover { border-color: var(--accent-color); color: var(--accent-color); }
             .wiz-cards {
                 @apply --vertical;
                 gap: 8px;
@@ -123,8 +123,8 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
                 transition: border-color .14s, background .14s;
             }
             .wiz-card:hover {
-                border-color: var(--accent-color, #2563eb);
-                background: color-mix(in srgb, var(--accent-color, #2563eb) 6%, transparent);
+                border-color: var(--accent-color);
+                background: color-mix(in srgb, var(--accent-color) 6%, transparent);
             }
             .wiz-card-body { @apply --vertical; @apply --flex; min-width: 0; gap: 2px; }
             .wiz-card-title { font-weight: 600; font-size: 13px; }
@@ -141,9 +141,9 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
                 border-radius: 9px;
             }
             fieldset:focus-within:not([invalid]) {
-                border-color: color-mix(in oklch, var(--accent-color, #2563eb) 55%, var(--subtle-border, transparent));
+                border-color: color-mix(in oklch, var(--accent-color) 55%, var(--subtle-border, transparent));
             }
-            fieldset[invalid] { border-color: var(--error-color, #dc2626); }
+            fieldset[invalid] { border-color: var(--error-color); }
             fieldset.box {
                 @apply --vertical;
                 align-items: stretch;
@@ -199,10 +199,10 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
                 border: 1px solid var(--subtle-border, var(--border-color));
                 cursor: pointer;
             }
-            .cand-row:hover { background: var(--accent-soft, rgba(37, 99, 235, 0.06)); }
+            .cand-row:hover { background: var(--accent-soft); }
             .cand-row[active] {
-                border-color: var(--accent-color, #2563eb);
-                background: var(--accent-soft, rgba(37, 99, 235, 0.12));
+                border-color: var(--accent-color);
+                background: var(--accent-soft);
             }
             .cand-row[disabled] { opacity: 0.6; cursor: default; }
             .cand-row input[type="checkbox"] { flex: none; width: auto; margin: 0; cursor: pointer; }
@@ -221,18 +221,18 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
                 padding: 2px 7px;
                 border-radius: 999px;
                 font-size: 11px;
-                background: var(--subtle-background, rgba(127, 127, 127, 0.12));
+                background: var(--subtle-background);
                 color: var(--muted-color);
                 white-space: nowrap;
             }
-            .badge.ok { background: rgba(16, 185, 129, 0.14); color: #047857; }
+            .badge.ok { background: var(--success-soft); color: var(--success-color); }
             .check-row { @apply --horizontal; align-items: center; gap: 7px; font-size: 12.5px; cursor: pointer; user-select: none; }
             .check-row input { width: auto; flex: none; }
             .hint { font-size: 12px; color: var(--muted-color); line-height: 1.4; }
             .err-box {
                 font-size: 12px;
-                color: var(--error-color, #dc2626);
-                background: color-mix(in oklch, var(--error-color, #dc2626) 8%, transparent);
+                color: var(--error-color);
+                background: color-mix(in oklch, var(--error-color) 8%, transparent);
                 border-radius: 7px;
                 padding: 7px 10px;
             }
@@ -242,7 +242,7 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
                 padding: 8px 10px;
                 border-radius: 8px;
                 border: 1px solid var(--subtle-border, var(--border-color));
-                background: var(--subtle-background, rgba(127, 127, 127, 0.06));
+                background: var(--subtle-background);
                 font-size: 12px;
             }
             .btn-mini {
@@ -256,7 +256,7 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
                 cursor: pointer;
                 white-space: nowrap;
             }
-            .btn-mini:hover:not(:disabled) { border-color: var(--accent-color, #2563eb); color: var(--accent-color, #2563eb); }
+            .btn-mini:hover:not(:disabled) { border-color: var(--accent-color); color: var(--accent-color); }
             .btn-mini:disabled { opacity: 0.55; cursor: default; }
         </style>
 
@@ -271,7 +271,7 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
         <!-- ШАГ 1: ВЫБОР СПОСОБА СОЗДАНИЯ -->
         <div ~if="step === 'mode'" class="wiz-cards">
             <button ~for="availableModes" type="button" class="wiz-card" @tap="pickMode($for.item.id)">
-                <oda-icon :icon="$for.item.icon" icon-size="22" style="color: var(--accent-color, #2563eb);"></oda-icon>
+                <oda-icon :icon="$for.item.icon" icon-size="22" style="color: var(--accent-color);"></oda-icon>
                 <div class="wiz-card-body">
                     <div class="wiz-card-title">{{$for.item.label}}</div>
                     <div class="wiz-card-desc">{{$for.item.desc}}</div>

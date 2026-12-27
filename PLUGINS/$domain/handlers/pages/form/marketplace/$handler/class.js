@@ -22,8 +22,8 @@ export default {
           align-items: center;
           gap: 12px;
           padding: 14px 18px;
-          border-bottom: 1px solid var(--border-color, #e2e8f0);
-          background: var(--header-background, #fff);
+          border-bottom: 1px solid var(--border-color);
+          background: var(--header-background);
         }
         .mp-search-wrap {
           flex: 1 1 280px;
@@ -31,9 +31,9 @@ export default {
           align-items: center;
           gap: 8px;
           padding: 7px 12px;
-          border: 1px solid var(--border-color, #cbd5e1);
+          border: 1px solid var(--border-color);
           border-radius: 10px;
-          background: var(--content-background, #fff);
+          background: var(--content-background);
         }
         .mp-search-wrap input {
           flex: 1;
@@ -45,7 +45,7 @@ export default {
         }
         .mp-tabs {
           display: inline-flex;
-          border: 1px solid var(--border-color, #cbd5e1);
+          border: 1px solid var(--border-color);
           border-radius: 10px;
           overflow: hidden;
         }
@@ -59,8 +59,8 @@ export default {
           cursor: pointer;
         }
         .mp-tab[active] {
-          background: #7c3aed;
-          color: #fff;
+          background: var(--accent-color);
+          color: var(--accent-back);
         }
         .mp-wallet-chip {
           display: inline-flex;
@@ -68,9 +68,9 @@ export default {
           gap: 7px;
           padding: 7px 12px;
           border-radius: 10px;
-          border: 1px solid rgba(217, 119, 6, 0.35);
-          background: rgba(217, 119, 6, 0.09);
-          color: #b45309;
+          border: 1px solid color-mix(in oklch, var(--warning-color) 35%, transparent);
+          background: var(--warning-soft);
+          color: var(--warning-color);
           font-size: 12.5px;
           font-weight: 700;
           cursor: pointer;
@@ -84,16 +84,16 @@ export default {
         .mp-cat {
           padding: 4px 10px;
           border-radius: 999px;
-          border: 1px solid var(--border-color, #cbd5e1);
+          border: 1px solid var(--border-color);
           background: transparent;
           color: inherit;
           font-size: 12px;
           cursor: pointer;
         }
         .mp-cat[active] {
-          background: rgba(124, 58, 237, 0.14);
-          border-color: #7c3aed;
-          color: #6d28d9;
+          background: var(--accent-soft);
+          border-color: var(--accent-color);
+          color: var(--accent-color);
           font-weight: 600;
         }
         .mp-scroll {
@@ -108,16 +108,16 @@ export default {
           padding: 10px 13px;
           border-radius: 9px;
           font-size: 12.5px;
-          background: rgba(16, 185, 129, 0.12);
-          color: #047857;
+          background: var(--success-soft);
+          color: var(--success-color);
         }
         .mp-notice[error] {
-          background: rgba(239, 68, 68, 0.12);
-          color: #b91c1c;
+          background: var(--error-soft);
+          color: var(--error-color);
         }
         .mp-notice[info] {
-          background: rgba(59, 130, 246, 0.10);
-          color: #1d4ed8;
+          background: var(--info-soft);
+          color: var(--info-color);
         }
         .mp-cards {
           display: grid;
@@ -125,9 +125,9 @@ export default {
           gap: 14px;
         }
         .mp-card {
-          border: 1px solid var(--border-color, #e2e8f0);
+          border: 1px solid var(--border-color);
           border-radius: 12px;
-          background: var(--header-background, #fff);
+          background: var(--header-background);
           padding: 14px 16px;
           display: flex;
           flex-direction: column;
@@ -160,7 +160,7 @@ export default {
           justify-content: space-between;
           gap: 8px;
           padding-top: 8px;
-          border-top: 1px solid var(--border-color, #f1f5f9);
+          border-top: 1px solid var(--border-color);
         }
         .mp-badge {
           display: inline-flex;
@@ -170,19 +170,19 @@ export default {
           border-radius: 999px;
           font-size: 11px;
           font-weight: 600;
-          background: rgba(100, 116, 139, 0.12);
+          background: color-mix(in oklch, var(--muted-color) 12%, transparent);
         }
         .mp-badge[gold] {
-          background: rgba(217, 119, 6, 0.14);
-          color: #b45309;
+          background: var(--warning-soft);
+          color: var(--warning-color);
         }
         .mp-badge[ok] {
-          background: rgba(16, 185, 129, 0.14);
-          color: #047857;
+          background: var(--success-soft);
+          color: var(--success-color);
         }
         .mp-badge[warn] {
-          background: rgba(239, 68, 68, 0.14);
-          color: #b91c1c;
+          background: var(--error-soft);
+          color: var(--error-color);
         }
         .mp-btn {
           display: inline-flex;
@@ -190,26 +190,26 @@ export default {
           gap: 5px;
           padding: 6px 12px;
           border-radius: 8px;
-          border: 1px solid var(--border-color, #cbd5e1);
-          background: var(--content-background, #fff);
+          border: 1px solid var(--border-color);
+          background: var(--content-background);
           color: inherit;
           font-size: 12.5px;
           font-weight: 600;
           cursor: pointer;
         }
         .mp-btn[primary] {
-          background: #7c3aed;
-          border-color: #7c3aed;
-          color: #fff;
+          background: var(--accent-color);
+          border-color: var(--accent-color);
+          color: var(--accent-back);
         }
         .mp-btn:disabled {
           opacity: 0.55;
           cursor: default;
         }
         .mp-wallet-panel {
-          border: 1px solid rgba(217, 119, 6, 0.35);
+          border: 1px solid color-mix(in oklch, var(--warning-color) 35%, transparent);
           border-radius: 12px;
-          background: var(--header-background, #fff);
+          background: var(--header-background);
           padding: 14px 16px;
           display: flex;
           flex-direction: column;
@@ -233,8 +233,8 @@ export default {
         .mp-field input, .mp-field select {
           padding: 7px 10px;
           border-radius: 8px;
-          border: 1px solid var(--border-color, #cbd5e1);
-          background: var(--content-background, #fff);
+          border: 1px solid var(--border-color);
+          background: var(--content-background);
           color: inherit;
           font-size: 12.5px;
         }
@@ -252,7 +252,7 @@ export default {
           gap: 10px;
           padding: 6px 8px;
           border-radius: 7px;
-          background: rgba(148, 163, 184, 0.08);
+          background: color-mix(in oklch, var(--muted-color) 8%, transparent);
         }
       </style>
 

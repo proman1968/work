@@ -145,11 +145,11 @@ export default {
                 border: 1px solid var(--control-border-color);
                 border-radius: 12px;
                 background: var(--subtle-background);
-                box-shadow: 0 1px 4px var(--shadow-color, rgba(0, 0, 0, 0.05));
+                box-shadow: 0 1px 4px var(--shadow-color);
             }
             .search-bar:focus-within {
-                border-color: var(--accent-color, #4f46e5);
-                box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-color, #4f46e5) 18%, transparent);
+                border-color: var(--accent-color);
+                box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-color) 18%, transparent);
             }
             .search-bar input {
                 @apply --flex;
@@ -203,7 +203,7 @@ export default {
             }
             .filter-toggle input {
                 margin: 0;
-                accent-color: var(--accent-color, #4f46e5);
+                accent-color: var(--accent-color);
             }
             .start-box {
                 @apply --vertical;
@@ -244,8 +244,8 @@ export default {
                 transition: border-color .12s, background .12s;
             }
             .query-chip:hover {
-                border-color: var(--accent-color, #4f46e5);
-                background: color-mix(in srgb, var(--accent-color, #4f46e5) 8%, transparent);
+                border-color: var(--accent-color);
+                background: color-mix(in srgb, var(--accent-color) 8%, transparent);
             }
             .chip-del {
                 border: none;
@@ -257,17 +257,17 @@ export default {
                 line-height: 1;
             }
             .chip-del:hover {
-                color: var(--error-color, #dc2626);
+                color: var(--error-color);
             }
             .ai-card {
                 @apply --vertical;
                 gap: 10px;
                 padding: 14px 16px;
                 border-radius: 12px;
-                border: 1px solid color-mix(in srgb, var(--accent-color, #4f46e5) 28%, var(--subtle-border));
+                border: 1px solid color-mix(in srgb, var(--accent-color) 28%, var(--subtle-border));
                 background: linear-gradient(135deg,
-                    color-mix(in srgb, var(--accent-color, #4f46e5) 7%, var(--content-background)) 0%,
-                    color-mix(in srgb, var(--accent-color, #4f46e5) 2%, var(--subtle-background)) 100%);
+                    color-mix(in srgb, var(--accent-color) 7%, var(--content-background)) 0%,
+                    color-mix(in srgb, var(--accent-color) 2%, var(--subtle-background)) 100%);
             }
             .ai-prompt-banner {
                 @apply --horizontal;
@@ -276,8 +276,8 @@ export default {
                 gap: 12px;
                 padding: 10px 14px;
                 border-radius: 10px;
-                border: 1px dashed color-mix(in srgb, var(--accent-color, #4f46e5) 35%, var(--subtle-border));
-                background: color-mix(in srgb, var(--accent-color, #4f46e5) 5%, var(--content-background));
+                border: 1px dashed color-mix(in srgb, var(--accent-color) 35%, var(--subtle-border));
+                background: color-mix(in srgb, var(--accent-color) 5%, var(--content-background));
                 font-size: 13px;
             }
             .ai-head {
@@ -292,7 +292,7 @@ export default {
                 gap: 7px;
                 font-size: 13px;
                 font-weight: 700;
-                color: var(--accent-color, #4f46e5);
+                color: var(--accent-color);
             }
             .ai-model {
                 font-size: 11px;
@@ -322,7 +322,7 @@ export default {
                 content: '•';
                 position: absolute;
                 left: 2px;
-                color: var(--accent-color, #4f46e5);
+                color: var(--accent-color);
                 font-weight: 700;
             }
             .cite-chip {
@@ -334,9 +334,9 @@ export default {
                 min-width: 18px;
                 height: 18px;
                 border-radius: 999px;
-                border: 1px solid color-mix(in srgb, var(--accent-color, #4f46e5) 35%, transparent);
-                background: color-mix(in srgb, var(--accent-color, #4f46e5) 14%, transparent);
-                color: var(--accent-color, #4f46e5);
+                border: 1px solid color-mix(in srgb, var(--accent-color) 35%, transparent);
+                background: color-mix(in srgb, var(--accent-color) 14%, transparent);
+                color: var(--accent-color);
                 font: inherit;
                 font-size: 11px;
                 font-weight: 700;
@@ -344,8 +344,8 @@ export default {
                 vertical-align: baseline;
             }
             .cite-chip:hover {
-                background: var(--accent-color, #4f46e5);
-                color: #fff;
+                background: var(--accent-color);
+                color: var(--accent-back);
             }
             .ai-footer {
                 @apply --horizontal;
@@ -369,8 +369,8 @@ export default {
                 cursor: pointer;
             }
             .ai-action-btn:hover {
-                border-color: var(--accent-color, #4f46e5);
-                color: var(--accent-color, #4f46e5);
+                border-color: var(--accent-color);
+                color: var(--accent-color);
             }
             .cards-list {
                 @apply --vertical;
@@ -387,13 +387,13 @@ export default {
                 transition: border-color .14s, box-shadow .14s, background .14s;
             }
             div.card:hover {
-                border-color: color-mix(in srgb, var(--accent-color, #4f46e5) 45%, var(--subtle-border));
-                box-shadow: 0 2px 10px var(--shadow-color, rgba(0, 0, 0, 0.06));
+                border-color: color-mix(in srgb, var(--accent-color) 45%, var(--subtle-border));
+                box-shadow: 0 2px 10px var(--shadow-color);
                 background: color-mix(in srgb, var(--subtle-background) 55%, var(--content-background));
             }
             div.card[highlighted] {
-                border-color: var(--accent-color, #4f46e5);
-                box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-color, #4f46e5) 22%, transparent);
+                border-color: var(--accent-color);
+                box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-color) 22%, transparent);
             }
             .card-top {
                 @apply --horizontal;
@@ -410,7 +410,7 @@ export default {
                 cursor: pointer;
             }
             .card-crumb:hover {
-                color: var(--accent-color, #4f46e5);
+                color: var(--accent-color);
                 text-decoration: underline;
             }
             .type-badge {
@@ -425,12 +425,12 @@ export default {
                 color: var(--muted-color);
             }
             .type-badge[kind="task"] {
-                background: color-mix(in srgb, var(--accent-color, #4f46e5) 12%, transparent);
+                background: color-mix(in srgb, var(--accent-color) 12%, transparent);
                 border-color: transparent;
-                color: var(--accent-color, #4f46e5);
+                color: var(--accent-color);
             }
             .type-badge[audit] {
-                background: color-mix(in srgb, #64748b 14%, transparent);
+                background: color-mix(in srgb, var(--muted-color) 14%, transparent);
                 border-color: transparent;
                 color: var(--muted-color);
             }
@@ -438,7 +438,7 @@ export default {
                 font-size: 16px;
                 font-weight: 600;
                 line-height: 1.35;
-                color: var(--link-color, var(--accent-color, #1d4ed8));
+                color: var(--link-color, var(--accent-color));
                 overflow: hidden;
                 text-overflow: ellipsis;
                 display: -webkit-box;
@@ -459,7 +459,7 @@ export default {
                 -webkit-box-orient: vertical;
             }
             .card-snippet mark {
-                background: color-mix(in srgb, #facc15 45%, transparent);
+                background: var(--warning-background);
                 color: inherit;
                 padding: 0 2px;
                 border-radius: 3px;
@@ -482,19 +482,19 @@ export default {
                 background: var(--subtle-background);
             }
             .meta-status[status="done"] {
-                background: color-mix(in srgb, #16a34a 14%, transparent);
-                color: #15803d;
+                background: var(--success-soft);
+                color: var(--success-color);
             }
             .meta-status[status="running"],
             .meta-status[status="waiting"] {
-                background: color-mix(in srgb, var(--accent-color, #4f46e5) 14%, transparent);
-                color: var(--accent-color, #4f46e5);
+                background: color-mix(in srgb, var(--accent-color) 14%, transparent);
+                color: var(--accent-color);
             }
             .meta-status[status="error"],
             .meta-status[status="limit"],
             .meta-status[status="needs_review"] {
-                background: color-mix(in srgb, #dc2626 14%, transparent);
-                color: #b91c1c;
+                background: var(--error-soft);
+                color: var(--error-color);
             }
             .field-pill {
                 font-size: 11px;
@@ -514,7 +514,7 @@ export default {
                 font-size: 14px;
             }
             .error-msg {
-                color: var(--error-color, #c00);
+                color: var(--error-color);
                 font-size: 13px;
             }
         </style>

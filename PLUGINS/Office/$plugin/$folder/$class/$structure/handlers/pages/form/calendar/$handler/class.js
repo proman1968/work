@@ -159,8 +159,8 @@ ODA({
                 position: sticky;
                 top: 0;
                 z-index: 5;
-                background: var(--content-background, #ffffff);
-                border-bottom: 1px solid var(--subtle-border, #e2e8f0);
+                background: var(--content-background);
+                border-bottom: 1px solid var(--subtle-border);
                 flex-shrink: 0;
             }
             .grid-row {
@@ -174,7 +174,7 @@ ODA({
                 }
             }
             .time-corner {
-                border-right: 1px solid var(--subtle-border, #e2e8f0);
+                border-right: 1px solid var(--subtle-border);
                 font-size: 11px;
                 color: var(--muted-color);
                 display: flex;
@@ -185,7 +185,7 @@ ODA({
             .day-head {
                 display: flex;
                 flex-direction: column;
-                border-right: 1px solid var(--subtle-border, #e2e8f0);
+                border-right: 1px solid var(--subtle-border);
                 min-width: 0;
             }
             .day-head:last-child { border-right: none; }
@@ -208,21 +208,21 @@ ODA({
                 font-weight: 700;
             }
             .day-head[today] .day-num {
-                background: var(--accent-color, #2563eb);
-                color: #ffffff;
+                background: var(--accent-color);
+                color: var(--accent-back);
             }
             .day-head[today] .day-name {
-                color: var(--accent-color, #2563eb);
+                color: var(--accent-color);
             }
             .all-day-cell {
                 min-height: 26px;
                 padding: 2px 4px;
-                border-top: 1px solid var(--subtle-border, #e2e8f0);
+                border-top: 1px solid var(--subtle-border);
                 display: flex;
                 flex-direction: column;
                 gap: 2px;
                 cursor: pointer;
-                background: var(--subtle-background, #f8fafc);
+                background: var(--subtle-background);
             }
             .all-day-chip {
                 font-size: 11px;
@@ -242,8 +242,8 @@ ODA({
                 flex: 1 0 auto;
             }
             .hours-col {
-                border-right: 1px solid var(--subtle-border, #e2e8f0);
-                background: var(--content-background, #ffffff);
+                border-right: 1px solid var(--subtle-border);
+                background: var(--content-background);
             }
             .hour-mark {
                 height: 56px;
@@ -251,30 +251,30 @@ ODA({
                 padding: 2px 6px 0 0;
                 text-align: right;
                 font-size: 11px;
-                color: var(--muted-color, #64748b);
+                color: var(--muted-color);
                 border-top: 1px solid transparent;
             }
             .day-col {
                 position: relative;
-                border-right: 1px solid var(--subtle-border, #e2e8f0);
+                border-right: 1px solid var(--subtle-border);
                 height: 1344px;
             }
             .day-col:last-child { border-right: none; }
             .day-col[today] {
-                background: color-mix(in srgb, var(--accent-color, #2563eb) 3%, transparent);
+                background: color-mix(in srgb, var(--accent-color) 3%, transparent);
             }
             .half-slot {
                 height: 28px;
                 box-sizing: border-box;
                 cursor: pointer;
-                border-top: 1px dotted var(--subtle-border, #e2e8f0);
+                border-top: 1px dotted var(--subtle-border);
             }
             .half-slot.hour-start {
-                border-top: 1px solid var(--subtle-border, #e2e8f0);
+                border-top: 1px solid var(--subtle-border);
             }
             .half-slot:first-child { border-top: none; }
             .half-slot:hover {
-                background: color-mix(in srgb, var(--accent-color, #2563eb) 7%, transparent);
+                background: color-mix(in srgb, var(--accent-color) 7%, transparent);
             }
             .ev-card {
                 position: absolute;
@@ -282,7 +282,7 @@ ODA({
                 padding: 3px 6px 6px;
                 border-radius: 6px;
                 border-left: 3px solid;
-                box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+                box-shadow: var(--elevation-1);
                 font-size: 11.5px;
                 overflow: hidden;
                 cursor: pointer;
@@ -291,7 +291,7 @@ ODA({
             }
             .ev-card:hover {
                 z-index: 4;
-                box-shadow: 0 3px 10px rgba(0, 0, 0, 0.16);
+                box-shadow: 0 3px 10px var(--shadow-color);
             }
             .ev-title {
                 font-weight: 700;
@@ -320,7 +320,7 @@ ODA({
                 left: 0;
                 right: 0;
                 height: 2px;
-                background: #dc2626;
+                background: var(--error-color);
                 z-index: 3;
                 pointer-events: none;
             }
@@ -332,7 +332,7 @@ ODA({
                 width: 8px;
                 height: 8px;
                 border-radius: 50%;
-                background: #dc2626;
+                background: var(--error-color);
             }
         </style>
 
@@ -555,19 +555,19 @@ ODA({
                 grid-template-columns: repeat(7, minmax(0, 1fr));
                 grid-auto-rows: minmax(105px, 1fr);
                 gap: 1px;
-                background: var(--subtle-border, #e2e8f0);
-                border: 1px solid var(--subtle-border, #e2e8f0);
+                background: var(--subtle-border);
+                border: 1px solid var(--subtle-border);
                 border-radius: 8px;
                 overflow: hidden;
                 flex: 1 0 auto;
             }
             .wday-head {
-                background: var(--subtle-background, #f8fafc);
+                background: var(--subtle-background);
                 padding: 6px 8px;
                 text-align: center;
                 font-size: 12px;
                 font-weight: 600;
-                color: var(--muted-color, #64748b);
+                color: var(--muted-color);
                 min-height: auto;
                 grid-row: auto;
             }
@@ -575,14 +575,14 @@ ODA({
                 display: grid;
                 grid-template-columns: repeat(7, minmax(0, 1fr));
                 gap: 1px;
-                background: var(--subtle-border, #e2e8f0);
-                border: 1px solid var(--subtle-border, #e2e8f0);
+                background: var(--subtle-border);
+                border: 1px solid var(--subtle-border);
                 border-bottom: none;
                 border-radius: 8px 8px 0 0;
                 overflow: hidden;
             }
             .day-cell {
-                background: var(--content-background, #ffffff);
+                background: var(--content-background);
                 padding: 6px;
                 display: flex;
                 flex-direction: column;
@@ -590,7 +590,7 @@ ODA({
                 cursor: pointer;
                 min-width: 0;
             }
-            .day-cell:hover { background: var(--subtle-background, #f8fafc); }
+            .day-cell:hover { background: var(--subtle-background); }
             .day-cell.other { opacity: 0.48; }
             .cell-num {
                 width: 24px;
@@ -604,8 +604,8 @@ ODA({
                 align-self: flex-end;
             }
             .day-cell.today .cell-num {
-                background: var(--accent-color, #2563eb);
-                color: #ffffff;
+                background: var(--accent-color);
+                color: var(--accent-back);
             }
             .chip {
                 font-size: 11px;
@@ -703,8 +703,8 @@ export default {
                 @apply --vertical;
                 @apply --flex;
                 overflow: hidden;
-                background: var(--content-background, #ffffff);
-                color: var(--content-color, #1e293b);
+                background: var(--content-background);
+                color: var(--content-color);
                 position: relative;
             }
             .cal-header {
@@ -712,8 +712,8 @@ export default {
                 align-items: center;
                 gap: 8px 10px;
                 padding: 8px 14px;
-                border-bottom: 1px solid var(--subtle-border, #e2e8f0);
-                background: var(--subtle-background, #f8fafc);
+                border-bottom: 1px solid var(--subtle-border);
+                background: var(--subtle-background);
                 flex-wrap: wrap;
                 flex-shrink: 0;
                 max-width: 100%;
@@ -734,13 +734,13 @@ export default {
                 padding: 6px 13px;
                 border-radius: 8px;
                 border: none;
-                background: var(--accent-color, #2563eb);
-                color: var(--accent-back, #ffffff);
+                background: var(--accent-color);
+                color: var(--accent-back);
                 font: inherit;
                 font-size: 13px;
                 font-weight: 600;
                 cursor: pointer;
-                box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+                box-shadow: 0 1px 3px var(--shadow-color);
             }
             .btn-new:hover { filter: brightness(1.06); }
             .btn-outline {
@@ -749,8 +749,8 @@ export default {
                 gap: 5px;
                 padding: 5px 10px;
                 border-radius: 7px;
-                border: 1px solid var(--subtle-border, #cbd5e1);
-                background: var(--content-background, #ffffff);
+                border: 1px solid var(--subtle-border);
+                background: var(--content-background);
                 color: inherit;
                 font: inherit;
                 font-size: 12.5px;
@@ -759,9 +759,9 @@ export default {
             }
             .btn-outline:hover { background: var(--accent-soft); }
             .btn-outline.active {
-                border-color: var(--accent-color, #2563eb);
-                color: var(--accent-color, #2563eb);
-                background: color-mix(in srgb, var(--accent-color, #2563eb) 10%, var(--content-background, #ffffff));
+                border-color: var(--accent-color);
+                color: var(--accent-color);
+                background: color-mix(in srgb, var(--accent-color) 10%, var(--content-background));
                 font-weight: 600;
             }
             .period-title {
@@ -771,12 +771,12 @@ export default {
                 white-space: nowrap;
             }
             .date-jump {
-                border: 1px solid var(--subtle-border, #cbd5e1);
+                border: 1px solid var(--subtle-border);
                 border-radius: 6px;
                 padding: 3px 6px;
                 font: inherit;
                 font-size: 12px;
-                background: var(--content-background, #ffffff);
+                background: var(--content-background);
                 color: inherit;
                 cursor: pointer;
             }
@@ -786,8 +786,8 @@ export default {
                 gap: 5px;
                 padding: 4px 9px;
                 border-radius: 999px;
-                border: 1px solid var(--subtle-border, #cbd5e1);
-                background: var(--content-background, #ffffff);
+                border: 1px solid var(--subtle-border);
+                background: var(--content-background);
                 font: inherit;
                 font-size: 12px;
                 cursor: pointer;
@@ -797,7 +797,7 @@ export default {
             .layer-pill.on {
                 opacity: 1;
                 font-weight: 600;
-                border-color: var(--border-color, #94a3b8);
+                border-color: var(--border-color);
             }
             .layer-dot {
                 width: 8px;
@@ -810,8 +810,8 @@ export default {
                 flex-wrap: wrap;
                 padding: 2px;
                 border-radius: 8px;
-                border: 1px solid var(--subtle-border, #cbd5e1);
-                background: var(--content-background, #ffffff);
+                border: 1px solid var(--subtle-border);
+                background: var(--content-background);
                 gap: 2px;
             }
             .seg-btn {
@@ -826,8 +826,8 @@ export default {
                 cursor: pointer;
             }
             .seg-btn.active {
-                background: var(--accent-color, #2563eb);
-                color: var(--accent-back, #ffffff);
+                background: var(--accent-color);
+                color: var(--accent-back);
                 font-weight: 600;
             }
             .att-popover {
@@ -838,10 +838,10 @@ export default {
                 width: min(260px, calc(100vw - 24px));
                 max-height: min(320px, 60dvh);
                 overflow-y: auto;
-                background: var(--content-background, #ffffff);
-                border: 1px solid var(--border-color, #cbd5e1);
+                background: var(--content-background);
+                border: 1px solid var(--border-color);
                 border-radius: 10px;
-                box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+                box-shadow: 0 8px 24px var(--shadow-color);
                 padding: 10px;
                 display: flex;
                 flex-direction: column;
@@ -867,10 +867,10 @@ export default {
                 border-radius: 6px;
                 cursor: pointer;
             }
-            .att-row:hover { background: var(--subtle-background, #f1f5f9); }
+            .att-row:hover { background: var(--subtle-background); }
             .att-row.selected {
-                background: color-mix(in srgb, var(--accent-color, #2563eb) 12%, transparent);
-                color: var(--accent-color, #2563eb);
+                background: color-mix(in srgb, var(--accent-color) 12%, transparent);
+                color: var(--accent-color);
                 font-weight: 600;
             }
         </style>

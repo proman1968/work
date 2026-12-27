@@ -155,7 +155,7 @@ ODA({
             max-height: 180px;
             overflow-y: auto;
             font-size: smaller;
-            border-top: 1px solid var(--border-color, #ddd);
+            border-top: 1px solid var(--border-color);
         }
         .trajectory-title {
             font-weight: bold;
@@ -182,7 +182,7 @@ ODA({
             justify-content: flex-end;
             gap: var(--space-s);
             padding: var(--space-m);
-            border-top: 1px solid var(--subtle-border, var(--border-color, #ddd));
+            border-top: 1px solid var(--subtle-border, var(--border-color));
             flex-shrink: 0;
         }
         .context {

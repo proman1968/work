@@ -128,8 +128,8 @@ Object.defineProperties(proto, Object.getOwnPropertyDescriptors({
         :host {
             @apply --vertical;
             @apply --flex;
-            background: var(--content-background, #fff);
-            color: var(--content-color, #222);
+            background: var(--content-background);
+            color: var(--content-color);
             overflow: hidden;
             font-size: 13px;
         }
@@ -896,8 +896,8 @@ if (typeof ODA === 'function') {
                 min-width: min(680px, calc(100vw - 24px));
                 max-width: 100%;
                 max-height: 78dvh;
-                background: var(--content-background, #fff);
-                color: var(--content-color, #1f2937);
+                background: var(--content-background);
+                color: var(--content-color);
                 font-size: 13px;
                 box-sizing: border-box;
             }
@@ -921,7 +921,7 @@ if (typeof ODA === 'function') {
                 align-items: center;
                 justify-content: space-between;
                 padding: 6px 10px;
-                background: var(--header-background, #f3f4f6);
+                background: var(--header-background);
                 font-weight: 700;
                 font-size: 12.5px;
                 border-bottom: 1px solid var(--border-color);
@@ -932,13 +932,13 @@ if (typeof ODA === 'function') {
                 align-items: center;
                 gap: 6px 10px;
                 padding: 6px 10px;
-                border-bottom: 1px solid var(--subtle-border, #e5e7eb);
+                border-bottom: 1px solid var(--subtle-border);
             }
             .doc-row:last-child {
                 border-bottom: none;
             }
             .doc-link {
-                color: var(--accent-color, #2563eb);
+                color: var(--accent-color);
                 text-decoration: underline;
                 cursor: pointer;
                 font-weight: 600;
@@ -950,7 +950,7 @@ if (typeof ODA === 'function') {
             }
             .doc-meta {
                 font-size: 12px;
-                color: var(--muted-color, #6b7280);
+                color: var(--muted-color);
                 white-space: nowrap;
             }
             .doc-sum {
@@ -960,7 +960,7 @@ if (typeof ODA === 'function') {
             }
             .empty-sec {
                 padding: 10px;
-                color: var(--muted-color, #6b7280);
+                color: var(--muted-color);
                 font-size: 12px;
             }
             .add-panel {
@@ -969,7 +969,7 @@ if (typeof ODA === 'function') {
                 padding: 10px;
                 border: 1px solid var(--border-color);
                 border-radius: 4px;
-                background: var(--subtle-background, #f9fafb);
+                background: var(--subtle-background);
             }
             .add-controls {
                 @apply --horizontal;
@@ -984,8 +984,8 @@ if (typeof ODA === 'function') {
                 font-size: 13px;
                 border: 1px solid var(--border-color);
                 border-radius: 3px;
-                background: var(--content-background, #fff);
-                color: var(--content-color, #111);
+                background: var(--content-background);
+                color: var(--content-color);
             }
             .cand-list {
                 @apply --vertical;
@@ -993,18 +993,18 @@ if (typeof ODA === 'function') {
                 overflow-y: auto;
                 border: 1px solid var(--border-color);
                 border-radius: 3px;
-                background: var(--content-background, #fff);
+                background: var(--content-background);
             }
             .cand-row {
                 @apply --horizontal;
                 align-items: center;
                 gap: 8px;
                 padding: 5px 8px;
-                border-bottom: 1px solid var(--subtle-border, #e5e7eb);
+                border-bottom: 1px solid var(--subtle-border);
                 cursor: pointer;
             }
             .cand-row:hover {
-                background: var(--hover-background, rgba(37, 99, 235, 0.06));
+                background: var(--hover-background);
             }
             .btn {
                 padding: 4px 10px;
@@ -1012,8 +1012,8 @@ if (typeof ODA === 'function') {
                 font-weight: 600;
                 border: 1px solid var(--border-color);
                 border-radius: 3px;
-                background: var(--content-background, #fff);
-                color: var(--content-color, #222);
+                background: var(--content-background);
+                color: var(--content-color);
                 cursor: pointer;
                 white-space: nowrap;
             }
@@ -1022,9 +1022,9 @@ if (typeof ODA === 'function') {
                 color: var(--accent-color);
             }
             .btn.primary {
-                background: var(--accent-color, #2563eb);
-                border-color: var(--accent-color, #2563eb);
-                color: #fff;
+                background: var(--accent-color);
+                border-color: var(--accent-color);
+                color: var(--accent-back);
             }
             .binder-footer {
                 @apply --horizontal;
@@ -1033,7 +1033,7 @@ if (typeof ODA === 'function') {
                 gap: 8px;
                 padding: 8px 14px;
                 border-top: 1px solid var(--border-color);
-                background: var(--header-background, #f3f4f6);
+                background: var(--header-background);
             }
         </style>
         <div class="binder-body">
@@ -1215,8 +1215,8 @@ if (typeof ODA === 'function') {
                 @apply --vertical;
                 min-width: min(840px, 95vw);
                 height: min(82vh, 780px);
-                background: var(--content-background, #fff);
-                color: var(--content-color, #1f2937);
+                background: var(--content-background);
+                color: var(--content-color);
                 font-size: 13px;
                 box-sizing: border-box;
             }
@@ -1226,7 +1226,7 @@ if (typeof ODA === 'function') {
                 gap: 8px;
                 padding: 8px 12px;
                 border-bottom: 1px solid var(--border-color);
-                background: var(--header-background, #f3f4f6);
+                background: var(--header-background);
                 flex-shrink: 0;
                 flex-wrap: wrap;
             }
@@ -1235,8 +1235,8 @@ if (typeof ODA === 'function') {
                 font-size: 13px;
                 border: 1px solid var(--border-color);
                 border-radius: 3px;
-                background: var(--content-background, #fff);
-                color: var(--content-color, #111);
+                background: var(--content-background);
+                color: var(--content-color);
             }
             .btn {
                 display: inline-flex;
@@ -1247,8 +1247,8 @@ if (typeof ODA === 'function') {
                 font-weight: 600;
                 border: 1px solid var(--border-color);
                 border-radius: 3px;
-                background: var(--content-background, #fff);
-                color: var(--content-color, #222);
+                background: var(--content-background);
+                color: var(--content-color);
                 cursor: pointer;
                 white-space: nowrap;
             }
@@ -1257,16 +1257,16 @@ if (typeof ODA === 'function') {
                 color: var(--accent-color);
             }
             .btn.primary {
-                background: var(--accent-color, #2563eb);
-                border-color: var(--accent-color, #2563eb);
-                color: #fff;
+                background: var(--accent-color);
+                border-color: var(--accent-color);
+                color: var(--accent-back);
             }
             .print-main {
                 @apply --horizontal;
                 flex: 1;
                 min-height: 0;
                 overflow: hidden;
-                background: #e5e7eb;
+                background: var(--surface-3);
             }
             .preview-pane {
                 @apply --vertical;
@@ -1283,9 +1283,9 @@ if (typeof ODA === 'function') {
                 max-width: 210mm;
                 height: 100%;
                 min-height: 520px;
-                border: 1px solid #9ca3af;
+                border: 1px solid var(--border-color);
                 background: #ffffff;
-                box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+                box-shadow: 0 4px 14px var(--shadow-color);
             }
             .editor-pane {
                 @apply --vertical;
@@ -1293,7 +1293,7 @@ if (typeof ODA === 'function') {
                 min-width: 320px;
                 height: 100%;
                 border-right: 1px solid var(--border-color);
-                background: var(--content-background, #fff);
+                background: var(--content-background);
                 padding: 8px 10px;
                 gap: 6px;
                 box-sizing: border-box;
@@ -1306,21 +1306,21 @@ if (typeof ODA === 'function') {
                 padding: 8px;
                 border: 1px solid var(--border-color);
                 border-radius: 3px;
-                background: var(--content-background, #fff);
-                color: var(--content-color, #111);
+                background: var(--content-background);
+                color: var(--content-color);
                 box-sizing: border-box;
             }
             .hint-bar {
                 font-size: 11px;
-                color: var(--muted-color, #6b7280);
+                color: var(--muted-color);
                 line-height: 1.35;
             }
             .err-bar {
                 padding: 6px 12px;
                 font-size: 12px;
-                color: var(--error-color, #dc2626);
-                background: var(--error-soft, #fef2f2);
-                border-bottom: 1px solid var(--error-color, #dc2626);
+                color: var(--error-color);
+                background: var(--error-soft);
+                border-bottom: 1px solid var(--error-color);
             }
             .print-footer {
                 @apply --horizontal;
@@ -1329,7 +1329,7 @@ if (typeof ODA === 'function') {
                 gap: 8px;
                 padding: 6px 12px;
                 border-top: 1px solid var(--border-color);
-                background: var(--header-background, #f3f4f6);
+                background: var(--header-background);
                 flex-shrink: 0;
             }
         </style>

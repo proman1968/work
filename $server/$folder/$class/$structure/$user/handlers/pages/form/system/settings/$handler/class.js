@@ -16,7 +16,7 @@ export default {
     return Array.isArray(roles) && roles.includes('BOSS');
   },
   component: {
-    imports: 'oda//icon, oda//button',
+    imports: 'oda//icon, oda//button, /oda/tools/styles/theme-settings.js',
     template: /* html */`
       <style>
         :host {
@@ -27,8 +27,8 @@ export default {
           overflow: auto;
           padding: 20px 24px 32px;
           box-sizing: border-box;
-          background: var(--content-background, #ffffff);
-          color: var(--content-color, #1f2937);
+          background: var(--content-background);
+          color: var(--content-color);
           font-family: var(--font-family, system-ui, -apple-system, sans-serif);
         }
         .page {
@@ -39,9 +39,9 @@ export default {
           gap: 16px;
         }
         .card {
-          border: 1px solid var(--subtle-border, var(--border-color, rgba(128, 128, 128, 0.25)));
+          border: 1px solid var(--subtle-border, var(--border-color));
           border-radius: 12px;
-          background: var(--subtle-background, rgba(128, 128, 128, 0.03));
+          background: var(--subtle-background);
           padding: 16px 18px;
           display: flex;
           flex-direction: column;
@@ -69,9 +69,9 @@ export default {
           width: 100%;
           padding: 9px 12px;
           border-radius: 8px;
-          border: 1px solid var(--control-border-color, var(--border-color, #cbd5e1));
-          background: var(--content-background, #ffffff);
-          color: var(--content-color, #1f2937);
+          border: 1px solid var(--control-border-color, var(--border-color));
+          background: var(--content-background);
+          color: var(--content-color);
           font: inherit;
           font-size: 13.5px;
           box-sizing: border-box;
@@ -82,8 +82,8 @@ export default {
           gap: 12px;
           padding: 12px 14px;
           border-radius: 10px;
-          border: 1px solid var(--subtle-border, var(--border-color, rgba(128, 128, 128, 0.22)));
-          background: var(--content-background, #ffffff);
+          border: 1px solid var(--subtle-border, var(--border-color));
+          background: var(--content-background);
           cursor: pointer;
         }
         .toggle-row input {
@@ -105,8 +105,8 @@ export default {
           gap: 12px;
           padding: 10px 12px;
           border-radius: 10px;
-          border: 1px solid var(--subtle-border, var(--border-color, rgba(128, 128, 128, 0.22)));
-          background: var(--content-background, #ffffff);
+          border: 1px solid var(--subtle-border, var(--border-color));
+          background: var(--content-background);
         }
         .item-main {
           display: flex;
@@ -117,10 +117,10 @@ export default {
         .status {
           font-size: 13px;
           font-weight: 500;
-          color: #059669;
+          color: var(--success-color);
         }
         .status[error] {
-          color: var(--error-color, #dc2626);
+          color: var(--error-color);
         }
       </style>
 
@@ -141,6 +141,7 @@ export default {
 
         <div class="card">
           <div class="card-title">Интерфейс и уведомления</div>
+          <oda-theme-settings></oda-theme-settings>
           <label class="toggle-row">
             <input type="checkbox" :checked="settingChatSound" @change="_onSoundChange($event)">
             <div>

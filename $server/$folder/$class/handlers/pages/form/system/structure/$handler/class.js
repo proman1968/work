@@ -115,8 +115,8 @@ if (regComp && !customElements.get('struct-picker-suffix')) {
                     background: var(--subtle-background);
                 }
                 .tag.sel {
-                    background: color-mix(in srgb, var(--accent-color, #2563eb) 14%, transparent);
-                    color: var(--accent-color, #2563eb);
+                    background: color-mix(in srgb, var(--accent-color) 14%, transparent);
+                    color: var(--accent-color);
                     font-weight: 600;
                 }
                 .tag.forbid {
@@ -171,7 +171,7 @@ if (regComp && !customElements.get('struct-user-picker')) {
                     font-size: 12.5px;
                     outline: none;
                 }
-                .search:focus { border-color: var(--accent-color, #2563eb); }
+                .search:focus { border-color: var(--accent-color); }
                 .list {
                     @apply --vertical;
                     @apply --flex;
@@ -197,8 +197,8 @@ if (regComp && !customElements.get('struct-user-picker')) {
                 }
                 .opt:hover { background: var(--subtle-background); }
                 .opt.selected {
-                    background: color-mix(in srgb, var(--accent-color, #2563eb) 12%, transparent);
-                    color: var(--accent-color, #2563eb);
+                    background: color-mix(in srgb, var(--accent-color) 12%, transparent);
+                    color: var(--accent-color);
                     font-weight: 600;
                 }
                 .opt-main { @apply --vertical; @apply --flex; min-width: 0; }
@@ -357,8 +357,8 @@ if (regComp && !customElements.get('struct-link-controls')) {
                 }
                 .cap {
                     font-size: 11px;
-                    color: light-dark(#b45309, #fbbf24);
-                    background: light-dark(#fef3c7, rgba(245, 158, 11, 0.18));
+                    color: var(--warning-color);
+                    background: var(--warning-soft);
                     padding: 1px 6px;
                     border-radius: 999px;
                     flex: none;
@@ -385,20 +385,20 @@ if (regComp && !customElements.get('struct-link-controls')) {
                     cursor: pointer;
                 }
                 .rwcd button:hover:not(:disabled) {
-                    background: color-mix(in srgb, var(--accent-color, #2563eb) 14%, transparent);
+                    background: color-mix(in srgb, var(--accent-color) 14%, transparent);
                     color: var(--content-color);
                 }
                 .rwcd button.active {
-                    background: var(--accent-color, #2563eb);
-                    color: #fff;
+                    background: var(--accent-color);
+                    color: var(--accent-back);
                 }
                 .rwcd button.active.lvl-none {
                     background: color-mix(in srgb, var(--muted-color) 35%, transparent);
                     color: var(--content-color);
                 }
                 .rwcd button.inherited {
-                    background: color-mix(in srgb, var(--accent-color, #2563eb) 22%, transparent);
-                    color: var(--accent-color, #2563eb);
+                    background: color-mix(in srgb, var(--accent-color) 22%, transparent);
+                    color: var(--accent-color);
                 }
                 .rwcd button:disabled { opacity: 0.28; cursor: not-allowed; }
             </style>
@@ -503,7 +503,7 @@ if (regComp && !customElements.get('struct-row-controls')) {
                     cursor: pointer;
                 }
                 .user-btn:hover:not(:disabled) {
-                    border-color: var(--accent-color, #2563eb);
+                    border-color: var(--accent-color);
                     background: var(--subtle-background);
                 }
                 .user-btn:disabled { opacity: 0.72; cursor: default; }
@@ -531,8 +531,8 @@ if (regComp && !customElements.get('struct-row-controls')) {
                     cursor: pointer;
                 }
                 .delegate-btn:hover:not(:disabled) {
-                    border-color: var(--accent-color, #2563eb);
-                    color: var(--accent-color, #2563eb);
+                    border-color: var(--accent-color);
+                    color: var(--accent-color);
                     background: var(--subtle-background);
                 }
                 .delegate-btn:disabled { opacity: .55; cursor: default; }
@@ -587,8 +587,8 @@ if (regComp && !customElements.get('struct-row-controls')) {
                     cursor: pointer;
                 }
                 .delegate-cancel:hover:not(:disabled) {
-                    color: #dc2626;
-                    background: rgba(220, 38, 38, 0.1);
+                    color: var(--error-color);
+                    background: var(--error-soft);
                 }
                 .delegate-cancel:disabled { opacity: .5; cursor: default; }
                 .add-btn {
@@ -608,9 +608,9 @@ if (regComp && !customElements.get('struct-row-controls')) {
                     cursor: pointer;
                 }
                 .add-btn:hover {
-                    border-color: var(--accent-color, #2563eb);
-                    color: var(--accent-color, #2563eb);
-                    background: color-mix(in srgb, var(--accent-color, #2563eb) 10%, transparent);
+                    border-color: var(--accent-color);
+                    color: var(--accent-color);
+                    background: color-mix(in srgb, var(--accent-color) 10%, transparent);
                 }
                 .add-placeholder {
                     width: 78px;
@@ -903,15 +903,15 @@ export default {
                     padding: 8px 12px;
                     border-radius: 8px;
                     font-size: 12.5px;
-                    background: rgba(16, 185, 129, 0.12);
-                    color: light-dark(#047857, #34d399);
+                    background: var(--success-soft);
+                    color: var(--success-color);
                     flex: none;
                     pointer-events: auto;
-                    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
+                    box-shadow: 0 4px 14px var(--shadow-color);
                 }
                 .notice.err {
-                    background: rgba(239, 68, 68, 0.12);
-                    color: light-dark(#b91c1c, #f87171);
+                    background: var(--error-soft);
+                    color: var(--error-color);
                 }
                 .sync-bar {
                     @apply --horizontal;

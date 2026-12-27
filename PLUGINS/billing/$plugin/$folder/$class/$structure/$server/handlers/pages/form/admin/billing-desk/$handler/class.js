@@ -16,20 +16,20 @@ export default {
             :host { @apply --vertical; @apply --flex; overflow: auto; background: var(--content-background); color: var(--content-color); padding: 16px 20px 28px; gap: 14px; box-sizing: border-box; }
             .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
             .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
-            .kpi { border: 1px solid var(--border-color, #e2e8f0); border-radius: 12px; background: var(--header-background, #fff); padding: 12px 14px; }
+            .kpi { border: 1px solid var(--border-color); border-radius: 12px; background: var(--header-background); padding: 12px 14px; }
             .kpi-v { font-size: 20px; font-weight: 700; }
             .kpi-l { font-size: 11.5px; opacity: 0.7; margin-top: 2px; }
-            .card { border: 1px solid var(--border-color, #e2e8f0); border-radius: 12px; background: var(--header-background, #fff); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+            .card { border: 1px solid var(--border-color); border-radius: 12px; background: var(--header-background); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
             .h { font-size: 14.5px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
-            .btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border-color, #cbd5e1); background: var(--content-background, #fff); color: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
-            .btn[primary] { background: #0f766e; border-color: #0f766e; color: #fff; }
+            .btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--content-background); color: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+            .btn[primary] { background: var(--accent-color); border-color: var(--accent-color); color: var(--accent-back); }
             .btn:disabled { opacity: 0.55; cursor: default; }
-            .inp { padding: 5px 8px; border-radius: 7px; border: 1px solid var(--border-color, #cbd5e1); background: var(--content-background, #fff); color: inherit; font-size: 12.5px; }
+            .inp { padding: 5px 8px; border-radius: 7px; border: 1px solid var(--border-color); background: var(--content-background); color: inherit; font-size: 12.5px; }
             table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-            th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border-color, #f1f5f9); }
+            th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border-color); }
             th { font-size: 11.5px; opacity: 0.7; font-weight: 600; }
-            .notice { padding: 10px 13px; border-radius: 9px; font-size: 12.5px; background: rgba(16, 185, 129, 0.12); color: #047857; }
-            .notice[error] { background: rgba(239, 68, 68, 0.12); color: #b91c1c; }
+            .notice { padding: 10px 13px; border-radius: 9px; font-size: 12.5px; background: var(--success-soft); color: var(--success-color); }
+            .notice[error] { background: var(--error-soft); color: var(--error-color); }
             .muted { opacity: 0.65; font-size: 12.5px; }
         </style>
 

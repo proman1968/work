@@ -16,8 +16,8 @@ export default {
                 padding: 20px;
                 gap: 16px;
                 box-sizing: border-box;
-                background: var(--body-background, #f6f8fb);
-                color: var(--content-color, #1e293b);
+                background: var(--body-background);
+                color: var(--content-color);
             }
             .wrap {
                 max-width: 820px;
@@ -28,8 +28,8 @@ export default {
                 gap: 16px;
             }
             .card {
-                background: var(--content-background, #ffffff);
-                border: 1px solid var(--subtle-border, #e2e8f0);
+                background: var(--content-background);
+                border: 1px solid var(--subtle-border);
                 border-radius: 12px;
                 padding: 18px 20px;
                 display: flex;
@@ -55,12 +55,12 @@ export default {
                 border-radius: 999px;
                 font-size: 12px;
                 font-weight: 600;
-                background: rgba(148, 163, 184, 0.16);
-                color: #475569;
+                background: color-mix(in oklch, var(--muted-color) 16%, transparent);
+                color: var(--muted-color);
             }
             .badge.ok {
-                background: rgba(16, 185, 129, 0.15);
-                color: #059669;
+                background: var(--success-soft);
+                color: var(--success-color);
             }
             .grid {
                 display: grid;
@@ -75,14 +75,14 @@ export default {
             .field label {
                 font-size: 12px;
                 font-weight: 600;
-                color: var(--muted-color, #64748b);
+                color: var(--muted-color);
             }
             .field input, .field select, .field textarea {
                 padding: 8px 10px;
                 border-radius: 8px;
-                border: 1px solid var(--subtle-border, #cbd5e1);
-                background: var(--content-background, #fff);
-                color: var(--content-color, #1e293b);
+                border: 1px solid var(--subtle-border);
+                background: var(--content-background);
+                color: var(--content-color);
                 font: inherit;
                 font-size: 13.5px;
                 box-sizing: border-box;
@@ -96,16 +96,16 @@ export default {
             }
             .hint {
                 font-size: 12.5px;
-                color: var(--muted-color, #64748b);
+                color: var(--muted-color);
                 line-height: 1.45;
             }
             .msg {
                 font-size: 13px;
                 font-weight: 500;
-                color: #059669;
+                color: var(--success-color);
             }
             .msg.err {
-                color: #dc2626;
+                color: var(--error-color);
             }
         </style>
         <div class="wrap">
@@ -163,7 +163,7 @@ export default {
                     </div>
                 </div>
                 <div class="actions" ~if="form.provider !== 'none'">
-                    <input type="tel" placeholder="+79991234567" ::value="testPhone" style="padding:7px 10px;border-radius:8px;border:1px solid var(--subtle-border,#cbd5e1);font:inherit;width:190px;">
+                    <input type="tel" placeholder="+79991234567" ::value="testPhone" style="padding:7px 10px;border-radius:8px;border:1px solid var(--subtle-border);font:inherit;width:190px;">
                     <oda-button icon="communication:call" label="Отправить тест" @tap="sendTest" :disabled="busy || !testPhone"></oda-button>
                 </div>
             </div>

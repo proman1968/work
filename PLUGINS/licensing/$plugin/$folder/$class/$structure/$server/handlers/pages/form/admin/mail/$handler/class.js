@@ -20,8 +20,8 @@ export default {
                     @apply --vertical;
                     @apply --flex;
                     overflow: auto;
-                    background: var(--content-background, #fff);
-                    color: var(--content-color, #0f172a);
+                    background: var(--content-background);
+                    color: var(--content-color);
                     padding: 16px;
                     gap: 12px;
                     box-sizing: border-box;
@@ -32,9 +32,9 @@ export default {
                 .h { font-size: 14.5px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
                 .sections { display: flex; flex-direction: column; gap: 12px; }
                 .section {
-                    border: 1px solid var(--subtle-border, #e2e8f0);
+                    border: 1px solid var(--subtle-border);
                     border-radius: 12px;
-                    background: var(--subtle-background, #f8fafc);
+                    background: var(--subtle-background);
                     padding: 14px 16px;
                     display: flex;
                     flex-direction: column;
@@ -46,8 +46,8 @@ export default {
                 .inp, .sel {
                     padding: 6px 10px;
                     border-radius: 8px;
-                    border: 1px solid var(--subtle-border, #cbd5e1);
-                    background: var(--content-background, #fff);
+                    border: 1px solid var(--subtle-border);
+                    background: var(--content-background);
                     color: inherit;
                     font: inherit;
                     font-size: 12.5px;
@@ -56,8 +56,8 @@ export default {
                 }
                 .check { display: flex; align-items: center; gap: 6px; }
                 .btn {
-                    border: 1px solid var(--subtle-border, #cbd5e1);
-                    background: var(--content-background, #fff);
+                    border: 1px solid var(--subtle-border);
+                    background: var(--content-background);
                     color: inherit;
                     border-radius: 8px;
                     padding: 6px 11px;
@@ -66,23 +66,23 @@ export default {
                     font-weight: 600;
                     cursor: pointer;
                 }
-                .btn.primary { background: var(--accent-color, #4f46e5); border-color: var(--accent-color, #4f46e5); color: #fff; }
+                .btn.primary { background: var(--accent-color); border-color: var(--accent-color); color: var(--accent-back); }
                 .btn:disabled { opacity: .55; cursor: default; }
                 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
                 .test-row {
                     display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
-                    border-top: 1px dashed var(--subtle-border, #e2e8f0);
+                    border-top: 1px dashed var(--subtle-border);
                     padding-top: 10px;
                 }
                 .hint {
                     padding: 8px 11px;
                     border-radius: 8px;
-                    background: #fef3c7;
-                    color: #b45309;
+                    background: var(--warning-soft);
+                    color: var(--warning-color);
                     font-size: 12.5px;
                 }
-                .msg-error { color: #dc2626; }
-                .msg-ok { color: #16a34a; }
+                .msg-error { color: var(--error-color); }
+                .msg-ok { color: var(--success-color); }
                 @media (min-width: 900px) {
                     .sections { flex-direction: row; align-items: flex-start; }
                     .section { flex: 1 1 0; min-width: 0; }

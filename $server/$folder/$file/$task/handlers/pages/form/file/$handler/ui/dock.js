@@ -64,27 +64,27 @@ ODA({ is: 'microchat-header',
             .chip { @apply --chip; background: var(--content-background); color: var(--content-color); }
             .chip-time { font-variant-numeric: tabular-nums; opacity: .88; font-weight: 500; }
             .chip[running] { background: color-mix(in oklch, var(--accent-color) 18%, var(--content-background)); border-color: transparent; }
-            .chip[waiting] { background: var(--warning-soft, #fef3c7); color: var(--warning-color, #92400e); border-color: transparent; }
-            .chip[bad] { background: var(--error-soft, #fee2e2); color: var(--error-color, #991b1b); border-color: transparent; }
+            .chip[waiting] { background: var(--warning-soft); color: var(--warning-color); border-color: transparent; }
+            .chip[bad] { background: var(--error-soft); color: var(--error-color); border-color: transparent; }
             .dialog-btn {
                 width: 30px; height: 30px; border-radius: 50%; padding: 0; border: none;
                 background: transparent; color: inherit; cursor: pointer;
                 display: flex; align-items: center; justify-content: center; opacity: .85;
             }
-            .dialog-btn:hover, .dialog-btn[on] { background: rgba(255,255,255,.2); opacity: 1; }
+            .dialog-btn:hover, .dialog-btn[on] { background: color-mix(in oklch, var(--accent-back) 20%, transparent); opacity: 1; }
             .dialog-btn:focus-visible { @apply --focus-ring; }
             .dialog-btn work-voice-bars { width: 18px; height: 18px; }
             .ring {
                 position: relative; width: 30px; height: 30px; border: none; padding: 0; border-radius: 50%;
                 background: transparent; cursor: pointer; display: flex; align-items: center; justify-content: center; color: inherit;
             }
-            .ring:hover, .ring[on] { background: rgba(255,255,255,.2); }
-            .ring[on] { background: rgba(255,255,255,.26); box-shadow: inset 0 0 0 1px rgba(255,255,255,.4); }
+            .ring:hover, .ring[on] { background: color-mix(in oklch, var(--accent-back) 20%, transparent); }
+            .ring[on] { background: color-mix(in oklch, var(--accent-back) 26%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--accent-back) 40%, transparent); }
             .ring:focus-visible { @apply --focus-ring; }
             .ring svg { position: absolute; inset: 3px; transform: rotate(-90deg); }
             .ring span { font-size: 8px; font-weight: 700; }
             oda-button { border-radius: var(--radius-s); padding: 2px; }
-            oda-button[on] { background: rgba(255,255,255,.2); }
+            oda-button[on] { background: color-mix(in oklch, var(--accent-back) 20%, transparent); }
             .close-btn { border-radius: 50% !important; flex-shrink: 0; }
         </style>
         <item-node-explorer class="owner-crumb" no-flex ~if="!inline && ownerPoint" :$item="ownerPoint"></item-node-explorer>
@@ -472,15 +472,15 @@ ODA({ is: 'microchat-monitor',
             .console-head { @apply --horizontal-center; gap: 6px; height: 30px; padding: 0 8px; background: var(--subtle-background); border-bottom: 1px solid var(--subtle-border); flex-shrink: 0; cursor: pointer; user-select: none; font-size: 12px; box-sizing: border-box; }
             .console-head b { font-weight: 600; white-space: nowrap; }
             .console-cnt { @apply --muted; font-size: 11px; white-space: nowrap; }
-            .console-err { font-size: 11px; color: var(--error-color, #dc2626); font-weight: 600; white-space: nowrap; }
+            .console-err { font-size: 11px; color: var(--error-color); font-weight: 600; white-space: nowrap; }
             .cmds { @apply --vertical; flex: 1; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; }
             .cmd { @apply --vertical; border-bottom: 1px solid var(--subtle-border); min-width: 0; flex-shrink: 0; }
             .cmd:last-child { border-bottom: none; }
             .cmd-row { @apply --horizontal-center; gap: 6px; padding: 5px 10px; min-width: 0; cursor: pointer; }
             .cmd-row:hover { background: var(--code-background); }
             .cmd-st { width: 14px; text-align: center; font-size: 11px; flex-shrink: 0; opacity: .8; }
-            .cmd-st[err] { color: var(--error-color, #dc2626); opacity: 1; font-weight: 700; }
-            .cmd-st[ok] { color: var(--success-color, #16a34a); opacity: 1; }
+            .cmd-st[err] { color: var(--error-color); opacity: 1; font-weight: 700; }
+            .cmd-st[ok] { color: var(--success-color); opacity: 1; }
             .cmd-lbl { font-weight: 600; font-size: 12px; white-space: nowrap; flex-shrink: 0; }
             .cmd-target { @apply --muted; font-family: var(--font-mono); font-size: 11.5px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
             .cmd-time { @apply --muted; font-size: 10.5px; white-space: nowrap; flex-shrink: 0; }
@@ -926,11 +926,11 @@ ODA({ is: 'microchat-review-dialog',
                 width: min(520px, 100%);
                 max-height: 90dvh;
                 overflow: auto;
-                background: var(--content-background, #ffffff);
-                color: var(--content-color, #111827);
-                border: 1px solid var(--border-color, rgba(148, 163, 184, .3));
+                background: var(--content-background);
+                color: var(--content-color);
+                border: 1px solid var(--border-color);
                 border-radius: var(--radius-l, 14px);
-                box-shadow: 0 20px 50px rgba(0, 0, 0, .32);
+                box-shadow: 0 20px 50px var(--shadow-color);
                 box-sizing: border-box;
             }
             .head {
@@ -956,8 +956,8 @@ ODA({ is: 'microchat-review-dialog',
                 gap: 8px;
                 padding: 8px 10px;
                 border-radius: var(--radius-s, 8px);
-                background: var(--warning-soft, #fef3c7);
-                color: var(--warning-color, #92400e);
+                background: var(--warning-soft);
+                color: var(--warning-color);
                 font-size: 12.5px;
             }
             .field {
@@ -981,7 +981,7 @@ ODA({ is: 'microchat-review-dialog',
                 width: 100%;
                 box-sizing: border-box;
                 padding: 8px 10px;
-                border: 1px solid var(--border-color, rgba(148, 163, 184, .35));
+                border: 1px solid var(--border-color);
                 border-radius: var(--radius-s, 8px);
                 background: var(--subtle-background, transparent);
                 color: inherit;
@@ -1011,8 +1011,8 @@ ODA({ is: 'microchat-review-dialog',
             .err {
                 padding: 8px 10px;
                 border-radius: var(--radius-s, 8px);
-                background: var(--error-soft, #fee2e2);
-                color: var(--error-color, #991b1b);
+                background: var(--error-soft);
+                color: var(--error-color);
                 font-size: 12.5px;
             }
             .foot {

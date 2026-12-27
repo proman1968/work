@@ -15,28 +15,28 @@ export default {
         imports: 'oda//icon',
         template: /* html */`
         <style>
-            :host { @apply --vertical; @apply --flex; overflow-y: auto; background: var(--content-background, #fff); color: var(--content-color, #0f172a); padding: 14px 16px 28px; gap: 14px; box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; font-size: 13px; }
+            :host { @apply --vertical; @apply --flex; overflow-y: auto; background: var(--content-background); color: var(--content-color); padding: 14px 16px 28px; gap: 14px; box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; font-size: 13px; }
             .kpi-row { @apply --horizontal; flex-wrap: wrap; gap: 8px; flex-shrink: 0; }
-            .kpi { @apply --vertical; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--subtle-border, #e2e8f0); background: var(--subtle-background, #f8fafc); min-width: 96px; flex: 1 1 96px; box-sizing: border-box; }
+            .kpi { @apply --vertical; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--subtle-border); background: var(--subtle-background); min-width: 96px; flex: 1 1 96px; box-sizing: border-box; }
             .kpi-v { font-size: 18px; font-weight: 700; }
             .kpi-l { font-size: 11px; opacity: .72; }
             .bar { @apply --horizontal; flex-wrap: wrap; gap: 8px; align-items: center; flex-shrink: 0; }
-            .inp, .sel { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--subtle-border, #cbd5e1); background: var(--content-background, #fff); color: inherit; font: inherit; font-size: 12.5px; box-sizing: border-box; }
-            .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--subtle-border, #cbd5e1); background: var(--subtle-background, #f1f5f9); color: inherit; border-radius: 8px; padding: 6px 11px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
-            .btn.primary { background: var(--accent-color, #4f46e5); border-color: var(--accent-color, #4f46e5); color: #fff; }
-            .btn.ok { background: #16a34a; border-color: #16a34a; color: #fff; }
-            .btn.warn { background: #d97706; border-color: #d97706; color: #fff; }
+            .inp, .sel { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--subtle-border); background: var(--content-background); color: inherit; font: inherit; font-size: 12.5px; box-sizing: border-box; }
+            .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--subtle-border); background: var(--subtle-background); color: inherit; border-radius: 8px; padding: 6px 11px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+            .btn.primary { background: var(--accent-color); border-color: var(--accent-color); color: var(--accent-back); }
+            .btn.ok { background: var(--success-color); border-color: var(--success-color); color: var(--success-background); }
+            .btn.warn { background: var(--warning-color); border-color: var(--warning-color); color: var(--warning-background); }
             .btn:disabled { opacity: .55; cursor: default; }
             .h { @apply --horizontal; font-size: 14.5px; font-weight: 700; align-items: center; gap: 8px; flex-wrap: wrap; }
             .muted { font-size: 12px; opacity: .72; }
-            .notice { padding: 10px 13px; border-radius: 9px; font-size: 12.5px; background: rgba(16, 185, 129, 0.12); color: #047857; }
-            .notice[error] { background: rgba(239, 68, 68, 0.12); color: #b91c1c; }
-            .tag { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--subtle-background, #e2e8f0); white-space: nowrap; }
-            .tag.ok { background: #dcfce7; color: #15803d; }
-            .tag.warn { background: #fef3c7; color: #b45309; }
-            .tag.info { background: #e0f2fe; color: #0369a1; }
+            .notice { padding: 10px 13px; border-radius: 9px; font-size: 12.5px; background: var(--success-soft); color: var(--success-color); }
+            .notice[error] { background: var(--error-soft); color: var(--error-color); }
+            .tag { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--subtle-background); white-space: nowrap; }
+            .tag.ok { background: var(--success-soft); color: var(--success-color); }
+            .tag.warn { background: var(--warning-soft); color: var(--warning-color); }
+            .tag.info { background: var(--info-soft); color: var(--info-color); }
             .lic-grid { @apply --horizontal; flex-wrap: wrap; gap: 12px; align-items: stretch; }
-            .lic-card { @apply --vertical; flex: 1 1 320px; max-width: 100%; min-width: 0; border: 1px solid var(--subtle-border, #e2e8f0); border-radius: 12px; padding: 12px 14px; gap: 8px; background: var(--content-background, #fff); box-sizing: border-box; }
+            .lic-card { @apply --vertical; flex: 1 1 320px; max-width: 100%; min-width: 0; border: 1px solid var(--subtle-border); border-radius: 12px; padding: 12px 14px; gap: 8px; background: var(--content-background); box-sizing: border-box; }
             .lic-head { @apply --horizontal; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
             .lic-title { font-size: 14px; font-weight: 700; word-break: break-word; }
             .kv { @apply --vertical; gap: 3px; font-size: 12.5px; }
@@ -45,11 +45,11 @@ export default {
             .kv-v { word-break: break-word; min-width: 0; }
             code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; word-break: break-all; }
             .row { @apply --horizontal; gap: 6px; flex-wrap: wrap; align-items: center; }
-            .addon-box { @apply --vertical; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--subtle-border, #cbd5e1); background: var(--subtle-background, #f8fafc); gap: 10px; flex-shrink: 0; }
+            .addon-box { @apply --vertical; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--subtle-border); background: var(--subtle-background); gap: 10px; flex-shrink: 0; }
             .addon-fields { @apply --horizontal; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
             .field { @apply --vertical; gap: 4px; flex: 1 1 140px; min-width: 120px; }
-            .order-list { @apply --vertical; border: 1px solid var(--subtle-border, #e2e8f0); border-radius: 10px; overflow: hidden; }
-            .order-row { @apply --horizontal; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--subtle-border, #e2e8f0); }
+            .order-list { @apply --vertical; border: 1px solid var(--subtle-border); border-radius: 10px; overflow: hidden; }
+            .order-row { @apply --horizontal; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--subtle-border); }
             .order-row:last-child { border-bottom: none; }
             .order-main { @apply --vertical; gap: 2px; flex: 1 1 240px; min-width: 0; }
         </style>
@@ -121,7 +121,7 @@ export default {
                 <div class="row" ~if="$for.item.addonSubscriptions?.length">
                     <span class="tag info" ~for="$for.item.addonSubscriptions">+{{$for.$for.item.seats}} мест · {{$for.$for.item.tier}} · до {{fmtDate($for.$for.item.expiresAt)}}</span>
                 </div>
-                <div class="row" style="margin-top:auto;padding-top:6px;border-top:1px solid var(--subtle-border,#e2e8f0)">
+                <div class="row" style="margin-top:auto;padding-top:6px;border-top:1px solid var(--subtle-border)">
                     <button type="button" class="btn" ~class="$for.item.baseActivated ? 'warn' : 'ok'" :disabled="busy" @tap="toggleBase($for.item)">{{$for.item.baseActivated ? 'Деактивировать базу' : 'Активировать базу'}}</button>
                     <button type="button" class="btn" :disabled="busy" @tap="openAddonForm($for.item)">Выдать доп. подписку</button>
                     <button type="button" class="btn" :disabled="busy" @tap="resetHwid($for.item)">Сбросить HWID</button>

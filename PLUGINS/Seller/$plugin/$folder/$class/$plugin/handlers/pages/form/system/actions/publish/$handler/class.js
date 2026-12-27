@@ -20,12 +20,12 @@ if (!customElements.get('seller-publish-dialog')) {
                 .field { display: flex; flex-direction: column; gap: 4px; }
                 .field label { font-size: 11.5px; font-weight: 600; opacity: .75; }
                 .field input, .field textarea {
-                    padding: 6px 9px; border-radius: 6px; border: 1px solid var(--border-color, #d1d5db);
-                    font: inherit; background: var(--content-background, #fff); color: inherit;
+                    padding: 6px 9px; border-radius: 6px; border: 1px solid var(--border-color);
+                    font: inherit; background: var(--content-background); color: inherit;
                 }
-                .err { color: #dc2626; font-size: 12px; }
-                .err-link { color: #2563eb; font-weight: 600; text-decoration: underline; cursor: pointer; }
-                .ok { color: #15803d; font-size: 12px; }
+                .err { color: var(--error-color); font-size: 12px; }
+                .err-link { color: var(--accent-color); font-weight: 600; text-decoration: underline; cursor: pointer; }
+                .ok { color: var(--success-color); font-size: 12px; }
             </style>
             <div class="info" ~if="isLibrary">
                 Плагин проекта: <b>{{targetLabel}}</b><br>

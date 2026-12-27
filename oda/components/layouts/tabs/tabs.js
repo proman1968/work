@@ -14,6 +14,8 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
                 box-sizing: border-box;
                 gap: 6px;
                 user-select: none;
+                /* контрастные чернила на data-tint плашки: тёмный tint -> светлые, светлый -> тёмные */
+                --tint-ink: oklch(from var(--tab-tint, var(--muted-color)) clamp(.2, (0.62 - l) * 100, .98) 0 0);
             }
             :host([direction="vertical"]) {
                 flex-direction: column;
@@ -1113,8 +1115,8 @@ ODA({
                 opacity: 1;
                 background: var(--tab-tint, var(--muted-color));
                 box-shadow: none;
-                color: #fff;
-                fill: #fff;
+                color: var(--tint-ink);
+                fill: var(--tint-ink);
                 border-radius: 0;
                 overflow: hidden;
             }
@@ -1140,8 +1142,8 @@ ODA({
             }
             :host([variant="rail"][in-group][aria-selected="true"]) {
                 background: var(--tab-tint, var(--muted-color));
-                color: #fff;
-                fill: #fff;
+                color: var(--tint-ink);
+                fill: var(--tint-ink);
                 border: none;
                 border-radius: 0;
                 box-shadow: none;
@@ -1200,8 +1202,8 @@ ODA({
                 margin-right: 0;
                 border-radius: 0 9px 9px 0;
                 background: var(--tab-tint, var(--muted-color));
-                color: #fff;
-                fill: #fff;
+                color: var(--tint-ink);
+                fill: var(--tint-ink);
                 opacity: 0.94;
                 cursor: pointer;
                 overflow: hidden;
@@ -1247,8 +1249,8 @@ ODA({
                 border-radius: 9px;
                 border: 1px solid color-mix(in srgb, var(--tab-tint, var(--muted-color)) 70%, #fff 30%);
                 background: var(--tab-tint, var(--muted-color));
-                color: #fff;
-                fill: #fff;
+                color: var(--tint-ink);
+                fill: var(--tint-ink);
                 font-size: 11.5px;
                 font-weight: 700;
                 letter-spacing: 0.015em;

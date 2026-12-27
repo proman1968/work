@@ -225,15 +225,15 @@ export default {
             gap: 0;
             padding: 0;
             overflow: hidden;
-            background: var(--content-background, #fff);
-            color: var(--content-color, #222);
+            background: var(--content-background);
+            color: var(--content-color);
             font-size: 13px;
         }
         .error {
             padding: 6px 10px;
-            color: var(--error-color, #c53030);
-            background: light-dark(#fff5f5, rgba(229, 62, 62, 0.15));
-            border-bottom: 1px solid var(--error-color, #feb2b2);
+            color: var(--error-color);
+            background: var(--error-soft);
+            border-bottom: 1px solid var(--error-color);
             white-space: break-spaces;
         }
         /* Компактная полоса отбора аналитик над Оборотами и Проводками */
@@ -413,7 +413,7 @@ export default {
             flex: 1;
             min-height: 0;
             overflow: hidden;
-            border-top: 1px solid light-dark(#b5b4ac, #3e4049);
+            border-top: 1px solid var(--border-color);
         }
         .card-grid div.head, .card-grid div.row, .card-grid div.bar.opening {
             display: grid !important;
@@ -427,7 +427,7 @@ export default {
             min-height: 0;
             gap: 0;
             overflow: hidden;
-            border-top: 1px solid light-dark(#b5b4ac, #3e4049);
+            border-top: 1px solid var(--border-color);
         }
         .analysis-side {
             @apply --vertical;
@@ -435,8 +435,8 @@ export default {
             flex-shrink: 0;
             gap: 0;
             padding: 0;
-            background: light-dark(#f3f2ea, #22232a);
-            border-right: 1px solid light-dark(#9a9990, #4a4c56);
+            background: var(--subtle-background);
+            border-right: 1px solid var(--border-color);
             overflow: hidden;
             font-size: 12px;
         }
@@ -445,30 +445,30 @@ export default {
             align-items: center;
             gap: 4px;
             padding: 4px 6px;
-            border-bottom: 1px solid light-dark(#b8b7ae, #3e4049);
-            background: light-dark(#e8e7dc, #26272f);
+            border-bottom: 1px solid var(--border-color);
+            background: var(--surface-2);
             flex-shrink: 0;
         }
         .slot-move-btn {
             padding: 2px 7px;
             font-size: 12px;
             line-height: 1.2;
-            border: 1px solid light-dark(#b8b7ae, #4a4c56);
+            border: 1px solid var(--border-color);
             border-radius: 2px;
-            background: light-dark(#fff, #32343e);
+            background: var(--content-background);
             color: inherit;
             cursor: pointer;
         }
         .slot-move-btn:hover {
-            background: light-dark(#eef2fa, #3d404c);
+            background: var(--hover-background);
         }
         .features-grid {
             @apply --vertical;
             flex: 1;
             min-height: 0;
             overflow-y: auto;
-            background: light-dark(#ffffff, #1b1c20);
-            border-bottom: 1px solid light-dark(#b8b7ae, #3e4049);
+            background: var(--content-background);
+            border-bottom: 1px solid var(--border-color);
         }
         .feat-head, .feat-row {
             display: grid !important;
@@ -476,21 +476,21 @@ export default {
             align-items: stretch;
         }
         .feat-head {
-            background: light-dark(#e3e1d3, #2a2b32);
-            color: light-dark(#1f1f1f, #e2e8f0);
-            border-bottom: 1px solid light-dark(#9a9990, #4a4c56);
+            background: var(--header-background);
+            color: var(--header-color);
+            border-bottom: 1px solid var(--border-color);
             font-weight: 600;
             font-size: 11.5px;
             flex-shrink: 0;
         }
         .feat-row {
             min-height: 24px;
-            border-bottom: 1px solid light-dark(#ecece8, #2c2d34);
+            border-bottom: 1px solid var(--subtle-border);
             cursor: pointer;
             flex-shrink: 0;
         }
         .feat-row.selected {
-            background: light-dark(#dbe4f8, rgba(104, 130, 214, 0.28));
+            background: var(--selected-background);
         }
         .feat-cell {
             min-width: 0;
@@ -501,7 +501,7 @@ export default {
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
-            border-right: 1px solid light-dark(#e2e2dc, #2f3038);
+            border-right: 1px solid var(--subtle-border);
             box-sizing: border-box;
         }
         .feat-cell:last-child {
@@ -515,20 +515,20 @@ export default {
             border: 1px solid transparent;
             border-radius: 2px;
             background: transparent;
-            color: light-dark(#1d4ed8, #93c5fd);
+            color: var(--accent-color);
             cursor: pointer;
             outline: none;
         }
         .feat-select:focus, .feat-select:hover {
-            border-color: light-dark(#b8b7ae, #4a4c56);
-            background: light-dark(#fff, #24252c);
+            border-color: var(--border-color);
+            background: var(--content-background);
         }
         .analysis-side-bottom {
             @apply --vertical;
             gap: 3px;
             padding: 6px 8px;
             flex-shrink: 0;
-            background: light-dark(#f3f2ea, #22232a);
+            background: var(--subtle-background);
         }
         .analysis-side-bottom label {
             display: flex;
@@ -556,8 +556,8 @@ export default {
             align-items: stretch;
         }
         .filter-row {
-            background: light-dark(#ffffff, #1f2026);
-            border-top: 1px solid light-dark(#b8b7ae, #3e4049);
+            background: var(--content-background);
+            border-top: 1px solid var(--border-color);
             min-height: 23px;
         }
         .filter-row .cell {
@@ -567,7 +567,7 @@ export default {
         .filter-mark {
             font-size: 10.5px;
             font-weight: 700;
-            color: light-dark(#555, #94a3b8);
+            color: var(--muted-color);
             flex-shrink: 0;
             user-select: none;
         }
@@ -582,7 +582,7 @@ export default {
             padding: 1px 2px;
         }
         .analysis-table .grid-body div.row .cell.acc {
-            background: light-dark(#f6f6f4, #222328);
+            background: var(--subtle-background);
         }
         .analysis-table div.row.group {
             font-weight: 700;
@@ -596,7 +596,7 @@ export default {
             font-weight: 700;
             font-size: 11.5px;
             letter-spacing: 0.02em;
-            color: light-dark(#555, #cbd5e1);
+            color: var(--muted-color);
             margin-bottom: 2px;
         }
         .periods-panel {
@@ -605,7 +605,7 @@ export default {
             min-width: 0;
             min-height: 0;
             overflow: hidden;
-            border-right: 2px solid light-dark(#8c8b82, #52545f);
+            border-right: 2px solid var(--border-color);
         }
         .periods-panel div.head, .periods-panel div.row {
             display: grid !important;
@@ -641,13 +641,13 @@ export default {
             border: 1px solid transparent;
             border-radius: 3px;
             background: transparent;
-            color: light-dark(#444, #cbd5e1);
+            color: var(--muted-color);
             cursor: pointer;
         }
         .entry-icon-btn:hover {
-            border-color: light-dark(#b8b7ae, #4a4c56);
-            background: light-dark(#eef2fa, #2d3039);
-            color: light-dark(#1d4ed8, #93c5fd);
+            border-color: var(--border-color);
+            background: var(--hover-background);
+            color: var(--accent-color);
         }
 
         /* Экран 4: Сборная карточка проводки */
@@ -657,10 +657,10 @@ export default {
             gap: 8px;
             margin: 8px;
             padding: 10px 12px;
-            border: 2px solid #4f6bed;
+            border: 2px solid var(--accent-color);
             border-radius: 6px;
-            background: light-dark(#ffffff, #22232a);
-            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+            background: var(--content-background);
+            box-shadow: 0 4px 16px var(--shadow-color);
         }
         .entry-bar {
             @apply --horizontal;
@@ -677,13 +677,13 @@ export default {
             flex: 1;
             gap: 4px;
             padding: 8px;
-            border: 1px solid light-dark(#d2d1c8, #3e4049);
+            border: 1px solid var(--border-color);
             border-radius: 4px;
-            background: light-dark(#fafaf7, #1b1c20);
+            background: var(--content-background);
         }
         .entry-side-title {
             font-weight: 700;
-            border-bottom: 1px solid light-dark(#e2e2dc, #2f3038);
+            border-bottom: 1px solid var(--subtle-border);
             padding-bottom: 4px;
         }
         .btn-action {

@@ -13,13 +13,13 @@ export default {
                     display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto;
                     padding: 14px 18px 28px; box-sizing: border-box; gap: 14px;
                     font-family: var(--font-family, system-ui, -apple-system, sans-serif);
-                    color: var(--content-color, #1f2937);
+                    color: var(--content-color);
                     font-size: 13px;
                 }
                 .card {
-                    border: 1px solid var(--subtle-border, var(--border-color, rgba(128,128,128,0.22)));
+                    border: 1px solid var(--subtle-border, var(--border-color));
                     border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px;
-                    background: var(--subtle-background, rgba(128,128,128,0.03));
+                    background: var(--subtle-background);
                 }
                 .section-head {
                     font-size: 12px; font-weight: 700; color: var(--muted-color);
@@ -28,13 +28,13 @@ export default {
                 .srv-card {
                     display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
                     padding: 12px 14px; border-radius: 10px;
-                    border: 1px solid var(--border-color, rgba(128,128,128,0.25));
-                    background: var(--content-background, #fff);
-                    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+                    border: 1px solid var(--border-color);
+                    background: var(--content-background);
+                    box-shadow: var(--elevation-1);
                 }
                 .srv-card.inherited {
                     opacity: 0.72;
-                    background: var(--subtle-background, rgba(128,128,128,0.03));
+                    background: var(--subtle-background);
                     border-style: dashed;
                     box-shadow: none;
                 }
@@ -48,32 +48,32 @@ export default {
                 .srv-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; flex-wrap: wrap; }
                 .pill {
                     font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
-                    background: color-mix(in srgb, var(--accent-color, #2563eb) 12%, transparent);
-                    color: var(--accent-color, #2563eb);
+                    background: color-mix(in srgb, var(--accent-color) 12%, transparent);
+                    color: var(--accent-color);
                 }
-                .pill.muted { background: rgba(148, 163, 184, 0.18); color: var(--muted-color); }
-                .pill.warn { background: rgba(245, 158, 11, 0.16); color: #b45309; }
+                .pill.muted { background: color-mix(in oklch, var(--muted-color) 18%, transparent); color: var(--muted-color); }
+                .pill.warn { background: var(--warning-soft); color: var(--warning-color); }
                 .row { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
                 .field { display: flex; flex-direction: column; gap: 4px; flex: 1 1 200px; min-width: 0; }
                 .field label { font-size: 12px; font-weight: 600; color: var(--muted-color); }
                 .field input {
                     font: inherit; font-size: 13px; padding: 7px 10px; border-radius: 8px;
                     border: 1px solid var(--control-border-color, var(--border-color));
-                    background: var(--content-background, #fff); color: inherit; box-sizing: border-box; width: 100%;
+                    background: var(--content-background); color: inherit; box-sizing: border-box; width: 100%;
                 }
                 .btn {
-                    border: 1px solid var(--border-color, rgba(128,128,128,0.3));
+                    border: 1px solid var(--border-color);
                     background: var(--content-background, transparent); color: inherit;
                     padding: 6px 11px; border-radius: 7px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
                 }
-                .btn:hover { background: var(--subtle-background, rgba(128,128,128,0.08)); }
-                .btn.primary { background: var(--accent-color, #2563eb); color: #fff; border-color: transparent; }
-                .btn.danger { color: #dc2626; }
+                .btn:hover { background: var(--subtle-background); }
+                .btn.primary { background: var(--accent-color); color: var(--accent-back); border-color: transparent; }
+                .btn.danger { color: var(--error-color); }
                 .btn:disabled { opacity: 0.45; cursor: default; }
                 .switch { display: flex; align-items: center; gap: 5px; font-size: 12px; cursor: pointer; user-select: none; padding: 3px 6px; }
-                .notice { padding: 10px 14px; border-radius: 10px; font-size: 13px; background: rgba(16,185,129,0.12); color: #047857; }
-                .notice[error] { background: rgba(239,68,68,0.12); color: #b91c1c; }
-                .tool { padding: 8px 10px; border-radius: 8px; background: var(--content-background, rgba(128,128,128,0.06)); border: 1px solid var(--subtle-border, var(--border-color)); display: flex; flex-direction: column; gap: 3px; }
+                .notice { padding: 10px 14px; border-radius: 10px; font-size: 13px; background: var(--success-soft); color: var(--success-color); }
+                .notice[error] { background: var(--error-soft); color: var(--error-color); }
+                .tool { padding: 8px 10px; border-radius: 8px; background: var(--content-background); border: 1px solid var(--subtle-border, var(--border-color)); display: flex; flex-direction: column; gap: 3px; }
                 .tool-desc { font-size: 13px; font-weight: 500; }
                 .tool-tech { font-size: 11.5px; color: var(--muted-color); font-family: ui-monospace, monospace; }
                 .spoiler-btn {
@@ -83,8 +83,8 @@ export default {
                 .spoiler-btn:hover { color: var(--content-color); }
                 textarea.json-editor {
                     font: inherit; font-size: 12px; padding: 8px 10px; border-radius: 8px;
-                    border: 1px solid var(--border-color, rgba(128,128,128,0.3));
-                    background: var(--content-background, #fff); color: inherit; box-sizing: border-box;
+                    border: 1px solid var(--border-color);
+                    background: var(--content-background); color: inherit; box-sizing: border-box;
                     width: 100%; min-height: 170px; font-family: ui-monospace, monospace; resize: vertical;
                 }
                 .empty {

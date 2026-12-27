@@ -37,9 +37,9 @@ ODA({ is: 'microchat-browser',
                 @apply --vertical;
                 gap: 8px;
                 padding: 10px 14px;
-                background: var(--warning-soft, #fef3c7);
-                color: var(--warning-color, #92400e);
-                border-bottom: 1px solid color-mix(in oklch, var(--warning-color, #92400e) 22%, transparent);
+                background: var(--warning-soft);
+                color: var(--warning-color);
+                border-bottom: 1px solid color-mix(in oklch, var(--warning-color) 22%, transparent);
                 font-size: 13px;
             }
             .handoff-head { @apply --horizontal-center; gap: 8px; font-weight: 600; }
@@ -49,7 +49,7 @@ ODA({ is: 'microchat-browser',
                 min-width: 180px;
                 padding: 6px 10px;
                 border-radius: 7px;
-                border: 1px solid color-mix(in oklch, var(--warning-color, #92400e) 35%, transparent);
+                border: 1px solid color-mix(in oklch, var(--warning-color) 35%, transparent);
                 background: var(--content-background);
                 color: var(--content-color);
                 font: inherit;
@@ -87,7 +87,7 @@ ODA({ is: 'microchat-browser',
                 background: var(--content-background);
                 color: var(--content-color);
                 border: 1px solid var(--subtle-border);
-                box-shadow: var(--elevation-1, 0 2px 8px rgba(0,0,0,.15));
+                box-shadow: var(--elevation-1);
                 z-index: 5;
             }
         </style>

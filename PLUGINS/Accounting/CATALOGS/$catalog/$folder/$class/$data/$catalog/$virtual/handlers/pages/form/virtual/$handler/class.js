@@ -103,8 +103,8 @@ export default {
             gap: 0;
             padding: 0;
             overflow: hidden;
-            background: var(--content-background, #fff);
-            color: var(--content-color, #222);
+            background: var(--content-background);
+            color: var(--content-color);
             font-size: 13px;
         }
         .bar {
@@ -114,8 +114,8 @@ export default {
             align-items: center;
             flex-wrap: wrap;
             padding: 4px 8px;
-            background: light-dark(#efeee4, #24252b);
-            border-bottom: 1px solid light-dark(#b5b4ac, #3e4049);
+            background: var(--subtle-background);
+            border-bottom: 1px solid var(--border-color);
             font-size: 12px;
         }
         .bar input {
@@ -124,16 +124,16 @@ export default {
             box-sizing: border-box;
             padding: 2px 6px;
             font-size: 12px;
-            border: 1px solid light-dark(#b8b7ae, #3e4049);
+            border: 1px solid var(--border-color);
             border-radius: 3px;
-            background: light-dark(#ffffff, #1b1c20);
+            background: var(--content-background);
             color: inherit;
         }
         .error {
             padding: 6px 10px;
-            color: var(--error-color, #c53030);
-            background: light-dark(#fff5f5, rgba(229, 62, 62, 0.15));
-            border-bottom: 1px solid var(--error-color, #feb2b2);
+            color: var(--error-color);
+            background: var(--error-soft);
+            border-bottom: 1px solid var(--error-color);
             white-space: break-spaces;
         }
         .grid {
@@ -149,9 +149,9 @@ export default {
         .head-wrap {
             @apply --vertical;
             flex-shrink: 0;
-            background: light-dark(#e3e1d3, #2a2b32);
-            color: light-dark(#1f1f1f, #e2e8f0);
-            border-bottom: 1px solid light-dark(#9a9990, #4a4c56);
+            background: var(--header-background);
+            color: var(--header-color);
+            border-bottom: 1px solid var(--border-color);
             user-select: none;
             scrollbar-gutter: stable;
             overflow-y: hidden;
@@ -167,15 +167,15 @@ export default {
             overflow-y: auto;
             overflow-x: hidden;
             scrollbar-gutter: stable;
-            background: light-dark(#ffffff, #1b1c20);
+            background: var(--content-background);
         }
         div.row {
             flex-shrink: 0;
             min-height: 25px;
-            border-bottom: 1px solid light-dark(#ecece8, #2c2d34);
+            border-bottom: 1px solid var(--subtle-border);
         }
         div.row:hover:not(.total) {
-            background: light-dark(#f2f5fb, rgba(255, 255, 255, 0.05));
+            background: var(--accent-soft);
         }
         .cell {
             min-width: 0;
@@ -186,13 +186,13 @@ export default {
             box-sizing: border-box;
             display: flex;
             align-items: center;
-            border-right: 1px solid light-dark(#e2e2dc, #2f3038);
+            border-right: 1px solid var(--subtle-border);
         }
         .cell:last-child {
             border-right: none;
         }
         .head-wrap .cell {
-            border-right: 1px solid light-dark(#b8b7ae, #3e4049);
+            border-right: 1px solid var(--border-color);
             padding: 4px 8px;
         }
         .head-wrap .cell:last-child {
@@ -218,9 +218,9 @@ export default {
             flex-shrink: 0;
             font-weight: 700;
             min-height: 27px;
-            background: light-dark(#e3e1d3, #2a2b32);
-            color: light-dark(#111, #f1f5f9);
-            border-top: 2px solid light-dark(#8c8b82, #52545f);
+            background: var(--header-background);
+            color: var(--header-color);
+            border-top: 2px solid var(--border-color);
             border-bottom: none;
             scrollbar-gutter: stable;
             overflow-y: hidden;

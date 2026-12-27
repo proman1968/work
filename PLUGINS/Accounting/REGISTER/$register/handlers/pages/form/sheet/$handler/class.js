@@ -161,15 +161,15 @@ export default {
             gap: 0;
             padding: 0;
             overflow: hidden;
-            background: var(--content-background, #fff);
-            color: var(--content-color, #222);
+            background: var(--content-background);
+            color: var(--content-color);
             font-size: 13px;
         }
         .error {
             padding: 6px 10px;
-            color: var(--error-color, #c53030);
-            background: light-dark(#fff5f5, rgba(229, 62, 62, 0.15));
-            border-bottom: 1px solid var(--error-color, #feb2b2);
+            color: var(--error-color);
+            background: var(--error-soft);
+            border-bottom: 1px solid var(--error-color);
             white-space: break-spaces;
         }
         .grid {
@@ -177,7 +177,7 @@ export default {
             flex: 1;
             min-height: 0;
             overflow: hidden;
-            border-top: 1px solid light-dark(#b5b4ac, #3e4049);
+            border-top: 1px solid var(--border-color);
         }
         div.head-top, div.head, div.row {
             display: grid !important;

@@ -107,8 +107,8 @@ export default {
                 background: var(--content-background);
             }
             .rule-item.drop-hover {
-                border-color: var(--accent-color, #2563eb);
-                box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-color, #2563eb) 20%, transparent);
+                border-color: var(--accent-color);
+                box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-color) 20%, transparent);
             }
             .row {
                 @apply --horizontal;
@@ -151,7 +151,7 @@ export default {
                 font-weight: 600;
             }
             .badge.off {
-                background: rgba(148, 163, 184, 0.2);
+                background: color-mix(in oklch, var(--muted-color) 20%, transparent);
                 color: var(--muted-color);
             }
             .preset-btn {
@@ -165,9 +165,9 @@ export default {
                 cursor: pointer;
             }
             .preset-btn.active {
-                border-color: var(--accent-color, #2563eb);
+                border-color: var(--accent-color);
                 background: var(--accent-soft);
-                color: var(--accent-color, #2563eb);
+                color: var(--accent-color);
                 font-weight: 600;
             }
             oda-button[label] {
@@ -448,7 +448,7 @@ export default {
                     <div class="field-col" style="max-width:250px;">
                         <input type="text" placeholder="YYYY-MM-05T10:15:00" ::value="schedMask" style="font-family:monospace;">
                     </div>
-                    <div class="muted" ~style="{ color: maskPreview.ok ? 'var(--content-color)' : 'var(--error-color, #dc2626)' }">
+                    <div class="muted" ~style="{ color: maskPreview.ok ? 'var(--content-color)' : 'var(--error-color)' }">
                         {{maskPreview.text}}
                     </div>
                 </div>
@@ -490,7 +490,7 @@ export default {
             </div>
         </div>
 
-        <div ~if="error" style="color:var(--error-color, #dc2626);">{{error}}</div>
+        <div ~if="error" style="color:var(--error-color);">{{error}}</div>
     `,
     $item: {
       $def: null,

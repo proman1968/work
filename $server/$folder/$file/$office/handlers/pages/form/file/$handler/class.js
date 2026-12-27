@@ -219,14 +219,14 @@ ODA({
                 font-weight: 600;
             }
             .tb-btn.save-btn {
-                background: var(--accent-color, #2563eb);
-                color: #ffffff;
-                border-color: var(--accent-color, #2563eb);
+                background: var(--accent-color);
+                color: var(--accent-back);
+                border-color: var(--accent-color);
                 font-weight: 600;
             }
             .tb-btn.save-btn:hover {
                 opacity: 0.92;
-                background: var(--accent-color, #2563eb);
+                background: var(--accent-color);
             }
             .office-view-wrap {
                 @apply --flex;
@@ -307,7 +307,7 @@ ODA({
             }
             table.xlsx-grid th,
             table.xlsx-grid td {
-                border: 1px solid var(--subtle-border, #d4d4d8);
+                border: 1px solid var(--subtle-border);
                 height: 24px;
                 padding: 0 6px;
                 font-size: 12.5px;
@@ -424,7 +424,7 @@ ODA({
                 padding: 64px 72px;
                 background: #ffffff;
                 color: #111827;
-                box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+                box-shadow: 0 4px 16px var(--shadow-color);
                 border: 1px solid var(--border-color);
                 box-sizing: border-box;
                 outline: none;
@@ -513,7 +513,7 @@ ODA({
                 height: 540px;
                 position: relative;
                 background: #ffffff;
-                box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16);
+                box-shadow: 0 6px 24px var(--shadow-color);
                 border: 1px solid var(--border-color);
                 overflow: hidden;
                 flex-shrink: 0;
@@ -718,7 +718,7 @@ ODA({
                     <div class="slide-thumb" ~for="slides" :active="$for.index === activeSlideIdx" @click="selectSlide($for.index)">
                         <div class="slide-thumb-num">Слайд {{$for.index + 1}}</div>
                         <div class="slide-thumb-title">{{$for.item.title || ('Слайд ' + ($for.index + 1))}}</div>
-                        <div style="font-size:10px;color:#94a3b8;">Элементов: {{$for.item.elements?.length || 0}}</div>
+                        <div style="font-size:10px;color:var(--muted-color);">Элементов: {{$for.item.elements?.length || 0}}</div>
                     </div>
                 </div>
                 <div class="pptx-stage-wrap" @mousedown="onStageBackgroundClick($event)">

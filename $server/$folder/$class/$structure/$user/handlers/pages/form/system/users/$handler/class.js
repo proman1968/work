@@ -30,7 +30,7 @@ export default {
           min-width: 180px;
           padding: 7px 10px;
           border-radius: 8px;
-          border: 1px solid var(--subtle-border, #cbd5e1);
+          border: 1px solid var(--subtle-border);
           background: var(--content-background);
           color: var(--content-color);
           font-size: 13.5px;
@@ -49,13 +49,13 @@ export default {
           gap: 10px;
           padding: 8px 12px;
           border-radius: 10px;
-          border: 1px solid var(--subtle-border, #e2e8f0);
+          border: 1px solid var(--subtle-border);
           cursor: pointer;
           transition: border-color .12s ease, background .12s ease;
         }
         .row:hover {
-          border-color: var(--accent-color, #4f46e5);
-          background: color-mix(in oklch, var(--accent-back, #4f46e5) 6%, transparent);
+          border-color: var(--accent-color);
+          background: color-mix(in oklch, var(--accent-back) 6%, transparent);
         }
         .row[disabled-user] {
           opacity: 0.58;
@@ -84,39 +84,39 @@ export default {
           font-size: 11.5px;
           padding: 2px 8px;
           border-radius: 999px;
-          border: 1px solid var(--subtle-border, #cbd5e1);
+          border: 1px solid var(--subtle-border);
         }
         .badge.off {
-          color: var(--error-color, #dc2626);
-          border-color: color-mix(in srgb, var(--error-color, #dc2626) 45%, transparent);
+          color: var(--error-color);
+          border-color: color-mix(in srgb, var(--error-color) 45%, transparent);
         }
         .toggle-btn {
           padding: 4px 10px;
           border-radius: 6px;
-          border: 1px solid var(--subtle-border, #cbd5e1);
+          border: 1px solid var(--subtle-border);
           background: transparent;
           color: inherit;
           cursor: pointer;
           font-size: 12px;
         }
         .toggle-btn:hover {
-          border-color: var(--accent-color, #4f46e5);
+          border-color: var(--accent-color);
         }
         .invite-btn {
           @apply --horizontal-center;
           gap: 6px;
           padding: 6px 12px;
           border-radius: 8px;
-          border: 1px solid color-mix(in srgb, var(--accent-color, #2563eb) 45%, var(--subtle-border, #cbd5e1));
-          background: color-mix(in srgb, var(--accent-color, #2563eb) 10%, var(--content-background));
-          color: var(--accent-color, #2563eb);
+          border: 1px solid color-mix(in srgb, var(--accent-color) 45%, var(--subtle-border));
+          background: color-mix(in srgb, var(--accent-color) 10%, var(--content-background));
+          color: var(--accent-color);
           font-size: 12.5px;
           font-weight: 600;
           cursor: pointer;
           flex: none;
         }
         .invite-btn:hover {
-          background: color-mix(in srgb, var(--accent-color, #2563eb) 18%, var(--content-background));
+          background: color-mix(in srgb, var(--accent-color) 18%, var(--content-background));
         }
       </style>
       <div class="header">

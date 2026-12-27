@@ -54,8 +54,8 @@ export default {
             th {
                 background: var(--subtle-background);
             }
-            .ok { color: #15803d; font-weight: 600; }
-            .err { color: var(--error-color, #dc2626); }
+            .ok { color: var(--success-color); font-weight: 600; }
+            .err { color: var(--error-color); }
         </style>
 
         <div class="card">

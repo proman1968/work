@@ -144,6 +144,7 @@ await test('oda-table: обёртки из metadata, сортировка по �
     table.remove();
 });
 
+await import('/oda/components/containers/containers.js');
 await test('ODA.showConfirm: OK → результат, клик вне → отмена', async () => {
     let p = ODA.showConfirm('?');
     for (let i = 0; i < 200 && !ODA.popovers?.length; i++) await tick(1);

@@ -457,9 +457,9 @@ ODA({
                 gap: 2px;
                 padding: 2px;
                 border-radius: 999px;
-                background: var(--content-background, #ffffff);
-                border: 1px solid var(--border-color, #cbd5e1);
-                box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+                background: var(--content-background);
+                border: 1px solid var(--border-color);
+                box-shadow: 0 2px 8px var(--shadow-color);
                 opacity: 0.94;
             }
             .feed-mode-bar:hover {
@@ -479,33 +479,33 @@ ODA({
                 transition: background 0.15s ease, color 0.15s ease;
             }
             .feed-mode-btn:hover:not(.active) {
-                background: var(--subtle-background, rgba(0, 0, 0, 0.05));
+                background: var(--subtle-background);
             }
             .feed-mode-btn.active {
-                background: var(--accent-color, #2563eb);
-                color: var(--accent-back, #ffffff);
+                background: var(--accent-color);
+                color: var(--accent-back);
             }
             .audit-overlay {
                 position: absolute;
                 inset: 44px 12px 68px 12px;
                 z-index: 11;
-                background: var(--content-background, #fff);
-                border: 1px solid var(--border-color, #cbd5e1);
+                background: var(--content-background);
+                border: 1px solid var(--border-color);
                 border-radius: 10px;
-                box-shadow: 0 6px 24px rgba(0,0,0,0.14);
+                box-shadow: 0 6px 24px var(--shadow-color);
                 display: flex;
                 overflow: hidden;
             }
             .audit-sidebar {
                 width: 260px;
                 flex-shrink: 0;
-                border-right: 1px solid var(--subtle-border, #e2e8f0);
+                border-right: 1px solid var(--subtle-border);
                 overflow-y: auto;
                 padding: 8px;
                 display: flex;
                 flex-direction: column;
                 gap: 4px;
-                background: var(--subtle-background, #f8fafc);
+                background: var(--subtle-background);
                 box-sizing: border-box;
             }
             .audit-messages {
@@ -526,10 +526,10 @@ ODA({
                 width: min(280px, calc(100vw - 24px));
                 max-height: min(360px, 60dvh);
                 overflow-y: auto;
-                background: var(--content-background, #fff);
-                border: 1px solid var(--border-color, #cbd5e1);
+                background: var(--content-background);
+                border: 1px solid var(--border-color);
                 border-radius: 10px;
-                box-shadow: 0 6px 20px rgba(0,0,0,0.16);
+                box-shadow: 0 6px 20px var(--shadow-color);
                 padding: 10px 12px;
                 display: flex;
                 flex-direction: column;
@@ -553,31 +553,31 @@ ODA({
                 width: 34px;
                 height: 34px;
                 border-radius: 50%;
-                background: var(--content-background, #ffffff);
+                background: var(--content-background);
                 color: var(--content-color, inherit);
-                border: 1px solid var(--subtle-border, #cbd5e1);
-                box-shadow: 0 2px 8px var(--shadow-color, rgba(0, 0, 0, 0.14));
+                border: 1px solid var(--subtle-border);
+                box-shadow: 0 2px 8px var(--shadow-color);
             }
             .composer-banner {
                 align-items: center;
                 gap: 8px;
                 padding: 6px 12px;
-                background: color-mix(in oklch, var(--accent-color, #4f46e5) 8%, var(--content-background, #fff));
-                border-bottom: 1px solid color-mix(in oklch, var(--accent-color, #4f46e5) 22%, transparent);
+                background: color-mix(in oklch, var(--accent-color) 8%, var(--content-background));
+                border-bottom: 1px solid color-mix(in oklch, var(--accent-color) 22%, transparent);
                 font-size: 12.5px;
             }
             .composer-banner .banner-icon {
-                color: var(--accent-color, #4f46e5);
+                color: var(--accent-color);
                 flex-shrink: 0;
             }
             .composer-banner .banner-body {
                 min-width: 0;
-                border-left: 2.5px solid var(--accent-color, #4f46e5);
+                border-left: 2.5px solid var(--accent-color);
                 padding-left: 8px;
             }
             .composer-banner .banner-title {
                 font-weight: 700;
-                color: var(--accent-color, #4f46e5);
+                color: var(--accent-color);
                 font-size: 12px;
                 overflow: hidden;
                 text-overflow: ellipsis;
@@ -613,24 +613,24 @@ ODA({
                 gap: 6px;
                 padding: 5px 11px;
                 border-radius: 999px;
-                border: 1px solid var(--border-color, #cbd5e1);
-                background: color-mix(in srgb, var(--content-background, #ffffff) 92%, transparent);
-                color: var(--content-color, #0f172a);
+                border: 1px solid var(--border-color);
+                background: color-mix(in srgb, var(--content-background) 92%, transparent);
+                color: var(--content-color);
                 font: inherit;
                 font-size: 12px;
                 font-weight: 600;
                 cursor: pointer;
-                box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+                box-shadow: 0 2px 8px var(--shadow-color);
                 backdrop-filter: blur(6px);
                 transition: background .15s ease, border-color .15s ease;
             }
             .tasks-toggle-btn:hover {
-                border-color: var(--accent-color, #4f46e5);
+                border-color: var(--accent-color);
             }
             .tasks-toggle-btn[open] {
-                background: var(--accent-color, #4f46e5);
-                color: #ffffff;
-                border-color: var(--accent-color, #4f46e5);
+                background: var(--accent-color);
+                color: var(--accent-back);
+                border-color: var(--accent-color);
             }
             .tasks-badge {
                 display: inline-flex;
@@ -645,21 +645,21 @@ ODA({
                 font-weight: 700;
                 line-height: 1;
                 font-variant-numeric: tabular-nums;
-                background: color-mix(in srgb, var(--accent-color, #4f46e5) 16%, transparent);
-                color: var(--accent-color, #4f46e5);
+                background: color-mix(in srgb, var(--accent-color) 16%, transparent);
+                color: var(--accent-color);
             }
             .tasks-badge[has-active] {
-                background: #f59e0b;
-                color: #ffffff;
+                background: var(--warning-color);
+                color: var(--warning-background);
             }
             .tasks-toggle-btn[open] .tasks-badge {
-                background: rgba(255, 255, 255, 0.25);
-                color: #ffffff;
+                background: color-mix(in oklch, var(--accent-back) 25%, transparent);
+                color: var(--accent-back);
             }
             .tasks-dock {
-                background: var(--content-background, #ffffff);
-                color: var(--content-color, #0f172a);
-                border-left: 1px solid var(--subtle-border, #e2e8f0);
+                background: var(--content-background);
+                color: var(--content-color);
+                border-left: 1px solid var(--subtle-border);
                 min-width: 240px;
                 max-width: 72vw;
                 min-height: 0;
@@ -672,7 +672,7 @@ ODA({
                 justify-content: space-between;
                 gap: 8px;
                 padding: 8px 12px;
-                border-bottom: 1px solid var(--subtle-border, #e2e8f0);
+                border-bottom: 1px solid var(--subtle-border);
                 font-weight: 700;
                 font-size: 13px;
                 flex-shrink: 0;
@@ -708,15 +708,15 @@ ODA({
                 gap: 8px;
                 padding: 7px 8px;
                 border-radius: 8px;
-                border: 1px solid var(--subtle-border, #e2e8f0);
-                background: var(--subtle-background, #f8fafc);
+                border: 1px solid var(--subtle-border);
+                background: var(--subtle-background);
                 cursor: pointer;
                 min-width: 0;
                 transition: border-color .14s ease, background .14s ease;
             }
             .task-row:hover {
-                border-color: var(--accent-color, #4f46e5);
-                background: color-mix(in srgb, var(--accent-color, #4f46e5) 6%, var(--content-background, #ffffff));
+                border-color: var(--accent-color);
+                background: color-mix(in srgb, var(--accent-color) 6%, var(--content-background));
             }
             .task-row-main {
                 flex: 1 1 auto;
@@ -774,7 +774,7 @@ ODA({
                     width: 100%;
                     max-height: 36%;
                     border-right: none;
-                    border-bottom: 1px solid var(--subtle-border, #e2e8f0);
+                    border-bottom: 1px solid var(--subtle-border);
                 }
                 .participants-popover {
                     left: 8px;
@@ -878,7 +878,7 @@ ODA({
                                 </div>
                                 <div class="task-row-acts">
                                     <oda-button icon="carbon:locate" :icon-size="14" title="Показать в ленте" @down.stop @tap.stop="_scrollToTaskInFeed($for.item)"></oda-button>
-                                    <oda-button icon="carbon:pin-filled" :icon-size="15" title="Открепить задачу" style="color: var(--accent-color, #4f46e5);" @down.stop @tap.stop="_togglePanelPin($for.item, false)"></oda-button>
+                                    <oda-button icon="carbon:pin-filled" :icon-size="15" title="Открепить задачу" style="color: var(--accent-color);" @down.stop @tap.stop="_togglePanelPin($for.item, false)"></oda-button>
                                 </div>
                             </div>
                         </div>
@@ -887,7 +887,7 @@ ODA({
                         <div class="tasks-sec-head"><span>Периодические</span><span>{{tasksPanel.schedules.length}}</span></div>
                         <div class="tasks-list">
                             <div class="task-row" ~for="tasksPanel.schedules" @tap="_openPanelSchedule($for.item)">
-                                <oda-icon icon="carbon:recently-viewed" :icon-size="16" :style="{ color: $for.item.last_error ? '#dc2626' : ($for.item.enabled ? '#059669' : '#94a3b8'), flexShrink: 0 }"></oda-icon>
+                                <oda-icon icon="carbon:recently-viewed" :icon-size="16" :style="{ color: $for.item.last_error ? 'var(--error-color)' : ($for.item.enabled ? 'var(--success-color)' : 'var(--muted-color)'), flexShrink: 0 }"></oda-icon>
                                 <div class="task-row-main">
                                     <div class="task-row-title" :title="$for.item.label">{{$for.item.label}}</div>
                                     <div class="task-row-sub">{{_fmtScheduleSub($for.item)}}</div>
@@ -1034,10 +1034,10 @@ ODA({
     return 'carbon:checkmark';
   },
   _taskStatusColor(status) {
-    if (status === 'running') return '#2563eb';
-    if (status === 'waiting') return '#d97706';
-    if (status === 'needs_review' || status === 'error' || status === 'limit') return '#dc2626';
-    return '#059669';
+    if (status === 'running') return 'var(--accent-color)';
+    if (status === 'waiting') return 'var(--warning-color)';
+    if (status === 'needs_review' || status === 'error' || status === 'limit') return 'var(--error-color)';
+    return 'var(--success-color)';
   },
   _taskStatusLabel(status) {
     if (status === 'running') return 'Выполняется';

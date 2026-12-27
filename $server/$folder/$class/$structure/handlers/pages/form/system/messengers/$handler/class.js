@@ -78,8 +78,8 @@ export default {
                 border: 1px solid var(--border-color);
             }
             .badge.warn {
-                background: rgba(245, 158, 11, 0.14);
-                color: #d97706;
+                background: var(--warning-soft);
+                color: var(--warning-color);
             }
             .chip {
                 @apply --horizontal;
@@ -131,16 +131,16 @@ export default {
             .msg-ok {
                 padding: 8px 12px;
                 border-radius: 6px;
-                background: rgba(16, 185, 129, 0.12);
-                color: #059669;
+                background: var(--success-soft);
+                color: var(--success-color);
                 font-size: 13px;
                 font-weight: 600;
             }
             .msg-err {
                 padding: 8px 12px;
                 border-radius: 6px;
-                background: rgba(220, 38, 38, 0.1);
-                color: var(--error-color, #dc2626);
+                background: var(--error-soft);
+                color: var(--error-color);
                 font-size: 13px;
                 font-weight: 600;
             }

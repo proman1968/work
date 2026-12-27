@@ -20,22 +20,22 @@ export default {
                     box-sizing: border-box;
                     gap: 16px;
                     font-family: var(--font-family, system-ui, -apple-system, sans-serif);
-                    color: var(--content-color, #1f2937);
+                    color: var(--content-color);
                     background: var(--content-background, transparent);
                 }
                 .section-card {
-                    border: 1px solid var(--border-color, rgba(128,128,128,0.22));
+                    border: 1px solid var(--border-color);
                     border-radius: 12px; padding: 16px;
-                    background: var(--header-background, rgba(128,128,128,0.03));
+                    background: var(--header-background);
                     display: flex; flex-direction: column; gap: 12px;
                 }
                 .section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
                 .section-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
                 .cards-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
                 .srv-card {
-                    border: 1px solid var(--border-color, rgba(128,128,128,0.22));
+                    border: 1px solid var(--border-color);
                     border-radius: 10px; padding: 14px;
-                    background: var(--content-background, #fff);
+                    background: var(--content-background);
                     display: flex; flex-direction: column; gap: 8px;
                 }
                 .srv-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
@@ -44,45 +44,45 @@ export default {
                 .code-chip {
                     display: inline-block; font-family: ui-monospace, monospace; font-size: 11px;
                     padding: 2px 7px; border-radius: 6px;
-                    background: color-mix(in srgb, var(--accent-color, #2563eb) 10%, transparent);
-                    color: var(--accent-color, #2563eb);
+                    background: color-mix(in srgb, var(--accent-color) 10%, transparent);
+                    color: var(--accent-color);
                 }
                 .status-pill { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
-                .status-on { background: rgba(16,185,129,0.14); color: #059669; }
-                .status-off { background: rgba(156,163,175,0.2); color: #6b7280; }
+                .status-on { background: var(--success-soft); color: var(--success-color); }
+                .status-off { background: color-mix(in oklch, var(--muted-color) 20%, transparent); color: var(--muted-color); }
                 .cmd-box {
                     font-family: ui-monospace, monospace; font-size: 11px; padding: 6px 8px;
-                    border-radius: 6px; background: rgba(128,128,128,0.08); word-break: break-all;
+                    border-radius: 6px; background: var(--code-background); word-break: break-all;
                 }
                 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
                 .btn {
-                    border: 1px solid var(--border-color, rgba(128,128,128,0.3));
+                    border: 1px solid var(--border-color);
                     background: var(--content-background, transparent); color: inherit;
                     padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 500;
                     cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
                 }
-                .btn:hover { background: color-mix(in srgb, var(--accent-color, #2563eb) 10%, transparent); }
-                .btn-primary { background: var(--accent-color, #2563eb); color: #fff; border-color: transparent; }
-                .btn-danger { color: #dc2626; border-color: rgba(220,38,38,0.35); }
+                .btn:hover { background: color-mix(in srgb, var(--accent-color) 10%, transparent); }
+                .btn-primary { background: var(--accent-color); color: var(--accent-back); border-color: transparent; }
+                .btn-danger { color: var(--error-color); border-color: color-mix(in oklch, var(--error-color) 35%, transparent); }
                 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
                 .field { display: flex; flex-direction: column; gap: 4px; }
                 .field label { font-size: 12px; font-weight: 600; opacity: 0.85; }
                 .field input, .field select, .field textarea {
                     font: inherit; font-size: 13px; padding: 8px 10px; border-radius: 8px;
-                    border: 1px solid var(--border-color, rgba(128,128,128,0.3));
+                    border: 1px solid var(--border-color);
                     background: var(--content-background, transparent); color: inherit; box-sizing: border-box;
                 }
                 .field textarea { min-height: 110px; font-family: ui-monospace, monospace; font-size: 12px; resize: vertical; }
                 .notice {
                     padding: 10px 14px; border-radius: 10px; font-size: 13px;
-                    background: rgba(16,185,129,0.12); color: #047857;
+                    background: var(--success-soft); color: var(--success-color);
                 }
-                .notice[error] { background: rgba(239,68,68,0.12); color: #b91c1c; }
+                .notice[error] { background: var(--error-soft); color: var(--error-color); }
                 .tools-list {
                     display: flex; flex-direction: column; gap: 4px; margin-top: 4px;
-                    padding-top: 8px; border-top: 1px dashed var(--border-color, rgba(128,128,128,0.25)); font-size: 12px;
+                    padding-top: 8px; border-top: 1px dashed var(--border-color); font-size: 12px;
                 }
-                .tool-item { padding: 4px 6px; border-radius: 6px; background: rgba(128,128,128,0.06); }
+                .tool-item { padding: 4px 6px; border-radius: 6px; background: var(--subtle-background); }
             </style>
 
             <div ~if="noticeText" class="notice" :error="noticeError">{{noticeText}}</div>
@@ -181,7 +181,7 @@ export default {
                             <button class="btn btn-danger" @tap="deleteMcp($for.item)">✕ Удалить</button>
                         </div>
                         <div ~if="inspectedTools[$for.item.id]" class="tools-list">
-                            <div ~if="inspectedTools[$for.item.id].error" style="color:#dc2626;">Ошибка: {{inspectedTools[$for.item.id].error}}</div>
+                            <div ~if="inspectedTools[$for.item.id].error" style="color:var(--error-color);">Ошибка: {{inspectedTools[$for.item.id].error}}</div>
                             <div ~if="!inspectedTools[$for.item.id].error"><strong>Инструментов ({{inspectedTools[$for.item.id].tools.length}}):</strong></div>
                             <div class="tool-item" ~for="inspectedTools[$for.item.id].tools">
                                 <span class="code-chip">{{$for.item.agentToolName}}</span>

@@ -26,7 +26,7 @@ export default {
                     padding: 14px 16px;
                     border: 1px solid var(--subtle-border, var(--border-color));
                     border-radius: 10px;
-                    background: var(--subtle-background, rgba(128, 128, 128, 0.03));
+                    background: var(--subtle-background);
                 }
                 .field {
                     @apply --vertical;
@@ -49,7 +49,7 @@ export default {
                     font: inherit;
                     font-size: 13px;
                     line-height: 1.55;
-                    background: var(--content-background, #ffffff);
+                    background: var(--content-background);
                     color: var(--control-color, inherit);
                     box-sizing: border-box;
                     width: 100%;
@@ -84,12 +84,12 @@ export default {
                     padding: 9px 12px;
                     border-radius: 8px;
                     font-size: 12.5px;
-                    background: rgba(16, 185, 129, 0.12);
-                    color: #047857;
+                    background: var(--success-soft);
+                    color: var(--success-color);
                 }
                 .notice[error] {
-                    background: rgba(239, 68, 68, 0.12);
-                    color: #b91c1c;
+                    background: var(--error-soft);
+                    color: var(--error-color);
                 }
             </style>
 

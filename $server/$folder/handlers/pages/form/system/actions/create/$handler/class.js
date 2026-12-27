@@ -368,7 +368,7 @@ const inputDialogDef = ODA({is: 'input-name-type', imports: '/oda//icon.js, /oda
             <input type="file" accept=".zip" @change="_onArchivePicked($event)">
             <div ~if="archivePreview" style="font-size:12px;display:flex;flex-direction:column;gap:4px;margin-top:4px;">
                 <div>Тип: <b>{{archivePreview.type}}</b>, файлов: {{archivePreview.filesCount}}</div>
-                <div ~if="!archivePreview.compatibleForCreate" style="color:#dc2626;">
+                <div ~if="!archivePreview.compatibleForCreate" style="color:var(--error-color);">
                     Тип {{archivePreview.type}} нельзя создать здесь (допустимы: {{(archivePreview.allowedChildTypes || []).join(', ') || 'нет'}})
                 </div>
                 <label ~if="archivePreview.hasSecrets" class="horizontal" style="align-items:center;gap:6px;cursor:pointer;">
@@ -377,7 +377,7 @@ const inputDialogDef = ODA({is: 'input-name-type', imports: '/oda//icon.js, /oda
                 </label>
                 <input ~if="archivePreview.hasSecrets && archiveApplySecrets" type="password" placeholder="Пароль от секретов архива" ::value="archiveSecretPassword">
             </div>
-            <div ~if="archiveError" style="color:#dc2626;font-size:12px;">{{archiveError}}</div>
+            <div ~if="archiveError" style="color:var(--error-color);font-size:12px;">{{archiveError}}</div>
         </fieldset>
         <div ~if="_dirty && validity" ~text="validity" class="validity"></div>
     `,

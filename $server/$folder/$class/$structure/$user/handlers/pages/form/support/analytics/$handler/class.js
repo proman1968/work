@@ -23,98 +23,98 @@ export default {
           gap: 10px;
           box-sizing: border-box;
           font-family: system-ui, -apple-system, sans-serif;
-          background: var(--content-background, #fff);
+          background: var(--content-background);
         }
         .kpi-row { display: flex; flex-wrap: wrap; gap: 8px; flex-shrink: 0; }
         .kpi {
           padding: 8px 12px; border-radius: 10px;
-          border: 1px solid var(--subtle-border, #e2e8f0);
-          background: var(--subtle-background, #f8fafc); min-width: 110px;
+          border: 1px solid var(--subtle-border);
+          background: var(--subtle-background); min-width: 110px;
         }
         .kpi-v { font-size: 18px; font-weight: 700; }
         .kpi-l { font-size: 11.5px; opacity: .72; }
         .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex-shrink: 0; }
         .inp, .sel {
-          padding: 6px 10px; border-radius: 8px; border: 1px solid var(--subtle-border, #cbd5e1);
-          background: var(--content-background, #fff); color: inherit; font: inherit; font-size: 12.5px;
+          padding: 6px 10px; border-radius: 8px; border: 1px solid var(--subtle-border);
+          background: var(--content-background); color: inherit; font: inherit; font-size: 12.5px;
         }
         .btn {
-          border: 1px solid var(--subtle-border, #cbd5e1); background: var(--subtle-background, #f1f5f9);
+          border: 1px solid var(--subtle-border); background: var(--subtle-background);
           color: inherit; border-radius: 8px; padding: 6px 11px; font: inherit; font-size: 12.5px;
           font-weight: 600; cursor: pointer;
         }
-        .btn:hover { background: var(--subtle-background, #e2e8f0); }
-        .btn.primary { background: var(--accent-color, #4f46e5); border-color: var(--accent-color, #4f46e5); color: #fff; }
+        .btn:hover { background: var(--subtle-background); }
+        .btn.primary { background: var(--accent-color); border-color: var(--accent-color); color: var(--accent-back); }
         .btn.primary:hover { filter: brightness(1.06); }
         .btn:disabled { opacity: .55; cursor: default; }
         .ai-box {
           padding: 10px 12px; border-radius: 10px;
-          border: 1px solid color-mix(in srgb, #6366f1 35%, transparent);
-          background: color-mix(in srgb, #6366f1 8%, var(--content-background, #fff));
+          border: 1px solid color-mix(in srgb, var(--accent-color) 35%, transparent);
+          background: color-mix(in srgb, var(--accent-color) 8%, var(--content-background));
           font-size: 12.5px; white-space: pre-wrap; flex-shrink: 0; max-height: 180px; overflow-y: auto;
         }
         .split { display: flex; flex: 1 1 auto; min-height: 0; gap: 12px; }
         .list {
-          width: 310px; flex-shrink: 0; border: 1px solid var(--subtle-border, #e2e8f0);
+          width: 310px; flex-shrink: 0; border: 1px solid var(--subtle-border);
           border-radius: 10px; overflow-y: auto; display: flex; flex-direction: column;
         }
         .row {
-          padding: 10px 12px; border-bottom: 1px solid var(--subtle-border, #e2e8f0);
+          padding: 10px 12px; border-bottom: 1px solid var(--subtle-border);
           cursor: pointer; display: flex; flex-direction: column; gap: 4px;
         }
-        .row:hover { background: var(--subtle-background, #f8fafc); }
+        .row:hover { background: var(--subtle-background); }
         .row.active {
-          background: color-mix(in srgb, var(--accent-color, #4f46e5) 10%, var(--content-background, #fff));
-          border-left: 3px solid var(--accent-color, #4f46e5);
+          background: color-mix(in srgb, var(--accent-color) 10%, var(--content-background));
+          border-left: 3px solid var(--accent-color);
         }
         .detail {
-          flex: 1 1 auto; min-width: 0; min-height: 0; border: 1px solid var(--subtle-border, #e2e8f0);
+          flex: 1 1 auto; min-width: 0; min-height: 0; border: 1px solid var(--subtle-border);
           border-radius: 10px; display: flex; flex-direction: column; overflow: hidden;
         }
         .detail-head {
           display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
-          padding: 10px 12px; border-bottom: 1px solid var(--subtle-border, #e2e8f0); flex-shrink: 0;
+          padding: 10px 12px; border-bottom: 1px solid var(--subtle-border); flex-shrink: 0;
         }
         .msgs {
           flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 12px;
           display: flex; flex-direction: column; gap: 8px;
         }
         .msg {
-          padding: 8px 11px; border-radius: 10px; background: var(--subtle-background, #f1f5f9);
+          padding: 8px 11px; border-radius: 10px; background: var(--subtle-background);
           font-size: 13px; max-width: 92%; display: flex; flex-direction: column; gap: 4px;
         }
         .msg.support {
           align-self: flex-start;
-          background: color-mix(in srgb, #2563eb 10%, var(--content-background, #fff));
-          border: 1px solid color-mix(in srgb, #2563eb 25%, transparent);
+          background: color-mix(in srgb, var(--accent-color) 10%, var(--content-background));
+          border: 1px solid color-mix(in srgb, var(--accent-color) 25%, transparent);
         }
         .msg.client { align-self: flex-end; }
         .composer {
           display: flex; gap: 8px; align-items: center; padding: 10px 12px;
-          border-top: 1px solid var(--subtle-border, #e2e8f0);
-          background: var(--subtle-background, #f8fafc); flex-shrink: 0;
+          border-top: 1px solid var(--subtle-border);
+          background: var(--subtle-background); flex-shrink: 0;
         }
         .composer .inp { flex: 1 1 auto; }
         .remote-banner {
           margin: 10px 12px 0; padding: 10px 12px; border-radius: 10px;
-          border: 1px solid color-mix(in srgb, #0284c7 35%, transparent);
-          background: color-mix(in srgb, #0284c7 10%, var(--content-background, #fff));
+          border: 1px solid color-mix(in srgb, var(--info-color) 35%, transparent);
+          background: color-mix(in srgb, var(--info-color) 10%, var(--content-background));
           display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
           font-size: 12.5px; flex-shrink: 0;
         }
         .tag {
           display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px;
-          font-size: 11px; font-weight: 600; background: var(--subtle-background, #e2e8f0);
+          font-size: 11px; font-weight: 600; background: var(--subtle-background);
         }
-        .tag.ok { background: #dcfce7; color: #15803d; }
-        .tag.warn { background: #fef3c7; color: #b45309; }
-        .tag.info { background: #e0f2fe; color: #0369a1; }
+        .tag.ok { background: var(--success-soft); color: var(--success-color); }
+        .tag.warn { background: var(--warning-soft); color: var(--warning-color); }
+        .tag.info { background: var(--info-soft); color: var(--info-color); }
         .muted { font-size: 12px; opacity: .72; }
         .empty {
           flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center;
           gap: 12px; padding: 28px; text-align: center;
         }
-        .err { padding: 4px 0; color: #dc2626; font-size: 12.5px; flex-shrink: 0; }
+        .err { padding: 4px 0; color: var(--error-color); font-size: 12.5px; flex-shrink: 0; }
         @media (max-width: 820px) {
           .split { flex-direction: column; }
           .list { width: 100%; max-height: 220px; }
@@ -207,7 +207,7 @@ export default {
             </div>
           </div>
 
-          <div ~if="selectedTicket.aiSummary?.rootCause || selectedTicket.aiSummary?.engineerSummary" style="padding:8px 12px;border-bottom:1px solid var(--subtle-border,#e2e8f0);font-size:12.5px">
+          <div ~if="selectedTicket.aiSummary?.rootCause || selectedTicket.aiSummary?.engineerSummary" style="padding:8px 12px;border-bottom:1px solid var(--subtle-border);font-size:12.5px">
             <div ~if="selectedTicket.aiSummary.rootCause"><b>Причина (ИИ):</b> {{selectedTicket.aiSummary.rootCause}}</div>
             <div ~if="selectedTicket.aiSummary.engineerSummary" style="margin-top:3px"><b>Резюме ИИ:</b> {{selectedTicket.aiSummary.engineerSummary}}</div>
           </div>

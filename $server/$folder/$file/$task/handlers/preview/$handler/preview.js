@@ -74,13 +74,13 @@ export default {
                 max-width: 240px;
                 padding: 3px 8px;
                 border-radius: 10px;
-                background: color-mix(in oklch, var(--content-background, #fff) 75%, var(--subtle-background, #f1f5f9));
-                border: 1px solid color-mix(in oklch, var(--border-color, #cbd5e1) 70%, transparent);
+                background: color-mix(in oklch, var(--content-background) 75%, var(--subtle-background));
+                border: 1px solid color-mix(in oklch, var(--border-color) 70%, transparent);
                 cursor: pointer;
                 box-sizing: border-box;
                 overflow: hidden;
             }
-            .file-chip:hover { border-color: var(--accent-color, #4f46e5); }
+            .file-chip:hover { border-color: var(--accent-color); }
         </style>
         <div class="bar" ~if="meta" :kind="meta.kind" :title="what">
             <work-dot no-flex :size="24" :state="dotState" :title="meta.label"></work-dot>

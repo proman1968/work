@@ -333,8 +333,8 @@ export default {
                 @apply --horizontal;
                 @apply --flex;
                 overflow: hidden;
-                background: var(--content-background, #ffffff);
-                color: var(--content-color, #1e293b);
+                background: var(--content-background);
+                color: var(--content-color);
                 font-size: 13px;
             }
             .mail-sidebar {
@@ -343,8 +343,8 @@ export default {
                 flex-shrink: 0;
                 padding: 12px 10px;
                 gap: 6px;
-                border-right: 1px solid var(--subtle-border, #e2e8f0);
-                background: var(--subtle-background, #f8fafc);
+                border-right: 1px solid var(--subtle-border);
+                background: var(--subtle-background);
                 overflow-y: auto;
             }
             .compose-btn {
@@ -355,14 +355,14 @@ export default {
                 padding: 9px 14px;
                 border-radius: 9px;
                 border: none;
-                background: var(--accent-color, #2563eb);
-                color: var(--accent-back, #ffffff);
+                background: var(--accent-color);
+                color: var(--accent-back);
                 font: inherit;
                 font-size: 13.5px;
                 font-weight: 600;
                 cursor: pointer;
                 margin-bottom: 6px;
-                box-shadow: 0 2px 6px rgba(37, 99, 235, 0.22);
+                box-shadow: 0 2px 6px color-mix(in oklch, var(--accent-color) 22%, transparent);
             }
             .compose-btn:hover { filter: brightness(1.06); }
             .nav-btn {
@@ -383,12 +383,12 @@ export default {
                 user-select: none;
             }
             .nav-btn:hover {
-                background: color-mix(in srgb, var(--accent-color, #2563eb) 6%, transparent);
+                background: color-mix(in srgb, var(--accent-color) 6%, transparent);
             }
             .nav-btn.active {
-                background: color-mix(in srgb, var(--accent-color, #2563eb) 10%, var(--content-background, #ffffff));
-                border-color: color-mix(in srgb, var(--accent-color, #2563eb) 50%, transparent);
-                color: var(--accent-color, #2563eb);
+                background: color-mix(in srgb, var(--accent-color) 10%, var(--content-background));
+                border-color: color-mix(in srgb, var(--accent-color) 50%, transparent);
+                color: var(--accent-color);
                 font-weight: 600;
             }
             .nav-badge {
@@ -397,18 +397,18 @@ export default {
                 border-radius: 999px;
                 font-size: 11px;
                 font-weight: 700;
-                background: var(--accent-color, #2563eb);
-                color: #ffffff;
+                background: var(--accent-color);
+                color: var(--accent-back);
             }
             .nav-count {
                 margin-left: auto;
                 font-size: 11.5px;
-                color: var(--muted-color, #64748b);
+                color: var(--muted-color);
             }
             .side-sep {
                 height: 1px;
                 margin: 4px 6px;
-                background: var(--subtle-border, #e2e8f0);
+                background: var(--subtle-border);
             }
             .side-label {
                 padding: 2px 10px;
@@ -416,7 +416,7 @@ export default {
                 font-weight: 700;
                 text-transform: uppercase;
                 letter-spacing: 0.04em;
-                color: var(--muted-color, #64748b);
+                color: var(--muted-color);
             }
             .acc-pill {
                 font-size: 12.5px;
@@ -430,8 +430,8 @@ export default {
                 width: 335px;
                 min-width: 260px;
                 flex-shrink: 0;
-                border-right: 1px solid var(--subtle-border, #e2e8f0);
-                background: var(--content-background, #ffffff);
+                border-right: 1px solid var(--subtle-border);
+                background: var(--content-background);
                 overflow: hidden;
             }
             .list-toolbar {
@@ -439,24 +439,24 @@ export default {
                 align-items: center;
                 gap: 6px;
                 padding: 10px 10px 8px;
-                border-bottom: 1px solid var(--subtle-border, #e2e8f0);
-                background: var(--content-background, #ffffff);
+                border-bottom: 1px solid var(--subtle-border);
+                background: var(--content-background);
             }
             .search-input {
                 @apply --flex;
                 min-width: 0;
                 padding: 6px 10px;
                 border-radius: 7px;
-                border: 1px solid var(--subtle-border, #cbd5e1);
-                background: var(--subtle-background, #f8fafc);
+                border: 1px solid var(--subtle-border);
+                background: var(--subtle-background);
                 color: inherit;
                 font: inherit;
                 font-size: 12.5px;
                 outline: none;
             }
             .search-input:focus {
-                border-color: var(--accent-color, #2563eb);
-                background: var(--content-background, #ffffff);
+                border-color: var(--accent-color);
+                background: var(--content-background);
             }
             .icon-btn {
                 @apply --horizontal;
@@ -464,17 +464,17 @@ export default {
                 justify-content: center;
                 padding: 6px 8px;
                 border-radius: 7px;
-                border: 1px solid var(--subtle-border, #cbd5e1);
-                background: var(--content-background, #ffffff);
+                border: 1px solid var(--subtle-border);
+                background: var(--content-background);
                 color: inherit;
                 cursor: pointer;
                 font-size: 12px;
             }
             .icon-btn:hover { background: var(--accent-soft); }
             .icon-btn.active {
-                border-color: var(--accent-color, #2563eb);
-                color: var(--accent-color, #2563eb);
-                background: color-mix(in srgb, var(--accent-color, #2563eb) 10%, var(--content-background, #ffffff));
+                border-color: var(--accent-color);
+                color: var(--accent-color);
+                background: color-mix(in srgb, var(--accent-color) 10%, var(--content-background));
                 font-weight: 600;
             }
             .msg-scroll {
@@ -487,17 +487,17 @@ export default {
                 flex-direction: column;
                 gap: 3px;
                 padding: 10px 12px;
-                border-bottom: 1px solid var(--subtle-border, #f1f5f9);
+                border-bottom: 1px solid var(--subtle-border);
                 cursor: pointer;
                 position: relative;
                 transition: background 0.1s ease;
             }
             .msg-row:hover {
-                background: var(--subtle-background, #f8fafc);
+                background: var(--subtle-background);
             }
             .msg-row.selected {
-                background: color-mix(in srgb, var(--accent-color, #2563eb) 10%, var(--content-background, #ffffff));
-                border-left: 3px solid var(--accent-color, #2563eb);
+                background: color-mix(in srgb, var(--accent-color) 10%, var(--content-background));
+                border-left: 3px solid var(--accent-color);
                 padding-left: 9px;
             }
             .msg-row.unread .msg-peer,
@@ -514,7 +514,7 @@ export default {
                 width: 7px;
                 height: 7px;
                 border-radius: 50%;
-                background: var(--accent-color, #2563eb);
+                background: var(--accent-color);
                 flex-shrink: 0;
             }
             .msg-peer {
@@ -528,7 +528,7 @@ export default {
             }
             .msg-time {
                 font-size: 11px;
-                color: var(--muted-color, #64748b);
+                color: var(--muted-color);
                 white-space: nowrap;
             }
             .msg-subj {
@@ -542,7 +542,7 @@ export default {
             }
             .msg-snip {
                 font-size: 11.5px;
-                color: var(--muted-color, #64748b);
+                color: var(--muted-color);
                 overflow: hidden;
                 text-overflow: ellipsis;
                 white-space: nowrap;
@@ -551,17 +551,17 @@ export default {
                 font-size: 10.5px;
                 padding: 1px 6px;
                 border-radius: 999px;
-                background: var(--subtle-background, #f1f5f9);
-                color: var(--muted-color, #64748b);
+                background: var(--subtle-background);
+                color: var(--muted-color);
             }
-            .status-tag.err { background: #fef2f2; color: #dc2626; }
-            .status-tag.draft { background: #fffbeb; color: #b45309; }
+            .status-tag.err { background: var(--error-soft); color: var(--error-color); }
+            .status-tag.draft { background: var(--warning-soft); color: var(--warning-color); }
             .mail-view-pane {
                 @apply --vertical;
                 @apply --flex;
                 min-width: 0;
                 overflow: hidden;
-                background: var(--content-background, #ffffff);
+                background: var(--content-background);
             }
             .empty-pane {
                 @apply --vertical;
@@ -569,7 +569,7 @@ export default {
                 align-items: center;
                 justify-content: center;
                 gap: 10px;
-                color: var(--muted-color, #64748b);
+                color: var(--muted-color);
                 padding: 24px;
                 text-align: center;
             }
@@ -578,15 +578,15 @@ export default {
                 align-items: center;
                 gap: 6px;
                 padding: 10px 16px;
-                border-bottom: 1px solid var(--subtle-border, #e2e8f0);
-                background: var(--subtle-background, #f8fafc);
+                border-bottom: 1px solid var(--subtle-border);
+                background: var(--subtle-background);
                 flex-wrap: wrap;
             }
             .view-head {
                 @apply --vertical;
                 gap: 4px;
                 padding: 14px 18px 10px;
-                border-bottom: 1px solid var(--subtle-border, #e2e8f0);
+                border-bottom: 1px solid var(--subtle-border);
             }
             .view-subject {
                 font-size: 17px;
@@ -594,15 +594,15 @@ export default {
             }
             .view-meta {
                 font-size: 12.5px;
-                color: var(--muted-color, #475569);
+                color: var(--muted-color);
             }
             .att-bar {
                 display: flex;
                 flex-wrap: wrap;
                 gap: 6px;
                 padding: 8px 18px;
-                border-bottom: 1px solid var(--subtle-border, #e2e8f0);
-                background: var(--subtle-background, #f8fafc);
+                border-bottom: 1px solid var(--subtle-border);
+                background: var(--subtle-background);
             }
             .att-chip {
                 @apply --horizontal;
@@ -610,8 +610,8 @@ export default {
                 gap: 5px;
                 padding: 4px 10px;
                 border-radius: 6px;
-                border: 1px solid var(--subtle-border, #cbd5e1);
-                background: var(--content-background, #ffffff);
+                border: 1px solid var(--subtle-border);
+                background: var(--content-background);
                 font-size: 12px;
                 cursor: pointer;
             }
@@ -640,13 +640,13 @@ export default {
                 display: flex;
                 align-items: center;
                 gap: 8px;
-                border-bottom: 1px solid var(--subtle-border, #e2e8f0);
+                border-bottom: 1px solid var(--subtle-border);
                 padding: 4px 0;
             }
             .compose-field label {
                 width: 68px;
                 font-size: 12.5px;
-                color: var(--muted-color, #64748b);
+                color: var(--muted-color);
                 flex-shrink: 0;
             }
             .compose-field input,
@@ -662,11 +662,11 @@ export default {
             .compose-body {
                 @apply --flex;
                 min-height: 180px;
-                border: 1px solid var(--subtle-border, #e2e8f0);
+                border: 1px solid var(--subtle-border);
                 border-radius: 8px;
                 padding: 10px 12px;
                 outline: none;
-                background: var(--content-background, #ffffff);
+                background: var(--content-background);
                 color: inherit;
                 font: inherit;
                 line-height: 1.5;
@@ -702,7 +702,7 @@ export default {
                     overflow-x: auto;
                     overflow-y: hidden;
                     border-right: none;
-                    border-bottom: 1px solid var(--subtle-border, #e2e8f0);
+                    border-bottom: 1px solid var(--subtle-border);
                     padding: 6px 8px;
                     gap: 6px;
                     box-sizing: border-box;
@@ -853,7 +853,7 @@ export default {
                     <div class="view-subject">{{selected.subject || '(без темы)'}}</div>
                     <div class="view-meta"><b>От:</b> {{selected.from || '—'}} · <b>Дата:</b> {{fullDate(selected.date)}}</div>
                     <div class="view-meta"><b>Кому:</b> {{selected.to || '—'}} <span ~if="selected.cc">· <b>Копия:</b> {{selected.cc}}</span></div>
-                    <div ~if="selected.error" style="font-size:12.5px;color:#dc2626;font-weight:600;">Ошибка доставки: {{selected.error}}</div>
+                    <div ~if="selected.error" style="font-size:12.5px;color:var(--error-color);font-weight:600;">Ошибка доставки: {{selected.error}}</div>
                 </div>
 
                 <div ~if="selected.attachments?.length" class="att-bar">

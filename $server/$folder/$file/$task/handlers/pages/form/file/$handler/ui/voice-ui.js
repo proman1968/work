@@ -72,7 +72,7 @@ ODA({ is: 'work-voice-picker',
             }
             .preview-btn:hover {
                 opacity: 1;
-                background: var(--subtle-background, rgba(128,128,128,.12));
+                background: var(--subtle-background);
             }
         </style>
         <div class="vertical" ~for="models">
@@ -148,8 +148,8 @@ ODA({ is: 'microchat-voice',
                 padding: 2px 9px;
                 max-width: 240px;
                 border-radius: 999px;
-                border: 1px solid var(--subtle-border, #e2e8f0);
-                background: var(--subtle-background, #f8fafc);
+                border: 1px solid var(--subtle-border);
+                background: var(--subtle-background);
                 color: var(--content-color);
                 font-size: 11px;
                 font-family: inherit;

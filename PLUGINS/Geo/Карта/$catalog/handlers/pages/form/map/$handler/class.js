@@ -150,8 +150,8 @@ export default {
                 color: var(--content-color);
             }
             .chip.active {
-                background: var(--accent-color, #1d63dc);
-                color: #fff;
+                background: var(--accent-color);
+                color: var(--accent-back);
             }
             .main {
                 @apply --horizontal;
@@ -201,8 +201,8 @@ export default {
                 background: var(--subtle-background);
             }
             .obj-item.selected {
-                border-color: var(--accent-color, #1d63dc);
-                background: var(--accent-soft, rgba(29, 99, 220, 0.1));
+                border-color: var(--accent-color);
+                background: var(--accent-soft);
             }
             .obj-title {
                 font-weight: 600;
@@ -295,7 +295,7 @@ export default {
                 font-size: 18px;
                 font-weight: 700;
                 cursor: pointer;
-                box-shadow: 0 2px 6px rgba(0,0,0,0.18);
+                box-shadow: 0 2px 6px var(--shadow-color);
             }
             .coords-bar {
                 position: absolute;

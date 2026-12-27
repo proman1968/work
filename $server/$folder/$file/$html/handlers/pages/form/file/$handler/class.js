@@ -30,7 +30,7 @@ const htmlViewer = {
             .state{
                 flex: 1 1 auto;
                 padding: 24px;
-                color: var(--content-color, #0f172a);
+                color: var(--content-color);
                 white-space: pre-wrap;
             }
             @media print {

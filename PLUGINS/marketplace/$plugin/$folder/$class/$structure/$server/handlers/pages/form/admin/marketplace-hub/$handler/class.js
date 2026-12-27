@@ -32,17 +32,17 @@ export default {
           gap: 10px;
         }
         .hub-kpi {
-          border: 1px solid var(--border-color, #e2e8f0);
+          border: 1px solid var(--border-color);
           border-radius: 12px;
-          background: var(--header-background, #fff);
+          background: var(--header-background);
           padding: 12px 14px;
         }
         .hub-kpi-val { font-size: 20px; font-weight: 700; }
         .hub-kpi-lbl { font-size: 11.5px; opacity: 0.7; margin-top: 2px; }
         .hub-card {
-          border: 1px solid var(--border-color, #e2e8f0);
+          border: 1px solid var(--border-color);
           border-radius: 12px;
-          background: var(--header-background, #fff);
+          background: var(--header-background);
           padding: 14px 16px;
           display: flex;
           flex-direction: column;
@@ -53,12 +53,12 @@ export default {
           padding: 10px 13px;
           border-radius: 9px;
           font-size: 12.5px;
-          background: rgba(16, 185, 129, 0.12);
-          color: #047857;
+          background: var(--success-soft);
+          color: var(--success-color);
         }
         .hub-notice[error] {
-          background: rgba(239, 68, 68, 0.12);
-          color: #b91c1c;
+          background: var(--error-soft);
+          color: var(--error-color);
         }
         .hub-btn {
           display: inline-flex;
@@ -66,17 +66,17 @@ export default {
           gap: 6px;
           padding: 7px 12px;
           border-radius: 8px;
-          border: 1px solid var(--border-color, #cbd5e1);
-          background: var(--content-background, #fff);
+          border: 1px solid var(--border-color);
+          background: var(--content-background);
           color: inherit;
           font-size: 12.5px;
           font-weight: 600;
           cursor: pointer;
         }
         .hub-btn[primary] {
-          background: #d97706;
-          border-color: #d97706;
-          color: #fff;
+          background: var(--accent-color);
+          border-color: var(--accent-color);
+          color: var(--accent-back);
         }
         .hub-btn:disabled { opacity: 0.55; cursor: default; }
         table.hub-tbl {
@@ -87,14 +87,14 @@ export default {
         table.hub-tbl th, table.hub-tbl td {
           text-align: left;
           padding: 7px 8px;
-          border-bottom: 1px solid var(--border-color, #f1f5f9);
+          border-bottom: 1px solid var(--border-color);
         }
         table.hub-tbl th { font-size: 11.5px; opacity: 0.7; font-weight: 600; }
         .hub-in {
           padding: 5px 8px;
           border-radius: 7px;
-          border: 1px solid var(--border-color, #cbd5e1);
-          background: var(--content-background, #fff);
+          border: 1px solid var(--border-color);
+          background: var(--content-background);
           color: inherit;
           font-size: 12.5px;
         }

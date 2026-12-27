@@ -235,8 +235,8 @@ export default {
                 color: var(--accent-back);
             }
             .btn.danger {
-                color: var(--error-color, #dc2626);
-                border-color: var(--error-color, #dc2626);
+                color: var(--error-color);
+                border-color: var(--error-color);
             }
             .btn[disabled] {
                 opacity: 0.45;
@@ -523,7 +523,7 @@ export default {
                 color: var(--content-color);
             }
             .status-banner.error {
-                color: var(--error-color, #dc2626);
+                color: var(--error-color);
             }
         </style>
 

@@ -85,37 +85,37 @@ export default {
             .day-cell {
                 width: {{dayWidth}}px;
                 flex-shrink: 0;
-                border-right: 1px dashed rgba(148,163,184,0.28);
+                border-right: 1px dashed color-mix(in oklch, var(--muted-color) 28%, transparent);
                 text-align: center;
                 line-height: 32px;
                 font-size: 11px;
                 color: var(--muted-color);
             }
             .day-cell.weekend {
-                background: rgba(148,163,184,0.08);
+                background: color-mix(in oklch, var(--muted-color) 8%, transparent);
             }
             .bar {
                 position: absolute;
                 top: 5px;
                 height: 22px;
                 border-radius: 6px;
-                background: rgba(29, 99, 220, 0.25);
-                border: 1px solid #1d63dc;
+                background: color-mix(in oklch, var(--accent-color) 25%, transparent);
+                border: 1px solid var(--accent-color);
                 overflow: hidden;
                 cursor: pointer;
                 display: flex;
                 align-items: center;
             }
             .bar.done {
-                background: rgba(16, 185, 129, 0.28);
-                border-color: #10b981;
+                background: color-mix(in oklch, var(--success-color) 28%, transparent);
+                border-color: var(--success-color);
             }
             .bar-fill {
                 height: 100%;
-                background: rgba(29, 99, 220, 0.72);
+                background: color-mix(in oklch, var(--accent-color) 72%, transparent);
             }
             .bar.done .bar-fill {
-                background: rgba(16, 185, 129, 0.8);
+                background: color-mix(in oklch, var(--success-color) 80%, transparent);
             }
             .bar-lbl {
                 position: relative;

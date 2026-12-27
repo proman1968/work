@@ -21,30 +21,30 @@ export default {
         template: /* html */`
         <style>
             :host { @apply --vertical; @apply --flex; overflow: auto; background: var(--content-background); color: var(--content-color); padding: 14px 16px 28px; gap: 14px; box-sizing: border-box; }
-            .card { @apply --vertical; border: 1px solid var(--subtle-border, var(--border-color, #e2e8f0)); border-radius: 12px; background: var(--subtle-background, #f8fafc); padding: 14px 16px; gap: 10px; box-sizing: border-box; }
+            .card { @apply --vertical; border: 1px solid var(--subtle-border, var(--border-color)); border-radius: 12px; background: var(--subtle-background); padding: 14px 16px; gap: 10px; box-sizing: border-box; }
             .h { @apply --horizontal; font-size: 14.5px; font-weight: 700; align-items: center; gap: 8px; flex-wrap: wrap; }
-            .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border-color, #cbd5e1); background: var(--content-background, #fff); color: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
-            .btn[primary] { background: #0f766e; border-color: #0f766e; color: #fff; }
+            .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--content-background); color: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+            .btn[primary] { background: var(--accent-color); border-color: var(--accent-color); color: var(--accent-back); }
             .btn:disabled { opacity: 0.55; cursor: default; }
-            .inp { padding: 6px 9px; border-radius: 7px; border: 1px solid var(--border-color, #cbd5e1); background: var(--content-background, #fff); color: inherit; font-size: 12.5px; width: 100%; box-sizing: border-box; font-family: inherit; }
+            .inp { padding: 6px 9px; border-radius: 7px; border: 1px solid var(--border-color); background: var(--content-background); color: inherit; font-size: 12.5px; width: 100%; box-sizing: border-box; font-family: inherit; }
             textarea.inp { min-height: 70px; resize: vertical; }
             .muted { opacity: 0.68; font-size: 12.5px; }
-            .notice { padding: 10px 13px; border-radius: 9px; font-size: 12.5px; background: rgba(16, 185, 129, 0.12); color: #047857; }
-            .notice[error] { background: rgba(239, 68, 68, 0.12); color: #b91c1c; }
-            .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: rgba(15, 118, 110, 0.12); color: #0f766e; white-space: nowrap; }
-            .pill[warn] { background: rgba(217, 119, 6, 0.14); color: #b45309; }
+            .notice { padding: 10px 13px; border-radius: 9px; font-size: 12.5px; background: var(--success-soft); color: var(--success-color); }
+            .notice[error] { background: var(--error-soft); color: var(--error-color); }
+            .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: var(--accent-soft); color: var(--accent-color); white-space: nowrap; }
+            .pill[warn] { background: var(--warning-soft); color: var(--warning-color); }
             .srv-grid { @apply --horizontal; flex-wrap: wrap; gap: 12px; align-items: stretch; }
-            .srv-tile { @apply --vertical; flex: 1 1 260px; max-width: 100%; min-width: 0; border: 1px solid var(--border-color, #e2e8f0); border-radius: 12px; padding: 14px 16px; gap: 8px; cursor: pointer; background: var(--content-background, #fff); box-sizing: border-box; transition: border-color .15s, box-shadow .15s; }
-            .srv-tile:hover { border-color: #0f766e; box-shadow: 0 2px 10px rgba(15, 118, 110, 0.1); }
+            .srv-tile { @apply --vertical; flex: 1 1 260px; max-width: 100%; min-width: 0; border: 1px solid var(--border-color); border-radius: 12px; padding: 14px 16px; gap: 8px; cursor: pointer; background: var(--content-background); box-sizing: border-box; transition: border-color .15s, box-shadow .15s; }
+            .srv-tile:hover { border-color: var(--accent-color); box-shadow: 0 2px 10px color-mix(in oklch, var(--accent-color) 10%, transparent); }
             .srv-tile-head { @apply --horizontal; justify-content: space-between; align-items: flex-start; gap: 8px; }
             .srv-title { font-size: 14px; font-weight: 700; word-break: break-word; }
             .srv-meta { @apply --vertical; gap: 4px; font-size: 12.5px; opacity: 0.78; }
-            .srv-foot { @apply --horizontal; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 6px; border-top: 1px solid var(--subtle-border, var(--border-color, #e2e8f0)); font-size: 12px; }
+            .srv-foot { @apply --horizontal; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 6px; border-top: 1px solid var(--subtle-border, var(--border-color)); font-size: 12px; }
             .kv-list { @apply --vertical; gap: 8px; font-size: 12.5px; }
             .kv-row { @apply --horizontal; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
             .kv-k { flex: 0 1 180px; min-width: 120px; opacity: 0.68; }
             .kv-v { flex: 1 1 200px; min-width: 0; word-break: break-word; }
-            .token { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; word-break: break-all; padding: 7px 9px; border-radius: 7px; background: var(--content-background, #fff); border: 1px solid var(--border-color, #e2e8f0); }
+            .token { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; word-break: break-all; padding: 7px 9px; border-radius: 7px; background: var(--content-background); border: 1px solid var(--border-color); }
             .row { @apply --horizontal; gap: 8px; flex-wrap: wrap; align-items: center; }
         </style>
 

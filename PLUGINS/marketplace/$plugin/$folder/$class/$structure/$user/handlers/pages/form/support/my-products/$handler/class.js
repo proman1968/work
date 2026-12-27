@@ -20,19 +20,19 @@ export default {
         <style>
             :host { @apply --vertical; @apply --flex; overflow: auto; background: var(--content-background); color: var(--content-color); padding: 16px 20px 28px; gap: 14px; box-sizing: border-box; }
             .searchrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-            .card { border: 1px solid var(--subtle-border, var(--border-color, #e2e8f0)); border-radius: 12px; background: var(--subtle-background, #f8fafc); padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+            .card { border: 1px solid var(--subtle-border, var(--border-color)); border-radius: 12px; background: var(--subtle-background); padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
             .h { font-size: 14.5px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
-            .btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border-color, #cbd5e1); background: var(--content-background, #fff); color: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
-            .btn[primary] { background: #0f766e; border-color: #0f766e; color: #fff; }
+            .btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--content-background); color: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+            .btn[primary] { background: var(--accent-color); border-color: var(--accent-color); color: var(--accent-back); }
             .btn:disabled { opacity: 0.55; cursor: default; }
-            .inp { padding: 6px 9px; border-radius: 7px; border: 1px solid var(--border-color, #cbd5e1); background: var(--content-background, #fff); color: inherit; font-size: 12.5px; }
+            .inp { padding: 6px 9px; border-radius: 7px; border: 1px solid var(--border-color); background: var(--content-background); color: inherit; font-size: 12.5px; }
             .items { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
-            .item { border: 1px solid var(--subtle-border, var(--border-color, #e2e8f0)); border-radius: 12px; background: var(--subtle-background, #f8fafc); padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+            .item { border: 1px solid var(--subtle-border, var(--border-color)); border-radius: 12px; background: var(--subtle-background); padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
             .muted { opacity: 0.65; font-size: 12.5px; }
             .price { font-size: 15px; font-weight: 700; }
-            .notice { padding: 10px 13px; border-radius: 9px; font-size: 12.5px; background: rgba(16, 185, 129, 0.12); color: #047857; }
-            .notice[error] { background: rgba(239, 68, 68, 0.12); color: #b91c1c; }
-            .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; background: rgba(15, 118, 110, 0.12); color: #0f766e; }
+            .notice { padding: 10px 13px; border-radius: 9px; font-size: 12.5px; background: var(--success-soft); color: var(--success-color); }
+            .notice[error] { background: var(--error-soft); color: var(--error-color); }
+            .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; background: var(--accent-soft); color: var(--accent-color); }
         </style>
 
         <div class="searchrow">

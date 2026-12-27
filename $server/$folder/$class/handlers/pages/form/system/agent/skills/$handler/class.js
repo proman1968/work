@@ -17,8 +17,8 @@ if (typeof ODA === 'function' && !customElements.get(SKILL_MODAL_TAG)) {
                     overflow: auto;
                     box-sizing: border-box;
                     font-size: 13px;
-                    color: var(--content-color, #1f2937);
-                    background: var(--content-background, #ffffff);
+                    color: var(--content-color);
+                    background: var(--content-background);
                 }
                 .section {
                     @apply --vertical;
@@ -26,7 +26,7 @@ if (typeof ODA === 'function' && !customElements.get(SKILL_MODAL_TAG)) {
                     padding: 12px 14px;
                     border: 1px solid var(--subtle-border, var(--border-color));
                     border-radius: 10px;
-                    background: var(--subtle-background, rgba(128, 128, 128, 0.03));
+                    background: var(--subtle-background);
                 }
                 .section-title {
                     font-size: 13.5px;
@@ -47,7 +47,7 @@ if (typeof ODA === 'function' && !customElements.get(SKILL_MODAL_TAG)) {
                     padding: 8px 10px;
                     border-radius: 8px;
                     border: 1px solid var(--control-border-color, var(--border-color));
-                    background: var(--content-background, #ffffff);
+                    background: var(--content-background);
                     color: inherit;
                     box-sizing: border-box;
                     width: 100%;
@@ -65,7 +65,7 @@ if (typeof ODA === 'function' && !customElements.get(SKILL_MODAL_TAG)) {
                     padding: 8px 10px;
                     border-radius: 8px;
                     border: 1px solid var(--subtle-border, var(--border-color));
-                    background: var(--content-background, #ffffff);
+                    background: var(--content-background);
                     flex-wrap: wrap;
                 }
                 .host-info {
@@ -86,7 +86,7 @@ if (typeof ODA === 'function' && !customElements.get(SKILL_MODAL_TAG)) {
                     flex-wrap: wrap;
                 }
                 .btn {
-                    border: 1px solid var(--border-color, rgba(128,128,128,0.3));
+                    border: 1px solid var(--border-color);
                     background: var(--content-background, transparent);
                     color: inherit;
                     padding: 7px 14px;
@@ -100,14 +100,14 @@ if (typeof ODA === 'function' && !customElements.get(SKILL_MODAL_TAG)) {
                     cursor: default;
                 }
                 .btn-primary {
-                    background: var(--accent-color, #2563eb);
-                    color: #ffffff;
+                    background: var(--accent-color);
+                    color: var(--accent-back);
                     border-color: transparent;
                 }
                 .link-btn {
                     border: none;
                     background: transparent;
-                    color: var(--accent-color, #2563eb);
+                    color: var(--accent-color);
                     font: inherit;
                     font-size: 12.5px;
                     font-weight: 600;
@@ -119,12 +119,12 @@ if (typeof ODA === 'function' && !customElements.get(SKILL_MODAL_TAG)) {
                     padding: 9px 12px;
                     border-radius: 8px;
                     font-size: 12.5px;
-                    background: rgba(16, 185, 129, 0.12);
-                    color: #047857;
+                    background: var(--success-soft);
+                    color: var(--success-color);
                 }
                 .notice[error] {
-                    background: rgba(239, 68, 68, 0.12);
-                    color: #b91c1c;
+                    background: var(--error-soft);
+                    color: var(--error-color);
                 }
             </style>
 
@@ -348,13 +348,13 @@ export default {
                     gap: 12px;
                     padding: 12px 14px;
                     border-radius: 10px;
-                    border: 1px solid var(--border-color, rgba(128,128,128,0.25));
-                    background: var(--content-background, #ffffff);
-                    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+                    border: 1px solid var(--border-color);
+                    background: var(--content-background);
+                    box-shadow: var(--elevation-1);
                 }
                 .card.inherited {
                     opacity: 0.72;
-                    background: var(--subtle-background, rgba(128,128,128,0.03));
+                    background: var(--subtle-background);
                     border-style: dashed;
                     box-shadow: none;
                 }
@@ -383,16 +383,16 @@ export default {
                     font-weight: 600;
                     padding: 2px 8px;
                     border-radius: 999px;
-                    background: color-mix(in srgb, var(--accent-color, #2563eb) 12%, transparent);
-                    color: var(--accent-color, #2563eb);
+                    background: color-mix(in srgb, var(--accent-color) 12%, transparent);
+                    color: var(--accent-color);
                 }
                 .pill.muted {
-                    background: rgba(148, 163, 184, 0.18);
+                    background: color-mix(in oklch, var(--muted-color) 18%, transparent);
                     color: var(--muted-color);
                 }
                 .pill.warn {
-                    background: rgba(245, 158, 11, 0.16);
-                    color: #b45309;
+                    background: var(--warning-soft);
+                    color: var(--warning-color);
                 }
                 .card-desc {
                     font-size: 12.5px;
@@ -407,7 +407,7 @@ export default {
                     flex-wrap: wrap;
                 }
                 .btn {
-                    border: 1px solid var(--border-color, rgba(128,128,128,0.3));
+                    border: 1px solid var(--border-color);
                     background: var(--content-background, transparent);
                     color: inherit;
                     padding: 5px 10px;
@@ -418,10 +418,10 @@ export default {
                     cursor: pointer;
                 }
                 .btn:hover {
-                    background: var(--subtle-background, rgba(128,128,128,0.08));
+                    background: var(--subtle-background);
                 }
                 .btn.danger {
-                    color: #dc2626;
+                    color: var(--error-color);
                 }
                 .switch {
                     @apply --horizontal;
@@ -444,8 +444,8 @@ export default {
                     padding: 9px 12px;
                     border-radius: 8px;
                     font-size: 12.5px;
-                    background: rgba(239, 68, 68, 0.12);
-                    color: #b91c1c;
+                    background: var(--error-soft);
+                    color: var(--error-color);
                 }
                 .raw-footer {
                     @apply --vertical;

@@ -16,8 +16,8 @@ export default {
           padding: 12px 16px;
           gap: 10px;
           overflow: hidden;
-          background: var(--content-background, #fff);
-          color: var(--content-color, #0f172a);
+          background: var(--content-background);
+          color: var(--content-color);
           font-family: system-ui, -apple-system, sans-serif;
           font-size: 13px;
         }
@@ -25,8 +25,8 @@ export default {
         .kpi {
           padding: 8px 12px;
           border-radius: 10px;
-          border: 1px solid var(--subtle-border, #e2e8f0);
-          background: var(--subtle-background, #f8fafc);
+          border: 1px solid var(--subtle-border);
+          background: var(--subtle-background);
           min-width: 100px;
         }
         .kpi-v { font-size: 18px; font-weight: 700; }
@@ -35,16 +35,16 @@ export default {
         .inp, .sel, textarea {
           padding: 6px 10px;
           border-radius: 8px;
-          border: 1px solid var(--subtle-border, #cbd5e1);
-          background: var(--content-background, #fff);
+          border: 1px solid var(--subtle-border);
+          background: var(--content-background);
           color: inherit;
           font: inherit;
           font-size: 12.5px;
           box-sizing: border-box;
         }
         .btn {
-          border: 1px solid var(--subtle-border, #cbd5e1);
-          background: var(--subtle-background, #f1f5f9);
+          border: 1px solid var(--subtle-border);
+          background: var(--subtle-background);
           color: inherit;
           border-radius: 8px;
           padding: 6px 11px;
@@ -53,14 +53,14 @@ export default {
           font-weight: 600;
           cursor: pointer;
         }
-        .btn.primary { background: var(--accent-color, #4f46e5); border-color: var(--accent-color, #4f46e5); color: #fff; }
-        .btn.ok { background: #16a34a; border-color: #16a34a; color: #fff; }
-        .btn.warn { background: #d97706; border-color: #d97706; color: #fff; }
+        .btn.primary { background: var(--accent-color); border-color: var(--accent-color); color: var(--accent-back); }
+        .btn.ok { background: var(--success-color); border-color: var(--success-color); color: var(--success-background); }
+        .btn.warn { background: var(--warning-color); border-color: var(--warning-color); color: var(--warning-background); }
         .cfg-box {
           padding: 12px;
           border-radius: 10px;
-          border: 1px solid var(--subtle-border, #cbd5e1);
-          background: var(--subtle-background, #f8fafc);
+          border: 1px solid var(--subtle-border);
+          background: var(--subtle-background);
           display: grid;
           grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
           gap: 10px;
@@ -70,7 +70,7 @@ export default {
         .list {
           width: 310px;
           flex-shrink: 0;
-          border: 1px solid var(--subtle-border, #e2e8f0);
+          border: 1px solid var(--subtle-border);
           border-radius: 10px;
           overflow-y: auto;
           display: flex;
@@ -78,22 +78,22 @@ export default {
         }
         .row {
           padding: 10px 12px;
-          border-bottom: 1px solid var(--subtle-border, #e2e8f0);
+          border-bottom: 1px solid var(--subtle-border);
           cursor: pointer;
           display: flex;
           flex-direction: column;
           gap: 4px;
         }
-        .row:hover { background: var(--subtle-background, #f8fafc); }
+        .row:hover { background: var(--subtle-background); }
         .row.active {
-          background: color-mix(in srgb, var(--accent-color, #4f46e5) 10%, var(--content-background, #fff));
-          border-left: 3px solid var(--accent-color, #4f46e5);
+          background: color-mix(in srgb, var(--accent-color) 10%, var(--content-background));
+          border-left: 3px solid var(--accent-color);
         }
         .thread {
           flex: 1 1 auto;
           min-width: 0;
           min-height: 0;
-          border: 1px solid var(--subtle-border, #e2e8f0);
+          border: 1px solid var(--subtle-border);
           border-radius: 10px;
           padding: 12px;
           display: flex;
@@ -111,17 +111,17 @@ export default {
         .msg {
           padding: 8px 11px;
           border-radius: 10px;
-          background: var(--subtle-background, #f1f5f9);
+          background: var(--subtle-background);
           max-width: 92%;
           font-size: 13px;
         }
         .msg.support {
           align-self: flex-end;
-          background: color-mix(in srgb, var(--accent-color, #4f46e5) 10%, var(--content-background, #fff));
+          background: color-mix(in srgb, var(--accent-color) 10%, var(--content-background));
         }
         .msg.client {
           align-self: flex-start;
-          background: color-mix(in srgb, #2563eb 10%, var(--content-background, #fff));
+          background: color-mix(in srgb, var(--accent-color) 10%, var(--content-background));
         }
         .tag {
           display: inline-flex;
@@ -130,11 +130,11 @@ export default {
           border-radius: 999px;
           font-size: 11px;
           font-weight: 600;
-          background: var(--subtle-background, #e2e8f0);
+          background: var(--subtle-background);
         }
-        .tag.ok { background: #dcfce7; color: #15803d; }
-        .tag.warn { background: #fef3c7; color: #b45309; }
-        .tag.info { background: #e0f2fe; color: #0369a1; }
+        .tag.ok { background: var(--success-soft); color: var(--success-color); }
+        .tag.warn { background: var(--warning-soft); color: var(--warning-color); }
+        .tag.info { background: var(--info-soft); color: var(--info-color); }
         .muted { font-size: 12px; opacity: .72; }
         .remote-overlay {
           position: fixed;
@@ -212,8 +212,8 @@ export default {
         </div>
       </div>
 
-      <div ~if="error" style="color:#dc2626">{{error}}</div>
-      <div ~if="notice" style="color:#16a34a">{{notice}}</div>
+      <div ~if="error" style="color:var(--error-color)">{{error}}</div>
+      <div ~if="notice" style="color:var(--success-color)">{{notice}}</div>
 
       <div ~if="!tickets.length" class="muted" style="padding:24px;text-align:center">
         Обращений в очереди пока нет.
@@ -236,7 +236,7 @@ export default {
         </div>
 
         <div class="thread" ~if="selectedTicket">
-          <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--subtle-border,#e2e8f0);padding-bottom:8px">
+          <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--subtle-border);padding-bottom:8px">
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
               <b>{{selectedTicket.ticketId}}</b>
               <span class="tag" ~class="selectedTicket.status === 'answered' ? 'ok' : (selectedTicket.status === 'in_progress' ? 'info' : 'warn')">{{statusLabel(selectedTicket.status)}}</span>
@@ -252,7 +252,7 @@ export default {
             </div>
           </div>
 
-          <div ~if="selectedTicket.aiSummary" style="padding:8px 10px;border-radius:8px;background:var(--subtle-background,#f8fafc);font-size:12.5px">
+          <div ~if="selectedTicket.aiSummary" style="padding:8px 10px;border-radius:8px;background:var(--subtle-background);font-size:12.5px">
             <div><b>ИИ-разбор ({{selectedTicket.aiSummary.model || selectedTicket.aiSummary.status}}):</b> {{selectedTicket.aiSummary.category || '—'}} · Критичность: <b>{{selectedTicket.aiSummary.severity || '—'}}</b></div>
             <div ~if="selectedTicket.aiSummary.rootCause" style="margin-top:3px"><b>Вероятная причина:</b> {{selectedTicket.aiSummary.rootCause}}</div>
             <div ~if="selectedTicket.aiSummary.engineerSummary" style="margin-top:3px"><b>Рекомендация инженеру:</b> {{selectedTicket.aiSummary.engineerSummary}}</div>

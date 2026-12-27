@@ -20,18 +20,18 @@ export default {
         template: /* html */`
         <style>
             :host { @apply --vertical; @apply --flex; overflow: auto; background: var(--content-background); color: var(--content-color); padding: 16px 20px 28px; gap: 14px; box-sizing: border-box; }
-            .card { border: 1px solid var(--subtle-border, var(--border-color, #e2e8f0)); border-radius: 12px; background: var(--subtle-background, #f8fafc); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+            .card { border: 1px solid var(--subtle-border, var(--border-color)); border-radius: 12px; background: var(--subtle-background); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
             .h { font-size: 14.5px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
-            .btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border-color, #cbd5e1); background: var(--content-background, #fff); color: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none; }
-            .btn[primary] { background: #0f766e; border-color: #0f766e; color: #fff; }
+            .btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--content-background); color: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none; }
+            .btn[primary] { background: var(--accent-color); border-color: var(--accent-color); color: var(--accent-back); }
             .btn:disabled { opacity: 0.55; cursor: default; }
-            .inp { padding: 6px 9px; border-radius: 7px; border: 1px solid var(--border-color, #cbd5e1); background: var(--content-background, #fff); color: inherit; font-size: 12.5px; }
+            .inp { padding: 6px 9px; border-radius: 7px; border: 1px solid var(--border-color); background: var(--content-background); color: inherit; font-size: 12.5px; }
             .muted { opacity: 0.65; font-size: 12.5px; }
-            .notice { padding: 10px 13px; border-radius: 9px; font-size: 12.5px; background: rgba(16, 185, 129, 0.12); color: #047857; }
-            .notice[error] { background: rgba(239, 68, 68, 0.12); color: #b91c1c; }
-            .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; background: rgba(15, 118, 110, 0.12); color: #0f766e; }
+            .notice { padding: 10px 13px; border-radius: 9px; font-size: 12.5px; background: var(--success-soft); color: var(--success-color); }
+            .notice[error] { background: var(--error-soft); color: var(--error-color); }
+            .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; background: var(--accent-soft); color: var(--accent-color); }
             .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
-            .t-box { border: 1px solid var(--border-color, #e2e8f0); border-radius: 10px; padding: 12px; background: var(--content-background, #fff); display: flex; flex-direction: column; gap: 8px; }
+            .t-box { border: 1px solid var(--border-color); border-radius: 10px; padding: 12px; background: var(--content-background); display: flex; flex-direction: column; gap: 8px; }
         </style>
 
         <div ~if="noticeText" class="notice" :error="noticeError">{{noticeText}}</div>

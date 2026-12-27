@@ -25,8 +25,8 @@ export default {
                 padding: 16px;
                 gap: 14px;
                 box-sizing: border-box;
-                background: var(--body-background, #f6f8fb);
-                color: var(--content-color, #1e293b);
+                background: var(--body-background);
+                color: var(--content-color);
             }
             .container {
                 @apply --vertical;
@@ -38,15 +38,15 @@ export default {
             }
             .step {
                 @apply --vertical;
-                background: var(--content-background, #fff);
-                border: 1px solid var(--subtle-border, #e2e8f0);
+                background: var(--content-background);
+                border: 1px solid var(--subtle-border);
                 border-radius: 12px;
                 padding: 16px 18px;
                 gap: 12px;
                 box-sizing: border-box;
             }
             .step.done {
-                border-color: rgba(16, 185, 129, 0.35);
+                border-color: color-mix(in oklch, var(--success-color) 35%, transparent);
             }
             .step.muted {
                 opacity: 0.58;
@@ -74,12 +74,12 @@ export default {
                 font-size: 13px;
                 font-weight: 700;
                 flex-shrink: 0;
-                background: rgba(37, 99, 235, 0.12);
-                color: var(--accent-color, #2563eb);
+                background: var(--accent-soft);
+                color: var(--accent-color);
             }
             .step.done .step-num {
-                background: rgba(16, 185, 129, 0.16);
-                color: #059669;
+                background: var(--success-soft);
+                color: var(--success-color);
             }
             .step-title {
                 font-size: 15px;
@@ -87,7 +87,7 @@ export default {
             }
             .hint {
                 font-size: 13px;
-                color: var(--muted-color, #64748b);
+                color: var(--muted-color);
                 line-height: 1.45;
             }
             .row {
@@ -99,8 +99,8 @@ export default {
             input {
                 padding: 9px 12px;
                 border-radius: 8px;
-                border: 1px solid var(--subtle-border, #cbd5e1);
-                background: var(--content-background, #fff);
+                border: 1px solid var(--subtle-border);
+                background: var(--content-background);
                 color: inherit;
                 font-size: 13px;
                 flex: 1 1 220px;
@@ -115,8 +115,8 @@ export default {
                 gap: 6px;
                 padding: 9px 16px;
                 border-radius: 8px;
-                border: 1px solid var(--subtle-border, #cbd5e1);
-                background: var(--content-background, #fff);
+                border: 1px solid var(--subtle-border);
+                background: var(--content-background);
                 color: inherit;
                 font-weight: 600;
                 font-size: 13px;
@@ -124,38 +124,38 @@ export default {
                 white-space: nowrap;
             }
             .btn:hover:not(:disabled) {
-                border-color: var(--accent-color, #2563eb);
+                border-color: var(--accent-color);
             }
             .btn:disabled {
                 opacity: 0.55;
                 cursor: default;
             }
             .btn-primary {
-                background: var(--accent-color, #2563eb);
-                border-color: var(--accent-color, #2563eb);
-                color: #fff;
+                background: var(--accent-color);
+                border-color: var(--accent-color);
+                color: var(--accent-back);
             }
             .btn-danger {
-                background: rgba(244, 63, 94, 0.08);
-                border-color: rgba(244, 63, 94, 0.35);
-                color: #e11d48;
+                background: var(--error-soft);
+                border-color: color-mix(in oklch, var(--error-color) 35%, transparent);
+                color: var(--error-color);
             }
             .btn-danger:hover:not(:disabled) {
-                background: rgba(244, 63, 94, 0.16);
-                border-color: rgba(244, 63, 94, 0.5);
+                background: color-mix(in oklch, var(--error-color) 16%, transparent);
+                border-color: color-mix(in oklch, var(--error-color) 50%, transparent);
             }
             .badge {
                 padding: 3px 10px;
                 border-radius: 999px;
                 font-size: 12px;
                 font-weight: 600;
-                background: rgba(16, 185, 129, 0.14);
-                color: #059669;
+                background: var(--success-soft);
+                color: var(--success-color);
                 white-space: nowrap;
             }
             .badge.warn {
-                background: rgba(245, 158, 11, 0.16);
-                color: #b45309;
+                background: var(--warning-soft);
+                color: var(--warning-color);
             }
             .lic-grid {
                 @apply --horizontal;
@@ -167,11 +167,11 @@ export default {
                 flex: 1 1 240px;
                 max-width: 100%;
                 min-width: 0;
-                border: 1px solid var(--subtle-border, #e2e8f0);
+                border: 1px solid var(--subtle-border);
                 border-radius: 10px;
                 padding: 12px 14px;
                 gap: 6px;
-                background: var(--subtle-background, #f8fafc);
+                background: var(--subtle-background);
                 box-sizing: border-box;
             }
             .lic-tile-head {
@@ -188,15 +188,15 @@ export default {
             .notice {
                 padding: 11px 14px;
                 border-radius: 9px;
-                background: rgba(37, 99, 235, 0.08);
+                background: var(--info-soft);
                 color: inherit;
                 font-size: 13px;
                 line-height: 1.45;
                 word-break: break-word;
             }
             .notice[error] {
-                background: rgba(239, 68, 68, 0.1);
-                color: #b91c1c;
+                background: var(--error-soft);
+                color: var(--error-color);
             }
         </style>
 

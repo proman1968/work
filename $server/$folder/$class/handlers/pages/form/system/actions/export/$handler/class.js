@@ -12,7 +12,7 @@ if (!customElements.get('work-class-export-dialog')) {
                     min-width: 360px; max-width: 480px;
                     font-family: var(--font-family, system-ui, sans-serif); font-size: 13px;
                 }
-                .info { font-size: 12px; color: var(--muted-color, #6b7280); }
+                .info { font-size: 12px; color: var(--muted-color); }
                 label.opt {
                     display: flex; align-items: center; gap: 8px; cursor: pointer;
                     padding: 4px 0; user-select: none;
@@ -20,15 +20,15 @@ if (!customElements.get('work-class-export-dialog')) {
                 .pwd-box {
                     display: flex; flex-direction: column; gap: 6px;
                     padding: 10px 12px; border-radius: 8px;
-                    background: var(--subtle-background, rgba(128,128,128,0.06));
-                    border: 1px solid var(--border-color, rgba(128,128,128,0.2));
+                    background: var(--subtle-background);
+                    border: 1px solid var(--border-color);
                 }
                 .pwd-box input {
                     padding: 6px 9px; border-radius: 6px;
-                    border: 1px solid var(--border-color, #d1d5db);
-                    font: inherit; background: var(--content-background, #fff);
+                    border: 1px solid var(--border-color);
+                    font: inherit; background: var(--content-background);
                 }
-                .err { color: #dc2626; font-size: 12px; }
+                .err { color: var(--error-color); font-size: 12px; }
             </style>
             <div class="info">
                 Узел: <b>{{targetPath}}</b> ({{targetType}}) → файл <code>{{archiveFilename}}</code>

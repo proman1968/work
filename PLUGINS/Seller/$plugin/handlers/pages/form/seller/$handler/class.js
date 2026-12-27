@@ -27,29 +27,29 @@ export default {
             .bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
             .title { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
             .muted { font-size: 12.5px; opacity: .72; line-height: 1.45; }
-            .notice { padding: 10px 13px; border-radius: 9px; font-size: 12.5px; background: rgba(16, 185, 129, .12); color: #047857; }
-            .notice[error] { background: rgba(239, 68, 68, .12); color: #b91c1c; }
-            .notice[info] { background: rgba(59, 130, 246, .1); color: #1d4ed8; }
+            .notice { padding: 10px 13px; border-radius: 9px; font-size: 12.5px; background: var(--success-soft); color: var(--success-color); }
+            .notice[error] { background: var(--error-soft); color: var(--error-color); }
+            .notice[info] { background: var(--info-soft); color: var(--info-color); }
             .card {
-                border: 1px solid var(--border-color, #e2e8f0);
+                border: 1px solid var(--border-color);
                 border-radius: 12px;
-                background: var(--header-background, #fff);
+                background: var(--header-background);
                 padding: 14px 16px;
                 display: flex; flex-direction: column; gap: 8px;
             }
             .card-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
             .card-title { font-size: 14px; font-weight: 700; }
-            .badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: rgba(100, 116, 139, .12); }
-            .badge[active] { background: rgba(16, 185, 129, .14); color: #047857; }
-            .badge[pending] { background: rgba(217, 119, 6, .14); color: #b45309; }
-            .badge[rejected] { background: rgba(239, 68, 68, .14); color: #b91c1c; }
+            .badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: color-mix(in oklch, var(--muted-color) 12%, transparent); }
+            .badge[active] { background: var(--success-soft); color: var(--success-color); }
+            .badge[pending] { background: var(--warning-soft); color: var(--warning-color); }
+            .badge[rejected] { background: var(--error-soft); color: var(--error-color); }
             .btn {
                 display: inline-flex; align-items: center; gap: 5px; padding: 6px 12px; border-radius: 8px;
-                border: 1px solid var(--border-color, #cbd5e1); background: var(--content-background, #fff);
+                border: 1px solid var(--border-color); background: var(--content-background);
                 color: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
             }
             .btn:disabled { opacity: .55; cursor: default; }
-            .ver-row { border-top: 1px solid var(--border-color, #f1f5f9); padding-top: 6px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+            .ver-row { border-top: 1px solid var(--border-color); padding-top: 6px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
             .ver-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
             .report { font-size: 11.5px; opacity: .78; white-space: pre-wrap; }
         </style>

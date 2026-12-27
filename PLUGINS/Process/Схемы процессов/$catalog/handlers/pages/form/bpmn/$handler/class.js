@@ -133,14 +133,14 @@ export default {
             }
             .proc-item:hover { background: var(--subtle-background); }
             .proc-item.active {
-                border-color: var(--accent-color, #1d63dc);
-                background: var(--accent-soft, rgba(29,99,220,0.1));
+                border-color: var(--accent-color);
+                background: var(--accent-soft);
             }
             .canvas-wrap {
                 @apply --flex;
                 position: relative;
                 overflow: auto;
-                background: radial-gradient(circle, rgba(148,163,184,0.22) 1px, transparent 1px);
+                background: radial-gradient(circle, color-mix(in oklch, var(--muted-color) 22%, transparent) 1px, transparent 1px);
                 background-size: 20px 20px;
             }
             svg.bpmn-svg {
@@ -171,7 +171,7 @@ export default {
                 color: var(--control-color);
                 font: inherit;
             }
-            .status-msg { font-size: 12.5px; color: #15803d; font-weight: 600; }
+            .status-msg { font-size: 12.5px; color: var(--success-color); font-weight: 600; }
         </style>
 
         <div class="toolbar">

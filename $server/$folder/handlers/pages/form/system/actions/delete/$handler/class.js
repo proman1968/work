@@ -28,12 +28,12 @@ const deleteDialogDef = typeof ODA === 'function' ? ODA({
                 gap: 10px;
                 padding: 10px 12px;
                 border-radius: 8px;
-                background: color-mix(in oklch, var(--error-color, #dc2626) 10%, transparent);
-                border: 1px solid color-mix(in oklch, var(--error-color, #dc2626) 35%, transparent);
+                background: color-mix(in oklch, var(--error-color) 10%, transparent);
+                border: 1px solid color-mix(in oklch, var(--error-color) 35%, transparent);
                 color: var(--content-color);
                 line-height: 1.45;
             }
-            .warn-box oda-icon { color: var(--error-color, #dc2626); flex: none; margin-top: 2px; }
+            .warn-box oda-icon { color: var(--error-color); flex: none; margin-top: 2px; }
             .meta { font-size: 12px; color: var(--muted-color); }
             fieldset {
                 @apply --horizontal;
@@ -43,7 +43,7 @@ const deleteDialogDef = typeof ODA === 'function' ? ODA({
                 border: 1px solid var(--subtle-border, var(--border-color));
                 border-radius: 8px;
             }
-            fieldset:focus-within { border-color: var(--error-color, #dc2626); }
+            fieldset:focus-within { border-color: var(--error-color); }
             legend { font-size: 11.5px; padding: 0 5px; color: var(--muted-color); }
             input {
                 @apply --flex;
@@ -56,7 +56,7 @@ const deleteDialogDef = typeof ODA === 'function' ? ODA({
                 font: inherit;
                 padding: 4px 0;
             }
-            .err { font-size: 12px; color: var(--error-color, #dc2626); }
+            .err { font-size: 12px; color: var(--error-color); }
         </style>
         <div class="warn-box">
             <oda-icon icon="icons:warning" icon-size="20"></oda-icon>

@@ -98,7 +98,7 @@ export default {
     return true;
   },
   component: {
-    imports: 'oda//icon, oda//button, /oda/components/layouts/editor-form/editor-form.js, /oda/components/structure/property-grid/property-grid.js, /oda/tools/styles/theme-settings.js',
+    imports: 'oda//icon, oda//button, /oda/components/layouts/editor-form/editor-form.js, /oda/components/structure/property-grid/property-grid.js',
     template: /* html */`
         <style>
             :host {
@@ -389,7 +389,7 @@ export default {
                 color: var(--content-color);
                 border: 1px solid var(--border-color);
                 border-radius: var(--radius-m, 12px);
-                box-shadow: var(--elevation-3, 0 12px 32px rgba(0,0,0,.24));
+                box-shadow: var(--elevation-3);
                 padding: 14px;
                 gap: 10px;
                 box-sizing: border-box;
@@ -478,7 +478,6 @@ export default {
                 }
             }
         </style>
-        <oda-theme-settings style="margin:12px 12px 0;flex-shrink:0"></oda-theme-settings>
         <div class="req-scroll vertical flex" ~if="!fieldsMode && schema && editing">
             <oda-editor-form class="flex" hide-title defer-layout-save ::design-mode="designMode" :layout-key="layoutKey"
                 :readonly="!canEdit" :metadata="schema" :data="editing" :context="formContext"

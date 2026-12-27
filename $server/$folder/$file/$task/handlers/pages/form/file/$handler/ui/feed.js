@@ -302,10 +302,10 @@ ODA({ is: 'microchat-tool',
             .target { @apply --muted; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-family: var(--font-mono); font-size: 12px; }
             .target[link] { text-decoration: underline dotted; cursor: pointer; }
             .aux { @apply --muted; white-space: nowrap; font-size: x-small; }
-            .plus { color: light-dark(green, lightgreen); }
-            .minus { color: light-dark(firebrick, salmon); }
+            .plus { color: var(--success-color); }
+            .minus { color: var(--error-color); }
             oda-icon[bad] { fill: var(--error-color); }
-            oda-icon[good] { fill: light-dark(green, lightgreen); }
+            oda-icon[good] { fill: var(--success-color); }
             oda-icon[hold] { fill: var(--accent-color); }
             .details { @apply --vertical; gap: 8px; padding: 0 10px 10px; min-width: 0; }
             .caption { @apply --muted; font-size: x-small; text-transform: uppercase; letter-spacing: .04em; }

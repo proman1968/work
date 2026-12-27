@@ -45,8 +45,8 @@ export default {
                     margin: 0;
 
                     @apply --error;
-                    background: #333;
-                    color: white;
+                    background: var(--content-color);
+                    color: var(--content-background);
                     padding: 8px 12px;
                     border-radius: 6px;
                     font-size: 14px;
@@ -112,7 +112,7 @@ export default {
                     font-size: 13px;
                     font-weight: 500;
                     border-radius: var(--radius-xs, 4px);
-                    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+                    box-shadow: var(--elevation-1);
                     box-sizing: border-box;
                 }
                 oda-button.obj-footer-btn:hover:not([disabled]) {
@@ -198,7 +198,7 @@ ODA({
                 padding: 12px 10px;
                 gap: 4px;
                 border-right: 1px solid var(--subtle-border, var(--border-color));
-                background: var(--subtle-background, #f8fafc);
+                background: var(--subtle-background);
                 overflow-y: auto;
                 box-sizing: border-box;
             }
@@ -261,13 +261,13 @@ ODA({
                 padding: 7px 11px;
             }
             .sub-btn:hover {
-                background: color-mix(in srgb, var(--accent-color, #2563eb) 6%, transparent);
+                background: color-mix(in srgb, var(--accent-color) 6%, transparent);
             }
             .sub-btn.active,
             .sub-btn[data-active="1"] {
-                background: color-mix(in srgb, var(--accent-color, #2563eb) 10%, var(--content-background, #ffffff));
-                color: var(--accent-color, #2563eb);
-                border-color: color-mix(in srgb, var(--accent-color, #2563eb) 55%, transparent);
+                background: color-mix(in srgb, var(--accent-color) 10%, var(--content-background));
+                color: var(--accent-color);
+                border-color: color-mix(in srgb, var(--accent-color) 55%, transparent);
                 font-weight: 600;
             }
             .sub-main {
@@ -303,8 +303,8 @@ ODA({
                 display: flex;
                 align-items: center;
                 justify-content: center;
-                background: color-mix(in srgb, var(--accent-color, #2563eb) 12%, transparent);
-                color: var(--accent-color, #2563eb);
+                background: color-mix(in srgb, var(--accent-color) 12%, transparent);
+                color: var(--accent-color);
                 flex-shrink: 0;
             }
             .sub-header-text {
@@ -322,7 +322,7 @@ ODA({
             .sub-header-desc {
                 font-size: 12.5px;
                 line-height: 1.35;
-                color: var(--muted-color, #64748b);
+                color: var(--muted-color);
             }
             .sub-header-actions {
                 @apply --horizontal;
@@ -333,14 +333,14 @@ ODA({
             }
             .sub-header-status {
                 font-size: 12.5px;
-                color: var(--muted-color, #64748b);
+                color: var(--muted-color);
             }
             .sub-header-btn {
                 display: inline-flex;
                 align-items: center;
                 gap: 6px;
                 padding: 6px 12px;
-                border: 1px solid var(--border-color, #cbd5e1);
+                border: 1px solid var(--border-color);
                 border-radius: 8px;
                 background: var(--content-background);
                 color: var(--content-color);
@@ -351,8 +351,8 @@ ODA({
                 white-space: nowrap;
             }
             .sub-header-btn:hover:not(:disabled) {
-                border-color: var(--accent-color, #2563eb);
-                background: color-mix(in srgb, var(--accent-color, #2563eb) 6%, var(--content-background));
+                border-color: var(--accent-color);
+                background: color-mix(in srgb, var(--accent-color) 6%, var(--content-background));
             }
             .sub-header-btn.active {
                 background: var(--accent-soft);
@@ -360,9 +360,9 @@ ODA({
                 color: var(--accent-color);
             }
             .sub-header-btn.primary {
-                background: var(--accent-color, #2563eb);
+                background: var(--accent-color);
                 border-color: transparent;
-                color: #ffffff;
+                color: var(--accent-back);
             }
             .sub-header-btn:disabled {
                 opacity: 0.48;
@@ -399,7 +399,7 @@ ODA({
                 padding: 12px 14px;
                 border-radius: 10px;
                 border: 1px solid var(--subtle-border, var(--border-color));
-                background: var(--subtle-background, rgba(128, 128, 128, 0.04));
+                background: var(--subtle-background);
             }
             .actions-group-head {
                 @apply --horizontal;
@@ -425,8 +425,8 @@ ODA({
                 transition: border-color 0.14s ease, background 0.14s ease;
             }
             .action-card:hover {
-                border-color: var(--accent-color, #2563eb);
-                background: color-mix(in srgb, var(--accent-color, #2563eb) 5%, var(--content-background));
+                border-color: var(--accent-color);
+                background: color-mix(in srgb, var(--accent-color) 5%, var(--content-background));
             }
             .action-icon {
                 width: 34px;
@@ -436,7 +436,7 @@ ODA({
                 align-items: center;
                 justify-content: center;
                 background: var(--subtle-background);
-                color: var(--accent-color, #2563eb);
+                color: var(--accent-color);
                 flex: none;
             }
             .action-body {
@@ -465,15 +465,15 @@ ODA({
                 flex: none;
             }
             .action-card:hover .run-btn {
-                border-color: var(--accent-color, #2563eb);
-                color: var(--accent-color, #2563eb);
+                border-color: var(--accent-color);
+                color: var(--accent-color);
             }
             .actions-err {
                 padding: 8px 12px;
                 border-radius: 8px;
                 font-size: 12.5px;
-                background: rgba(239, 68, 68, 0.12);
-                color: light-dark(#b91c1c, #f87171);
+                background: var(--error-soft);
+                color: var(--error-color);
             }
             .actions-empty {
                 padding: 20px;

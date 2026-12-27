@@ -78,14 +78,14 @@ export default {
                 display: flex;
                 flex-direction: column;
                 gap: 5px;
-                box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+                box-shadow: 0 1px 3px var(--shadow-color);
             }
             .task-title {
                 font-weight: 600;
                 cursor: pointer;
             }
             .task-title:hover {
-                color: var(--accent-color, #1d63dc);
+                color: var(--accent-color);
             }
             .task-meta {
                 font-size: 11.5px;
@@ -98,12 +98,12 @@ export default {
             .prog-bar {
                 height: 5px;
                 border-radius: 4px;
-                background: rgba(148,163,184,0.28);
+                background: color-mix(in oklch, var(--muted-color) 28%, transparent);
                 overflow: hidden;
             }
             .prog-fill {
                 height: 100%;
-                background: var(--accent-color, #1d63dc);
+                background: var(--accent-color);
             }
         </style>
 

@@ -19,9 +19,9 @@ export default {
           box-sizing: border-box;
         }
         .pr-card {
-          border: 1px solid var(--border-color, #e2e8f0);
+          border: 1px solid var(--border-color);
           border-radius: 12px;
-          background: var(--header-background, #fff);
+          background: var(--header-background);
           padding: 16px 18px;
           display: flex;
           flex-direction: column;
@@ -43,12 +43,12 @@ export default {
           padding: 10px 13px;
           border-radius: 9px;
           font-size: 12.5px;
-          background: rgba(16, 185, 129, 0.12);
-          color: #047857;
+          background: var(--success-soft);
+          color: var(--success-color);
         }
         .pr-notice[error] {
-          background: rgba(239, 68, 68, 0.12);
-          color: #b91c1c;
+          background: var(--error-soft);
+          color: var(--error-color);
         }
         .pr-grid {
           display: grid;
@@ -68,8 +68,8 @@ export default {
         .pr-field input, .pr-field select {
           padding: 8px 10px;
           border-radius: 8px;
-          border: 1px solid var(--border-color, #cbd5e1);
-          background: var(--content-background, #fff);
+          border: 1px solid var(--border-color);
+          background: var(--content-background);
           color: var(--content-color, inherit);
           font-size: 13px;
           font-family: inherit;
@@ -82,16 +82,16 @@ export default {
           border-radius: 999px;
           font-size: 11.5px;
           font-weight: 600;
-          background: rgba(16, 185, 129, 0.14);
-          color: #047857;
+          background: var(--success-soft);
+          color: var(--success-color);
         }
         .pr-pill[warn] {
-          background: rgba(239, 68, 68, 0.14);
-          color: #b91c1c;
+          background: var(--error-soft);
+          color: var(--error-color);
         }
         .pr-pill[info] {
-          background: rgba(59, 130, 246, 0.14);
-          color: #1d4ed8;
+          background: var(--info-soft);
+          color: var(--info-color);
         }
         .pr-kpi-row {
           display: grid;
@@ -99,7 +99,7 @@ export default {
           gap: 10px;
         }
         .pr-kpi {
-          border: 1px solid var(--border-color, #e2e8f0);
+          border: 1px solid var(--border-color);
           border-radius: 10px;
           padding: 10px 12px;
         }
@@ -117,17 +117,17 @@ export default {
           gap: 6px;
           padding: 8px 14px;
           border-radius: 8px;
-          border: 1px solid var(--border-color, #cbd5e1);
-          background: var(--content-background, #fff);
+          border: 1px solid var(--border-color);
+          background: var(--content-background);
           color: var(--content-color, inherit);
           font-size: 13px;
           font-weight: 600;
           cursor: pointer;
         }
         .pr-btn[primary] {
-          background: #0f766e;
-          border-color: #0f766e;
-          color: #fff;
+          background: var(--accent-color);
+          border-color: var(--accent-color);
+          color: var(--accent-back);
         }
         .pr-btn:disabled {
           opacity: 0.55;
