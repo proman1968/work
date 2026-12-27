@@ -2197,7 +2197,6 @@ ODA({is: 'work-form',
                 finally {
                     this._initializingItem = false;
                 }
-                this._applyRoleColor(n, this._appliedRole);
                 let nav = this._takeNav(n.short || n.path) || this._pendingInitialNav;
                 this._pendingInitialNav = null;
                 if (!nav && typeof location !== 'undefined') {
@@ -2500,9 +2499,6 @@ ODA({is: 'work-form',
                 delete clsNav.targetClassPath;
             await this.openInForm(targetItem, clsNav, { skipEnsureCurrent: isInitial });
         }
-    },
-    async _applyRoleColor() {
-        document.documentElement?.style?.removeProperty('--main-color');
     },
     _mountSeq: 0,
     formTabs: [],
@@ -2821,7 +2817,6 @@ ODA({is: 'work-form',
                 return;
             this._appliedRoleItem = cur;
             this._appliedRole = itemRole;
-            this._applyRoleColor(cur, itemRole);
             // Сброс кэша представлений — каждое пересоздаётся заново,
             // чтобы перезагрузить логи и данные по новой роли
             for (const id in this.controls) {

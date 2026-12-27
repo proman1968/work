@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>theme settings regression</title></head>
+<body>
+<div id="host"></div>
+<script type="module">
+await import('/sources/client.js');
+const ODAStyles = (await import('/oda/tools/styles/styles.js')).default;
+await import('/oda/tools/styles/theme-settings.js');
+await ODA.waitReg('oda-theme-settings');
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try { await fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, error: String(e?.stack || e) }); }
+}
+const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
+const eq = (a, b, msg) => { if (a !== b) throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+setTimeout(() => { if (!window.__done) { results.push({ name: 'WATCHDOG', ok: false, error: 'stuck' }); window.__done = true; } }, 25000);
+
+const el = document.createElement('oda-theme-settings');
+document.getElementById('host').appendChild(el);
+await sleep(200);
+const sr = el.__shadowRoot__ || el.shadowRoot;
+
+await test('компонент рендерит чипы режима и пресеты акцента', async () => {
+    assert(sr.querySelectorAll('[data-mode], .ts-chip').length >= 3, 'чипы режима');
+    assert(sr.querySelectorAll('.ts-sw').length >= 5, 'пресеты акцента');
+});
+
+await test('переключение режима применяет color-scheme и сохраняет', async () => {
+    el.pickMode('dark');
+    await sleep(50);
+    eq(document.documentElement.style.colorScheme, 'dark', 'color-scheme dark');
+    eq(ODAStyles.getTheme().mode, 'dark', 'getTheme mode');
+    el.pickMode('light');
+    await sleep(50);
+    eq(document.documentElement.style.colorScheme, 'light', 'color-scheme light');
+    el.pickMode('system');
+    await sleep(50);
+    eq(document.documentElement.style.colorScheme, 'light dark', 'color-scheme system');
+});
+
+await test('переключение акцента меняет --main-color', async () => {
+    el.pickAccent('emerald');
+    await sleep(50);
+    eq(ODAStyles.getTheme().accent, 'emerald', 'акцент emerald');
+    assert(document.documentElement.style.getPropertyValue('--main-color').includes('oklch'), '--main-color oklch');
+    el.pickAccent('indigo');
+    await sleep(50);
+    eq(ODAStyles.getTheme().accent, 'indigo', 'акцент indigo');
+});
+
+window.__done = true;
+</script>
+</body>
+</html>
