@@ -283,7 +283,7 @@ export function registerODA() {
                         // геттеры пересчитаются при рендере и подпишутся заново
                         const back = Reactor.reattach(this);
                         if (back)
-                            reobserveTree(this, false);
+                            reobserveTree(this, true);
                         queueMicrotask(() => {
                             this.attached?.();
                             if (back)
@@ -292,7 +292,9 @@ export function registerODA() {
                     }
                     disconnectedCallback() {
                         this.detached?.();
-                        unobserveTree(this, false);
+                        // true: light-DOM потомки (созданные vnode родителя и наблюдаемые) тоже снимаются,
+                        // иначе IntersectionObserver держит их после отсоединения → утечка памяти в простое.
+                        unobserveTree(this, true);
                         Reactor.cleanupDeps(this);
                     }
                     static get observedAttributes() {

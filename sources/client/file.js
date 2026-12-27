@@ -228,7 +228,12 @@ export class $file extends $folder{
                 const lbl = u?.DATA?.label || u?.label;
                 if (lbl && typeof lbl === 'string')
                     $file.__user_labels__[uid] = lbl;
-            }).catch(() => {});
+            }).catch(() => {}).finally(() => {
+                // сбрасываем флаг загрузки: при ошибке/пустом ответе имя можно запросить повторно,
+                // иначе uid навсегда остаётся без гидратации (флаг не сбрасывался).
+                if ($file.__user_loading__)
+                    delete $file.__user_loading__[uid];
+            });
         }
         return uid;
     }

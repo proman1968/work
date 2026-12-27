@@ -5,7 +5,7 @@
  * Мёртвая константа KEY (определялась рядом, нигде не использовалась) — удалена.
  */
 import { Reactor } from '../../sources/reactor.js';
-import { removeElement, styleToObject, objectToStyle } from './shared.js';
+import { removeElement, unobserveTree, styleToObject, objectToStyle } from './shared.js';
 
 export const DIRECTIVES = {
     if(value) {
@@ -142,6 +142,11 @@ export const DIRECTIVES = {
         if (!this[R].cache.htmlScheduled) {
             this[R].cache.htmlScheduled = true;
             queueMicrotask(() => {
+                // Старые наблюдаемые потомки снимаются до замены innerHTML, иначе observer
+                // держит отсоединённые узлы (утечка). Сам контейнер остаётся под наблюдением.
+                for (const ch of [...this.childNodes])
+                    if (ch.nodeType === 1)
+                        unobserveTree(ch, true);
                 this.innerHTML = this[R].cache.pendingHTML;
                 this[R].cache.pendingHTML = null;
                 this[R].cache.htmlScheduled = false;

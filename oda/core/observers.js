@@ -6,6 +6,10 @@
 export function initObservers() {
     ODA.resizeObserver = new ResizeObserver(entries => {
         for (const entry of entries) {
+            if (!entry.target.isConnected) {
+                ODA.resizeObserver.unobserve(entry.target);
+                continue;
+            }
             entry.target.fire('resize', undefined, { bubbles: false, composed: false });
         }
     })
@@ -14,7 +18,12 @@ export function initObservers() {
         let wake;
         for (let i = 0, entry, l = entries.length; i < l; i++) {
             entry = entries[i];
-            if (!entry.target.isConnected) continue;
+            if (!entry.target.isConnected) {
+                // Отсоединённый узел снимаем с наблюдения: observer держит сильную ссылку,
+                // без снятия узел не собирается GC → линейный рост памяти в простое (OOM).
+                ODA.intersectionObserver.unobserve(entry.target);
+                continue;
+            }
             const states = entry.target?.[R]?.states;
             if (!states) continue;
             const wasSleeping = states.sleep === true;

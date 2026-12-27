@@ -14,6 +14,7 @@ import {
     compileText,
     textTemplateToExpr
 } from './compiler.js';
+import { reobserveTree } from './shared.js';
 
 /** Ошибка выражения шаблона — в консоль с контекстом (раньше — безымянный unhandled rejection). */
 const REPORTED = new Set();
@@ -408,6 +409,10 @@ export class VNode{
             old.parentNode.replaceChild(element, old);
             if(comment)
                 comment.__replacer__ = element;
+            // Кэшированный элемент, пока был отсоединён, снят с наблюдения (catch-all в observers).
+            // Возвращаем наблюдение поддерева, иначе ~if/~is ломает sleep/wake.
+            if (element.nodeType === 1)
+                reobserveTree(element, true);
             // Не сбрасывать $for: cache общий у old/new, иначе ~is+~for ломает ~props
         }
         return element;
