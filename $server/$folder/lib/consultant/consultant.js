@@ -12,6 +12,8 @@
  *    создание нового диалога и переход к полной задаче или ленте пользователя.
  */
 
+import { getUserPreferredModel, setUserPreferredModel } from '../user-ai-model.js';
+
 let _uiLoaded = null;
 let _activityOf = null;
 let _parseWorkHref = null;
@@ -542,32 +544,14 @@ ODA({
     },
 
     _preferredModel() {
-        try {
-            const uid = globalThis.WORK?.uid || globalThis.WORK?.USER?.id || globalThis.WORK?.credentials?.uid || 'default';
-            const rawUserModel = localStorage.getItem(`work.user.ai:${uid}:model`)
-                || localStorage.getItem('work.user.ai:default:model')
-                || '';
-            const trimmed = rawUserModel.trim();
-            const modelsBase = ['MODELS'].join('/');
-            const userModel = /^\/?MODELS(?:\/|$)/i.test(trimmed)
-                ? '/' + modelsBase + (trimmed.startsWith('/') ? trimmed : '/' + trimmed).slice('/MODELS'.length)
-                : trimmed;
-            if (userModel && !/(flux|sdxl|stable-?diffusion|z-image|embedding|bge-|rerank|whisper|\basr\b|\btts\b|\bstt\b|voice|kokoro|musicgen|wan2|ltx-video)/i.test(userModel))
-                return userModel;
-        }
-        catch { /* ignore */ }
-        return '';
+        // Единый источник: WORK.userSettings.aiModel (сервер), LS — кэш.
+        return getUserPreferredModel();
     },
 
     _persistPreferredModel(v) {
         if (!v)
             return;
-        try {
-            const uid = globalThis.WORK?.uid || globalThis.WORK?.USER?.id || globalThis.WORK?.credentials?.uid || 'default';
-            localStorage.setItem(`work.user.ai:${uid}:model`, v);
-            localStorage.setItem('work.user.ai:default:model', v);
-        }
-        catch { /* ignore */ }
+        setUserPreferredModel(v);
     },
 
     async _hydrateModel() {
@@ -631,12 +615,7 @@ ODA({
         if (!v)
             return;
         this.model = v;
-        try {
-            const uid = globalThis.WORK?.uid || globalThis.WORK?.USER?.id || globalThis.WORK?.credentials?.uid || 'default';
-            localStorage.setItem(`work.user.ai:${uid}:model`, v);
-            localStorage.setItem('work.user.ai:default:model', v);
-        }
-        catch { /* ignore */ }
+        setUserPreferredModel(v);
         if (this.taskItem)
             this.taskItem.fetch('configure', { model: v }).catch(() => {});
     },

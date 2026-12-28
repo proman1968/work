@@ -680,18 +680,20 @@ await test('Режим дизайна формы: геометрия 1-в-1, с�
     ef.remove();
 });
 
-await test('work-subview-container: группы от $folder к текущему типу, разделители и первая видимая субформа по умолчанию', async () => {
+await test('work-subview-container: плоский порядок order → label (order глобальный), группы-разделители и первая видимая субформа по умолчанию', async () => {
     await ODA.waitReg('work-subview-container');
-    const mk = (id, label, order, group, isDefault = false) => ({
-        id, label, type: '$handler', order, group, default: Boolean(isDefault),
-        DATA: { label, order, group, default: Boolean(isDefault) },
+    const mk = (id, label, order, group, groupIndex, isDefault = false) => ({
+        id, label, type: '$handler', order, group, groupIndex, default: Boolean(isDefault),
+        DATA: { label, order, group, groupIndex, default: Boolean(isDefault) },
         async importView() { return { is: 'test-subview-alpha' }; },
     });
+    // Серверный порядок: плоская сортировка order → label без приоритета групп —
+    // Настройки (5, $class) выше Действий (30, $folder) и Файлов (95, $folder).
     const tabs = [
-        mk('actions', 'Действия', 30, '$folder'),
-        mk('folder', 'Файлы', 95, '$folder', true),
-        mk('requisites', 'Свойства', 10, '$class', true),
-        mk('structure', 'Структура', 20, '$class'),
+        mk('requisites', 'Настройки', 5, '$class', 1, true),
+        mk('structure', 'Структура', 20, '$class', 1),
+        mk('actions', 'Действия', 30, '$folder', 0),
+        mk('folder', 'Файлы', 95, '$folder', 0, true),
     ];
     const handler = { id: 'system', type: '$handler', layout: 'sidebar', DATA: { layout: 'sidebar' } };
     const item = {
@@ -706,10 +708,10 @@ await test('work-subview-container: группы от $folder к текущем�
     document.body.appendChild(el);
     try {
         await tick(250);
-        eq(el.activeId, 'actions', 'без явной вкладки выбирается первая видимая субформа в порядке сайдбара, флаги default не важны');
+        eq(el.activeId, 'requisites', 'без явной вкладки выбирается первая видимая субформа в порядке сайдбара (Настройки, order 5), флаги default не важны');
         const entries = el.groupedItems;
         eq(entries.filter(e => e.isSep).length, 1, 'между группами один разделитель');
-        eq(entries.map(e => e.isSep ? '|' : e.id).join(','), 'actions,folder,|,requisites,structure', 'порядок: $folder → $class, внутри группы order → label');
+        eq(entries.map(e => e.isSep ? '|' : e.id).join(','), 'requisites,structure,|,actions,folder', 'порядок: плоский order → label, группы — только разделители (Настройки 5 выше Действий 30)');
         el.subViewPath = 'structure';
         await tick(150);
         eq(el.activeId, 'structure', 'явно указанная субформа важнее правила первой видимой');
@@ -719,18 +721,21 @@ await test('work-subview-container: группы от $folder к текущем�
     }
 });
 
-await test('work-form: зеркальный порядок групп в шапке #tools (специфичные слева, $folder справа) и default ближайшей группы', async () => {
+await test('work-form: рейка #tools — плоский серверный порядок order → label (без зеркала групп), разделители по group и default ближайшей группы', async () => {
     await ODA.waitReg('work-form');
-    const mkView = (id, label, order, group, isDefault = false) => ({
-        id, label, type: '$handler', order, group, default: Boolean(isDefault),
-        DATA: { label, order, group, default: Boolean(isDefault) },
+    const mkView = (id, label, order, group, groupIndex, isDefault = false) => ({
+        id, label, type: '$handler', order, group, groupIndex, default: Boolean(isDefault),
+        DATA: { label, order, group, groupIndex, default: Boolean(isDefault) },
         async importView() { return null; },
     });
+    // Серверный плоский порядок order → label: базовые с отрицательным order первыми,
+    // группы чередуются ($structure, $folder, plugins, $project) — рейка не зеркалит группы.
     const views = [
-        mkView('search', 'Поиск', 4.5, '$folder'),
-        mkView('system', 'Система', 100, '$folder'),
-        mkView('chat', 'Чат', 1, '$structure', true),
-        mkView('calendar', 'Календарь', 3, '$structure'),
+        mkView('chat', 'Чат', -3, '$structure', 1, true),
+        mkView('search', 'Поиск', -2, '$folder', 0),
+        mkView('system', 'Система', -1, '$folder', 0),
+        mkView('calendar', 'Календарь', 3, 'plugins', 1),
+        mkView('database', 'База данных', 80, '$project', 2, true),
     ];
     const item = {
         id: 'Node1', label: 'Узел', path: '/PROJECTS/Node1', short: '/PROJECTS/Node1', type: '$structure',
@@ -748,12 +753,59 @@ await test('work-form: зеркальный порядок групп в шап�
     document.body.appendChild(wf);
     try {
         await tick(400);
-        await waitVerFor(() => wf.visibleFormViews?.length === 4, 'work-form загрузил visibleFormViews');
-        eq(wf.visibleFormViews.map(v => v.id).join(','), 'chat,calendar,search,system', 'в шапке зеркальный порядок: специфичная группа слева, $folder справа');
-        eq(wf._hasViewGroupSep(2), true, 'между специфичной группой и $folder есть разделитель');
-        eq(wf._hasViewGroupSep(1), false, 'внутри группы разделителя нет');
+        await waitVerFor(() => wf.visibleFormViews?.length === 5, 'work-form загрузил visibleFormViews');
+        eq(wf.visibleFormViews.map(v => v.id).join(','), 'chat,search,system,calendar,database', 'рейка #tools сохраняет плоский серверный порядок order → label без зеркала групп');
+        eq(wf._hasViewGroupSep(1), true, 'между $structure (Чат) и $folder (Поиск) есть разделитель');
+        eq(wf._hasViewGroupSep(2), false, 'внутри группы $folder (Поиск → Система) разделителя нет');
+        eq(wf._hasViewGroupSep(3), true, 'между $folder (Система) и plugins (Календарь) есть разделитель');
+        eq(wf._hasViewGroupSep(4), true, 'между plugins (Календарь) и $project (База данных) есть разделитель');
         const def = await wf.resolveView('', item, null);
-        eq(def?.id, 'chat', 'default выбирается из ближайшей к типу группы даже при нескольких default');
+        eq(def?.id, 'database', 'default выбирается из ближайшей к типу группы (максимальный groupIndex) даже при нескольких default и не по позиции в плоском списке');
+    }
+    finally {
+        wf.remove();
+    }
+});
+
+await test('work-form: Чат, Поиск, Система всегда первыми (отрицательный order), плагины и прочие после (order >= 0)', async () => {
+    await ODA.waitReg('work-form');
+    const mkView = (id, label, order, group, groupIndex) => ({
+        id, label, type: '$handler', order, group, groupIndex,
+        DATA: { label, order, group, groupIndex },
+        async importView() { return null; },
+    });
+    // Плоский серверный порядок: базовые -3/-2/-1, затем прочие и плагинные от 0,
+    // группы ($structure/$folder/$data/plugins) чередуются без приоритета.
+    const views = [
+        mkView('chat', 'Чат', -3, '$structure', 1),
+        mkView('search', 'Поиск', -2, '$folder', 0),
+        mkView('system', 'Система', -1, '$folder', 0),
+        mkView('objects', 'Объекты', 1, '$data', 2),
+        mkView('calendar', 'Календарь', 3, 'plugins', 1),
+        mkView('email', 'Почта', 4, 'plugins', 1),
+    ];
+    const item = {
+        id: 'Node2', label: 'Узел 2', path: '/PROJECTS/Node2', short: '/PROJECTS/Node2', type: '$project',
+        DATA: { label: 'Узел 2' },
+        async ensureRole() {},
+        async fetch(method) {
+            if (method === 'handlers') return { items: views };
+            return null;
+        },
+    };
+    const wf = ODA.createComponent('work-form', { $item: item });
+    wf.activeRole = 'BOSS';
+    wf.style.width = '800px';
+    wf.style.height = '500px';
+    document.body.appendChild(wf);
+    try {
+        await tick(400);
+        await waitVerFor(() => wf.visibleFormViews?.length === 6, 'work-form загрузил visibleFormViews');
+        const ids = wf.visibleFormViews.map(v => v.id);
+        eq(ids.slice(0, 3).join(','), 'chat,search,system', 'базовые Чат → Поиск → Система всегда первые в рейке');
+        assert(ids.indexOf('calendar') > ids.indexOf('system') && ids.indexOf('email') > ids.indexOf('system'), 'плагинные Календарь и Почта после базовых');
+        assert(ids.indexOf('objects') > ids.indexOf('system'), 'прочие представления (order >= 0) после базовых');
+        eq(ids.join(','), 'chat,search,system,objects,calendar,email', 'весь список — плоский order → label');
     }
     finally {
         wf.remove();

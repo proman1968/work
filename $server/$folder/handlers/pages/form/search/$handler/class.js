@@ -107,7 +107,7 @@ function shouldAutoOverview(q) {
 export default {
   icon: 'icons:search',
   label: 'Поиск',
-  order: 4.5,
+  order: -2,
   allowExternal: false,
   component: {
     imports: 'oda//icon, oda//button, oda//tabs, ~/lib//icon, ~/lib//node-explorer',

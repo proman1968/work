@@ -1,9 +1,12 @@
+import { clearUserPreferredModelCache, broadcastUserModel } from '/~/lib/user-ai-model.js';
+
 export default {
   label: 'Настройки',
   title: 'Личные настройки',
   description: 'Индивидуальные параметры интерфейса и работы ИИ-ассистента',
   icon: 'image:tune',
-  order: 16,
+  order: 5,
+  allowSave: true,
   async allowUse($context, params) {
     if (!$context?.id || $context?.DATA?.usersContainer)
       return false;
@@ -16,7 +19,7 @@ export default {
     return Array.isArray(roles) && roles.includes('BOSS');
   },
   component: {
-    imports: 'oda//icon, oda//button, /oda/tools/styles/theme-settings.js',
+    imports: 'oda//icon, oda//button, /oda/components/layouts/editor-form/editor-form.js, /oda/tools/styles/theme-settings.js',
     template: /* html */`
       <style>
         :host {
@@ -38,6 +41,13 @@ export default {
           flex-direction: column;
           gap: 16px;
         }
+        oda-editor-form {
+          flex: 0 0 auto;
+          width: 100%;
+          overflow: hidden;
+          border: 1px solid var(--subtle-border, var(--border-color));
+          border-radius: 12px;
+        }
         .card {
           border: 1px solid var(--subtle-border, var(--border-color));
           border-radius: 12px;
@@ -51,11 +61,6 @@ export default {
           font-size: 15px;
           font-weight: 600;
         }
-        .field {
-          display: flex;
-          flex-direction: column;
-          gap: 6px;
-        }
         .field-label {
           font-size: 13.5px;
           font-weight: 600;
@@ -64,34 +69,6 @@ export default {
           font-size: 12.5px;
           opacity: 0.72;
           line-height: 1.4;
-        }
-        .select {
-          width: 100%;
-          padding: 9px 12px;
-          border-radius: 8px;
-          border: 1px solid var(--control-border-color, var(--border-color));
-          background: var(--content-background);
-          color: var(--content-color);
-          font: inherit;
-          font-size: 13.5px;
-          box-sizing: border-box;
-        }
-        .toggle-row {
-          display: flex;
-          align-items: flex-start;
-          gap: 12px;
-          padding: 12px 14px;
-          border-radius: 10px;
-          border: 1px solid var(--subtle-border, var(--border-color));
-          background: var(--content-background);
-          cursor: pointer;
-        }
-        .toggle-row input {
-          width: 18px;
-          height: 18px;
-          margin: 2px 0 0;
-          flex-shrink: 0;
-          cursor: pointer;
         }
         .list {
           display: flex;
@@ -125,30 +102,12 @@ export default {
       </style>
 
       <div class="page">
-        <div class="card">
-          <div class="card-title">Искусственный интеллект</div>
-          <div class="field">
-            <label class="field-label" for="aiModelSelect">Главная модель ИИ</label>
-            <select id="aiModelSelect" class="select" @change="_onModelChange($event)">
-              <option value="" :selected="!settingModel">{{defaultOptionLabel}}</option>
-              <option ~for="chatModels" :value="$for.item.path" :selected="$for.item.path === settingModel">{{$for.item.label}}</option>
-            </select>
-            <div class="field-hint">
-              Используется по умолчанию во всех новых чатах на любом устройстве и синхронизируется при смене модели в строке чата.
-            </div>
-          </div>
-        </div>
+        <oda-editor-form ~if="schema" hide-title defer-layout-save :metadata="schema" :data="editing" :readonly="!canEdit"
+          @input="onFormInput" @change="onFormInput" @cell-changed="onFormInput"></oda-editor-form>
 
         <div class="card">
-          <div class="card-title">Интерфейс и уведомления</div>
+          <div class="card-title">Интерфейс</div>
           <oda-theme-settings></oda-theme-settings>
-          <label class="toggle-row">
-            <input type="checkbox" :checked="settingChatSound" @change="_onSoundChange($event)">
-            <div>
-              <div class="field-label">Звуковой щелчок по завершении ответа</div>
-              <div class="field-hint">Короткий тихий сигнал, когда открытый на экране чат завершил ответ или ждёт вашего подтверждения.</div>
-            </div>
-          </label>
         </div>
 
         <div class="card">
@@ -190,14 +149,40 @@ export default {
         if (n) this.reload();
       }
     },
+    $form: null,
+    $subviewHost: null,
+    canEdit: true,
+    schema: null,
+    editing: null,
     chatModels: [],
     systemDefaultModel: '',
-    settingModel: '',
-    settingChatSound: true,
     secrets: [],
     permissions: [],
     statusText: '',
     statusError: false,
+    _dirty: false,
+    _initialSnap: '',
+    _saving: false,
+    get allowSave() {
+      return Boolean(this.canEdit && this.schema);
+    },
+    get canSave() {
+      return Boolean(this.canEdit);
+    },
+    get isChanged() {
+      return this.isDirty();
+    },
+    isDirty() {
+      if (!this.editing || !this.schema)
+        return false;
+      if (!this._dirty)
+        return false;
+      return this._snapOf(this.editing) !== this._initialSnap;
+    },
+    _notifyForm() {
+      this.$form?.syncFromView?.(this);
+      this.$subviewHost?.refreshHeader?.();
+    },
     secretMeta(s) {
       const parts = [];
       if (s?.domain) parts.push('Сайт: ' + s.domain);
@@ -226,12 +211,15 @@ export default {
     },
     attached() {
       this._onUserSettings = () => {
-        if (this.isSelf) {
-          const s = WORK.userSettings || {};
-          this.settingModel = typeof s.aiModel === 'string' ? s.aiModel : '';
-          this.settingChatSound = s.chatSound !== false;
-          this._syncSelectDom();
-        }
+        if (!this.isSelf || !this.editing || this.isDirty())
+          return;
+        const s = WORK.userSettings || {};
+        const next = { aiAgent: { aiModel: typeof s.aiModel === 'string' ? s.aiModel : '', chatSound: s.chatSound !== false } };
+        if (this._snapOf(next) === this._snapOf(this.editing))
+          return;
+        this.editing = next;
+        this._initialSnap = this._snapOf(next);
+        this._notifyForm();
       };
       WORK.authEvents?.addEventListener?.('user-settings', this._onUserSettings);
       this.reload();
@@ -239,13 +227,48 @@ export default {
     detached() {
       if (this._onUserSettings)
         WORK.authEvents?.removeEventListener?.('user-settings', this._onUserSettings);
+      clearTimeout(this._stTimer);
     },
-    _syncSelectDom() {
-      this.async(() => {
-        const sel = this.$?.('#aiModelSelect');
-        if (sel && sel.value !== this.settingModel)
-          sel.value = this.settingModel || '';
-      }, 20);
+    /** Снимок значений группы «ИИ Агент» для сравнения dirty (нормализованные aiModel/chatSound). */
+    _snapOf(obj) {
+      const g = obj?.aiAgent || {};
+      return JSON.stringify({
+        aiModel: String(g.aiModel ?? ''),
+        chatSound: g.chatSound !== false,
+      });
+    },
+    /** Схема редактора: секция «ИИ Агент» = Select модели + Boolean звука. Список моделей — из agent_chat_models. */
+    _buildSchema() {
+      const options = (this.chatModels || []).map(m => ({ value: m.path, label: m.label || m.path }));
+      const cur = String(this.editing?.aiAgent?.aiModel ?? '');
+      if (cur && !options.some(o => o.value === cur))
+        options.push({ value: cur, label: cur });
+      return {
+        title: this.targetTitle,
+        FIELDS: [
+          {
+            id: 'aiAgent',
+            label: 'ИИ Агент',
+            type: 'Struct',
+            children: [
+              {
+                id: 'aiModel',
+                label: 'Главная модель ИИ',
+                type: 'Select',
+                list: options,
+                placeholder: this.defaultOptionLabel,
+                hint: 'Используется по умолчанию во всех новых чатах на любом устройстве и синхронизируется при смене модели в строке чата.',
+              },
+              {
+                id: 'chatSound',
+                label: 'Звуковой щелчок по завершении ответа',
+                type: 'Boolean',
+                hint: 'Короткий тихий сигнал, когда открытый на экране чат завершил ответ или ждёт вашего подтверждения.',
+              },
+            ],
+          },
+        ],
+      };
     },
     async reload() {
       if (!WORK?.uid || typeof WORK?.fetch !== 'function')
@@ -263,66 +286,79 @@ export default {
         if (Array.isArray(models))
           this.chatModels = models;
         this.systemDefaultModel = typeof defPath === 'string' ? defPath : '';
-        if (settings && typeof settings === 'object') {
-          this.settingModel = typeof settings.aiModel === 'string' ? settings.aiModel : '';
-          this.settingChatSound = settings.chatSound !== false;
-          if (this.isSelf)
-            WORK._applyUserSettings?.(settings, { broadcast: false });
-        }
+        const s = settings && typeof settings === 'object' ? settings : {};
+        if (this.isSelf)
+          WORK._applyUserSettings?.(s, { broadcast: false });
         this.secrets = Array.isArray(secretsRes?.secrets) ? secretsRes.secrets : (Array.isArray(secretsRes) ? secretsRes : []);
         this.permissions = Array.isArray(permsRes?.grants) ? permsRes.grants : (Array.isArray(permsRes) ? permsRes : []);
-        this._syncSelectDom();
+        this.editing = { aiAgent: { aiModel: typeof s.aiModel === 'string' ? s.aiModel : '', chatSound: s.chatSound !== false } };
+        this.schema = this._buildSchema();
+        this._dirty = false;
+        this._initialSnap = this._snapOf(this.editing);
+        this._notifyForm();
       }
       catch (e) {
         this.statusError = true;
         this.statusText = e?.message || 'Не удалось загрузить настройки';
       }
     },
-    async _savePatch(patch) {
+    onFormInput() {
       this.statusError = false;
       this.statusText = '';
+      // Грязным считаем только реальное отличие от исходного снимка (начальное заполнение не взводит Save).
+      this._dirty = Boolean(this.editing && this.schema && this._snapOf(this.editing) !== this._initialSnap);
+      this._notifyForm();
+    },
+    async save() {
+      if (!this.editing || !this.schema || !this.isDirty())
+        return;
+      const g = this.editing.aiAgent || {};
+      let init = {};
+      try { init = JSON.parse(this._initialSnap || '{}'); } catch { /* ignore */ }
+      const nextModel = String(g.aiModel ?? '');
+      const nextSound = g.chatSound !== false;
+      const patch = {};
+      if (nextModel !== String(init.aiModel ?? ''))
+        patch.aiModel = nextModel;
+      if (nextSound !== (init.chatSound !== false))
+        patch.chatSound = nextSound;
+      if (!Object.keys(patch).length)
+        return;
+      this.statusError = false;
+      this.statusText = 'Сохранение…';
+      this._saving = true;
+      this._notifyForm();
       try {
-        const payload = { ...patch, ...(!this.isSelf && this.targetUid ? { uid: this.targetUid } : {}) };
         let saved;
         if (this.isSelf && typeof WORK.saveUserSettings === 'function') {
           saved = await WORK.saveUserSettings(patch);
         }
         else {
-          saved = await WORK.fetch('/', 'user_settings_save', {}, payload);
+          saved = await WORK.fetch('/', 'user_settings_save', {}, { ...patch, ...(!this.isSelf && this.targetUid ? { uid: this.targetUid } : {}) });
         }
-        if (saved && typeof saved === 'object') {
-          this.settingModel = typeof saved.aiModel === 'string' ? saved.aiModel : '';
-          this.settingChatSound = saved.chatSound !== false;
-        }
-        if (this.isSelf && 'aiModel' in patch && patch.aiModel && typeof BroadcastChannel !== 'undefined') {
-          try { new BroadcastChannel('work-user-ai-model').postMessage({ model: patch.aiModel }); } catch {}
-        }
-        this._syncSelectDom();
+        // Пустая модель = «По умолчанию системы»: чистим кэш LS, чтобы он не перебивал дефолт.
+        if (this.isSelf && 'aiModel' in patch && !patch.aiModel)
+          clearUserPreferredModelCache();
+        const s = saved && typeof saved === 'object' ? saved : (WORK.userSettings || {});
+        this.editing = { aiAgent: { aiModel: typeof s.aiModel === 'string' ? s.aiModel : '', chatSound: s.chatSound !== false } };
+        this._initialSnap = this._snapOf(this.editing);
+        this._dirty = false;
+        if (this.isSelf && 'aiModel' in patch && patch.aiModel)
+          broadcastUserModel(patch.aiModel);
         this.statusText = 'Сохранено';
         clearTimeout(this._stTimer);
         this._stTimer = setTimeout(() => { this.statusText = ''; }, 2000);
+        this._notifyForm();
       }
       catch (e) {
         this.statusError = true;
         this.statusText = e?.message || 'Ошибка сохранения';
+        this._notifyForm();
+        throw e;
       }
-    },
-    _onModelChange(e) {
-      const val = String(e?.target?.value || '');
-      this.settingModel = val;
-      if (this.isSelf && !val && typeof localStorage !== 'undefined') {
-        try {
-          const uid = WORK.uid || this.targetUid || 'default';
-          localStorage.removeItem('work.user.ai:' + uid + ':model');
-          localStorage.removeItem('work.user.ai:default:model');
-        } catch {}
+      finally {
+        this._saving = false;
       }
-      this._savePatch({ aiModel: val });
-    },
-    _onSoundChange(e) {
-      const checked = Boolean(e?.target?.checked);
-      this.settingChatSound = checked;
-      this._savePatch({ chatSound: checked });
     },
     async deleteSecret(id) {
       if (!id) return;

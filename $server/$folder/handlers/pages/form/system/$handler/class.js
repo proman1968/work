@@ -1,6 +1,6 @@
 export default {
     icon: 'icons:settings',
     label: 'Система',
-    order: 100,
+    order: -1,
     layout: 'sidebar',
 };

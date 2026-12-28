@@ -130,6 +130,110 @@ await test('нижние вкладки: закрепление, закрыти�
     eq(exp.bookmarks[0].short, '/b', 'осталась закреплённая');
 });
 
+await test('нижние вкладки: back-стек drilldown — закрытие возвращает к источнику, а не к соседней вкладке', async () => {
+    const exp = Object.create(explorerProto);
+    const u = s => location.origin + s;
+    const mk = (short, label, pinned = false) => ({ url: u(short), short, label, title: label, icon: 'icons:dashboard', pinned });
+    exp.bookmarks = [mk('/PROJECTS/Org', 'Org'), mk('/PROJECTS/Org/acc1', '51 Счёт'), mk('/PROJECTS/Org/doc.md', 'Документ')];
+    exp.focusedPage = u('/PROJECTS/Org');
+    exp.visibleMode = 'main';
+    exp.pages = { remove() {} };
+    exp._saveBookmarksState = () => {};
+    exp._orderedBookmarks = explorerProto._orderedBookmarks;
+    let activated = '';
+    exp.activateBookmark = function (b) { activated = b.url; this.focusedPage = b.url; };
+
+    // Drilldown Org → acc1 (как window.execute перед load_page)
+    exp._pushNavBack(u('/PROJECTS/Org/acc1'));
+    exp.focusedPage = u('/PROJECTS/Org/acc1');
+    eq(exp.navBack.length, 1, 'источник drilldown запомнен в стеке');
+    eq(exp.navBack[0].source.url, u('/PROJECTS/Org'), 'источник — активная на момент открытия закладка');
+    await exp.closeBookmark(exp.bookmarks.find(b => b.short === '/PROJECTS/Org/acc1'));
+    eq(activated, u('/PROJECTS/Org'), 'закрытие drilldown вернуло к источнику, а не к соседней вкладке');
+    eq(exp.navBack.length, 0, 'запись стека израсходована при закрытии');
+
+    // Цепочка Org → acc1 → doc.md: закрытие раскручивает стек назад
+    // (acc1 открыт заново — как window.execute/_upsertBookmarkForUrl создаёт закладку повторно)
+    exp.bookmarks = [mk('/PROJECTS/Org', 'Org'), mk('/PROJECTS/Org/acc1', '51 Счёт'), mk('/PROJECTS/Org/doc.md', 'Документ')];
+    exp.focusedPage = u('/PROJECTS/Org');
+    exp._pushNavBack(u('/PROJECTS/Org/acc1'));
+    exp.focusedPage = u('/PROJECTS/Org/acc1');
+    exp._pushNavBack(u('/PROJECTS/Org/doc.md'));
+    exp.focusedPage = u('/PROJECTS/Org/doc.md');
+    await exp.closeBookmark(exp.bookmarks.find(b => b.short === '/PROJECTS/Org/doc.md'));
+    eq(activated, u('/PROJECTS/Org/acc1'), 'закрытие doc.md вернуло к acc1 (источник второго drilldown)');
+    await exp.closeBookmark(exp.bookmarks.find(b => b.short === '/PROJECTS/Org/acc1'));
+    eq(activated, u('/PROJECTS/Org'), 'закрытие acc1 вернуло к Org (источник первого drilldown)');
+
+    // Мёртвый источник: закрытие падает в прежнее поведение (соседняя вкладка)
+    exp.bookmarks = [mk('/PROJECTS/Org', 'Org'), mk('/PROJECTS/Org/acc1', '51 Счёт'), mk('/PROJECTS/Org/doc.md', 'Документ')];
+    exp.focusedPage = u('/PROJECTS/Org');
+    exp._pushNavBack(u('/PROJECTS/Org/acc1'));
+    exp.focusedPage = u('/PROJECTS/Org/acc1');
+    exp.bookmarks = exp.bookmarks.filter(b => b.short !== '/PROJECTS/Org');
+    await exp.closeBookmark(exp.bookmarks.find(b => b.short === '/PROJECTS/Org/acc1'));
+    eq(activated, u('/PROJECTS/Org/doc.md'), 'если источник закрыт раньше — активируется соседняя вкладка');
+
+    // Повторное открытие той же страницы из нового источника заменяет запись
+    exp.bookmarks = [mk('/PROJECTS/Org', 'Org'), mk('/PROJECTS/Org/acc1', '51 Счёт'), mk('/PROJECTS/Org/doc.md', 'Документ')];
+    exp.focusedPage = u('/PROJECTS/Org');
+    exp._pushNavBack(u('/PROJECTS/Org/acc1'));
+    exp.focusedPage = u('/PROJECTS/Org/doc.md');
+    exp._pushNavBack(u('/PROJECTS/Org/acc1'));
+    eq(exp.navBack.length, 1, 'одна запись на цель: повторный drilldown не плодит дубли');
+    eq(exp.navBack[0].source.url, u('/PROJECTS/Org/doc.md'), 'источник обновлён на последнюю активную вкладку');
+    exp.focusedPage = u('/PROJECTS/Org/acc1');
+    await exp.closeBookmark(exp.bookmarks.find(b => b.short === '/PROJECTS/Org/acc1'));
+    eq(activated, u('/PROJECTS/Org/doc.md'), 'возврат к последнему источнику');
+
+    // Закреплённые вкладки: источник-pinned работает, pinned-цель не закрывается
+    exp.bookmarks = [mk('/PROJECTS/Org', 'Org', true), mk('/PROJECTS/Org/acc1', '51 Счёт')];
+    exp.focusedPage = u('/PROJECTS/Org');
+    exp._pushNavBack(u('/PROJECTS/Org/acc1'));
+    exp.focusedPage = u('/PROJECTS/Org/acc1');
+    await exp.closeBookmark(exp.bookmarks.find(b => b.short === '/PROJECTS/Org/acc1'));
+    eq(activated, u('/PROJECTS/Org'), 'возврат к закреплённому источнику работает');
+    // acc1 открыт заново и закреплён — закрытие не должно расходовать стек
+    exp.bookmarks = [mk('/PROJECTS/Org', 'Org', true), mk('/PROJECTS/Org/acc1', '51 Счёт')];
+    exp.focusedPage = u('/PROJECTS/Org');
+    exp._pushNavBack(u('/PROJECTS/Org/acc1'));
+    exp.focusedPage = u('/PROJECTS/Org/acc1');
+    exp.bookmarks.find(b => b.short === '/PROJECTS/Org/acc1').pinned = true;
+    const closedPinned = await exp.closeBookmark(exp.bookmarks.find(b => b.short === '/PROJECTS/Org/acc1'));
+    eq(closedPinned, false, 'закреплённая цель не закрывается и стек не расходуется');
+    eq(exp.navBack.length, 1, 'запись стека закреплённой цели сохранена');
+});
+
+await test('нижние вкладки: back-стек хранится в состоянии закладок и восстанавливается только для живых вкладок', () => {
+    const u = s => location.origin + s;
+    const key = 'work.explorer.bookmarks:/TESTS/navback';
+    localStorage.removeItem(key);
+    const exp = Object.create(explorerProto);
+    exp.$item = { short: '/TESTS/navback' };
+    exp.bookmarks = [
+        { url: u('/TESTS/navback/a'), short: '/TESTS/navback/a', hash: '#/TESTS/navback/a', label: 'A', title: 'A', icon: 'icons:dashboard', pinned: false },
+        { url: u('/TESTS/navback/b'), short: '/TESTS/navback/b', hash: '#/TESTS/navback/b', label: 'B', title: 'B', icon: 'icons:dashboard', pinned: false },
+    ];
+    exp.focusedPage = u('/TESTS/navback/a');
+    exp.navBack = [
+        { target: u('/TESTS/navback/b'), source: { url: u('/TESTS/navback/a'), short: '/TESTS/navback/a', view: 'system', stateKey: '' } },
+        { target: u('/TESTS/navback/ghost'), source: { url: u('/TESTS/navback/a'), short: '/TESTS/navback/a', view: '', stateKey: '' } },
+    ];
+    exp._saveBookmarksState();
+    const saved = JSON.parse(localStorage.getItem(key));
+    eq(saved.navBack.length, 2, 'back-стек сохранён в состоянии закладок');
+
+    const exp2 = Object.create(explorerProto);
+    exp2.$item = { short: '/TESTS/navback' };
+    exp2._verifyBookmarksAlive = async () => {};
+    const restored = exp2._restoreBookmarksState();
+    assert(restored, 'состояние восстановлено');
+    eq(exp2.navBack.length, 1, 'запись с мёртвой целью отброшена при восстановлении');
+    eq(exp2.navBack[0].target, u('/TESTS/navback/b'), 'живая запись back-стека восстановлена');
+    eq(exp2.navBack[0].source.view, 'system', 'view источника сохранён');
+    localStorage.removeItem(key);
+});
+
 await test('нижние вкладки: группы Chrome-стиля, стеки по расширению/корню, поповер с заголовком и крестиком, живое обновление и «Ещё N»', async () => {
     const expComp = (await import('/$server/$folder/$class/$structure/handlers/pages/explorer/$handler/class.js')).default.component;
     const tag = 'test-files-explorer';

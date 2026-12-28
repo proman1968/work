@@ -134,32 +134,36 @@ export default {
 function viewGroupKey(view) {
     return String(view?.DATA?.group || view?.group || 'main');
 }
-function splitViewGroups(list) {
-    const groups = [];
+/** Позиция группы в цепочке типов (серверный groupIndex): меньше — ближе к $folder,
+ *  больше — ближе к текущему типу. Без индекса группа считается самой близкой. */
+function viewGroupIndex(view) {
+    const v = view?.groupIndex ?? view?.DATA?.groupIndex;
+    return Number.isFinite(v) ? v : Number.MAX_SAFE_INTEGER;
+}
+/** Группы списка в порядке близости к текущему типу (больший groupIndex — ближе).
+ *  При равных индексах сильнее группа, объявленная позже (как в серверной цепочке слоёв).
+ *  Используется только для выбора default: ближайшая к типу группа побеждает. */
+function viewGroupsByProximity(list) {
+    const groups = new Map();
+    let pos = 0;
     for (const view of Array.isArray(list) ? list : []) {
         const key = viewGroupKey(view);
-        const last = groups[groups.length - 1];
-        if (last && last.key === key)
-            last.items.push(view);
-        else
-            groups.push({ key, items: [view] });
+        let g = groups.get(key);
+        if (!g) {
+            g = { key, index: viewGroupIndex(view), pos: pos++, items: [] };
+            groups.set(key, g);
+        }
+        g.index = Math.min(g.index, viewGroupIndex(view));
+        g.items.push(view);
     }
-    return groups;
+    return [...groups.values()].sort((a, b) => (b.index - a.index) || (b.pos - a.pos));
 }
-/** В шапке work-form группы зеркальны: специфичные типы слева, базовая группа $folder справа. */
-function reorderViewGroupsForHeader(list) {
-    const groups = splitViewGroups(list);
-    const out = [];
-    for (let i = groups.length - 1; i >= 0; i--)
-        out.push(...groups[i].items);
-    return out;
-}
-/** default: true — побеждает группа, ближайшая к текущему типу (последняя в серверном порядке). */
+/** default: true — побеждает группа, ближайшая к текущему типу (максимальный groupIndex),
+ *  а не позиция в плоском списке. */
 function pickDefaultView(list, isVisible = v => !(v?.hidden || v?.DATA?.hidden)) {
     const visible = Array.isArray(list) ? list.filter(isVisible) : [];
-    const groups = splitViewGroups(visible);
-    for (let i = groups.length - 1; i >= 0; i--) {
-        const hit = groups[i].items.find(v => Boolean(v?.default || v?.DATA?.default));
+    for (const g of viewGroupsByProximity(visible)) {
+        const hit = g.items.find(v => Boolean(v?.default || v?.DATA?.default));
         if (hit)
             return hit;
     }
@@ -173,7 +177,8 @@ function pickDefaultView(list, isVisible = v => !(v?.hidden || v?.DATA?.hidden))
  *  - 'sidebar' (вертикальное меню слева, на мобильных — горизонтально)
  *  - 'tabs' (вкладки сверху)
  *  - 'actions' (карточки/кнопки действий и групп действий с выполнением execute() или открытием суб-формы)
- * Порядок и группировка приходят с сервера (`folder.handlers()`), разделители рисуются по смене `group`.
+ * Порядок приходит с сервера (`folder.handlers()`): плоская сортировка order → label
+ * (order — общее правило очередности), разделители рисуются по смене `group`.
  */
 ODA({
     is: 'work-subview-container',
@@ -869,8 +874,8 @@ ODA({
         const cur = this.activeId;
         const list = Array.isArray(this.tabs) ? this.tabs : [];
         const visible = list.filter(t => t.type === '$handler' && !(t.hidden || t.DATA?.hidden));
-        // Сервер `folder.handlers()` уже отсортировал элементы по группам и order —
-        // сохраняем порядок 1-в-1 и вставляем разделитель при смене `group`.
+        // Сервер `folder.handlers()` уже отсортировал весь список плоско по order → label —
+        // сохраняем порядок 1-в-1; группы — только визуальные разделители при смене `group`.
         const out = [];
         let prevGroup = null;
         for (const t of visible) {
@@ -2037,7 +2042,10 @@ ODA({is: 'work-form',
             return [];
         const activeViewId = this.view?.id;
         const visible = views.filter(v => !(v?.DATA?.hidden || v?.hidden) || v?.id === activeViewId);
-        const filtered = reorderViewGroupsForHeader(visible);
+        // Рейка #tools — плоский серверный порядок order → label (без зеркала групп):
+        // базовые представления с отрицательным order (Чат, Поиск, Система) всегда первыми,
+        // плагинные и прочие (order >= 0) — правее; разделители рисуются по смене group.
+        const filtered = visible;
         // Сохраняем ссылку на тот же массив, если состав представлений не изменился — исключает мигание ~for
         const prev = this._stableVisibleFormViews;
         if (Array.isArray(prev) && prev.length === filtered.length && prev.every((v, i) => v === filtered[i] || (v?.id && v.id === filtered[i]?.id)))

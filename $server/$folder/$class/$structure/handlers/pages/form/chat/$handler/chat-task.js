@@ -4,6 +4,11 @@
  * которой не было в ленте до отправки. Никаких «ближайших по времени».
  */
 
+import { NON_CHAT_MODEL_RE, normalizeModelPath, getUserPreferredModel, setUserPreferredModel } from '/~/lib/user-ai-model.js';
+
+// Единый источник предпочитаемой модели (реэкспорт для потребителей чата).
+export { normalizeModelPath, getUserPreferredModel, setUserPreferredModel };
+
 /** Обещание с предельным временем: повисший запрос не держит отправку вечно (черновик вернётся по ошибке). */
 export function withTimeout(promise, ms, message = 'сервер не ответил') {
     let timer;
@@ -75,7 +80,6 @@ export function stageText(stage, info = {}) {
     }
 }
 
-const NON_CHAT_MODEL_RE = /(flux|sdxl|stable-?diffusion|z-image|embedding|bge-|rerank|whisper|\basr\b|\btts\b|\bstt\b|voice|kokoro|musicgen|wan2|ltx-video)/i;
 const NON_CHAT_MODEL_CAPS = ['tts', 'stt', 'asr', 'voice', 'image', 'text-to-image', 'video', 'music', 'embed', 'embedding', 'rerank'];
 const NON_CHAT_MODEL_MODALITIES = ['tts', 'stt', 'asr', 'voice', 'audio', 'image', 'video', 'music', 'embed', 'embedding', 'rerank', 'text-to-image'];
 
@@ -111,69 +115,6 @@ export function isChatModel(item) {
         }
     }
     return true;
-}
-
-function userAiStorageKey(suffix = 'model') {
-    const uid = globalThis.WORK?.uid
-        || globalThis.WORK?.USER?.id
-        || globalThis.WORK?.credentials?.uid
-        || 'default';
-    return `work.user.ai:${uid}:${suffix}`;
-}
-
-export function normalizeModelPath(modelPath) {
-    const s = String(modelPath || '').trim().replace(/\\/g, '/');
-    if (!s)
-        return '';
-    if (/^\/?MODELS(?:\/|$)/i.test(s)) {
-        const clean = s.startsWith('/') ? s : '/' + s;
-        const modelsBase = ['MODELS'].join('/');
-        return '/' + modelsBase + clean.slice('/MODELS'.length);
-    }
-    return s;
-}
-
-export function getUserPreferredModel() {
-    const serverModel = normalizeModelPath(
-        globalThis.WORK?.userSettings?.aiModel
-        || globalThis.WORK?.USER?.DATA?.settings?.aiModel
-        || ''
-    );
-    if (serverModel && !NON_CHAT_MODEL_RE.test(serverModel))
-        return serverModel;
-    if (typeof localStorage === 'undefined')
-        return '';
-    try {
-        const raw = localStorage.getItem(userAiStorageKey('model'))
-            || localStorage.getItem('work.user.ai:default:model')
-            || '';
-        const val = normalizeModelPath(raw);
-        if (val && NON_CHAT_MODEL_RE.test(val))
-            return '';
-        return val;
-    }
-    catch {
-        return '';
-    }
-}
-
-export function setUserPreferredModel(modelPath, { syncServer = true } = {}) {
-    const clean = normalizeModelPath(modelPath);
-    if (!clean || NON_CHAT_MODEL_RE.test(clean))
-        return;
-    try {
-        if (typeof localStorage !== 'undefined') {
-            localStorage.setItem(userAiStorageKey('model'), clean);
-            localStorage.setItem('work.user.ai:default:model', clean);
-        }
-        if (typeof BroadcastChannel !== 'undefined')
-            new BroadcastChannel('work-user-ai-model').postMessage({ model: clean });
-    }
-    catch { /* ignore */ }
-    if (syncServer && globalThis.WORK?.uid && typeof globalThis.WORK?.saveUserSettings === 'function') {
-        if (normalizeModelPath(globalThis.WORK?.userSettings?.aiModel || '') !== clean)
-            globalThis.WORK.saveUserSettings({ aiModel: clean }).catch?.(() => {});
-    }
 }
 
 /**

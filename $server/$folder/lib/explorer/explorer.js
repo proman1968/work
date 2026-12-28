@@ -243,6 +243,9 @@ export default {
     showSize: false,
     pages: [],
     bookmarks: [],
+    /** Back-стек drilldown: { target: url открытой страницы, source: { url, short, view, stateKey } }.
+     *  Запись добавляется при открытии страницы из другой (window.execute), расходуется при закрытии. */
+    navBack: [],
     focusedPage: '',
     get hasBottomBar() {
         if (typeof window !== 'undefined' && window !== window.top)
@@ -895,6 +898,61 @@ export default {
         }
         return 'icons:dashboard';
     },
+    /** Запомнить источник drilldown: текущая активная закладка становится источником для targetUrl.
+     *  Вызывается из window.execute перед load_page; повторное открытие той же страницы из того же
+     *  источника не плодит записей, а открытие из нового источника заменяет прежнюю. */
+    _pushNavBack(targetUrl) {
+        const sourceUrl = this.focusedPage || '';
+        if (!targetUrl || !sourceUrl || sourceUrl === targetUrl)
+            return;
+        const src = (this.bookmarks || []).find(b => b?.url === sourceUrl);
+        if (!src)
+            return;
+        let view = '';
+        try {
+            const frame = (this.$$?.('iframe') || []).find(f => f.src === sourceUrl);
+            const wf = frame?.contentDocument?.querySelector?.('pages-form')?.$?.('work-form')
+                || frame?.contentDocument?.querySelector?.('work-form');
+            view = String(wf?.view?.id || '');
+        }
+        catch { /* ignore */ }
+        const entry = { target: targetUrl, source: { url: src.url, short: src.short || '', view, stateKey: src.stateKey || '' } };
+        const list = (Array.isArray(this.navBack) ? this.navBack : []).filter(e => e?.target !== targetUrl);
+        list.push(entry);
+        this.navBack = list.slice(-50);
+        this._saveBookmarksState();
+    },
+    /** Изъять источник для закрываемой страницы (последняя запись по target). */
+    _popNavBack(targetUrl) {
+        const list = Array.isArray(this.navBack) ? this.navBack : [];
+        for (let i = list.length - 1; i >= 0; i--) {
+            if (list[i]?.target !== targetUrl)
+                continue;
+            const source = list[i].source || null;
+            this.navBack = list.filter((_, j) => j !== i);
+            return source;
+        }
+        return null;
+    },
+    /** Убрать записи стека, чья цель или источник закрыты/удалены. */
+    _pruneNavBack(deadUrls) {
+        if (!Array.isArray(this.navBack) || !this.navBack.length || !deadUrls?.size)
+            return;
+        this.navBack = this.navBack.filter(e => e && !deadUrls.has(e.target) && !deadUrls.has(e.source?.url));
+    },
+    /** Вернуть представлению источника запомненный вид, если живой iframe потерял его (перезагрузка и т.п.). */
+    _restoreNavBackView(bm, view) {
+        if (!bm?.url || !view)
+            return;
+        try {
+            const frame = (this.$$?.('iframe') || []).find(f => f.src === bm.url);
+            const wf = frame?.contentDocument?.querySelector?.('pages-form')?.$?.('work-form')
+                || frame?.contentDocument?.querySelector?.('work-form');
+            if (wf && wf._rootItem && wf.view?.id !== view && typeof wf.applyNav === 'function')
+                Promise.resolve(wf.applyNav({ view })).catch(() => { /* ignore */ });
+        }
+        catch { /* ignore */ }
+    },
     _saveBookmarksState() {
         if (typeof localStorage === 'undefined')
             return;
@@ -924,6 +982,7 @@ export default {
                         pinned: Boolean(b.pinned),
                     };
                 }),
+                navBack: (Array.isArray(this.navBack) ? this.navBack : []).filter(e => e?.target && e?.source?.url),
             };
             localStorage.setItem(this._bookmarksStorageKey(), JSON.stringify(data));
         }
@@ -967,6 +1026,11 @@ export default {
                 b.pinned = Boolean(b.pinned);
             }
             this.bookmarks = validItems;
+            // Back-стек восстанавливается только для живых вкладок (цель и источник существуют)
+            const aliveUrls = new Set(validItems.map(b => b.url));
+            this.navBack = (Array.isArray(parsed.navBack) ? parsed.navBack : [])
+                .filter(e => e?.target && e?.source?.url && aliveUrls.has(e.target) && aliveUrls.has(e.source.url))
+                .slice(-50);
             const activeUrl = parsed.activeUrl || validItems.at(-1)?.url || '';
             setTimeout(() => {
                 this._verifyBookmarksAlive();
@@ -1021,6 +1085,7 @@ export default {
         const activeIdx = beforeOrder.findIndex(b => b?.url === activeUrl);
         const nextList = (this.bookmarks || []).filter(b => b && !deadUrls.has(b.url));
         this.bookmarks = nextList;
+        this._pruneNavBack?.(deadUrls);
         this._saveBookmarksState();
         if (deadUrls.has(this.focusedPage)) {
             const afterOrder = this._orderedBookmarks ? this._orderedBookmarks() : nextList;
@@ -1690,13 +1755,22 @@ export default {
             this.pages.remove(url);
         this.bookmarks = (this.bookmarks || []).filter(b => b && !urls.has(b.url));
         if (wasActive) {
+            // Back-стек drilldown: сначала возвращаемся к источнику открытия (если он жив),
+            // и только иначе — к соседней вкладке (прежнее поведение).
+            const backSource = this._popNavBack(activeUrl);
+            this._pruneNavBack(urls);
             const after = this._orderedBookmarks();
-            const next = (activeIdx >= 0 ? before.slice(activeIdx + 1).find(b => b && !urls.has(b.url)) : null)
+            const backBm = backSource ? after.find(b => b?.url === backSource.url) : null;
+            const next = backBm
+                || (activeIdx >= 0 ? before.slice(activeIdx + 1).find(b => b && !urls.has(b.url)) : null)
                 || (activeIdx >= 0 ? before.slice(0, activeIdx).reverse().find(b => b && !urls.has(b.url)) : null)
                 || after[0]
                 || null;
-            if (next)
+            if (next) {
                 this.activateBookmark(next);
+                if (backBm && backSource.view)
+                    this._restoreNavBackView(backBm, backSource.view);
+            }
             else {
                 this.focusedPage = '';
                 this._saveBookmarksState();
@@ -1704,6 +1778,7 @@ export default {
             }
         }
         else {
+            this._pruneNavBack(urls);
             this._saveBookmarksState();
         }
         return true;
@@ -1782,6 +1857,7 @@ export default {
                 this.pages.remove(b.url);
             const nextList = currentList.filter(b => !matchesDeleted(b));
             this.bookmarks = nextList;
+            this._pruneNavBack(new Set(removed.map(b => b.url)));
             if (focusedWasRemoved) {
                 const next = nextList.at(-1);
                 if (next)
@@ -2115,6 +2191,8 @@ export default {
                 }
                 this._hydrateBookmarkMeta(bm, { cachedOnly: false });
             }
+            // Drilldown из формы/дерева/ссылки: запоминаем источник для возврата при закрытии
+            this._pushNavBack(fullUrl);
             this.load_page(fullUrl);
             if (effectiveNav && typeof effectiveNav === 'object') {
                 const existingFrame = (this.$$?.('iframe') || []).find(f => {

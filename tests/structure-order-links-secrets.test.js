@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 describe('Структура: порядок, изоляция плагинов, свойства и LINKS', () => {
-    it('плагины не заражаются ветками $structure, показывают «Свойства» и medium-иконку; порядок и LINKS единообразны', async () => {
+    it('плагины не заражаются ветками $structure, показывают «Настройки» и medium-иконку; порядок и LINKS единообразны', async () => {
         await import('../sources/reactor.js');
         globalThis.ODA ??= function () {};
         const { $server } = await import('../sources/server/server.js');
@@ -26,7 +26,11 @@ describe('Структура: порядок, изоляция плагинов,
                 assert.notEqual(p.DATA?.isStructure, true, `${pid}: ветка $structure не меняет $plugin`);
                 assert.equal((await p.info({ deep: 0 })).iconSize, 'medium', `${pid}: info.iconSize = medium`);
                 const pSys = (await p.handlers({ path: '//form/system', role: 'BOSS' }))?.items || [];
-                assert.ok(pSys.some(i => i.id === 'requisites'), `${pid}: в «Структуре» есть «Свойства»`);
+                assert.ok(pSys.some(i => i.id === 'requisites'), `${pid}: в «Структуре» есть «Настройки»`);
+                // order — общее правило очередности (плоско order → label): Настройки (5) первой,
+                // выше Действий (30) и Файлов (95) из базовой группы $folder.
+                assert.equal(pSys[0]?.id, 'requisites', `${pid}: «Настройки» (order 5) — первая субформа Системы`);
+                assert.equal(pSys[0]?.label, 'Настройки', `${pid}: единый ярлык «Настройки» у requisites плагина`);
             }
             // Собственные ветки плагина доступны через его `~`, но их class.js не подмешивает метаданные типов точки.
             const landing = await WORK.get_item('/PLUGINS/landing');

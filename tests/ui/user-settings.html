@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>Настройки $user — редактор oda-editor-form (UI-тесты)</title></head>
+<body>
+<script type="module">
+/**
+ * R1 «единые Настройки»: settings $user рендерит oda-editor-form с секцией «ИИ Агент»
+ * (Select модели + Boolean звука), dirty по снимку и save через WORK.saveUserSettings.
+ * Тема/акцент остаётся вставкой oda-theme-settings (R1 не переносит их в class.js).
+ */
+await import('/sources/client.js');
+await import('/oda/oda.js');
+const settingsDef = (await import('/$server/$folder/$class/$structure/$user/handlers/pages/form/system/settings/$handler/class.js')).default;
+if (!customElements.get('test-user-settings'))
+    ODA(Object.defineProperties({ is: 'test-user-settings' }, Object.getOwnPropertyDescriptors(settingsDef.component)));
+await ODA.waitReg('test-user-settings');
+
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try { await fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, error: String(e?.stack || e) }); }
+}
+const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
+const eq = (a, b, msg) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
+const tick = (ms = 100) => new Promise(r => setTimeout(r, ms));
+async function waitFor(fn, what, tries = 80) {
+    for (let i = 0; i < tries; i++) {
+        try { const v = await fn(); if (v) return v; } catch { /* ещё не отрисовалось */ }
+        await tick(80);
+    }
+    throw new Error('не дождались: ' + what);
+}
+
+await test('settings $user: oda-editor-form, секция «ИИ Агент» (Select + Boolean), dirty → save через saveUserSettings', async () => {
+    const prevUid = WORK.uid;
+    const prevSettings = WORK.userSettings;
+    const prevFetch = WORK.fetch;
+    const prevSave = WORK.saveUserSettings;
+    const savedPatches = [];
+    WORK.uid = 'u_self';
+    WORK.userSettings = { chatSound: true, aiModel: '', pinnedUsers: [] };
+    WORK.fetch = async (...args) => {
+        const method = args[1];
+        if (method === 'user_settings_get') return { chatSound: true, aiModel: '' };
+        if (method === 'agent_chat_models') return [{ path: '/MODELS/Local/Qwen3', label: 'Qwen3 (Local)', active: true }];
+        if (method === 'agent_default_model') return '/MODELS/Local/Qwen3';
+        if (method === 'user_secrets_list') return { secrets: [] };
+        if (method === 'user_permissions_list') return { grants: [] };
+        return prevFetch ? prevFetch.apply(WORK, args) : null;
+    };
+    WORK.saveUserSettings = async (patch) => { savedPatches.push(patch); WORK.userSettings = { ...WORK.userSettings, ...patch }; return WORK.userSettings; };
+    const el = document.createElement('test-user-settings');
+    el.style.cssText = 'position:fixed;left:0;top:0;width:760px;height:600px;';
+    document.body.appendChild(el);
+    try {
+        el.$item = { id: 'u_self', path: '/USERS/u_self', DATA: { label: 'Тестов Иван' } };
+        await waitFor(() => el.schema && el.editing, 'схема и данные настроек');
+        const ef = await waitFor(() => el.$('oda-editor-form'), 'oda-editor-form отрендерен');
+        assert(ef, 'редактор объекта oda-editor-form присутствует');
+        // Секция «ИИ Агент»: Select модели и Boolean звука (контролы внутри shadow полей)
+        const fields = await waitFor(() => {
+            const fc = ef.getFieldComponents?.() || [];
+            return fc.some(f => f.field?.id === 'aiModel') && fc.some(f => f.field?.id === 'chatSound') ? fc : null;
+        }, 'поля редактора (Select модели + Boolean звука)');
+        const grpField = fields.find(f => f.field?.id === 'aiAgent');
+        const selField = fields.find(f => f.field?.id === 'aiModel');
+        const sndField = fields.find(f => f.field?.id === 'chatSound');
+        assert(grpField && grpField.field.type === 'Struct', 'секция «ИИ Агент» — Struct');
+        assert(grpField.$('.block-header')?.textContent.includes('ИИ Агент'), 'заголовок секции «ИИ Агент»');
+        assert(selField.$('oda-select-input'), 'модель рендерится как oda-select-input (Select)');
+        assert(sndField.$('oda-checkbox'), 'звук рендерится как oda-checkbox (Boolean)');
+        // Тема остаётся вставкой oda-theme-settings
+        assert(el.$('oda-theme-settings'), 'oda-theme-settings вставкой (R1)');
+        eq(el.isDirty(), false, 'начальное заполнение не взводит Save');
+        // Правка модели → dirty → save через saveUserSettings
+        el.editing.aiAgent.aiModel = '/MODELS/Local/Qwen3';
+        el.onFormInput();
+        eq(el.isDirty(), true, 'изменение модели взводит Save');
+        await el.save();
+        await tick(60);
+        assert(savedPatches.some(p => p.aiModel === '/MODELS/Local/Qwen3'), 'save пишет модель через saveUserSettings');
+        eq(el.isDirty(), false, 'после сохранения Save сброшен');
+        // Правка звука → отдельный diff
+        el.editing.aiAgent.chatSound = false;
+        el.onFormInput();
+        eq(el.isDirty(), true, 'изменение звука взводит Save');
+        await el.save();
+        await tick(60);
+        assert(savedPatches.some(p => p.chatSound === false), 'save пишет звук через saveUserSettings');
+        eq(el.isDirty(), false, 'после сохранения звука Save сброшен');
+    }
+    finally {
+        el.remove();
+        WORK.uid = prevUid;
+        WORK.userSettings = prevSettings;
+        WORK.fetch = prevFetch;
+        WORK.saveUserSettings = prevSave;
+    }
+});
+
+window.__done = true;
+</script>
+</body>
+</html>

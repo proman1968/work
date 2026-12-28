@@ -96,11 +96,17 @@ describe('архитектура form|view: единый class.js, дерево 
             assert.ok(fbCode.includes('<item-tree'), 'work-folder-browser содержит <item-tree>');
             assert.ok(fbCode.includes('Показать системные'), 'work-folder-browser содержит чекбокс «Показать системные» для BOSS');
 
-            // 3. $project: system/requisites наследует компонент от $class и меняет label на «Реквизиты»
+            // 3. $project: system/requisites наследует компонент от $class и меняет label на «Настройки»
             const org = await WORK.get_item('/PROJECTS/Маслоторг');
             const orgSys = await org.handlers({ path: '//form/system', role: 'BOSS' });
             const orgSysIds = (orgSys?.items || []).map(i => i.id);
             assert.ok(!orgSysIds.includes('files') && orgSysIds.includes('structure') && orgSysIds.includes('actions') && orgSysIds.includes('database'), 'у $project в system есть structure, actions и database (без дубля files)');
+            // order — общее правило очередности: Настройки (5) первой, выше Действий (30) и Файлов (95),
+            // группы ($class/$folder) — только визуальные разделители без приоритета.
+            assert.equal(orgSysIds[0], 'requisites', 'у $project первая субформа Системы — Настройки (order 5)');
+            assert.ok(orgSysIds.indexOf('requisites') < orgSysIds.indexOf('actions'), 'Настройки (5, группа $class) выше Действий (30, группа $folder) — order глобальный');
+            assert.ok(orgSysIds.indexOf('actions') < orgSysIds.indexOf('folder'), 'Действия (30) выше Файлов (95)');
+            assert.equal((orgSys?.items || []).find(i => i.id === 'requisites')?.label, 'Настройки', 'ярлык requisites у $project — единые Настройки');
             const sales = await WORK.get_item('/PROJECTS/Маслоторг/sales');
             const salesSys = await sales.handlers({ path: '//form/system', role: 'BOSS' });
             const salesSysIds = (salesSys?.items || []).map(i => i.id);
@@ -108,7 +114,7 @@ describe('архитектура form|view: единый class.js, дерево 
             const rawReqHandler = await org.get_item('/~/handlers/pages/form/system/requisites');
             const reqHandler = Array.isArray(rawReqHandler) ? rawReqHandler.at(-1) : rawReqHandler;
             await reqHandler.init;
-            assert.equal(reqHandler.DATA?.label, 'Реквизиты', 'в $project подпись Свойства перекрыта на Реквизиты');
+            assert.equal(reqHandler.DATA?.label, 'Настройки', 'в $project подпись Свойства перекрыта на единые Настройки');
             const mergedReqCode = await reqHandler.load();
             assert.ok(mergedReqCode.includes('oda-editor-form'), 'requisites в $project наследует component от $class через ~');
 
@@ -136,6 +142,12 @@ describe('архитектура form|view: единый class.js, дерево 
                 const uSysIds = (uSys?.items || []).map(i => i.id);
                 assert.ok(uSysIds.includes('profile'), 'у $user в system есть profile');
                 assert.ok(uSysIds.includes('settings'), 'у $user в system есть settings');
+                // Плоский порядок order → label: Настройки (5) первой, выше Профиля (15), Действий (30) и Файлов (95).
+                assert.equal(uSysIds[0], 'settings', 'у $user первая субформа Системы — Настройки (order 5)');
+                assert.ok(uSysIds.indexOf('settings') < uSysIds.indexOf('profile'), 'Настройки (5) выше Профиля (15)');
+                assert.ok(uSysIds.indexOf('settings') < uSysIds.indexOf('actions'), 'Настройки (5, группа $user) выше Действий (30, группа $folder)');
+                assert.ok(uSysIds.indexOf('settings') < uSysIds.indexOf('folder'), 'Настройки (5) выше Файлов (95)');
+                assert.equal((uSys?.items || []).find(i => i.id === 'settings')?.label, 'Настройки', 'ярлык settings у $user — Настройки');
                 assert.ok(uSysIds.includes('folder'), 'у $user в system есть folder («Файлы»)');
                 if (uScope?.hasAnyRole || uScope?.isWorkBoss)
                     assert.ok(uSysIds.includes('tokens'), 'владельцу $user с ролью в system видна вкладка tokens');
@@ -197,6 +209,12 @@ describe('архитектура form|view: единый class.js, дерево 
             const catForm = await cat.handlers({ path: '//form', role: 'BOSS' });
             const catObjects = (catForm?.items || []).find(i => i.id === 'objects');
             assert.ok(catObjects, 'у $catalog есть представление objects из $data');
+            // order глобальный и на $class: Настройки (5) первой, выше Действий (30) и Файлов (95).
+            const catSys = await cat.handlers({ path: '//form/system', role: 'BOSS' });
+            const catSysIds = (catSys?.items || []).map(i => i.id);
+            assert.equal(catSysIds[0], 'requisites', 'у $class первая субформа Системы — Настройки (order 5)');
+            assert.ok(catSysIds.indexOf('requisites') < catSysIds.indexOf('actions'), 'Настройки (5) выше Действий (30) на $class');
+            assert.ok(catSysIds.indexOf('requisites') < catSysIds.indexOf('folder'), 'Настройки (5) выше Файлов (95) на $class');
             assert.equal(catObjects.default, true, 'у objects стоит default: true');
             const catObjectChild = (catObjects.items || []).find(i => i.id === 'object');
             assert.ok(catObjectChild, 'у objects есть дочернее представление object');

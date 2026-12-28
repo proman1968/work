@@ -757,49 +757,22 @@ export class $folder extends $item{
             return typeof v === 'number' && Number.isFinite(v) ? v : 99;
         };
         const labelOf = (n) => String(n?.label || n?.DATA?.label || n?.id || '');
-        const groupOf = (n) => String(
-            n?._firstGroupKey
-            || n?.group
-            || n?.DATA?.group
-            || 'main'
-        );
-        const groupIndexOf = (n) => {
-            const v = n?._firstGroupIndex;
-            return Number.isFinite(v) ? v : Number.MAX_SAFE_INTEGER;
-        };
+        // order — общее правило очередности для любого списка $handler (субформы формы, меню):
+        // весь список сортируется плоско по order → label, без приоритета групп.
+        // Базовые представления формы объявляются с отрицательным order и всегда идут
+        // первыми; плагинные и прочие — от 0.
+        // Группы (первое объявление в цепочке типов) — только визуальные разделители;
+        // их позиция в цепочке отдаётся клиенту как groupIndex (выбор default).
         const sortHandlerItems = (list) => {
             if (!Array.isArray(list) || list.length <= 1)
                 return list;
-            const byOrderLabel = (a, b) => {
+            return [...list].sort((a, b) => {
                 const oa = orderOf(a);
                 const ob = orderOf(b);
                 if (oa !== ob)
                     return oa - ob;
                 return labelOf(a).localeCompare(labelOf(b), 'ru');
-            };
-            const groups = new Map();
-            for (const item of list) {
-                const g = groupOf(item);
-                if (!groups.has(g))
-                    groups.set(g, []);
-                groups.get(g).push(item);
-            }
-            for (const arr of groups.values())
-                arr.sort(byOrderLabel);
-            // Группы — точки первого (исходного) объявления $handler в цепочке типов:
-            // от $folder (база) сверху вниз к текущему типу.
-            const orderedGroupKeys = [...groups.keys()].sort((ga, gb) => {
-                if (ga === gb) return 0;
-                const ia = Math.min(...groups.get(ga).map(groupIndexOf));
-                const ib = Math.min(...groups.get(gb).map(groupIndexOf));
-                if (ia !== ib)
-                    return ia - ib;
-                return ga.localeCompare(gb, 'ru');
             });
-            const out = [];
-            for (const g of orderedGroupKeys)
-                out.push(...groups.get(g));
-            return out;
         };
         const pruneEmptyAndSort = (node, isRoot = false) => {
             if (!node) return null;
@@ -822,11 +795,16 @@ export class $folder extends $item{
         const applyComputedGroups = (node) => {
             if (!node || typeof node !== 'object')
                 return node;
-            for (const key of ['_declLayerIndex', '_declLayerKey', '_firstGroupIndex', '_firstGroupKey']) {
-                if (key === '_firstGroupKey' && node[key] !== undefined)
-                    node.group = String(node[key]);
+            // Публичные метаданные группы: group — ключ первого объявления в цепочке типов,
+            // groupIndex — позиция этой группы в цепочке (меньше — ближе к $folder).
+            // Порядок списка задаёт только order (рейка #tools плоская); groupIndex нужен
+            // клиенту для выбора default в группе, ближайшей к текущему типу.
+            if (node._firstGroupKey !== undefined)
+                node.group = String(node._firstGroupKey);
+            if (node._firstGroupIndex !== undefined)
+                node.groupIndex = node._firstGroupIndex;
+            for (const key of ['_declLayerIndex', '_declLayerKey', '_firstGroupIndex', '_firstGroupKey'])
                 delete node[key];
-            }
             if (Array.isArray(node.items))
                 node.items.forEach(applyComputedGroups);
             return node;

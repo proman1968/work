@@ -644,8 +644,29 @@ await test('Проводник: порядок вкладок [контекст,
     eq(isChatModel({ type: '$ai', id: 'Qwen3-TTS', DATA: { capabilities: ['tts'] } }), false, 'Qwen3-TTS скрыта из выбора в чате');
     eq(isChatModel({ type: '$ai', id: 'Z-Image-Turbo', DATA: { modality: 'image', capabilities: ['image'] } }), false, 'Z-Image-Turbo скрыта из выбора в чате');
 
-    setUserPreferredModel('/MODELS/Local/Qwen3-14B');
-    eq(getUserPreferredModel(), '/MODELS/Local/Qwen3-14B', 'предпочитаемая модель сохраняется для пользователя независимо от подразделения');
+    // Единый источник модели: prompt-bar пишет на сервер через saveUserSettings, LS — только кэш.
+    const prevModelUid = WORK.uid;
+    const prevModelSettings = WORK.userSettings;
+    const prevModelSave = WORK.saveUserSettings;
+    const modelKeys = ['work.user.ai:u_model_test:model', 'work.user.ai:default:model'];
+    const prevModelLs = modelKeys.map(k => localStorage.getItem(k));
+    const modelPatches = [];
+    WORK.uid = 'u_model_test';
+    WORK.userSettings = { chatSound: true, aiModel: '', pinnedUsers: [] };
+    WORK.saveUserSettings = async (patch) => { modelPatches.push(patch); return { ...WORK.userSettings, ...patch }; };
+    try {
+        setUserPreferredModel('/MODELS/Local/Qwen3-14B');
+        eq(getUserPreferredModel(), '/MODELS/Local/Qwen3-14B', 'предпочитаемая модель сохраняется для пользователя независимо от подразделения');
+        assert(modelPatches.some(p => p.aiModel === '/MODELS/Local/Qwen3-14B'), 'prompt-bar: выбор модели пишется на сервер через saveUserSettings (не только LS)');
+        WORK.userSettings = { ...WORK.userSettings, aiModel: '/MODELS/Local/ServerWin' };
+        eq(getUserPreferredModel(), '/MODELS/Local/ServerWin', 'эффективная модель читается из WORK.userSettings.aiModel (сервер), LS — кэш');
+    }
+    finally {
+        WORK.uid = prevModelUid;
+        WORK.userSettings = prevModelSettings;
+        WORK.saveUserSettings = prevModelSave;
+        modelKeys.forEach((k, i) => prevModelLs[i] == null ? localStorage.removeItem(k) : localStorage.setItem(k, prevModelLs[i]));
+    }
 
     await import('/$server/$folder/lib/chat-item/chat-item.js');
     await ODA.waitReg('chat-item');

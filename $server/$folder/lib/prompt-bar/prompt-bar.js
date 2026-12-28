@@ -1,3 +1,8 @@
+import { NON_CHAT_MODEL_RE, getUserPreferredModel, setUserPreferredModel } from '../user-ai-model.js';
+
+// Единый источник предпочитаемой модели: WORK.userSettings.aiModel (LS — кэш).
+export { getUserPreferredModel, setUserPreferredModel };
+
 export default {
     imports: 'oda//button, oda//icon, ~/lib//tree, ~/lib//class-picker, ~/lib//node',
 }
@@ -24,7 +29,7 @@ export function isChatModel(item) {
     if (NON_CHAT_MODEL_MODALITIES.includes(mod))
         return false;
     const name = String(item.id || item.label || item.DATA?.label || item.path || '').toLowerCase();
-    if (/(flux|sdxl|stable-?diffusion|z-image|embedding|bge-|rerank|whisper|\basr\b|\btts\b|\bstt\b|voice|kokoro|musicgen|wan2|ltx-video)/i.test(name))
+    if (NON_CHAT_MODEL_RE.test(name))
         return false;
     const caps = item.DATA?.capabilities ?? item.capabilities;
     if (caps && typeof caps.then !== 'function') {
@@ -38,59 +43,6 @@ export function isChatModel(item) {
         }
     }
     return true;
-}
-
-/** Ключ пользовательских настроек модели ИИ (привязан к пользователю, а не к подразделению/точке). */
-function userAiStorageKey(suffix = 'model') {
-    const uid = globalThis.WORK?.uid
-        || globalThis.WORK?.USER?.id
-        || globalThis.WORK?.credentials?.uid
-        || 'default';
-    return `work.user.ai:${uid}:${suffix}`;
-}
-
-function normalizeModelPath(modelPath) {
-    const s = String(modelPath || '').trim().replace(/\\/g, '/');
-    if (!s)
-        return '';
-    if (/^\/?MODELS(?:\/|$)/i.test(s)) {
-        const clean = s.startsWith('/') ? s : '/' + s;
-        const modelsBase = ['MODELS'].join('/');
-        return '/' + modelsBase + clean.slice('/MODELS'.length);
-    }
-    return s;
-}
-
-export function getUserPreferredModel() {
-    if (typeof localStorage === 'undefined')
-        return '';
-    try {
-        const raw = localStorage.getItem(userAiStorageKey('model'))
-            || localStorage.getItem('work.user.ai:default:model')
-            || '';
-        const val = normalizeModelPath(raw);
-        if (val && /(flux|sdxl|stable-?diffusion|z-image|embedding|bge-|rerank|whisper|\basr\b|\btts\b|\bstt\b|voice|kokoro|musicgen|wan2|ltx-video)/i.test(val))
-            return '';
-        return val;
-    }
-    catch {
-        return '';
-    }
-}
-
-export function setUserPreferredModel(modelPath) {
-    modelPath = normalizeModelPath(modelPath);
-    if (!modelPath || typeof localStorage === 'undefined')
-        return;
-    if (/(flux|sdxl|stable-?diffusion|z-image|embedding|bge-|rerank|whisper|\basr\b|\btts\b|\bstt\b|voice|kokoro|musicgen|wan2|ltx-video)/i.test(modelPath))
-        return;
-    try {
-        localStorage.setItem(userAiStorageKey('model'), modelPath);
-        localStorage.setItem('work.user.ai:default:model', modelPath);
-        if (typeof BroadcastChannel !== 'undefined')
-            new BroadcastChannel('work-user-ai-model').postMessage({ model: modelPath });
-    }
-    catch { /* ignore */ }
 }
 
 /** Выпадающий список для WORK.showDropdown: выбор закрывает дропдаун со значением id. */

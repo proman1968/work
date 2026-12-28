@@ -4045,7 +4045,7 @@ ODA({
 export default {
   icon: 'icons:question-answer',
   label: 'Чат',
-  order: 1,
+  order: -3,
   default: true,
   component: {
     imports: '/oda//toggle.js, ~/lib//tree.js, ~/lib//chat-item',

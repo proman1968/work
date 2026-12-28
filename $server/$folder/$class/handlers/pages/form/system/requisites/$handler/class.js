@@ -88,10 +88,10 @@ function normalizeFieldValue(field, value, allValues) {
 }
 
 export default {
-  label: 'Свойства',
+  label: 'Настройки',
   description: 'Название, статические свойства, секретные параметры и раскладка формы узла',
   icon: 'editor:mode-edit',
-  order: 10,
+  order: 5,
   allowSave: true,
   hasSettings: true,
   async allowUse() {
@@ -639,7 +639,7 @@ export default {
       }
     },
     get tabTitle() {
-      return this.$handler?.DATA?.label || this.$handler?.label || 'Свойства';
+      return this.$handler?.DATA?.label || this.$handler?.label || 'Настройки';
     },
     get layoutKey() {
       const p = this.$item?.short || this.$item?.path || this.$item?.id || '';
@@ -921,7 +921,7 @@ export default {
       this.$subviewHost?.refreshHeader?.();
     },
     async _askDataConflict() {
-      return this._askMetaConflict('Свойства узла изменены на сервере, а в форме есть несохранённые правки.');
+      return this._askMetaConflict('Настройки узла изменены на сервере, а в форме есть несохранённые правки.');
     },
     async _askMetaConflict(msg = 'Схема класса изменена на сервере, а в полях есть несохранённые правки.') {
       try {
@@ -1091,7 +1091,7 @@ export default {
           return;
         }
         if (formDirty) {
-          this._notice('Свойства обновлены на сервере. При сохранении выберите: сохранить моё или перечитать.', { kind: 'info' });
+          this._notice('Настройки обновлены на сервере. При сохранении выберите: сохранить моё или перечитать.', { kind: 'info' });
           if (this.metaModel)
             await this._loadMetaState({ preserveSelection: true });
           this._notifyForm();
@@ -1728,7 +1728,7 @@ export default {
           if (this.metaModel)
             await this._loadMetaState({ preserveSelection: true });
           this.dataConflict = false;
-          this.reqStatus = 'Свойства перечитаны с сервера';
+          this.reqStatus = 'Настройки перечитаны с сервера';
           this._notifyForm();
           return;
         }
@@ -1844,7 +1844,7 @@ export default {
           this._pendingInitialSnap = false;
         }
         this.reqStatus = 'Сохранено';
-        this._notice('Свойства сохранены.');
+        this._notice('Настройки сохранены.');
         if (metaDirty || this.fieldsMode)
           await this._loadMetaState({ preserveSelection: true });
         this.$item.fire?.('changed');

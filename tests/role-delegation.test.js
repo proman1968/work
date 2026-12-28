@@ -773,16 +773,17 @@ describe('Новая система делегирования ($role, моно�
         assert.equal(mById.help?.hasExecute, true, 'Справка доступна в /methods');
         assert.equal(mById.info, undefined, 'info перенесён в Система → Действия');
 
-        // Вкладки Системы на проекте: группы по первому объявлению $handler — $folder → $class → $structure;
-        // внутри группы order → label. Базовая группа ($folder: Действия 30, Файлы 95) идёт первой.
+        // Вкладки Системы на проекте: order — общее правило очередности (плоско order → label),
+        // группы — только визуальные разделители без приоритета: Настройки (5) выше Действий (30) и Файлов (95).
         const orgSys = await org.handlers({ path: '//form/system', ...as(PROJ_BOSS) });
         const sysIds = (orgSys?.items || []).map(i => i.id);
         assert.ok(sysIds.includes('structure'), 'в Системе у $project есть единая вкладка structure');
         assert.ok(sysIds.includes('actions'), 'в Системе у $project есть вкладка actions');
         assert.ok(sysIds.includes('folder'), 'в Системе у $project унаследована вкладка folder от $folder');
-        assert.ok(sysIds.indexOf('actions') < sysIds.indexOf('folder'), 'Внутри группы $folder: Действия (30) перед Файлами (95)');
-        assert.ok(sysIds.indexOf('folder') < sysIds.indexOf('requisites'), 'Группы: базовая $folder перед $class');
-        assert.ok(sysIds.indexOf('requisites') < sysIds.indexOf('structure'), 'Внутри группы $class: Свойства (10) перед Структурой (20)');
+        assert.ok(sysIds.indexOf('requisites') < sysIds.indexOf('structure'), 'Настройки (5) перед Структурой (20)');
+        assert.ok(sysIds.indexOf('structure') < sysIds.indexOf('actions'), 'Структура (20) перед Действиями (30) — order глобальный, без приоритета групп');
+        assert.ok(sysIds.indexOf('requisites') < sysIds.indexOf('actions'), 'Настройки (5, группа $class) выше Действий (30, группа $folder)');
+        assert.ok(sysIds.indexOf('actions') < sysIds.indexOf('folder'), 'Действия (30) перед Файлами (95)');
         assert.equal(sysIds.includes('staff'), false, 'устаревшая вкладка staff заменена на structure');
         assert.equal(sysIds.includes('modules'), false, 'устаревшая вкладка modules заменена на structure');
 
@@ -804,9 +805,9 @@ describe('Новая система делегирования ($role, моно�
         assert.equal(actById.delete?.hasExecute, true, 'delete унаследован от $folder');
         assert.equal(actById.archive, undefined, 'дубль archive удалён');
         // Порядок в полном дереве handlers() совпадает с порядком в //form/system/actions:
-        // группа $folder (create 10, info 90, delete 999) → группа $class (export 50, update 55).
+        // плоская сортировка order → label без приоритета групп (create 10, export 50, update 55, info 90, delete 999).
         const actIds = actItems.map(i => i.id);
-        assert.deepEqual(actIds, ['create', 'info', 'delete', 'export', 'update'], 'порядок действий: группы по первому объявлению, внутри группы order → label');
+        assert.deepEqual(actIds, ['create', 'export', 'update', 'info', 'delete'], 'порядок действий: order — общий ключ для всего списка (плоско order → label)');
         const fullTree = await org.handlers(as(PROJ_BOSS));
         const fullActions = fullTree?.items?.find(x => x.id === 'pages')?.items?.find(x => x.id === 'form')?.items?.find(x => x.id === 'system')?.items?.find(x => x.id === 'actions');
         assert.deepEqual((fullActions?.items || []).map(i => i.id), actIds, 'порядок действий в полном дереве (меню) 1-в-1 совпадает с формой Действия');

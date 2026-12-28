@@ -94,7 +94,7 @@ await test('work-prompt-bar: недоступная модель — красн�
     }
 });
 
-await test('Консультант: сохранённая пропавшая модель мягко заменяется активной', async () => {
+await test('Консультант: сохранённая пропавшая модель мягко заменяется активной и пишется на сервер', async () => {
     await import('/$server/$folder/lib/consultant/consultant.js');
     await ODA.waitReg('item-consultant');
     const bad = '/MODELS/odant/OldGoneModel';
@@ -102,7 +102,15 @@ await test('Консультант: сохранённая пропавшая м
     const uid = globalThis.WORK?.uid || globalThis.WORK?.USER?.id || globalThis.WORK?.credentials?.uid || 'default';
     const keys = [`work.user.ai:${uid}:model`, 'work.user.ai:default:model'];
     const prev = keys.map(k => localStorage.getItem(k));
+    const prevUid = WORK.uid;
+    const prevSettings = WORK.userSettings;
+    const prevSave = WORK.saveUserSettings;
+    const savedPatches = [];
     for (const k of keys) localStorage.setItem(k, bad);
+    // Единый источник: серверные настройки пусты → читается кэш LS; запись замены идёт на сервер.
+    WORK.uid = uid === 'default' ? 'u_test' : uid;
+    WORK.userSettings = { chatSound: true, aiModel: '', pinnedUsers: [] };
+    WORK.saveUserSettings = async (patch) => { savedPatches.push(patch); return { ...WORK.userSettings, ...patch }; };
     const cons = document.createElement('item-consultant');
     try {
         cons._refreshAiStatus = async function () {
@@ -124,9 +132,13 @@ await test('Консультант: сохранённая пропавшая м
         await cons._hydrateModel();
         eq(cons.model, good, 'пропавшая сохранённая модель заменена активной');
         eq(cons.aiAvailable, true, 'после замены модель доступна');
+        assert(savedPatches.some(p => p.aiModel === good), 'замена модели записана на сервер через saveUserSettings (не только LS)');
     }
     finally {
         keys.forEach((k, i) => prev[i] == null ? localStorage.removeItem(k) : localStorage.setItem(k, prev[i]));
+        WORK.uid = prevUid;
+        WORK.userSettings = prevSettings;
+        WORK.saveUserSettings = prevSave;
     }
 });
 
