@@ -20,7 +20,7 @@
 
 Ключ ЦС `_licensing_hub_signing_key` (закрыт от RPC/агента/ИИ-схемы), очистка при синхронизации не удаляет плагин-лицензии (`isModuleLicenseFileName`), комментарии 10 мест / SLA 10/15/20. Тест `tests/license-security-sync.test.js`.
 
-## Этап 1 — единый выпуск + админка (текущий)
+## Этап 1 — единый выпуск + админка (1A+1B сданы: коммит 7a84569a, аудит PASS после 4 раундов)
 
 ### 1A. Store — ГОТОВО (тесты 77/77, UI 11/11)
 - `revokeLicense(licenseId, {reason})`: флаг `revoked/revokedAt` подписывается в сертификате (условное поле в канонической строке, зеркально клиент/хаб); отказ в `syncByOwnerToken`, `authorizeConnectedClient`, `issueOrUpdateLicense` (409), `adminManageServer`; `buildLicenseFiles` не отдаёт файлы.
@@ -62,14 +62,14 @@
 - Д3: авто-синхронизация work.js — отозванный клиент опрашивает хаб раз в 15 мин, не каждые 30 с.
 - Д4: webhook-ответ _finalizePaidOrder — status 'refunded' для сторнированного.
 
-### 1C. Единый выпускател module-лицензий — В РАБОТЕ
+### 1.3. Единый выпускател module-лицензий — В РАБОТЕ
 - Общая подпись/каноническая строка: kind входит в подпись; новый выпуск — новая версия протокола, старые файлы WORK-LIC-v1 / WORK-MOD-LIC-v1 остаются валидными (verify принимает обе).
 - Записи остаются у владельцев (base/addon — licensing state, module — marketplace purchases): единый источник истины не дублируется; общий выпускател в licensing lib, marketplace вызывает его (sibling-паттерн).
 - Sync по токену отдаёт и module-лицензии: licensing агрегирует через внутренний sibling-метод маркетплейса `_moduleLicensesForOwner(accountId)` (`_`-префикс, только серверный вызов).
 - Клиент: `saveLicenseFilesToSystem` принимает kind:module (имя `moduleLicenseFileName`), загрузчик/оценщик единый.
 - Проверки на клиенте: per_server → nodeFingerprint; per_project → maxProjects; trial хранит старт (фикс вечного trial).
 
-### 1D. Автопривязка (Q24)
+### 1.4. Автопривязка (Q24)
 Факт: email-код сейчас генерирует и проверяет клиент, хаб только пересылает письмо. Для автопривязки нужен серверный шов:
 - Новый поток привязки: `request-binding-code` (хаб генерирует код, хранит хэш+TTL+лимит попыток, шлёт письмо) → `verify-binding-code` (хаб проверяет, `ensureUserServerByHwid`, выпускает owk1, возвращает токен+файлы). Существующий login-relay не трогаем.
 - Клиент: после подтверждённого входа/регистрации с email аккаунта портала — автопривязка без вставки токена; ручная вставка остаётся запасным путём.
@@ -90,6 +90,8 @@
 
 ## Отложено осознанно
 Франшиз-админка; выплаты авторам через провайдера; персонализированные дистрибутивы; nodes_registry читает ключ ЦС с диска (унифицировать по sibling-паттерну); дубль resolveLicensingAuthorityKey в marketplace (class.js + handlers/http).
+Бэклог аудита (не блокирует): Д-Б — mergeStoreStates может воскресить токен, погашенный revokeHubToken, при слиянии со старым снапшотом (нужна монотонность отзыва токена); Д-В — license_install мержит {...current, ...cert}, новый сертификат без revoked:false не снимает локальный revoked (fail-closed; перевыпуск через unbind/rebind или новую лицензию) — отметить для UX перевыпуска.
+Предсуществующий красный тест (вне скоупа, подтверждён на HEAD): tests/distro-marketplace-support.test.js тест 4 ожидает publicOrigin work.odant.org, код осознанно возвращает license.odant.org (миграция домена, LEGACY_SUPPORT_HUB_URLS). Ожидание теста устарело — правка после подтверждения владельца.
 
 ## Ожидают решения владельца
 - unbindOwnerToken: исключить плагин-лицензии из очистки при отвязке (рекомендовано; аудитор запросил решение).

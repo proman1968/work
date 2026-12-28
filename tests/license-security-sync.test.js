@@ -95,3 +95,31 @@ test('isModuleLicenseFileName различает префиксы лицензи
     assert.equal(isModuleLicenseFileName('license-plugin-a.json'), false);
     assert.equal(isModuleLicenseFileName(''), false);
 });
+
+test('отвязка токена удаляет базовые лицензии, но сохраняет покупки плагинов', async () => {
+    const { unbindOwnerToken } = await import('../sources/modules/license/index.js');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-lic-unbind-'));
+    const prevCwd = process.cwd();
+    try {
+        process.chdir(tmp);
+        const sysDir = path.join(tmp, '#system');
+        fs.mkdirSync(sysDir, { recursive: true });
+        fs.writeFileSync(path.join(sysDir, 'owner-token.json'), JSON.stringify({ token: 'owk1.x.y', hubUrl: 'https://license.odant.org' }));
+        fs.writeFileSync(path.join(sysDir, 'license.json'), JSON.stringify({ licenseId: 'L1' }));
+        fs.writeFileSync(path.join(sysDir, 'license-base-L1.lic.json'), JSON.stringify({ fileId: 'B1', kind: 'base' }));
+        fs.writeFileSync(path.join(sysDir, 'license-addon-S1.lic.json'), JSON.stringify({ fileId: 'S1', kind: 'addon' }));
+        fs.writeFileSync(path.join(sysDir, 'license-plugin-mod.lic.json'), JSON.stringify({ moduleId: 'mod' }));
+        fs.writeFileSync(path.join(sysDir, 'license-module-old.lic.json'), JSON.stringify({ moduleId: 'old' }));
+        unbindOwnerToken({ systemDir: sysDir });
+        assert.equal(fs.existsSync(path.join(sysDir, 'owner-token.json')), false, 'привязка удалена');
+        assert.equal(fs.existsSync(path.join(sysDir, 'license.json')), false, 'сертификат удалён');
+        assert.equal(fs.existsSync(path.join(sysDir, 'license-base-L1.lic.json')), false, 'базовый файл удалён');
+        assert.equal(fs.existsSync(path.join(sysDir, 'license-addon-S1.lic.json')), false, 'addon файл удалён');
+        assert.ok(fs.existsSync(path.join(sysDir, 'license-plugin-mod.lic.json')), 'покупка плагина сохранена');
+        assert.ok(fs.existsSync(path.join(sysDir, 'license-module-old.lic.json')), 'прежний префикс плагин-лицензий сохранён');
+    }
+    finally {
+        process.chdir(prevCwd);
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});

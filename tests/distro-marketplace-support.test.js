@@ -241,7 +241,8 @@ test('4. work-support: лендинг, ЮKassa -> автозачисление w
         const catRes = await fetch(`${baseUrl}/api/catalog`);
         const catJson = await catRes.json();
         assert.equal(catJson.ok, true);
-        assert.equal(catJson.publicOrigin, 'https://work.odant.org');
+        // Каноническая миграция домена: work.odant.org (legacy) -> license.odant.org (getEffectiveHubUrl).
+        assert.equal(catJson.publicOrigin, 'https://license.odant.org');
         assert.equal(catJson.supportOrigin, 'https://support.odant.org');
 
         // 4.3. Сквозная связка: пополнение work-wallet через work-support (ЮKassa sandbox) -> зачисление в work-market

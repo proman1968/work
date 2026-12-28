@@ -1507,7 +1507,8 @@ export async function bindOwnerTokenAndSync({
 }
 
 /**
- * Отвязать токен владельца (owk1...) от локального WORK и удалить связанные файлы лицензий из #system.
+ * Отвязать токен владельца (owk1...) от локального WORK и удалить связанные файлы базовых/addon лицензий из #system.
+ * Лицензии плагинов (префиксы license-plugin-* и license-module-*) — покупки владельца, при отвязке не удаляются.
  */
 export function unbindOwnerToken({ systemDir = defaultSystemDir(), licensePath } = {}) {
     const tokenFile = path.join(systemDir, 'owner-token.json');
@@ -1517,7 +1518,7 @@ export function unbindOwnerToken({ systemDir = defaultSystemDir(), licensePath }
     try {
         if (fs.existsSync(systemDir)) {
             for (const name of fs.readdirSync(systemDir)) {
-                if (name.endsWith('.lic.json')) {
+                if (name.endsWith('.lic.json') && !isModuleLicenseFileName(name)) {
                     try { fs.unlinkSync(path.join(systemDir, name)); } catch { /* ignore */ }
                 }
             }
