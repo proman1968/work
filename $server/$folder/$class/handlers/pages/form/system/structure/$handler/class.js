@@ -1127,8 +1127,17 @@ export default {
                 if (!item)
                     return;
                 const exec = top?.execute || window.execute;
-                exec?.(item);
+                exec?.(item, { view: this.openViewOf(item) });
             };
+        },
+        /** Представление формы при клике по элементу «Структуры»: у структуры — снова «Структура», у остальных — «Настройки». */
+        openViewOf(item) {
+            const d = item?.DATA || {};
+            if (d.isUser === true && d.usersContainer !== true)
+                return 'system/settings';
+            if (d.isStructure === true || d.isProject === true || d.isRole === true || d.isServer === true)
+                return 'system/structure';
+            return 'system/requisites';
         },
 
         get headerActions() {

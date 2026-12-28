@@ -266,7 +266,8 @@ await test('Система → Структура (form/system/structure): ст�
     const controlsOf = (treeNode) => treeNode?.$('struct-row-controls');
     const prevExecute = window.execute;
     const opened = [];
-    window.execute = (item) => opened.push(item?.id);
+    const openedNavs = [];
+    window.execute = (item, nav) => { opened.push(item?.id); openedNavs.push(nav || null); };
     try {
         await waitVerFor(() => {
             stEl.render?.(true);
@@ -373,10 +374,12 @@ await test('Система → Структура (form/system/structure): ст�
         buhNode.$('item-node')?.click();
         await new Promise(r => setTimeout(r, 40));
         assert(opened.includes('buh'), 'одиночный клик по item-node узла открывает его форму через execute');
+        eq(openedNavs[opened.indexOf('buh')]?.view, 'system/structure', 'клик по $structure ($role) открывает форму на «Система/Структура»');
         const beforeBg = opened.length;
         modNode.$('.node')?.click();
         await new Promise(r => setTimeout(r, 40));
         eq(opened.length, beforeBg + 1, 'одиночный клик по строке .node узла тоже открывает форму');
+        eq(openedNavs[beforeBg]?.view, 'system/requisites', 'клик по плагину/классу открывает его форму на «Система/Настройки»');
         const beforeSuffix = opened.length;
         modCtl.$('.add-btn')?.click();
         await new Promise(r => setTimeout(r, 40));
