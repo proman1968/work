@@ -118,3 +118,5 @@ current_session.json
 !/.opencode/agents/
 # Собранные .zip архивы плагинов для переноса на сервер поддержки
 /dist-plugins/
+# Временные файлы
+/tmp/
