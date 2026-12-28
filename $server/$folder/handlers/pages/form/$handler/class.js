@@ -1217,7 +1217,7 @@ ODA({
     },
 });
 ODA({is: 'work-form',
-    imports: 'oda//icon, oda//button, oda//tabs, oda//app-layout, ~/lib//node-explorer, ~/lib//confirm.js, ~/lib//tree, ~/lib//tools, ~/lib//class-picker',
+    imports: 'oda//icon, oda//button, oda//tabs, oda//app-layout, ~/lib//node-explorer, ~/lib//confirm.js, ~/lib//tree, ~/lib//tools, ~/lib//class-picker, /~/lib/user-theme.js',
     extends: 'oda-app-layout',
     template: /* html */`
         <style>
@@ -1817,6 +1817,14 @@ ODA({is: 'work-form',
         }
     },
     async ready() {
+        // Тема из настроек пользователя: единая точка применения на любой странице формы
+        // (settings уже загружены — применяем; загрузятся позже — применит подписка user-settings).
+        // Тема вспомогательна: сбой загрузки модуля не должен ломать ready() формы.
+        try {
+            const { initUserThemeSync, applyUserTheme } = await import('/~/lib/user-theme.js');
+            initUserThemeSync();
+            applyUserTheme(globalThis.WORK?.userSettings);
+        } catch { /* форма работает и без темы */ }
         const isModal = Boolean(this.modal || this.hasAttribute?.('modal'));
         if (!isModal) {
             window.execute = ($item, nav) => {

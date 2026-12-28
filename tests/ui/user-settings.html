@@ -6,10 +6,12 @@
 /**
  * R1 «единые Настройки»: settings $user рендерит oda-editor-form с секцией «ИИ Агент»
  * (Select модели + Boolean звука), dirty по снимку и save через WORK.saveUserSettings.
- * Тема/акцент остаётся вставкой oda-theme-settings (R1 не переносит их в class.js).
+ * R2 «Тема/акцент»: oda-theme-settings управляется editing.interface (value/preview/theme-changed),
+ * dirty→Save, живое превью себе, сервер→кэш LS, чужому не применяется, detached без Save откатывает.
  */
 await import('/sources/client.js');
 await import('/oda/oda.js');
+const ODAStyles = (await import('/oda/tools/styles/styles.js')).default;
 const settingsDef = (await import('/$server/$folder/$class/$structure/$user/handlers/pages/form/system/settings/$handler/class.js')).default;
 if (!customElements.get('test-user-settings'))
     ODA(Object.defineProperties({ is: 'test-user-settings' }, Object.getOwnPropertyDescriptors(settingsDef.component)));
@@ -98,6 +100,181 @@ await test('settings $user: oda-editor-form, секция «ИИ Агент» (S
         WORK.saveUserSettings = prevSave;
     }
 });
+
+// --- R2: тема/акцент в настройках пользователя ---
+const userTheme = await import('/~/lib/user-theme.js');
+const prevLsTheme = localStorage.getItem('oda.theme');
+
+/** Поднимает view настроек с моками WORK (как в R1-тесте) и отдаёт его в fn; после — снимает и восстанавливает. */
+async function withSettingsView(settings, fn, opts = {}) {
+    const prevUid = WORK.uid;
+    const prevSettings = WORK.userSettings;
+    const prevFetch = WORK.fetch;
+    const prevSave = WORK.saveUserSettings;
+    const savedPatches = [];
+    const itemId = opts.itemId || 'u_self';
+    WORK.uid = opts.uid || 'u_self';
+    WORK.userSettings = { chatSound: true, aiModel: '', pinnedUsers: [], ...settings };
+    WORK.fetch = async (...args) => {
+        const method = args[1];
+        if (method === 'user_settings_get') return { chatSound: true, aiModel: '', ...settings };
+        if (method === 'agent_chat_models') return [{ path: '/MODELS/Local/Qwen3', label: 'Qwen3 (Local)', active: true }];
+        if (method === 'agent_default_model') return '/MODELS/Local/Qwen3';
+        if (method === 'user_secrets_list') return { secrets: [] };
+        if (method === 'user_permissions_list') return { grants: [] };
+        if (method === 'user_settings_save') { savedPatches.push({ server: true, post: args[3] }); return { chatSound: true, aiModel: '', ...settings, ...(args[3] || {}) }; }
+        return prevFetch ? prevFetch.apply(WORK, args) : null;
+    };
+    WORK.saveUserSettings = async (patch) => { savedPatches.push(patch); WORK.userSettings = { ...WORK.userSettings, ...patch }; return WORK.userSettings; };
+    const el = document.createElement('test-user-settings');
+    el.style.cssText = 'position:fixed;left:0;top:0;width:760px;height:600px;';
+    document.body.appendChild(el);
+    el.$item = { id: itemId, path: '/USERS/' + itemId, DATA: { label: 'Тестов Иван' } };
+    await waitFor(() => el.schema && el.editing, 'схема и данные настроек');
+    try { await fn(el, savedPatches); }
+    finally {
+        el.remove();
+        WORK.uid = prevUid;
+        WORK.userSettings = prevSettings;
+        WORK.fetch = prevFetch;
+        WORK.saveUserSettings = prevSave;
+    }
+}
+
+await test('R2: начальное заполнение не взводит Save; выбор темы взводит dirty; Save шлёт themeMode/themeAccent; превью меняет data-theme/--main-color', async () => {
+    ODAStyles.setTheme({ mode: 'light', accent: 'indigo' });
+    await withSettingsView({ themeMode: 'light', themeAccent: 'indigo' }, async (el, savedPatches) => {
+        const ts = await waitFor(() => el.$('oda-theme-settings'), 'oda-theme-settings');
+        eq(el.editing.interface, { themeMode: 'light', themeAccent: 'indigo' }, 'тема из серверных settings');
+        eq(ts.value, { mode: 'light', accent: 'indigo' }, ':value из editing.interface');
+        eq(ts.preview, true, ':preview = isSelf');
+        eq(el.isDirty(), false, 'начальное заполнение не взводит Save');
+        ts.pickMode('dark');
+        await tick(60);
+        eq(el.editing.interface.themeMode, 'dark', 'theme-changed обновляет editing.interface');
+        eq(document.documentElement.getAttribute('data-theme'), 'dark', 'превью: data-theme');
+        eq(document.documentElement.style.colorScheme, 'dark', 'превью: color-scheme');
+        eq(el.isDirty(), true, 'выбор темы взводит Save');
+        ts.pickAccent('emerald');
+        await tick(60);
+        eq(document.documentElement.style.getPropertyValue('--main-color'), ODAStyles.THEME_ACCENTS.emerald, 'превью: --main-color акцента');
+        eq(el.isDirty(), true);
+        await el.save();
+        await tick(60);
+        assert(savedPatches.some(p => p.themeMode === 'dark' && p.themeAccent === 'emerald'), 'Save шлёт themeMode/themeAccent в patch');
+        eq(el.isDirty(), false, 'после сохранения Save сброшен');
+        eq(JSON.parse(localStorage.getItem('oda.theme')), { mode: 'dark', accent: 'emerald' }, 'кэш LS oda.theme обновлён');
+    });
+});
+
+await test('R2: reload применяет серверную тему и пишет кэш LS; отсутствие ключей не сбрасывает локальную', async () => {
+    ODAStyles.setTheme({ mode: 'light', accent: 'indigo' });
+    await withSettingsView({ themeMode: 'dark', themeAccent: 'emerald' }, async (el) => {
+        eq(el.editing.interface, { themeMode: 'dark', themeAccent: 'emerald' });
+        eq(ODAStyles.getTheme(), { mode: 'dark', accent: 'emerald' }, 'серверная тема применена себе');
+        eq(document.documentElement.getAttribute('data-theme'), 'dark');
+        eq(JSON.parse(localStorage.getItem('oda.theme')), { mode: 'dark', accent: 'emerald' }, 'сервер → кэш LS');
+        eq(el.isDirty(), false);
+    });
+    ODAStyles.setTheme({ mode: 'system', accent: 'violet' });
+    await withSettingsView({}, async (el) => {
+        eq(el.editing.interface, { themeMode: 'system', themeAccent: 'violet' }, 'отсутствие ключей — текущая локальная тема');
+        eq(ODAStyles.getTheme(), { mode: 'system', accent: 'violet' }, 'локальная тема не сброшена');
+        eq(el.isDirty(), false);
+    });
+});
+
+await test('R2: чужой пользователь (isSelf false) — превью не применяется, Save идёт с uid', async () => {
+    ODAStyles.setTheme({ mode: 'light', accent: 'indigo' });
+    await withSettingsView({ themeMode: 'dark', themeAccent: 'emerald' }, async (el, savedPatches) => {
+        const ts = await waitFor(() => el.$('oda-theme-settings'), 'oda-theme-settings');
+        eq(el.isSelf, false);
+        eq(ts.preview, false, ':preview = isSelf (чужой — false)');
+        eq(ts.value, { mode: 'dark', accent: 'emerald' }, 'значения чужого показаны');
+        eq(ODAStyles.getTheme(), { mode: 'light', accent: 'indigo' }, 'своя тема не изменена');
+        eq(document.documentElement.getAttribute('data-theme'), 'light');
+        ts.pickMode('system');
+        await tick(60);
+        eq(el.editing.interface.themeMode, 'system');
+        eq(ODAStyles.getTheme(), { mode: 'light', accent: 'indigo' }, 'превью чужого не применяется');
+        eq(el.isDirty(), true);
+        await el.save();
+        await tick(60);
+        const boss = savedPatches.find(p => p.server);
+        assert(boss && boss.post && boss.post.themeMode === 'system' && boss.post.uid === 'u_other', 'Save чужому — user_settings_save с uid');
+        eq(ODAStyles.getTheme(), { mode: 'light', accent: 'indigo' }, 'после Save чужому своя тема не изменена');
+    }, { itemId: 'u_other' });
+});
+
+await test('R2: detached без Save откатывает превью к сохранённой теме', async () => {
+    ODAStyles.setTheme({ mode: 'light', accent: 'indigo' });
+    const prevUid = WORK.uid;
+    const prevSettings = WORK.userSettings;
+    const prevFetch = WORK.fetch;
+    const prevSave = WORK.saveUserSettings;
+    WORK.uid = 'u_self';
+    WORK.userSettings = { chatSound: true, aiModel: '', pinnedUsers: [] };
+    WORK.fetch = async (...args) => {
+        const method = args[1];
+        if (method === 'user_settings_get') return { chatSound: true, aiModel: '', themeMode: 'light', themeAccent: 'indigo' };
+        if (method === 'agent_chat_models') return [{ path: '/MODELS/Local/Qwen3', label: 'Qwen3 (Local)', active: true }];
+        if (method === 'agent_default_model') return '/MODELS/Local/Qwen3';
+        if (method === 'user_secrets_list') return { secrets: [] };
+        if (method === 'user_permissions_list') return { grants: [] };
+        return prevFetch ? prevFetch.apply(WORK, args) : null;
+    };
+    WORK.saveUserSettings = async (patch) => { WORK.userSettings = { ...WORK.userSettings, ...patch }; return WORK.userSettings; };
+    const el = document.createElement('test-user-settings');
+    el.style.cssText = 'position:fixed;left:0;top:0;width:760px;height:600px;';
+    document.body.appendChild(el);
+    el.$item = { id: 'u_self', path: '/USERS/u_self', DATA: { label: 'Тестов Иван' } };
+    await waitFor(() => el.schema && el.editing, 'схема и данные настроек');
+    try {
+        const ts = await waitFor(() => el.$('oda-theme-settings'), 'oda-theme-settings');
+        ts.pickMode('dark');
+        ts.pickAccent('emerald');
+        await tick(60);
+        eq(ODAStyles.getTheme(), { mode: 'dark', accent: 'emerald' }, 'превью применено');
+        eq(el.isDirty(), true);
+        el.remove(); // detached без Save
+        await tick(60);
+        eq(ODAStyles.getTheme(), { mode: 'light', accent: 'indigo' }, 'превью откачено к сохранённой теме');
+        eq(document.documentElement.getAttribute('data-theme'), 'light');
+        eq(JSON.parse(localStorage.getItem('oda.theme')), { mode: 'light', accent: 'indigo' }, 'кэш LS соответствует сохранённой теме');
+    }
+    finally {
+        el.remove();
+        WORK.uid = prevUid;
+        WORK.userSettings = prevSettings;
+        WORK.fetch = prevFetch;
+        WORK.saveUserSettings = prevSave;
+    }
+});
+
+await test('R2: lib/user-theme — singleton-подписка user-settings применяет валидное, отсутствие ключей не сбрасывает', async () => {
+    ODAStyles.setTheme({ mode: 'light', accent: 'indigo' });
+    let subs = 0;
+    const origAdd = WORK.authEvents.addEventListener.bind(WORK.authEvents);
+    WORK.authEvents.addEventListener = (t, h, o) => { subs++; origAdd(t, h, o); };
+    try {
+        userTheme.initUserThemeSync();
+        userTheme.initUserThemeSync();
+        eq(subs, 1, 'singleton: одна подписка на контекст');
+        WORK.authEvents.dispatchEvent(new CustomEvent('user-settings', { detail: { themeMode: 'dark', themeAccent: 'rose' } }));
+        eq(ODAStyles.getTheme(), { mode: 'dark', accent: 'rose' }, 'тема применена из события синхронизации');
+        WORK.authEvents.dispatchEvent(new CustomEvent('user-settings', { detail: { chatSound: false } }));
+        eq(ODAStyles.getTheme(), { mode: 'dark', accent: 'rose' }, 'отсутствие ключей не сбрасывает локальную тему');
+        eq(userTheme.normalizeUserTheme({ themeMode: 'neon', themeAccent: 'neon' }), null, 'невалидное игнорируется');
+        eq(userTheme.applyUserTheme({}), null, 'отсутствие ключей — no-op');
+    }
+    finally {
+        WORK.authEvents.addEventListener = origAdd;
+    }
+});
+
+// восстановление кэша LS темы после тестов
+if (prevLsTheme === null) localStorage.removeItem('oda.theme');
+else localStorage.setItem('oda.theme', prevLsTheme);
 
 window.__done = true;
 </script>

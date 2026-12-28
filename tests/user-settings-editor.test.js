@@ -5,13 +5,36 @@
  *  - единый ярлык «Настройки» и первая позиция: order — общий ключ очередности (плоско order → label,
  *    группы — только разделители), settings (5) выше Профиля, requisites (5) выше Действий (30)/Структуры (20);
  *  - единый источник модели WORK.userSettings.aiModel (prompt-bar/consultant/chat пишут сервер, LS — кэш).
+ * R2 «Тема/акцент в настройках пользователя»:
+ *  - themeMode/themeAccent в settings личного class.js (writeOwnSettings, универсальная ветка);
+ *  - lib/user-theme: normalizeUserTheme/applyUserTheme (валидация, отсутствие ключей → null), initUserThemeSync;
+ *  - редактор: группа «Интерфейс» в общем снимке dirty, превью себе, Save шлёт diff, detached откатывает превью.
  */
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { importWorkModule } from './helpers/work-import.js';
+import '../sources/reactor.js';
+import { $server } from '../sources/server/server.js';
+import { closeIndexDb } from '../sources/host/index-db.js';
 
 // Профиль подключает user-profile.js с ODA-регистрацией компонента — в Node достаточно заглушки.
 globalThis.ODA ??= function () {};
+
+// styles.js (тема) при импорте трогает DOM — минимальная заглушка для Node
+// (cssRules пуст: разбор глобального CSS не нужен, проверяем логику темы).
+globalThis.document ??= {
+    createElement: () => ({ setAttribute() {}, style: {} }),
+    head: { appendChild() {} },
+    documentElement: { style: { setProperty() {} }, setAttribute() {} },
+    adoptedStyleSheets: [],
+};
+globalThis.Document ??= class Document {};
+globalThis.CSSStyleSheet ??= class CSSStyleSheet { replaceSync() {} get cssRules() { return []; } };
+globalThis.CSSRule ??= { KEYFRAMES_RULE: 7, MEDIA_RULE: 4 };
 
 // BroadcastChannel в Node (в отличие от браузера) держит event-loop открытым до close().
 // В тестах проверяем saveUserSettings, а не шину, — отключаем её, чтобы процесс завершался штатно.
@@ -24,6 +47,8 @@ const reqClassDef = (await importWorkModule('$server/$folder/$class/handlers/pag
 const reqProjectDef = (await importWorkModule('$server/$folder/$class/$structure/$project/handlers/pages/form/system/requisites/$handler/class.js')).default;
 const profileDef = (await importWorkModule('$server/$folder/$class/$structure/$user/handlers/pages/form/system/profile/$handler/class.js')).default;
 const model = await importWorkModule('$server/$folder/lib/user-ai-model.js');
+const theme = await importWorkModule('$server/$folder/lib/user-theme.js');
+const styles = await importWorkModule('oda/tools/styles/styles.js');
 
 /** Экземпляр компонента settings без ODA: методы/геттеры берём с прототипа, состояние задаём явно. */
 function makeView() {
@@ -196,5 +221,222 @@ describe('R1:единый источник модели WORK.userSettings.aiMode
         assert.equal(ct.getUserPreferredModel, model.getUserPreferredModel);
         assert.equal(ct.setUserPreferredModel, model.setUserPreferredModel);
         assert.equal(ct.normalizeModelPath, model.normalizeModelPath);
+    });
+});
+
+describe('R2:lib/user-theme — normalizeUserTheme/applyUserTheme', () => {
+    let prevWork, prevLs;
+    before(() => { prevWork = globalThis.WORK; prevLs = globalThis.localStorage; });
+    after(() => { globalThis.WORK = prevWork; globalThis.localStorage = prevLs; });
+
+    it('normalizeUserTheme: только валидные ключи, отсутствие ключей → null, невалидное игнорируется', () => {
+        assert.equal(theme.normalizeUserTheme(null), null);
+        assert.equal(theme.normalizeUserTheme(undefined), null);
+        assert.equal(theme.normalizeUserTheme('dark'), null);
+        assert.equal(theme.normalizeUserTheme({}), null, 'отсутствие ключей → null (не сброс)');
+        assert.deepEqual(theme.normalizeUserTheme({ themeMode: 'dark', themeAccent: 'emerald' }), { themeMode: 'dark', themeAccent: 'emerald' });
+        assert.deepEqual(theme.normalizeUserTheme({ themeMode: 'system', themeAccent: 'indigo' }), { themeMode: 'system', themeAccent: 'indigo' });
+        assert.deepEqual(theme.normalizeUserTheme({ themeMode: 'neon', themeAccent: 'emerald' }), { themeAccent: 'emerald' }, 'невалидный mode игнорируется');
+        assert.deepEqual(theme.normalizeUserTheme({ themeMode: 'dark', themeAccent: 'neon' }), { themeMode: 'dark' }, 'невалидный акцент игнорируется');
+        assert.deepEqual(theme.normalizeUserTheme({ themeMode: 'dark', themeAccent: 'constructor' }), { themeMode: 'dark' }, 'унаследованные ключи Object — не акценты');
+        assert.equal(theme.normalizeUserTheme({ themeMode: 42, themeAccent: [] }), null, 'не-строки игнорируются');
+    });
+
+    it('applyUserTheme: валидное применяет и пишет кэш LS; отсутствие/невалидность — no-op', () => {
+        const { lsStore } = mockWork();
+        styles.setTheme({ mode: 'light', accent: 'indigo' });
+        assert.equal(theme.applyUserTheme({}), null, 'отсутствие ключей — no-op');
+        assert.equal(theme.applyUserTheme({ themeMode: 'neon', themeAccent: 'neon' }), null, 'невалидное — no-op');
+        assert.deepEqual(styles.getTheme(), { mode: 'light', accent: 'indigo' }, 'локальная тема не сброшена');
+        const res = theme.applyUserTheme({ themeMode: 'dark', themeAccent: 'emerald' });
+        assert.deepEqual(res, { mode: 'dark', accent: 'emerald' });
+        assert.deepEqual(styles.getTheme(), { mode: 'dark', accent: 'emerald' });
+        assert.deepEqual(JSON.parse(lsStore['oda.theme']), { mode: 'dark', accent: 'emerald' }, 'сервер → кэш LS oda.theme');
+        theme.applyUserTheme({ themeMode: 'system' });
+        assert.equal(styles.getTheme().mode, 'system');
+        assert.equal(styles.getTheme().accent, 'emerald', 'отсутствующий ключ не сбрасывает локальное значение');
+    });
+});
+
+describe('R2:initUserThemeSync — singleton-подписка на user-settings', () => {
+    let prevWork, prevLs;
+    before(() => { prevWork = globalThis.WORK; prevLs = globalThis.localStorage; });
+    after(() => { globalThis.WORK = prevWork; globalThis.localStorage = prevLs; });
+
+    it('одна подписка на контекст; валидные ключи применяет, отсутствие — не сбрасывает', () => {
+        mockWork();
+        const bus = new EventTarget();
+        let subs = 0;
+        const origAdd = bus.addEventListener.bind(bus);
+        bus.addEventListener = (t, h, o) => { subs++; origAdd(t, h, o); };
+        globalThis.WORK.authEvents = bus;
+        theme.initUserThemeSync();
+        theme.initUserThemeSync();
+        assert.equal(subs, 1, 'singleton: повторный вызов не плодит подписки');
+        styles.setTheme({ mode: 'light', accent: 'indigo' });
+        bus.dispatchEvent(new CustomEvent('user-settings', { detail: { themeMode: 'dark', themeAccent: 'rose' } }));
+        assert.deepEqual(styles.getTheme(), { mode: 'dark', accent: 'rose' }, 'синхронизация применяет серверную тему');
+        bus.dispatchEvent(new CustomEvent('user-settings', { detail: { chatSound: false } }));
+        assert.deepEqual(styles.getTheme(), { mode: 'dark', accent: 'rose' }, 'отсутствие ключей не сбрасывает локальную тему');
+    });
+});
+
+describe('R2:settings $user — тема в общем снимке dirty, превью, Save, откат', () => {
+    let prevWork, prevLs;
+    before(() => { prevWork = globalThis.WORK; prevLs = globalThis.localStorage; });
+    after(() => { globalThis.WORK = prevWork; globalThis.localStorage = prevLs; });
+
+    it('reload: серверная тема в editing.interface, применяется себе и пишет кэш LS; Save не взводится', async () => {
+        const { lsStore } = mockWork({ settings: { chatSound: true, aiModel: '', themeMode: 'dark', themeAccent: 'emerald' } });
+        const view = makeView();
+        await view.reload();
+        assert.deepEqual(view.editing.interface, { themeMode: 'dark', themeAccent: 'emerald' });
+        assert.deepEqual(view.themeValue, { mode: 'dark', accent: 'emerald' });
+        assert.deepEqual(styles.getTheme(), { mode: 'dark', accent: 'emerald' }, 'себе серверная тема применена');
+        assert.deepEqual(JSON.parse(lsStore['oda.theme']), { mode: 'dark', accent: 'emerald' }, 'кэш LS записан');
+        assert.equal(view.isDirty(), false, 'начальное заполнение не взводит Save');
+        clearTimeout(view._stTimer);
+    });
+
+    it('reload: отсутствие ключей — текущая локальная тема (не сброс)', async () => {
+        mockWork();
+        styles.setTheme({ mode: 'light', accent: 'rose' });
+        const view = makeView();
+        await view.reload();
+        assert.deepEqual(view.editing.interface, { themeMode: 'light', themeAccent: 'rose' });
+        assert.deepEqual(styles.getTheme(), { mode: 'light', accent: 'rose' }, 'локальная тема сохранена');
+        assert.equal(view.isDirty(), false);
+        clearTimeout(view._stTimer);
+    });
+
+    it('выбор темы взводит dirty → Save шлёт themeMode/themeAccent; возврат к снимку гасит dirty', async () => {
+        const { saved } = mockWork({ settings: { chatSound: true, aiModel: '', themeMode: 'light', themeAccent: 'indigo' } });
+        const view = makeView();
+        await view.reload();
+        view.onThemeChanged({ detail: { mode: 'dark', accent: 'emerald' } });
+        assert.deepEqual(view.editing.interface, { themeMode: 'dark', themeAccent: 'emerald' });
+        assert.deepEqual(styles.getTheme(), { mode: 'dark', accent: 'emerald' }, 'живое превью себе');
+        assert.equal(view.isDirty(), true, 'выбор темы взводит Save');
+        // возврат к исходному значению гасит dirty
+        view.onThemeChanged({ detail: { mode: 'light', accent: 'indigo' } });
+        assert.equal(view.isDirty(), false, 'возврат к снимку гасит Save');
+        view.onThemeChanged({ detail: { mode: 'dark', accent: 'emerald' } });
+        await view.save();
+        assert.deepEqual(saved.at(-1), { themeMode: 'dark', themeAccent: 'emerald' }, 'Save шлёт diff темы через saveUserSettings');
+        assert.equal(view.isDirty(), false, 'после сохранения Save сброшен');
+        assert.deepEqual(view.editing.interface, { themeMode: 'dark', themeAccent: 'emerald' });
+        clearTimeout(view._stTimer);
+    });
+
+    it('чужой пользователь (isSelf false): превью к своему интерфейсу не применяется, Save — через user_settings_save с uid', async () => {
+        mockWork({ settings: { chatSound: true, aiModel: '', themeMode: 'dark', themeAccent: 'emerald' } });
+        styles.setTheme({ mode: 'light', accent: 'indigo' });
+        let bossPatch = null;
+        const origFetch = WORK.fetch;
+        WORK.fetch = async (p, method, params, post) => {
+            if (method === 'user_settings_save') { bossPatch = post; return { chatSound: true, aiModel: '', ...post }; }
+            return origFetch(p, method, params, post);
+        };
+        const view = makeView();
+        view.$item = { id: 'u2', path: '/USERS/u2', DATA: { label: 'Антонова Анна' } };
+        await view.reload();
+        assert.equal(view.isSelf, false);
+        assert.deepEqual(view.editing.interface, { themeMode: 'dark', themeAccent: 'emerald' }, 'значения чужого показаны');
+        assert.deepEqual(styles.getTheme(), { mode: 'light', accent: 'indigo' }, 'своя тема не изменена');
+        view.onThemeChanged({ detail: { mode: 'system', accent: 'violet' } });
+        assert.deepEqual(styles.getTheme(), { mode: 'light', accent: 'indigo' }, 'превью чужого не применяется');
+        assert.equal(view.isDirty(), true);
+        await view.save();
+        assert.deepEqual(bossPatch, { themeMode: 'system', themeAccent: 'violet', uid: 'u2' }, 'Save чужому — user_settings_save с uid');
+        assert.deepEqual(styles.getTheme(), { mode: 'light', accent: 'indigo' }, 'после Save чужому своя тема не изменена');
+        clearTimeout(view._stTimer);
+    });
+
+    it('detached без Save откатывает превью к сохранённому снимку', async () => {
+        const { lsStore } = mockWork({ settings: { chatSound: true, aiModel: '', themeMode: 'light', themeAccent: 'indigo' } });
+        const view = makeView();
+        await view.reload();
+        view.onThemeChanged({ detail: { mode: 'dark', accent: 'emerald' } });
+        assert.deepEqual(styles.getTheme(), { mode: 'dark', accent: 'emerald' });
+        view.detached();
+        assert.deepEqual(styles.getTheme(), { mode: 'light', accent: 'indigo' }, 'превью откачено к снимку');
+        assert.deepEqual(JSON.parse(lsStore['oda.theme']), { mode: 'light', accent: 'indigo' }, 'кэш LS соответствует сохранённой теме');
+        clearTimeout(view._stTimer);
+    });
+
+    it('_onUserSettings: внешняя синхронизация подмешивает тему только когда не dirty', async () => {
+        mockWork({ settings: { chatSound: true, aiModel: '', themeMode: 'light', themeAccent: 'indigo' } });
+        const view = makeView();
+        view.attached();
+        await view.reload();
+        // не dirty — внешнее изменение темы принимается как новый снимок
+        WORK.userSettings = { ...WORK.userSettings, themeMode: 'dark', themeAccent: 'violet' };
+        view._onUserSettings();
+        assert.deepEqual(view.editing.interface, { themeMode: 'dark', themeAccent: 'violet' });
+        assert.equal(view.isDirty(), false, 'внешняя синхронизация не взводит Save');
+        // dirty — внешнее изменение не затирает несохранённый выбор
+        view.onThemeChanged({ detail: { mode: 'system', accent: 'rose' } });
+        assert.equal(view.isDirty(), true);
+        WORK.userSettings = { ...WORK.userSettings, themeMode: 'light', themeAccent: 'emerald' };
+        view._onUserSettings();
+        assert.deepEqual(view.editing.interface, { themeMode: 'system', themeAccent: 'rose' }, 'несохранённое не затёрто');
+        view.detached();
+        clearTimeout(view._stTimer);
+    });
+});
+
+describe('R2:writeOwnSettings — универсальная ветка сохраняет themeMode/themeAccent', () => {
+    const REPO_ROOT = path.resolve(import.meta.dirname, '..');
+    const ADMIN = 'FA000000000001';
+    let tmp, prevCwd, prevWork;
+
+    function write(rel, content) {
+        const full = path.join(tmp, rel);
+        fs.mkdirSync(path.dirname(full), { recursive: true });
+        fs.writeFileSync(full, content, 'utf-8');
+    }
+
+    before(async () => {
+        prevCwd = process.cwd();
+        prevWork = globalThis.WORK;
+        tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-user-theme-'));
+        write('$server/class.js', `export default { label: 'WORK', '#security': { USER: '${ADMIN}' } }`);
+        fs.cpSync(path.join(REPO_ROOT, '$server/$folder/$class/$structure/$user'), path.join(tmp, '$server/$folder/$class/$structure/$user'), { recursive: true });
+        write('$server/$folder/class.js', 'export default {}');
+        write('$server/$folder/$class/class.js', 'export default {}');
+        write('$server/$folder/$class/$structure/class.js', 'export default { isStructure: true }');
+        write('USERS/$user/class.js', `export default { label: 'Пользователи', allowTypes: '$user', usersContainer: true }`);
+        write(`USERS/${ADMIN}/$user/class.js`, `export default { label: 'Харитонов Юрий' }`);
+        process.chdir(tmp);
+        globalThis.WORK = new $server();
+    });
+
+    after(async () => {
+        await new Promise(r => setTimeout(r, 250));
+        closeIndexDb();
+        process.chdir(prevCwd);
+        globalThis.WORK = prevWork;
+        try { await fsp.rm(tmp, { recursive: true, force: true }); } catch { /* windows */ }
+    });
+
+    it('themeMode/themeAccent проходят универсальную ветку и переживают перезагрузку; null удаляет ключ', async () => {
+        const session = { uid: ADMIN };
+        const saved = await WORK.user_settings_save({ session, post: { themeMode: 'dark', themeAccent: 'emerald' } });
+        assert.equal(saved.themeMode, 'dark');
+        assert.equal(saved.themeAccent, 'emerald');
+        assert.equal(saved.chatSound, true, 'прочие настройки не задеты');
+        const reloaded = await WORK.user_settings_get({ session });
+        assert.equal(reloaded.themeMode, 'dark');
+        assert.equal(reloaded.themeAccent, 'emerald');
+        const ownFile = fs.readFileSync(path.join(tmp, 'USERS', ADMIN, '$user', 'class.js'), 'utf8');
+        assert.ok(ownFile.includes('themeMode'), 'themeMode записан в settings личного class.js');
+        assert.ok(ownFile.includes('themeAccent'), 'themeAccent записан в settings личного class.js');
+        // невалидное имя ключа универсальная ветка игнорирует, валидное — сохраняет
+        const extra = await WORK.user_settings_save({ session, post: { 'bad key': 'x', themeMode: 'light' } });
+        assert.equal('bad key' in extra, false);
+        assert.equal(extra.themeMode, 'light');
+        const cleared = await WORK.user_settings_save({ session, post: { themeMode: null, themeAccent: null } });
+        assert.equal('themeMode' in cleared, false, 'null удаляет ключ');
+        assert.equal('themeAccent' in cleared, false);
     });
 });

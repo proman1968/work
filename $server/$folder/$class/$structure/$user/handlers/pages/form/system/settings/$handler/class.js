@@ -1,4 +1,6 @@
 import { clearUserPreferredModelCache, broadcastUserModel } from '/~/lib/user-ai-model.js';
+import { normalizeUserTheme, applyUserTheme } from '/~/lib/user-theme.js';
+import ODAStyles from '/oda/tools/styles/styles.js';
 
 export default {
   label: 'Настройки',
@@ -107,7 +109,7 @@ export default {
 
         <div class="card">
           <div class="card-title">Интерфейс</div>
-          <oda-theme-settings></oda-theme-settings>
+          <oda-theme-settings :value="themeValue" :preview="isSelf" @theme-changed="onThemeChanged"></oda-theme-settings>
         </div>
 
         <div class="card">
@@ -200,6 +202,11 @@ export default {
     get isSelf() {
       return Boolean(WORK?.uid && this.targetUid === WORK.uid);
     },
+    /** Выбор темы для oda-theme-settings: {mode,accent} из editing.interface (плоские ключи сервера). */
+    get themeValue() {
+      const i = this.editing?.interface;
+      return i ? { mode: i.themeMode, accent: i.themeAccent } : null;
+    },
     get targetTitle() {
       return this.$item?.DATA?.label || this.$item?.label || this.targetUid || 'Пользователь';
     },
@@ -214,7 +221,16 @@ export default {
         if (!this.isSelf || !this.editing || this.isDirty())
           return;
         const s = WORK.userSettings || {};
-        const next = { aiAgent: { aiModel: typeof s.aiModel === 'string' ? s.aiModel : '', chatSound: s.chatSound !== false } };
+        // Тема подмешивается только когда не dirty; отсутствие ключей не сбрасывает текущий выбор.
+        const extTheme = normalizeUserTheme(s);
+        const curIface = this.editing.interface || {};
+        const next = {
+          aiAgent: { aiModel: typeof s.aiModel === 'string' ? s.aiModel : '', chatSound: s.chatSound !== false },
+          interface: {
+            themeMode: extTheme?.themeMode ?? curIface.themeMode ?? '',
+            themeAccent: extTheme?.themeAccent ?? curIface.themeAccent ?? '',
+          },
+        };
         if (this._snapOf(next) === this._snapOf(this.editing))
           return;
         this.editing = next;
@@ -228,13 +244,24 @@ export default {
       if (this._onUserSettings)
         WORK.authEvents?.removeEventListener?.('user-settings', this._onUserSettings);
       clearTimeout(this._stTimer);
+      // Без Save превью темы откатывается к сохранённому снимку (только себе; чужому превью не применялось).
+      if (this.isSelf && this.editing?.interface) {
+        let init = {};
+        try { init = JSON.parse(this._initialSnap || '{}'); } catch { /* ignore */ }
+        const cur = this.editing.interface;
+        if (init.themeMode && (cur.themeMode !== init.themeMode || cur.themeAccent !== init.themeAccent))
+          applyUserTheme({ themeMode: init.themeMode, themeAccent: init.themeAccent });
+      }
     },
-    /** Снимок значений группы «ИИ Агент» для сравнения dirty (нормализованные aiModel/chatSound). */
+    /** Снимок значений групп «ИИ Агент» и «Интерфейс» для сравнения dirty (aiModel/chatSound/themeMode/themeAccent). */
     _snapOf(obj) {
       const g = obj?.aiAgent || {};
+      const i = obj?.interface || {};
       return JSON.stringify({
         aiModel: String(g.aiModel ?? ''),
         chatSound: g.chatSound !== false,
+        themeMode: String(i.themeMode ?? ''),
+        themeAccent: String(i.themeAccent ?? ''),
       });
     },
     /** Схема редактора: секция «ИИ Агент» = Select модели + Boolean звука. Список моделей — из agent_chat_models. */
@@ -291,7 +318,17 @@ export default {
           WORK._applyUserSettings?.(s, { broadcast: false });
         this.secrets = Array.isArray(secretsRes?.secrets) ? secretsRes.secrets : (Array.isArray(secretsRes) ? secretsRes : []);
         this.permissions = Array.isArray(permsRes?.grants) ? permsRes.grants : (Array.isArray(permsRes) ? permsRes : []);
-        this.editing = { aiAgent: { aiModel: typeof s.aiModel === 'string' ? s.aiModel : '', chatSound: s.chatSound !== false } };
+        // Тема: серверные settings — источник истины; отсутствие ключей ≠ сброс (берём текущую локальную).
+        const srvTheme = normalizeUserTheme(s);
+        const localTheme = ODAStyles.getTheme();
+        const themeMode = srvTheme?.themeMode ?? localTheme.mode;
+        const themeAccent = srvTheme?.themeAccent ?? localTheme.accent;
+        if (this.isSelf)
+          applyUserTheme({ themeMode, themeAccent }); // сервер → кэш LS; чужому к своему интерфейсу не применяем
+        this.editing = {
+          aiAgent: { aiModel: typeof s.aiModel === 'string' ? s.aiModel : '', chatSound: s.chatSound !== false },
+          interface: { themeMode, themeAccent },
+        };
         this.schema = this._buildSchema();
         this._dirty = false;
         this._initialSnap = this._snapOf(this.editing);
@@ -309,10 +346,22 @@ export default {
       this._dirty = Boolean(this.editing && this.schema && this._snapOf(this.editing) !== this._initialSnap);
       this._notifyForm();
     },
+    /** Выбор темы в oda-theme-settings: обновляем editing.interface + живое превью (себе) + dirty. */
+    onThemeChanged(e) {
+      const d = e?.detail || {};
+      const t = normalizeUserTheme({ themeMode: d.mode, themeAccent: d.accent });
+      if (!this.editing || !t?.themeMode || !t?.themeAccent)
+        return;
+      this.editing.interface = { themeMode: t.themeMode, themeAccent: t.themeAccent };
+      if (this.isSelf)
+        applyUserTheme(this.editing.interface);
+      this.onFormInput();
+    },
     async save() {
       if (!this.editing || !this.schema || !this.isDirty())
         return;
       const g = this.editing.aiAgent || {};
+      const iface = this.editing.interface || {};
       let init = {};
       try { init = JSON.parse(this._initialSnap || '{}'); } catch { /* ignore */ }
       const nextModel = String(g.aiModel ?? '');
@@ -322,6 +371,12 @@ export default {
         patch.aiModel = nextModel;
       if (nextSound !== (init.chatSound !== false))
         patch.chatSound = nextSound;
+      // Тема — только валидные значения и только реальный diff от снимка.
+      const nextTheme = normalizeUserTheme(iface);
+      if (nextTheme?.themeMode && nextTheme.themeMode !== String(init.themeMode ?? ''))
+        patch.themeMode = nextTheme.themeMode;
+      if (nextTheme?.themeAccent && nextTheme.themeAccent !== String(init.themeAccent ?? ''))
+        patch.themeAccent = nextTheme.themeAccent;
       if (!Object.keys(patch).length)
         return;
       this.statusError = false;
@@ -340,7 +395,14 @@ export default {
         if (this.isSelf && 'aiModel' in patch && !patch.aiModel)
           clearUserPreferredModelCache();
         const s = saved && typeof saved === 'object' ? saved : (WORK.userSettings || {});
-        this.editing = { aiAgent: { aiModel: typeof s.aiModel === 'string' ? s.aiModel : '', chatSound: s.chatSound !== false } };
+        const savedTheme = normalizeUserTheme(s);
+        this.editing = {
+          aiAgent: { aiModel: typeof s.aiModel === 'string' ? s.aiModel : '', chatSound: s.chatSound !== false },
+          interface: {
+            themeMode: savedTheme?.themeMode ?? String(iface.themeMode ?? ''),
+            themeAccent: savedTheme?.themeAccent ?? String(iface.themeAccent ?? ''),
+          },
+        };
         this._initialSnap = this._snapOf(this.editing);
         this._dirty = false;
         if (this.isSelf && 'aiModel' in patch && patch.aiModel)

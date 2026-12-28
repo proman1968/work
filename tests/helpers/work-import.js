@@ -29,6 +29,12 @@ export function installWorkImportHooks() {
                     shortCircuit: true,
                 };
             }
+            if (specifier.startsWith('/oda/')) {
+                return {
+                    url: pathToFileURL(path.join(ROOT, specifier.slice(1))).href,
+                    shortCircuit: true,
+                };
+            }
             return nextResolve(specifier, context);
         },
     });

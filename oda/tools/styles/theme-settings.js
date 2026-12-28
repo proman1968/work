@@ -1,8 +1,11 @@
 /**
  * oda-theme-settings — единая настройка темы интерфейса (режим + акцент).
  * Режим: светлая / тёмная / системная; акцент — курируемые пресеты (без произвольного цвета,
- * чтобы oklch-производные сохраняли гармонию). Выбор сохраняется (styles.js setTheme).
- * Встраивается в «Система → Свойства»; компоненты используют только токены, поэтому тема едина.
+ * чтобы oklch-производные сохраняли гармонию).
+ * Управляемый компонент: `value` ({mode,accent}) — отображаемый выбор (без него — текущая тема),
+ * `preview` (по умолчанию true) — применять ли выбор мгновенно через ODAStyles.setTheme;
+ * о выборе сообщает событие `theme-changed` (detail {mode,accent}) — владелец решает, когда сохранять.
+ * Встраивается в личные «Настройки»; компоненты используют только токены, поэтому тема едина.
  */
 import ODAStyles from './styles.js';
 
@@ -81,18 +84,35 @@ ODA({
             </span>
         </div>
     `,
+    /** Отображаемый выбор {mode,accent}; без него — текущая применённая тема. */
+    value: null,
+    /** Живое превью: применять выбор через ODAStyles.setTheme (владелец может отключить и применять сам). */
+    preview: true,
+    /** Последний выбор до обновления value извне: быстрые последовательные клики не теряют предыдущий. */
+    selection: null,
+    $observers: {
+        valueChanged(value) {
+            this.selection = null;
+        },
+    },
     get accents() {
         return Object.entries(ODAStyles.THEME_ACCENTS).map(([name, color]) => ({ name, color }));
     },
     get current() {
-        return ODAStyles.getTheme();
+        return this.selection || this.value || ODAStyles.getTheme();
     },
     pickAccent(name) {
-        ODAStyles.setTheme({ accent: name });
-        this.render();
+        this._pick({ accent: name });
     },
     pickMode(mode) {
-        ODAStyles.setTheme({ mode });
+        this._pick({ mode });
+    },
+    _pick(part) {
+        const next = { ...this.current, ...part };
+        this.selection = next;
+        if (this.preview)
+            ODAStyles.setTheme(part);
+        this.fire('theme-changed', null, { detail: { mode: next.mode, accent: next.accent } });
         this.render();
     }
 });
