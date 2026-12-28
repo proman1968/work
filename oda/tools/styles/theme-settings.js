@@ -79,7 +79,7 @@ ODA({
         <div class="ts-row">
             <span class="ts-lbl">Акцент</span>
             <span ~for="accents" style="display:contents">
-                <button class="ts-sw" :style="{ background: $for.item.color }" :title="$for.item.name"
+                <button class="ts-sw" :style="'background:' + $for.item.color" :title="$for.item.name"
                     :aria-pressed="$for.item.name === current.accent" @tap="pickAccent($for.item.name)"></button>
             </span>
         </div>

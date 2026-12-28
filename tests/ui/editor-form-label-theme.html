@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>Регрессия: потолок подписи editor-form, span:12 в Struct, цвет свотчей темы</title></head>
+<body>
+<script type="module">
+/**
+ * Регрессии по дефектам настроек:
+ * 1) oda-editor-form: подпись поля не в начале строки ограничена потолком 185px
+ *    (--item-label-cap), не сжимает .editor-box (раньше --item-label-width:auto ломало fallback max-width).
+ * 2) Struct-поля с span:12 встают на всю ширину друг под другом (поля «ИИ Агент» в настройках).
+ * 3) oda-theme-settings: свотчи акцента окрашены строковым :style (объектный биндинг ODA не применяет).
+ */
+await import('/sources/client.js');
+await import('/oda/oda.js');
+await import('/oda/components/layouts/editor-form/editor-form.js');
+await import('/oda/tools/styles/theme-settings.js');
+
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try { await fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, error: String(e?.stack || e) }); }
+}
+const assert = (v, m) => { if (!v) throw new Error(m || 'assert'); };
+const tick = (ms = 100) => new Promise(r => setTimeout(r, ms));
+async function waitFor(fn, what, tries = 80) {
+    for (let i = 0; i < tries; i++) {
+        try { const v = await fn(); if (v) return v; } catch { /* wait */ }
+        await tick(80);
+    }
+    throw new Error('не дождались: ' + what);
+}
+const sh = (el) => el?.shadowRoot || el?.__shadowRoot__ || null;
+
+function buildSchema(span) {
+    return {
+        title: 'probe',
+        FIELDS: [
+            {
+                id: 'aiAgent', label: 'ИИ Агент', type: 'Struct',
+                children: [
+                    { id: 'aiModel', label: 'Главная модель ИИ', type: 'Select', list: [{ value: '/MODELS/x', label: 'X' }], ...(span ? { span: 12 } : {}) },
+                    { id: 'chatSound', label: 'Звуковой щелчок по завершении ответа', type: 'Boolean', hint: 'Короткий тихий сигнал, когда открытый на экране чат завершил ответ или ждёт вашего подтверждения.', ...(span ? { span: 12 } : {}) },
+                ],
+            },
+        ],
+    };
+}
+
+async function mountForm(span) {
+    await ODA.waitReg('oda-editor-form');
+    const el = document.createElement('oda-editor-form');
+    el.style.cssText = 'display:block;width:800px;position:fixed;left:0;top:0;';
+    el.metadata = buildSchema(span);
+    el.data = { aiAgent: { aiModel: '/MODELS/x', chatSound: true } };
+    document.body.appendChild(el);
+    await waitFor(() => (el.getFieldComponents?.() || []).length >= 2, 'поля Struct отрендерены');
+    await tick(200);
+    return el;
+}
+
+await test('editor-form: длинная подпись не в начале строки не сжимает контрол (потолок 185px)', async () => {
+    const el = await mountForm(false);
+    try {
+        const fields = el.getFieldComponents();
+        const fc = fields.find(f => f.field?.id === 'chatSound');
+        assert(fc, 'не найдено поле chatSound');
+        const root = sh(fc);
+        const lbl = root.querySelector('.field-label');
+        const box = root.querySelector('.editor-box');
+        assert(lbl && box, 'нет .field-label/.editor-box');
+        const lw = lbl.getBoundingClientRect().width;
+        const bw = box.getBoundingClientRect().width;
+        assert(lw <= 190, 'подпись не ограничена потолком 185px: ' + lw);
+        assert(bw > 100, 'editor-box сжат: ' + bw);
+    }
+    finally { el.remove(); }
+});
+
+await test('editor-form: span:12 у полей Struct — поля на всю ширину (друг под другом)', async () => {
+    const el = await mountForm(true);
+    try {
+        const fields = el.getFieldComponents();
+        assert(fields.length >= 2, 'нет полей');
+        const f1 = fields.find(f => f.field?.id === 'aiModel');
+        const f2 = fields.find(f => f.field?.id === 'chatSound');
+        const r1 = f1.getBoundingClientRect();
+        const r2 = f2.getBoundingClientRect();
+        assert(r1.width > 700 && r2.width > 700, 'поля не на всю ширину: ' + r1.width + ' / ' + r2.width);
+        assert(Math.abs(r2.top - r1.top) > 20, 'поля не друг под другом (top ' + r1.top + ' / ' + r2.top + ')');
+    }
+    finally { el.remove(); }
+});
+
+await test('oda-theme-settings: свотчи акцента окрашены (строковый :style background)', async () => {
+    await ODA.waitReg('oda-theme-settings');
+    const el = document.createElement('oda-theme-settings');
+    document.body.appendChild(el);
+    try {
+        await waitFor(() => (sh(el)?.querySelectorAll('.ts-sw')?.length || 0) >= 5, 'свотчи');
+        const sws = [...sh(el).querySelectorAll('.ts-sw')];
+        const styles = sws.map(s => s.getAttribute('style') || '');
+        const bgs = sws.map(s => getComputedStyle(s).backgroundColor);
+        assert(styles.every(st => /background/i.test(st)), 'у свотча нет инлайнового background: ' + JSON.stringify(styles));
+        const uniq = new Set(bgs);
+        assert(uniq.size >= 5, 'цвета свотчей не различаются: ' + JSON.stringify([...uniq]));
+    }
+    finally { el.remove(); }
+});
+window.__done = true;
+</script>
+</body>
+</html>

@@ -1226,9 +1226,11 @@ ODA({
             padding: 3px 6px;
             box-sizing: border-box;
             --item-label-width: auto;
+            --item-label-cap: 185px;
         }
         :host([data-row-start]) {
             --item-label-width: var(--form-label-width, 155px);
+            --item-label-cap: var(--form-label-width, 155px);
         }
         :host([hidden-node]) {
             opacity: 0.45;
@@ -1858,7 +1860,7 @@ ODA({
             flex: 0 0 auto;
             width: var(--item-label-width, auto);
             min-width: var(--item-label-width, auto);
-            max-width: var(--item-label-max-width, var(--item-label-width, 185px));
+            max-width: var(--item-label-max-width, var(--item-label-cap, 185px));
             text-align: var(--item-label-align, left);
             font-size: 13px;
             font-weight: 500;
