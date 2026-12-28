@@ -305,6 +305,158 @@ describe('2. Серверный Control-Plane /PLUGINS/tunnel_hub: единая 
         hub.close();
     });
 
+    it('перенос имени между серверами одного владельца удаляет прежнюю запись сервера и освобождает старый поддомен', async () => {
+        const authority = genEd25519();
+        const nodeA = genEd25519();
+        const nodeB = genEd25519();
+        const nodeC = genEd25519();
+        const statusChecks = [];
+
+        const hub = createTunnelHub({
+            dataDir: path.join(tmpDir, 'system'),
+            dbPath: path.join(tmpDir, 'work.db'),
+            migrateDb: migrateWorkDb,
+            authorityPublicKeys: [authority.publicKey],
+            fetchImpl: async (url) => {
+                if (String(url).includes('/status/upstream/endpoints')) {
+                    statusChecks.push(String(url));
+                    return { ok: true, status: 200, json: async () => ({}) };
+                }
+                return { ok: true, status: 200, json: async () => ({}) };
+            },
+        });
+        await hub.writeConfig({
+            tunnelBaseDomain: 'tunnel.example.org',
+            pikoAdminUrl: 'http://piko-admin.work-tunnel.svc:8002',
+            pikoAdminToken: 'secret-admin',
+        });
+
+        const t0 = Date.now();
+        const license = signModuleLicense({
+            moduleId: 'tunnel',
+            ownerAccountId: 'USR-MULTI',
+            perpetual: false,
+            price: 500,
+            issuedAt: t0 - 10_000,
+            expiresAt: t0 + 30 * 24 * 3600_000,
+        }, authority.privateKey, authority.publicKey);
+
+        const issue = (serverId, node, slug, ownerAccountId = 'USR-MULTI', ownerUid = 'u_multi', lic = license) => hub.issueSession({
+            ownerAccountId,
+            ownerUid,
+            serverId,
+            nodePublicKey: node.publicKey,
+            timestamp: t0,
+            signature: hubSignSession({ serverId, requestedSlug: slug, timestamp: t0, privateKeyB64: node.privateKey }),
+            requestedSlug: slug,
+            moduleLicense: lic,
+            now: t0,
+        });
+
+        assert.equal((await issue('SRV-A', nodeA, 'alpha')).slug, 'alpha');
+        assert.equal((await issue('SRV-B', nodeB, 'beta')).slug, 'beta');
+
+        // SRV-B запрашивает имя alpha, уже закреплённое за SRV-A того же владельца:
+        // запись alpha переезжает на SRV-B, а прежняя запись beta этого сервера удаляется.
+        const moved = await issue('SRV-B', nodeB, 'alpha');
+        assert.equal(moved.slug, 'alpha');
+        assert.equal(moved.publicUrl, 'https://alpha.tunnel.example.org');
+
+        const rows = hub.listTunnels({ ownerAccountId: 'USR-MULTI' });
+        assert.equal(rows.length, 1, 'у владельца остаётся ровно одна запись — перенесённое имя');
+        assert.equal(rows[0].slug, 'alpha');
+        assert.equal(rows[0].serverId, 'SRV-B');
+
+        const activeBodies = hub.db.prepare('SELECT body FROM objects WHERE cid = ? AND status = ?')
+            .all(DEFAULT_CATALOG_CID, 'active')
+            .map(r => JSON.parse(r.body));
+        assert.equal(activeBodies.filter(b => b.serverId === 'SRV-B').length, 1, 'у serverId SRV-B ровно одна активная запись реестра');
+        assert.equal(activeBodies.some(b => b.slug === 'beta'), false, 'прежний поддомен beta освобождён');
+        assert.ok(statusChecks.length >= 1, 'прежний endpoint проверяется в Piko Admin API при освобождении');
+
+        // Освобождённый beta сразу доступен другому владельцу (ранее висел как занятый).
+        const otherLicense = signModuleLicense({
+            moduleId: 'tunnel',
+            ownerAccountId: 'USR-OTHER',
+            perpetual: true,
+            price: 500,
+            issuedAt: t0,
+        }, authority.privateKey, authority.publicKey);
+        const takenBeta = await issue('SRV-C', nodeC, 'beta', 'USR-OTHER', 'u_other', otherLicense);
+        assert.equal(takenBeta.slug, 'beta');
+
+        hub.close();
+    });
+
+    it('конфликт slug (чужой или заблокированный оператором) не разрушает прежнюю запись сервера', async () => {
+        const authority = genEd25519();
+        const nodeA = genEd25519();
+        const nodeB = genEd25519();
+        const nodeC = genEd25519();
+
+        const hub = createTunnelHub({
+            dataDir: path.join(tmpDir, 'system'),
+            dbPath: path.join(tmpDir, 'work.db'),
+            migrateDb: migrateWorkDb,
+            authorityPublicKeys: [authority.publicKey],
+        });
+        await hub.writeConfig({ tunnelBaseDomain: 'tunnel.example.org' });
+
+        const t0 = Date.now();
+        const licA = signModuleLicense({
+            moduleId: 'tunnel',
+            ownerAccountId: 'USR-A',
+            perpetual: true,
+            price: 500,
+            issuedAt: t0,
+        }, authority.privateKey, authority.publicKey);
+        const licB = signModuleLicense({
+            moduleId: 'tunnel',
+            ownerAccountId: 'USR-B',
+            perpetual: true,
+            price: 500,
+            issuedAt: t0,
+        }, authority.privateKey, authority.publicKey);
+
+        const issue = (serverId, node, slug, ownerAccountId, ownerUid, lic) => hub.issueSession({
+            ownerAccountId,
+            ownerUid,
+            serverId,
+            nodePublicKey: node.publicKey,
+            timestamp: t0,
+            signature: hubSignSession({ serverId, requestedSlug: slug, timestamp: t0, privateKeyB64: node.privateKey }),
+            requestedSlug: slug,
+            moduleLicense: lic,
+            now: t0,
+        });
+
+        await issue('SRV-A', nodeA, 'alpha', 'USR-A', 'u_a', licA);
+        await issue('SRV-B', nodeB, 'beta', 'USR-B', 'u_b', licB);
+        await issue('SRV-C', nodeC, 'gamma', 'USR-B', 'u_b', licB);
+        await hub.setTunnelStatus({ slug: 'gamma', status: 'suspended' });
+
+        // Чужой alpha → 409 SLUG_TAKEN до любых удалений: прежняя запись beta нетронута.
+        await assert.rejects(
+            () => issue('SRV-B', nodeB, 'alpha', 'USR-B', 'u_b', licB),
+            (err) => err.statusCode === 409 && err.code === 'SLUG_TAKEN',
+        );
+        // Свой заблокированный gamma → 403 TUNNEL_SUSPENDED: запись beta также нетронута.
+        await assert.rejects(
+            () => issue('SRV-B', nodeB, 'gamma', 'USR-B', 'u_b', licB),
+            (err) => err.statusCode === 403 && err.code === 'TUNNEL_SUSPENDED',
+        );
+
+        const rowsB = hub.listTunnels({ ownerAccountId: 'USR-B' });
+        assert.equal(rowsB.length, 2, 'обе записи владельца остались на месте');
+        const beta = rowsB.find(r => r.slug === 'beta');
+        assert.equal(beta.serverId, 'SRV-B');
+        assert.equal(beta.status, 'active');
+        const gamma = rowsB.find(r => r.slug === 'gamma');
+        assert.equal(gamma.status, 'suspended');
+
+        hub.close();
+    });
+
     it('связка /PLUGINS/tunnel_hub, копии /USERS/tunnel_hub и слоя $user работает через GATEWAY.invoke с защитой от CSRF и эскалации прав проектного BOSS', async () => {
         await import('../sources/server/index.js');
         const hubCls = (await import('../PLUGINS/tunnel_hub/$plugin/class.js')).default;

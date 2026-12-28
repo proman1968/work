@@ -714,19 +714,28 @@ export function createTunnelHub({
             throw Object.assign(new Error(check.error), { statusCode: 400 });
 
         const existing = findRowBySlug(slug);
+        if (existing && !isOwnedBy(existing, ownerAccountId, ownerUid)) {
+            if (existing.status === 'quarantine' && existing.quarantineUntil && Number(existing.quarantineUntil) >= now) {
+                throw Object.assign(
+                    new Error(`Поддомен «${slug}» удерживается в 30-дневном карантине за прежним владельцем`),
+                    { statusCode: 409, code: 'SLUG_IN_QUARANTINE' },
+                );
+            }
+            throw Object.assign(new Error(`Поддомен «${slug}» уже занят другим сервером`), { statusCode: 409, code: 'SLUG_TAKEN' });
+        }
+        if (existing && existing.status === 'suspended') {
+            throw Object.assign(new Error(`Туннель «${slug}» заблокирован оператором`), { statusCode: 403, code: 'TUNNEL_SUSPENDED' });
+        }
+
+        // Прежний поддомен этого сервера освобождается при любой смене имени, включая
+        // перенос имени, уже закреплённого за другим сервером того же владельца:
+        // у serverId должна оставаться ровно одна активная запись реестра.
+        if (prevByServer && prevByServer.slug !== slug) {
+            deleteCatalogRecordBySlug(prevByServer.slug);
+            await kickPikoEndpoint(prevByServer.slug);
+        }
+
         if (existing) {
-            if (!isOwnedBy(existing, ownerAccountId, ownerUid)) {
-                if (existing.status === 'quarantine' && existing.quarantineUntil && Number(existing.quarantineUntil) >= now) {
-                    throw Object.assign(
-                        new Error(`Поддомен «${slug}» удерживается в 30-дневном карантине за прежним владельцем`),
-                        { statusCode: 409, code: 'SLUG_IN_QUARANTINE' },
-                    );
-                }
-                throw Object.assign(new Error(`Поддомен «${slug}» уже занят другим сервером`), { statusCode: 409, code: 'SLUG_TAKEN' });
-            }
-            if (existing.status === 'suspended') {
-                throw Object.assign(new Error(`Туннель «${slug}» заблокирован оператором`), { statusCode: 403, code: 'TUNNEL_SUSPENDED' });
-            }
             return upsertCatalogRecord({
                 ...existing,
                 slug,
@@ -742,10 +751,6 @@ export function createTunnelHub({
             }, now);
         }
 
-        if (prevByServer && prevByServer.slug !== slug) {
-            deleteCatalogRecordBySlug(prevByServer.slug);
-            await kickPikoEndpoint(prevByServer.slug);
-        }
         return upsertCatalogRecord({
             slug,
             serverId,
