@@ -203,7 +203,7 @@ export class YooKassaService {
         }
         return {
             ok: true,
-            status: 'paid',
+            status: result.refunded ? 'refunded' : 'paid',
             kind: result.order.kind || 'license',
             orderId: result.order.orderId,
             licenseId: result.license?.licenseId || result.order.licenseId,
@@ -227,6 +227,10 @@ export class YooKassaService {
         }
         if (order.status === 'canceled') {
             return { ok: true, status: 'canceled', orderId: order.orderId };
+        }
+        // Сторно терминально и на return-url пути: удалённый canceled не затирает сторно.
+        if (order.status === 'refunded') {
+            return { ok: true, status: 'refunded', orderId: order.orderId };
         }
 
         if (this.isLiveMode && order.paymentId && !String(order.paymentId).startsWith('yk_sandbox_')) {
@@ -283,10 +287,24 @@ export class YooKassaService {
         }
 
         if (event === 'payment.succeeded' || effectiveStatus === 'succeeded') {
-            return this._finalizePaidOrder(order, paymentId);
+            try {
+                return this._finalizePaidOrder(order, paymentId);
+            }
+            catch (err) {
+                // Отозванная лицензия: не роняем webhook в 500 (ЮKassa будет ретраить);
+                // платёж требует ручного разбора администратором.
+                if (err?.statusCode === 409)
+                    return { ok: false, reason: 'license_revoked', orderId: order.orderId, paymentId };
+                throw err;
+            }
         }
 
         if (event === 'payment.canceled' || effectiveStatus === 'canceled') {
+            // Сторно и отмена терминальны: повторное событие глушим мягко, без 500.
+            if (order.status === 'refunded')
+                return { ok: true, status: 'refunded', orderId: order.orderId };
+            if (order.status === 'canceled')
+                return { ok: true, status: 'canceled', orderId: order.orderId };
             this.store.cancelOrder(order.orderId);
             return { ok: true, status: 'canceled', orderId: order.orderId };
         }

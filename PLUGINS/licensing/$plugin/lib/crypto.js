@@ -150,6 +150,7 @@ export function canonicalLicenseString(lic = {}) {
         },
         baseSeats: Number(lic.baseSeats ?? PAK_PRODUCT.baseSeats),
         ...(lic.unlimited === true ? { unlimited: true } : {}),
+        ...(lic.revoked === true ? { revoked: true, revokedAt: Number(lic.revokedAt || 0) } : {}),
         perpetualBase: lic.perpetualBase !== false,
         addonSubscriptions: Array.isArray(lic.addonSubscriptions)
             ? lic.addonSubscriptions.map(sub => ({

@@ -1,12 +1,15 @@
 /**
  * Подраздел «Лицензии и заказы» админки хаба поддержки (плагин licensing, `$server`).
- * Сводка счётчиков, реестр лицензий/серверов с поиском, активация/деактивация базы,
- * выдача доп. подписок, сброс HWID и подтверждение оплаты счетов юрлиц.
- * Данные и действия — RPC плагина: support_overview, support_manage_server, support_confirm_invoice.
+ * Сводка счётчиков, реестр лицензий/серверов с поиском, ручной выпуск лицензии без заказа,
+ * активация/деактивация базы, выдача доп. подписок, сброс HWID, переименование сервера,
+ * перевыпуск/отзыв токена привязки, отзыв лицензии, сторно оплаченных заказов,
+ * подтверждение оплаты счетов юрлиц.
+ * Данные и действия — RPC плагина: support_overview, support_issue_license, support_manage_server,
+ * support_rotate_token, support_revoke_license, support_revoke_token, support_reverse_order, support_confirm_invoice.
  */
 export default {
     label: 'Лицензии и заказы',
-    description: 'Реестр лицензий и серверов: активация базы, доп. подписки, сброс HWID, подтверждение оплаты счетов',
+    description: 'Реестр лицензий и серверов: ручной выпуск, активация базы, доп. подписки, токены, отзыв, сторно, сброс HWID, оплата счетов',
     icon: 'carbon:certificate',
     order: 10,
     allowSave: false,
@@ -66,11 +69,65 @@ export default {
         <div class="bar">
             <input type="search" class="inp" style="flex:1 1 220px" placeholder="Поиск по e-mail, имени сервера, клиенту, HWID…" ::value="query">
             <button type="button" class="btn" :disabled="busy" @tap="refresh()">↻ Обновить</button>
+            <button type="button" class="btn primary" :disabled="busy" @tap="openIssueForm()">＋ Выпустить лицензию</button>
             <span class="muted" ~if="overview?.publicOrigin">Хаб: {{overview.publicOrigin}}</span>
         </div>
 
         <div ~if="error" class="notice" error>{{error}}</div>
         <div ~if="notice" class="notice">{{notice}}</div>
+
+        <div ~if="issuedToken" class="addon-box">
+            <div class="h"><oda-icon icon="carbon:password" :size="16"></oda-icon><span>Токен привязки · {{issuedToken.licenseId}}</span></div>
+            <div class="muted">Показывается один раз. Передайте владельцу для привязки сервера («Система → Лицензия») или сохраните сами.</div>
+            <code style="padding:8px 10px;border:1px solid var(--subtle-border);border-radius:8px;background:var(--content-background)">{{issuedToken.token}}</code>
+            <div class="row">
+                <button type="button" class="btn" @tap="copyToken()">Копировать</button>
+                <button type="button" class="btn" @tap="closeToken()">Закрыть</button>
+            </div>
+        </div>
+
+        <div ~if="issueForm" class="addon-box">
+            <div class="h"><oda-icon icon="carbon:certificate" :size="16"></oda-icon><span>Выпуск лицензии{{issueForm.licenseId ? ' · ' + issueForm.licenseId : ' · новый сервер'}}</span></div>
+            <div class="addon-fields">
+                <label class="field"><span class="muted">E-mail владельца (обязательно)</span>
+                    <input type="email" class="inp" ::value="issueForm.ownerEmail" placeholder="client@example.com">
+                </label>
+                <label class="field"><span class="muted">Название сервера</span>
+                    <input type="text" class="inp" ::value="issueForm.serverName" placeholder="Сервер WORK #1">
+                </label>
+                <label class="field"><span class="muted">ID лицензии (пусто = новая)</span>
+                    <input type="text" class="inp" ::value="issueForm.licenseId" placeholder="WORK-PAK-…">
+                </label>
+                <label class="field"><span class="muted">HWID (опционально)</span>
+                    <input type="text" class="inp" ::value="issueForm.hwid" placeholder="PAK-…">
+                </label>
+                <label class="field"><span class="muted">Покупатель (наименование)</span>
+                    <input type="text" class="inp" ::value="issueForm.customerName">
+                </label>
+                <label class="field"><span class="muted">ИНН покупателя</span>
+                    <input type="text" class="inp" ::value="issueForm.customerInn">
+                </label>
+                <label class="field"><span class="muted">Базовые места</span>
+                    <input type="number" class="inp" min="1" step="1" ::value="issueForm.baseSeats" :disabled="issueForm.unlimited">
+                </label>
+                <label class="field"><span class="muted">Поддержка</span>
+                    <select class="sel" ::value="issueForm.tier">
+                        <option value="start">Start</option>
+                        <option value="business">Business</option>
+                        <option value="enterprise">Enterprise</option>
+                    </select>
+                </label>
+            </div>
+            <div class="row">
+                <label class="row" style="gap:6px"><input type="checkbox" ::checked="issueForm.unlimited"> Безлимит мест</label>
+                <label class="row" style="gap:6px"><input type="checkbox" ::checked="issueForm.baseActivated"> Активировать базу сразу</label>
+            </div>
+            <div class="muted">Ручной выпуск BOSS без заказа и оплаты; решение об активации фиксируется в записи лицензии.</div>
+            <div class="row">
+                <button type="button" class="btn primary" :disabled="busy" @tap="submitIssue()">Выпустить</button>
+                <button type="button" class="btn" @tap="closeIssueForm()">Отмена</button>
+            </div>
+        </div>
 
         <div ~if="addonForm" class="addon-box">
             <div class="h"><oda-icon icon="carbon:add" :size="16"></oda-icon><span>Доп. подписка · {{addonForm.serverName || addonForm.licenseId}}</span></div>
@@ -109,22 +166,27 @@ export default {
             <div class="lic-card" ~for="filteredLicenses">
                 <div class="lic-head">
                     <div class="lic-title">{{$for.item.serverName || $for.item.licenseId}}</div>
-                    <span class="tag" ~class="$for.item.baseActivated ? 'ok' : 'warn'">{{$for.item.baseActivated ? 'база активна' : 'база не активна'}}</span>
+                    <span class="tag" ~class="$for.item.revoked ? 'warn' : ($for.item.baseActivated ? 'ok' : 'warn')">{{$for.item.revoked ? 'отозвана' : ($for.item.baseActivated ? 'база активна' : 'база не активна')}}</span>
                 </div>
                 <div class="kv">
                     <div class="kv-row"><span class="kv-k">Лицензия:</span><b class="kv-v">{{$for.item.licenseId}}</b></div>
                     <div class="kv-row"><span class="kv-k">Клиент:</span><span class="kv-v">{{$for.item.customer?.name || '—'}}</span></div>
                     <div class="kv-row"><span class="kv-k">E-mail:</span><span class="kv-v">{{$for.item.ownerEmail || $for.item.customer?.email || '—'}}</span></div>
                     <div class="kv-row"><span class="kv-k">HWID:</span><code class="kv-v">{{$for.item.hardware?.hwid || '—'}}</code></div>
+                    <div class="kv-row"><span class="kv-k">Места:</span><span class="kv-v">{{$for.item.revoked ? '—' : ($for.item.unlimited ? 'безлимит' : ($for.item.baseSeats ?? 10))}}</span><span class="tag info" ~if="$for.item.issuedManually">выдано вручную</span></div>
                     <div class="kv-row"><span class="kv-k">Выдана:</span><span class="kv-v">{{fmtDate($for.item.issuedAt)}}</span></div>
                 </div>
                 <div class="row" ~if="$for.item.addonSubscriptions?.length">
-                    <span class="tag info" ~for="$for.item.addonSubscriptions">+{{$for.$for.item.seats}} мест · {{$for.$for.item.tier}} · до {{fmtDate($for.$for.item.expiresAt)}}</span>
+                    <span class="tag info">{{addonsLabel($for.item)}}</span>
                 </div>
                 <div class="row" style="margin-top:auto;padding-top:6px;border-top:1px solid var(--subtle-border)">
-                    <button type="button" class="btn" ~class="$for.item.baseActivated ? 'warn' : 'ok'" :disabled="busy" @tap="toggleBase($for.item)">{{$for.item.baseActivated ? 'Деактивировать базу' : 'Активировать базу'}}</button>
-                    <button type="button" class="btn" :disabled="busy" @tap="openAddonForm($for.item)">Выдать доп. подписку</button>
-                    <button type="button" class="btn" :disabled="busy" @tap="resetHwid($for.item)">Сбросить HWID</button>
+                    <button type="button" class="btn" ~class="$for.item.baseActivated ? 'warn' : 'ok'" :disabled="busy || $for.item.revoked" @tap="toggleBase($for.item)">{{$for.item.baseActivated ? 'Деактивировать базу' : 'Активировать базу'}}</button>
+                    <button type="button" class="btn" :disabled="busy || $for.item.revoked" @tap="openAddonForm($for.item)">Выдать доп. подписку</button>
+                    <button type="button" class="btn" :disabled="busy || $for.item.revoked" @tap="resetHwid($for.item)">Сбросить HWID</button>
+                    <button type="button" class="btn" :disabled="busy || $for.item.revoked" @tap="renameServer($for.item)">Переименовать</button>
+                    <button type="button" class="btn" :disabled="busy || $for.item.revoked" @tap="rotateToken($for.item)">Перевыпустить токен</button>
+                    <button type="button" class="btn" :disabled="busy || $for.item.revoked" @tap="revokeToken($for.item)">Отозвать токен</button>
+                    <button type="button" class="btn warn" :disabled="busy || $for.item.revoked" @tap="revokeLicense($for.item)">Отозвать лицензию</button>
                 </div>
             </div>
         </div>
@@ -144,6 +206,7 @@ export default {
                 </div>
                 <b style="white-space:nowrap">{{fmtRub($for.item.amountRub)}}</b>
                 <button type="button" class="btn ok" ~if="isAwaitingInvoice($for.item)" :disabled="busy" @tap="confirmInvoice($for.item)">Подтвердить оплату счёта</button>
+                <button type="button" class="btn warn" ~if="$for.item.status === 'paid'" :disabled="busy" @tap="reverseOrder($for.item)">Сторно</button>
             </div>
         </div>
         `,
@@ -154,6 +217,8 @@ export default {
         error: '',
         notice: '',
         addonForm: null,
+        issueForm: null,
+        issuedToken: null,
         get counts() {
             return this.overview?.counts || {};
         },
@@ -183,8 +248,14 @@ export default {
         fmtRub(v) {
             return `${Number(v || 0).toLocaleString('ru-RU')} ₽`;
         },
+        addonsLabel(lic) {
+            return (lic?.addonSubscriptions || [])
+                .filter(s => s.status !== 'revoked' && s.status !== 'canceled')
+                .map(s => `+${s.seats} мест · ${s.tier} · до ${this.fmtDate(s.expiresAt)}`)
+                .join('; ');
+        },
         orderStatusLabel(st) {
-            return { pending: 'Ожидает оплаты', awaiting_invoice: 'Ожидает оплаты по счёту', paid: 'Оплачен', canceled: 'Отменён' }[st] || st || '—';
+            return { pending: 'Ожидает оплаты', awaiting_invoice: 'Ожидает оплаты по счёту', paid: 'Оплачен', canceled: 'Отменён', refunded: 'Сторно' }[st] || st || '—';
         },
         isAwaitingInvoice(o) {
             return o?.paymentMethod === 'invoice' && o?.status === 'awaiting_invoice';
@@ -205,6 +276,108 @@ export default {
         },
         closeAddonForm() {
             this.addonForm = null;
+        },
+        openIssueForm() {
+            this.issueForm = {
+                ownerEmail: '', serverName: '', licenseId: '', hwid: '',
+                customerName: '', customerInn: '', baseSeats: 10, tier: 'enterprise',
+                unlimited: false, baseActivated: true,
+            };
+        },
+        closeIssueForm() {
+            this.issueForm = null;
+        },
+        async submitIssue() {
+            const f = this.issueForm;
+            if (!f) return;
+            const ownerEmail = String(f.ownerEmail || '').trim().toLowerCase();
+            if (!ownerEmail || !ownerEmail.includes('@')) {
+                this.error = 'Укажите корректный e-mail владельца.';
+                return;
+            }
+            const payload = {
+                ownerEmail,
+                serverName: String(f.serverName || '').trim() || undefined,
+                licenseId: String(f.licenseId || '').trim() || undefined,
+                hwid: String(f.hwid || '').trim() || undefined,
+                customer: { name: String(f.customerName || '').trim(), inn: String(f.customerInn || '').trim(), email: ownerEmail },
+                baseSeats: Math.max(1, Math.round(Number(f.baseSeats) || 10)),
+                unlimited: Boolean(f.unlimited),
+                includedSupportTier: ['start', 'business', 'enterprise'].includes(f.tier) ? f.tier : 'enterprise',
+                baseActivated: Boolean(f.baseActivated),
+            };
+            this.busy = true;
+            this.error = '';
+            this.notice = '';
+            try {
+                const res = await (this.pluginSource || this.$item).fetch('support_issue_license', {}, JSON.stringify(payload));
+                this.notice = `Лицензия ${res?.licenseId || payload.licenseId || '(новая)'} выпущена вручную${payload.baseActivated ? ', база активирована' : ' (база не активирована)'}.`;
+                this.issueForm = null;
+                this.busy = false;
+                await this.refresh();
+            }
+            catch (err) {
+                this.error = String(err?.message || err);
+            }
+            finally {
+                this.busy = false;
+            }
+        },
+        async renameServer(lic) {
+            const name = window.prompt(`Новое название сервера «${lic?.serverName || lic?.licenseId}»:`, lic?.serverName || '');
+            if (name === null) return;
+            const trimmed = String(name).trim();
+            if (!trimmed) {
+                this.error = 'Название сервера не может быть пустым.';
+                return;
+            }
+            await this._manage({ licenseId: lic.licenseId, serverName: trimmed }, 'Сервер переименован.');
+        },
+        async rotateToken(lic) {
+            const name = lic?.serverName || lic?.licenseId;
+            if (!window.confirm(`Перевыпустить токен привязки сервера «${name}»? Старый токен перестанет работать.`)) return;
+            this.busy = true;
+            this.error = '';
+            this.notice = '';
+            try {
+                const res = await (this.pluginSource || this.$item).fetch('support_rotate_token', {}, JSON.stringify({ licenseId: lic.licenseId }));
+                this.issuedToken = { token: res?.token || '', licenseId: lic.licenseId };
+                this.notice = 'Токен перевыпущен. Старый токен больше не работает.';
+                this.busy = false;
+                await this.refresh();
+            }
+            catch (err) {
+                this.error = String(err?.message || err);
+            }
+            finally {
+                this.busy = false;
+            }
+        },
+        async copyToken() {
+            try {
+                await navigator.clipboard.writeText(this.issuedToken?.token || '');
+                this.notice = 'Токен скопирован в буфер обмена.';
+            }
+            catch {
+                this.error = 'Не удалось скопировать автоматически — выделите токен вручную.';
+            }
+        },
+        closeToken() {
+            this.issuedToken = null;
+        },
+        async revokeToken(lic) {
+            const name = lic?.serverName || lic?.licenseId;
+            if (!window.confirm(`Отозвать токен привязки сервера «${name}»? Синхронизация по старому токену прекратится; лицензия останется действующей.`)) return;
+            await this._call('support_revoke_token', { licenseId: lic.licenseId }, 'Токен отозван.');
+        },
+        async revokeLicense(lic) {
+            const name = lic?.serverName || lic?.licenseId;
+            if (!window.confirm(`Отозвать лицензию «${name}»? База деактивируется, выдача файлов прекратится. Токен сохранится: при следующей синхронизации сервер получит отзыв и перейдёт в режим «Солопренер». Отзыв подписывается в сертификате.`)) return;
+            await this._call('support_revoke_license', { licenseId: lic.licenseId }, 'Лицензия отозвана.');
+        },
+        async reverseOrder(order) {
+            if (!window.confirm(`Сторно оплаченного заказа ${order?.orderId} (${this.fmtRub(order?.amountRub)})? Активация базы и подписки заказа будут отозваны. Денежный возврат выполните через кабинет ЮKassa.`)) return;
+            await this._call('support_reverse_order', { orderId: order.orderId }, 'Заказ сторнирован. Не забудьте вернуть деньги через кабинет ЮKassa.');
         },
         async toggleBase(lic) {
             const activate = !lic?.baseActivated;
@@ -245,6 +418,7 @@ export default {
             try {
                 await (this.pluginSource || this.$item).fetch('support_confirm_invoice', {}, JSON.stringify({ orderId: order.orderId }));
                 this.notice = `Оплата счёта ${num} подтверждена.`;
+                this.busy = false;
                 await this.refresh();
             }
             catch (err) {
@@ -255,12 +429,18 @@ export default {
             }
         },
         async _manage(payload, okText) {
+            await this._call('support_manage_server', payload, okText);
+        },
+        async _call(method, payload, okText) {
             this.busy = true;
             this.error = '';
             this.notice = '';
             try {
-                await (this.pluginSource || this.$item).fetch('support_manage_server', {}, JSON.stringify(payload));
+                await (this.pluginSource || this.$item).fetch(method, {}, JSON.stringify(payload));
                 this.notice = okText;
+                // Разблокируем UI до обновления списка: перерисовка реестра не должна
+                // застывать в состоянии busy=true (гонка привязок disabled внутри ~for).
+                this.busy = false;
                 await this.refresh();
             }
             catch (err) {

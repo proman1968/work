@@ -2,33 +2,43 @@
 
 ## 1. Что это
 
-Page-handler админки сервера поддержки (`$server`, плагин licensing): сводка счётчиков, реестр лицензий/серверов с поиском и реестр заказов с подтверждением оплаты счетов.
+Page-handler админки сервера поддержки (`$server`, плагин licensing): сводка счётчиков, реестр лицензий/серверов с поиском, ручной выпуск лицензий без заказа, управление токенами привязки, отзыв, сторно и реестр заказов с подтверждением оплаты счетов.
 
 ## 2. Зачем это нужно
 
-Один экран оператора хаба для управления выданными лицензиями без прямого доступа к базе: активация/деактивация базы, выдача доп. подписок, сброс привязки HWID и подтверждение безналичной оплаты юрлиц.
+Один экран оператора хаба для управления выданными лицензиями без прямого доступа к базе: выпуск лицензии с параметрами на усмотрение BOSS (места/безлимит, тариф поддержки, активация), активация/деактивация базы, выдача доп. подписок, сброс привязки HWID, переименование сервера, перевыпуск/отзыв токена, отзыв лицензии, сторно оплаченных заказов и подтверждение безналичной оплаты юрлиц.
 
 ## 3. Как это работает
 
-- Данные — RPC `support_overview` плагина licensing (`counts`, `licenses`, `orders`, `tickets`, `publicOrigin`); повторный вызов после каждого действия.
+- Данные — RPC `support_overview` плагина licensing (`counts`, `licenses`, `orders`, `tickets`, `publicOrigin`); повторный вызов после каждого действия. Токены (`hubToken`) и секреты (`hubTokenSecret`) в проекциях не отдаются; `hubTokenId` — идентификатор, не секрет.
 - Поиск по e-mail, имени сервера, клиенту, номеру лицензии и HWID — фильтр на клиенте (`filteredLicenses`).
-- Активация/деактивация базы и сброс HWID — `support_manage_server` (`{ licenseId, baseActivated }` / `{ licenseId, resetHwid: true }`) с подтверждением `window.confirm`.
+- Ручной выпуск — форма (e-mail владельца обязателен, название сервера, ID лицензии для обновления, HWID опционально, покупатель/ИНН, базовые места, безлимит, тариф поддержки, чекбокс «Активировать базу сразу» по умолчанию включён) → `support_issue_license`. Выпуск без заказа и оплаты; отметка «выдано вручную» фиксируется в записи (`issuedManually`). Активация базы — только явным решением; новая лицензия без явного `baseActivated` создаётся неактивной.
+- Активация/деактивация базы, сброс HWID и переименование — `support_manage_server` (`{ licenseId, baseActivated }` / `{ licenseId, resetHwid: true }` / `{ licenseId, serverName }`) с подтверждением.
 - Доп. подписка — форма (места, тариф `start|business|enterprise`, срок 1–5 лет) → `support_manage_server` (`{ licenseId, addonSeats, addonTier, addonYears }`).
+- Перевыпуск токена — `support_rotate_token` (`{ licenseId }`): старый токен перестаёт работать, новый показывается одноразово с кнопкой копирования.
+- Отзыв токена — `support_revoke_token` (`{ licenseId }`): синхронизация по старому токену прекращается, лицензия остаётся действующей.
+- Отзыв лицензии — `support_revoke_license` (`{ licenseId, reason? }`): отзыв подписывается в сертификате, база деактивируется, выдача файлов прекращается. Токен не гасится: при следующей синхронизации клиент получает подписанный отзыв (пустые файлы + сертификат с флагом `revoked`) и переходит в «Солопренер»; локальный оценщик клиента трактует `revoked` как нелицензированное состояние. Перевыпуск токена отозванной лицензии запрещён (409) и в ЛК, и в админке; отзыв самого токена — отдельная операция. Управление отозванной лицензией заблокировано.
+- Сторно оплаченного заказа — `support_reverse_order` (`{ orderId, reason? }`): откат активации базы и подписок заказа, сторно продажи партнёра; статус `refunded` терминален (повторный webhook/return-url/подтверждение счёта не реактивируют заказ, отмена и удаление сервера не затирают сторно). Сторно пополнения кошелька (`wallet_topup`) и франшизных заказов — отдельные этапы (биллинг/франшизы). Денежный возврат выполняется через кабинет ЮKassa (API возврата — этап биллинга).
 - Подтверждение оплаты — только для заказов `paymentMethod: 'invoice'` со статусом `awaiting_invoice` → `support_confirm_invoice` (`{ orderId }`).
-- Доступ наследуется от родителя `admin` (`allowUse` — босс сервера); собственных правок формы нет (`allowSave: false`).
+- Доступ наследуется от родителя `admin` (`allowUse` — босс сервера); все действия — RPC уровня BOSS; собственных правок формы нет (`allowSave: false`).
 
 ## 4. Из чего это состоит
 
-- [`$handler/class.js`](/PLUGINS/licensing/$plugin/$folder/$class/$structure/$server/handlers/pages/form/admin/licenses/$handler/class.js/~/handlers/pages/form/) — сводка, реестры, действия.
-- RPC и хранилище — плагин licensing: [`class.js`](/PLUGINS/licensing/$plugin/class.js) (`support_overview`, `support_manage_server`, `support_confirm_invoice`), `lib/store.js` (`adminManageServer`, `confirmInvoicePayment`).
+- [`$handler/class.js`](/PLUGINS/licensing/$plugin/$folder/$class/$structure/$server/handlers/pages/form/admin/licenses/$handler/class.js/~/handlers/pages/form/) — сводка, реестры, формы выпуска и доп. подписки, действия.
+- RPC и хранилище — плагин licensing: [`class.js`](/PLUGINS/licensing/$plugin/class.js) (`support_overview`, `support_issue_license`, `support_manage_server`, `support_rotate_token`, `support_revoke_license`, `support_revoke_token`, `support_reverse_order`, `support_confirm_invoice`), `lib/store.js` (`issueOrUpdateLicense`, `adminManageServer`, `revokeLicense`, `revokeHubToken`, `reversePaidOrder`, `confirmInvoicePayment`).
 - Навигация — родитель `admin` (`layout: 'sidebar'`): дети перечисляются автоматически сервером `folder.handlers()`.
 
 ## 5. В каком это состоянии
 
 - ✅ сводка, реестр лицензий с поиском, реестр заказов
-- ✅ активация/деактивация базы, доп. подписки, сброс HWID, подтверждение счетов
-- ✅ UI-тест `tests/ui/work-hub-admin-licenses.html`
+- ✅ ручной выпуск лицензии без заказа (параметры решает BOSS), отметка «выдано вручную»
+- ✅ активация/деактивация базы, доп. подписки, сброс HWID, переименование, подтверждение счетов
+- ✅ перевыпуск/отзыв токена, отзыв лицензии, сторно оплаченных заказов
+- ✅ UI-тест `tests/ui/work-hub-admin-licenses.html`, серверные тесты `tests/license-admin-actions.test.js`
 
 ## 6. Дальнейшие планы
 
 - Пагинация реестров (сейчас overview отдаёт последние 50 записей)
+- Единый кабинет ЛК+админки (этап 5 дорожной карты портала) — формы выпуска переиспользуются
+- Сторно франшизных заказов — отдельный этап франшиз
+- API возврата ЮKassa — этап биллинга

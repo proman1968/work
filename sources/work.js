@@ -201,7 +201,7 @@ if (process.env.WORK_AUTO_UPDATE !== '0' && !process.env.WORK_TEST) {
                 const { loadOwnerTokenBinding, syncWithLicenseHub, getFullLicenseStatus } = await import('./modules/license/index.js');
                 if (loadOwnerTokenBinding()?.token) {
                     const st = await syncWithLicenseHub();
-                    if (st && st.baseLicensed === false)
+                    if (st && st.baseLicensed === false && st.revoked !== true)
                         nextDelayMs = 30_000;
                 }
                 else {

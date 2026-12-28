@@ -59,8 +59,9 @@ export default {
                 <div class="srv-tile" ~for="servers" @tap="openServer($for.item)">
                     <div class="srv-tile-head">
                         <div class="srv-title">{{$for.item.serverName || $for.item.licenseId}}</div>
-                        <span ~if="$for.item.supportActive" class="pill">поддержка активна</span>
-                        <span ~if="!$for.item.supportActive" class="pill" warn>{{$for.item.baseActivated ? 'активен' : 'ожидает активации'}}</span>
+                        <span ~if="$for.item.revoked" class="pill" warn>отозвана</span>
+                        <span ~if="!$for.item.revoked && $for.item.supportActive" class="pill">поддержка активна</span>
+                        <span ~if="!$for.item.revoked && !$for.item.supportActive" class="pill" warn>{{$for.item.baseActivated ? 'активен' : 'ожидает активации'}}</span>
                     </div>
                     <div class="srv-meta">
                         <div>Лицензия: <b>{{$for.item.licenseId}}</b> · {{$for.item.unlimited ? 'Безлимит' : $for.item.totalSeats + ' мест'}}</div>
@@ -107,7 +108,7 @@ export default {
                     <div class="kv-row"><span class="kv-k">Номер лицензии</span><b class="kv-v">{{selected.licenseId || '—'}}</b></div>
                     <div class="kv-row"><span class="kv-k">Тариф</span><span class="kv-v">{{selected.sku || '—'}}</span></div>
                     <div class="kv-row"><span class="kv-k">Рабочие места</span><span class="kv-v"><span ~if="selected.unlimited" class="pill">Безлимит</span><span ~if="!selected.unlimited"><b>{{selected.totalSeats}}</b> (базовых: {{selected.baseSeats}}, доп.: {{selected.addonSeats}})</span></span></div>
-                    <div class="kv-row"><span class="kv-k">Активация</span><span class="kv-v">{{selected.baseActivated ? 'Активна' : 'Ожидает активации'}}</span></div>
+                    <div class="kv-row"><span class="kv-k">Активация</span><span class="kv-v">{{selected.revoked ? 'Отозвана' : (selected.baseActivated ? 'Активна' : 'Ожидает активации')}}</span></div>
                     <div class="kv-row"><span class="kv-k">Дата выдачи</span><span class="kv-v">{{selected.issuedAtText || '—'}}</span></div>
                     <div class="kv-row"><span class="kv-k">Поддержка</span><span class="kv-v">{{selected.supportTier || '—'}} <span ~if="selected.supportActive" class="pill">активна</span></span></div>
                     <div class="kv-row"><span class="kv-k">Поддержка до</span><span class="kv-v">{{selected.supportUntilText || '—'}} <span class="muted" ~if="selected.supportRemaining">· обращений: {{selected.supportRemaining}}</span></span></div>
@@ -277,6 +278,7 @@ export default {
                     totalSeats: Number(s.totalSeats || 0),
                     unlimited: s.unlimited === true,
                     baseActivated: s.baseActivated !== false,
+                    revoked: s.revoked === true,
                     issuedAtText: fmt(s.issuedAt),
                     supportActive: Boolean(s.supportActive),
                     supportTier: String(s.supportTier || ''),

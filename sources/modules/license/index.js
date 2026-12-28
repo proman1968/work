@@ -222,6 +222,7 @@ export function canonicalLicenseString(lic = {}) {
         },
         baseSeats: Number(lic.baseSeats ?? PAK_HARDWARE_SPEC.baseSeats),
         ...(lic.unlimited === true ? { unlimited: true } : {}),
+        ...(lic.revoked === true ? { revoked: true, revokedAt: Number(lic.revokedAt || 0) } : {}),
         perpetualBase: lic.perpetualBase !== false,
         addonSubscriptions: Array.isArray(lic.addonSubscriptions)
             ? lic.addonSubscriptions.map(sub => ({
@@ -782,28 +783,32 @@ export function loadLocalLicense(customPath, { systemDir, trustedPublicKey = '' 
         const hw = getHardwareIdentity();
         const now = Date.now();
         const oneYearMs = 365 * 24 * 3600_000;
-        const baseActivated = Boolean(
+        // Отзыв, подписанный в сертификате, действует и при персистентном чтении после перезапуска.
+        const revoked = certFromJson?.revoked === true;
+        const baseActivated = !revoked && Boolean(
             (baseFile && baseFile.aiAgentsEnabled !== false)
             || (certFromJson && certFromJson.baseActivated !== false && certFromJson.signature)
         );
 
         // Объединяем подписки из сводного сертификата и отдельных файлов license-addon-*.lic.json
         const mergedAddonsMap = new Map();
-        for (const sub of (certFromJson?.addonSubscriptions || [])) {
-            if (sub?.id) mergedAddonsMap.set(sub.id, sub);
-        }
-        for (const af of addonFiles) {
-            mergedAddonsMap.set(af.fileId, {
-                id: af.fileId,
-                tier: af.tier || 'business',
-                seats: Number(af.seats || 0),
-                years: Number(af.years || 1),
-                issuedAt: Number(af.issuedAt || now),
-                expiresAt: Number(af.expiresAt || 0),
-                orderId: af.orderId || '',
-                status: 'active',
-                fileName: af.fileName,
-            });
+        if (!revoked) {
+            for (const sub of (certFromJson?.addonSubscriptions || [])) {
+                if (sub?.id) mergedAddonsMap.set(sub.id, sub);
+            }
+            for (const af of addonFiles) {
+                mergedAddonsMap.set(af.fileId, {
+                    id: af.fileId,
+                    tier: af.tier || 'business',
+                    seats: Number(af.seats || 0),
+                    years: Number(af.years || 1),
+                    issuedAt: Number(af.issuedAt || now),
+                    expiresAt: Number(af.expiresAt || 0),
+                    orderId: af.orderId || '',
+                    status: 'active',
+                    fileName: af.fileName,
+                });
+            }
         }
 
         const issuedAt = Number(baseFile?.issuedAt || certFromJson?.issuedAt || now);
@@ -813,6 +818,8 @@ export function loadLocalLicense(customPath, { systemDir, trustedPublicKey = '' 
             ownerAccountId: baseFile?.ownerAccountId || certFromJson?.ownerAccountId || tokenBinding?.accountId || '',
             ownerEmail: baseFile?.ownerEmail || certFromJson?.ownerEmail || tokenBinding?.email || '',
             baseActivated,
+            revoked,
+            revokedAt: certFromJson?.revokedAt || null,
             issuedAt,
             issuer: baseFile?.issuer || certFromJson?.issuer || defaultIssuerHost(),
             customer: baseFile?.customer || certFromJson?.customer || { name: 'Владелец ПАК WORK', inn: '', email: '' },
@@ -822,7 +829,7 @@ export function loadLocalLicense(customPath, { systemDir, trustedPublicKey = '' 
                 sku: PAK_HARDWARE_SPEC.sku,
             },
             baseSeats: baseActivated ? Number(baseFile?.seats ?? certFromJson?.baseSeats ?? PAK_HARDWARE_SPEC.baseSeats) : 0,
-            unlimited: certFromJson?.unlimited === true || baseFile?.unlimited === true,
+            unlimited: !revoked && (certFromJson?.unlimited === true || baseFile?.unlimited === true),
             perpetualBase: baseActivated,
             addonSubscriptions: [...mergedAddonsMap.values()],
             support: certFromJson?.support || {
@@ -900,8 +907,9 @@ export function evaluateLicenseState(lic = loadLocalLicense(), now = Date.now(),
         ? (lic.signatureValid === true || verifyLicenseCertificate(lic, trustedPublicKey) || verifyLicenseFile(lic, trustedPublicKey))
         : false;
     // Если сертификат подписан, но подпись не принадлежит доверенному центру сертификации ODANT — лицензия отвергается
-    const unlimited = lic.unlimited === true || lic.unlimitedSeats === true;
+    const unlimited = lic.revoked !== true && (lic.unlimited === true || lic.unlimitedSeats === true);
     const isBaseLicensed = (!signed || signatureValid)
+        && lic.revoked !== true
         && lic.baseActivated !== false
         && !lic.unlicensed
         && (unlimited || Number(lic.baseSeats ?? PAK_HARDWARE_SPEC.baseSeats) > 0);
@@ -912,7 +920,7 @@ export function evaluateLicenseState(lic = loadLocalLicense(), now = Date.now(),
     const solopreneurMode = !isBaseLicensed;
     const aiAgentsEnabled = true;
 
-    const subs = Array.isArray(lic.addonSubscriptions) ? lic.addonSubscriptions : [];
+    const subs = (lic.revoked === true || !Array.isArray(lic.addonSubscriptions)) ? [] : lic.addonSubscriptions;
     const activeSubs = [];
     const expiredSubs = [];
 
@@ -976,6 +984,7 @@ export function evaluateLicenseState(lic = loadLocalLicense(), now = Date.now(),
         ownerAccountId: lic.ownerAccountId || '',
         ownerEmail: lic.ownerEmail || '',
         baseLicensed: isBaseLicensed,
+        revoked: lic.revoked === true,
         unlimited,
         solopreneurMode,
         aiAgentsEnabled,
@@ -1796,7 +1805,8 @@ export const LICENSE_METHODS = Object.freeze({
                 ...current,
                 ...cert,
                 unlicensed: false,
-                baseActivated: true,
+                // Отозванный сертификат не активирует базу; явная деактивация в сертификате сохраняется.
+                baseActivated: cert.revoked === true ? false : cert.baseActivated !== false,
                 customer: { ...current.customer, ...(cert.customer || {}) },
                 support: { ...current.support, ...(cert.support || {}) },
             };

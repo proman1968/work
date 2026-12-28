@@ -77,6 +77,10 @@ export default {
         support_confirm_invoice: 'admin',
         support_issue_license: 'admin',
         support_manage_server: 'admin',
+        support_rotate_token: 'admin',
+        support_revoke_license: 'admin',
+        support_revoke_token: 'admin',
+        support_reverse_order: 'admin',
         support_mail_settings_get: 'admin',
         support_mail_settings_save: 'admin',
         support_test_email: 'admin',
@@ -168,13 +172,13 @@ export default {
         return hub.completeOrderPayment(String(payload.orderId), payload);
     },
 
-    /** Выпустить или обновить лицензию напрямую боссом сервера поддержки. */
+    /** Выпустить или обновить лицензию напрямую боссом сервера поддержки (ручной выпуск без заказа). */
     async support_issue_license(params = {}) {
         await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
         const payload = parsePostPayload(params);
         const { getWorkSupportHub } = await loadWorkSupportModule(this, 'handlers/http/index.js');
         const hub = await getWorkSupportHub(this);
-        return hub.store.issueOrUpdateLicense(payload);
+        return hub.store.issueOrUpdateLicense({ ...payload, issuedManually: true });
     },
 
     /** Административное управление сервером/лицензией: активация базы, доп. подписка, сброс HWID. */
@@ -186,6 +190,56 @@ export default {
         const { getWorkSupportHub } = await loadWorkSupportModule(this, 'handlers/http/index.js');
         const hub = await getWorkSupportHub(this);
         return hub.store.adminManageServer(payload);
+    },
+
+    /** Перевыпустить токен привязки сервера (BOSS): старый перестаёт работать, новый показывается одноразово. */
+    async support_rotate_token(params = {}) {
+        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
+        const payload = parsePostPayload(params);
+        if (!payload.licenseId)
+            throw new Error('Не указан licenseId');
+        const { getWorkSupportHub } = await loadWorkSupportModule(this, 'handlers/http/index.js');
+        const hub = await getWorkSupportHub(this);
+        const lic = hub.store.findLicense(String(payload.licenseId));
+        if (!lic)
+            throw new Error(`Лицензия ${payload.licenseId} не найдена`);
+        const email = String(lic.ownerEmail || lic.customer?.email || '').toLowerCase();
+        if (!email)
+            throw new Error('У лицензии нет владельца (email) — перевыпуск токена невозможен');
+        return hub.store.generateUserHubToken(email, { licenseId: lic.licenseId });
+    },
+
+    /** Отозвать лицензию сервера (BOSS): отзыв подписывается в сертификате, синхронизация и выдача файлов прекращаются. */
+    async support_revoke_license(params = {}) {
+        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
+        const payload = parsePostPayload(params);
+        if (!payload.licenseId)
+            throw new Error('Не указан licenseId');
+        const { getWorkSupportHub } = await loadWorkSupportModule(this, 'handlers/http/index.js');
+        const hub = await getWorkSupportHub(this);
+        return hub.store.revokeLicense(String(payload.licenseId), { reason: payload.reason });
+    },
+
+    /** Отозвать токен привязки сервера без отзыва лицензии (BOSS). */
+    async support_revoke_token(params = {}) {
+        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
+        const payload = parsePostPayload(params);
+        if (!payload.licenseId)
+            throw new Error('Не указан licenseId');
+        const { getWorkSupportHub } = await loadWorkSupportModule(this, 'handlers/http/index.js');
+        const hub = await getWorkSupportHub(this);
+        return hub.store.revokeHubToken(String(payload.licenseId));
+    },
+
+    /** Сторно оплаченного заказа (BOSS): откат активации базы и доп. подписок, сторно продажи партнёра. */
+    async support_reverse_order(params = {}) {
+        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
+        const payload = parsePostPayload(params);
+        if (!payload.orderId)
+            throw new Error('Не указан orderId');
+        const { getWorkSupportHub } = await loadWorkSupportModule(this, 'handlers/http/index.js');
+        const hub = await getWorkSupportHub(this);
+        return hub.store.reversePaidOrder(String(payload.orderId), { reason: payload.reason });
     },
 
     /** Настройки почты и SMS хаба без секретов (только признаки заполненности). */
@@ -506,7 +560,8 @@ export default {
             addonSeats: Number(s.addonSeats || 0),
             totalSeats: Number(s.totalSeats || 0),
             baseActivated: s.baseActivated !== false,
-            unlimited: s.certificate?.unlimited === true,
+            revoked: s.revoked === true,
+            unlimited: s.revoked !== true && s.certificate?.unlimited === true,
             issuedAt: s.issuedAt || 0,
             supportActive: Boolean(s.support?.active),
             supportTier: s.support?.tierName || '',
@@ -528,8 +583,9 @@ export default {
             baseSeats: Number(s.baseSeats || 0),
             addonSeats: Number(s.addonSeats || 0),
             totalSeats: Number(s.totalSeats || 0),
-            unlimited: s.certificate?.unlimited === true || s.unlimited === true,
+            unlimited: s.revoked !== true && (s.certificate?.unlimited === true || s.unlimited === true),
             baseActivated: s.baseActivated !== false,
+            revoked: s.revoked === true,
             issuedAt: s.issuedAt || 0,
             hwid: s.hardware?.hwid || s.hwid || '',
             hwidBound: Boolean(s.hwidBound),
@@ -540,7 +596,7 @@ export default {
             supportRemaining: Number(s.support?.ticketsRemaining ?? s.supportRemaining ?? 0),
             customerName: s.customer?.name || s.customerName || '',
             hubUrl: s.hubUrl || '',
-            hubToken: s.hubToken || '',
+            hubToken: s.revoked === true ? '' : (s.hubToken || ''),
         }));
         return { ok: true, email: ctx.email, accountId: ctx.accountId, servers };
     },

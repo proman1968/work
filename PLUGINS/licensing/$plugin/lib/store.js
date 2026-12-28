@@ -280,6 +280,7 @@ export function findCandidateRecoveryDirs({
 
 function isAutoPlaceholderLicense(lic, allOrders = {}) {
     if (!lic || typeof lic !== 'object') return false;
+    if (lic.revoked) return false;
     if (lic.baseActivated) return false;
     if (lic.hardware?.hwidBound || lic.hardware?.nodeFingerprint) return false;
     if (Array.isArray(lic.addonSubscriptions) && lic.addonSubscriptions.length > 0) return false;
@@ -408,7 +409,13 @@ export function mergeStoreStates(baseState = {}, incomingState = {}) {
             out.orders[orderId] = structuredClone(incOrd);
             continue;
         }
-        if (incOrd.status === 'paid' && curOrd.status !== 'paid') {
+        if (incOrd.status === 'refunded' && curOrd.status !== 'refunded') {
+            out.orders[orderId] = { ...curOrd, ...structuredClone(incOrd) };
+        }
+        else if (curOrd.status === 'refunded' && incOrd.status !== 'refunded') {
+            out.orders[orderId] = { ...structuredClone(incOrd), ...curOrd };
+        }
+        else if (incOrd.status === 'paid' && curOrd.status !== 'paid') {
             out.orders[orderId] = { ...curOrd, ...structuredClone(incOrd) };
         }
         else if (curOrd.status === 'paid' && incOrd.status !== 'paid') {
@@ -439,7 +446,9 @@ export function mergeStoreStates(baseState = {}, incomingState = {}) {
         for (const sub of [...(older.addonSubscriptions || []), ...(newer.addonSubscriptions || [])]) {
             if (!sub) continue;
             const key = sub.id || sub.orderId || JSON.stringify(sub);
-            mergedAddonsMap.set(key, sub);
+            const prev = mergedAddonsMap.get(key);
+            // Отзыв подписки монотонен: устаревшая активная копия не воскрешает отозванную.
+            mergedAddonsMap.set(key, (prev?.status === 'revoked' && sub.status !== 'revoked') ? prev : sub);
         }
         const mergedPaidOrders = Array.from(new Set([
             ...(older.paidOrderIds || []),
@@ -465,7 +474,13 @@ export function mergeStoreStates(baseState = {}, incomingState = {}) {
             ...older,
             ...newer,
             serverName: pickServerName,
-            baseActivated: Boolean(older.baseActivated || newer.baseActivated),
+            baseActivated: Boolean(older.baseActivated || newer.baseActivated) && !(older.revoked || newer.revoked),
+            revoked: Boolean(older.revoked || newer.revoked),
+            ...((older.revoked || newer.revoked) ? {
+                revokedAt: Math.max(Number(older.revokedAt || 0), Number(newer.revokedAt || 0)) || Date.now(),
+                revokeReason: newer.revokeReason || older.revokeReason || '',
+            } : {}),
+            baseOrderId: String(newer.baseOrderId || older.baseOrderId || ''),
             perpetualBase: Boolean(older.perpetualBase || newer.perpetualBase || older.baseActivated || newer.baseActivated),
             baseSeats: Math.max(Number(older.baseSeats || 0), Number(newer.baseSeats || 0), PAK_PRODUCT.baseSeats),
             issuedAt: Math.min(Number(older.issuedAt || Date.now()), Number(newer.issuedAt || Date.now())),
@@ -1849,6 +1864,7 @@ export class LicenseStore {
         nodePublicKey = '',
         serverId = '',
         discoverable = undefined,
+        issuedManually = undefined,
     } = {}) {
         const now = Date.now();
         // Единый источник истины о существовании записи: тот же поиск, что и у вызывающих
@@ -1857,6 +1873,11 @@ export class LicenseStore {
         let existing = licenseId ? this.findLicense(licenseId) : null;
         if (!existing && hwid)
             existing = this.findLicense(hwid);
+        if (existing?.revoked === true) {
+            const err = new Error(`Лицензия ${existing.licenseId} отозвана; выпуск и синхронизация по ней запрещены. Выпустите новую лицензию.`);
+            err.statusCode = 409;
+            throw err;
+        }
 
         const partner = partnerId ? this.state.partners[partnerId] : (existing?.partner?.partnerId ? this.state.partners[existing.partner.partnerId] : null);
         const warrantyYears = Math.max(1, Number(hardwareWarrantyYears ?? 1));
@@ -1865,9 +1886,11 @@ export class LicenseStore {
         const issuedAt = existing?.issuedAt || now;
         const bindCode = existing?.support?.bindCode || ('BIND-' + crypto.randomBytes(3).toString('hex').toUpperCase());
 
+        // Активация базы — только явным решением (оплата, партнёрская выдача или ручной выпуск BOSS);
+        // новая лицензия без явного baseActivated создаётся неактивной.
         const isBaseActivated = baseActivated !== undefined
             ? Boolean(baseActivated)
-            : (existing?.baseActivated !== undefined ? Boolean(existing.baseActivated) : true);
+            : (existing?.baseActivated !== undefined ? Boolean(existing.baseActivated) : false);
 
         const resolvedOwnerEmail = String(ownerEmail || customer.email || existing?.ownerEmail || existing?.customer?.email || '').toLowerCase();
         const matchedUser = resolvedOwnerEmail
@@ -1914,6 +1937,7 @@ export class LicenseStore {
             hubTokenSecret,
             hubUrl: resolvedHubUrl,
             baseActivated: isBaseActivated,
+            baseOrderId: String(existing?.baseOrderId || ''),
             baseSku: String(baseSku || existing?.baseSku || PAK_PRODUCT.sku),
             customer: {
                 name: customer.name || existing?.customer?.name || matchedUser?.companyName || matchedUser?.name || resolvedOwnerEmail || 'Клиент WORK',
@@ -1950,6 +1974,8 @@ export class LicenseStore {
             } : (existing?.partner || null),
             baseSeats: Number(baseSeats ?? existing?.baseSeats ?? PAK_PRODUCT.baseSeats),
             ...((unlimited !== undefined || existing?.unlimited !== undefined) ? { unlimited: Boolean(unlimited ?? existing?.unlimited) } : {}),
+            issuedManually: Boolean(issuedManually ?? existing?.issuedManually),
+            manualIssuedAt: Number(existing?.manualIssuedAt || (issuedManually ? now : 0)),
             perpetualBase: true,
             addonSubscriptions: Array.isArray(existing?.addonSubscriptions) ? existing.addonSubscriptions : [],
             support: {
@@ -1988,6 +2014,9 @@ export class LicenseStore {
     buildLicenseFiles(licenseIdOrCode, now = Date.now()) {
         const lic = this.findLicense(licenseIdOrCode);
         if (!lic)
+            return [];
+        // Отозванная лицензия не получает файлов ни при синхронизации, ни при выдаче.
+        if (lic.revoked === true)
             return [];
 
         const files = [];
@@ -2092,6 +2121,7 @@ export class LicenseStore {
             partnerId: p.partnerId,
             hardwareWarrantyYears,
             partnerAddons,
+            baseActivated: true, // партнёрская выдача — явное решение партнёра после продажи
         });
         p.issuedLicenses ??= [];
         if (!p.issuedLicenses.includes(licSummary.licenseId)) {
@@ -2113,7 +2143,7 @@ export class LicenseStore {
     grantAddonSubscription(licenseId, { tier = 'business', seats = 1, years = 1, orderId = '', paymentId = '' } = {}) {
         let lic = this.state.licenses[licenseId];
         if (!lic) {
-            this.issueOrUpdateLicense({ licenseId });
+            this.issueOrUpdateLicense({ licenseId, baseActivated: false });
             lic = this.state.licenses[licenseId];
         }
         const now = Date.now();
@@ -2160,9 +2190,11 @@ export class LicenseStore {
         if (!lic)
             return null;
 
+        const isRevoked = lic.revoked === true;
+        const baseActive = !isRevoked && lic.baseActivated !== false;
         const baseSeats = Number(lic.baseSeats ?? PAK_PRODUCT.baseSeats);
         const baseSupportUntil = Number(lic.support?.includedUntil || (lic.issuedAt + ONE_YEAR_MS));
-        const baseSupportActive = baseSupportUntil > now;
+        const baseSupportActive = !isRevoked && baseSupportUntil > now;
 
         let addonSeats = 0;
         let highestTier = baseSupportActive ? (lic.support?.tier || PAK_PRODUCT.includedSupportTier || 'enterprise') : null;
@@ -2173,7 +2205,7 @@ export class LicenseStore {
         const rank = { start: 1, business: 2, enterprise: 3 };
         const activeAddons = [];
 
-        for (const sub of (lic.addonSubscriptions || [])) {
+        for (const sub of (isRevoked ? [] : (lic.addonSubscriptions || []))) {
             if (sub.status === 'active' && Number(sub.expiresAt) > now && Number(sub.seats) > 0) {
                 const tSpec = SLA_TIERS[sub.tier] || SLA_TIERS.start;
                 addonSeats += Number(sub.seats);
@@ -2201,16 +2233,20 @@ export class LicenseStore {
             hubTokenId: lic.hubTokenId || '',
             hubUrl: this._resolveTargetHubUrl(lic.hubUrl),
             hwidBound: Boolean(lic.hardware?.hwidBound),
-            baseActivated: lic.baseActivated !== false,
+            baseActivated: baseActive,
+            revoked: isRevoked,
+            revokedAt: lic.revokedAt || null,
+            revokeReason: lic.revokeReason || '',
+            issuedManually: lic.issuedManually === true,
             baseSku: lic.baseSku || PAK_PRODUCT.sku,
             customer: lic.customer,
             hardware: lic.hardware,
             partner: lic.partner || null,
-            baseSeats: lic.baseActivated !== false ? baseSeats : 0,
-            perpetualBase: lic.baseActivated !== false,
-            aiAgentsEnabled: lic.baseActivated !== false,
+            baseSeats: baseActive ? baseSeats : 0,
+            perpetualBase: baseActive,
+            aiAgentsEnabled: baseActive,
             addonSeats,
-            totalSeats: (lic.baseActivated !== false ? baseSeats : 1) + addonSeats,
+            totalSeats: (baseActive ? baseSeats : 1) + addonSeats,
             baseSupportUntil,
             baseSupportActive,
             activeAddons,
@@ -2306,6 +2342,11 @@ export class LicenseStore {
                 err.statusCode = 404;
                 throw err;
             }
+            if (lic.revoked === true) {
+                const err = new Error('Лицензия сервера отозвана на сервере поддержки');
+                err.statusCode = 403;
+                throw err;
+            }
         }
         else {
             const cleanHwid = String(hwid || '').trim().toUpperCase();
@@ -2330,6 +2371,11 @@ export class LicenseStore {
             if (!lic) {
                 const err = new Error('Лицензия не найдена');
                 err.statusCode = 404;
+                throw err;
+            }
+            if (lic.revoked === true) {
+                const err = new Error('Лицензия сервера отозвана на сервере поддержки');
+                err.statusCode = 403;
                 throw err;
             }
             const boundHwid = String(lic.hardware?.hwid || '').trim().toUpperCase();
@@ -2402,6 +2448,11 @@ export class LicenseStore {
         const forceNew = Boolean(createNewServer || String(licenseId).toUpperCase() === 'NEW');
         // Обе ступени поиска: неизвестный licenseId не должен скрывать существующую лицензию по hwid.
         let targetLic = forceNew ? null : (this.findLicense(licenseId) || this.findLicense(hwid));
+        if (targetLic?.revoked === true) {
+            const err = new Error(`Лицензия ${targetLic.licenseId} отозвана; заказ по ней невозможен`);
+            err.statusCode = 409;
+            throw err;
+        }
         if (!targetLic) {
             const existingCount = Object.values(this.state.licenses).filter(
                 l => (ownerAccountId && l.ownerAccountId === ownerAccountId)
@@ -2508,6 +2559,15 @@ export class LicenseStore {
         const ord = this.state.orders[orderId];
         if (!ord)
             throw new Error(`Заказ ${orderId} не найден`);
+        // Сторно терминально: повторный webhook / return-url / подтверждение счёта не реактивируют заказ.
+        if (ord.status === 'refunded')
+            return { order: ord, alreadyProcessed: true, refunded: true };
+        const paidLic = ord.licenseId ? this.state.licenses[ord.licenseId] : null;
+        if (paidLic?.revoked === true) {
+            const err = new Error(`Лицензия ${ord.licenseId} отозвана; проведение заказа ${orderId} запрещено`);
+            err.statusCode = 409;
+            throw err;
+        }
         if (ord.status === 'paid') {
             if ((ord.kind === 'franchise_reservation' || ord.kind === 'franchise_installment') && ord.reservationId && this.state.reservations[ord.reservationId]) {
                 const resv = this.state.reservations[ord.reservationId];
@@ -2763,6 +2823,8 @@ export class LicenseStore {
             throw new Error(`Заказ ${orderId} не найден`);
         if (ord.status === 'paid')
             throw new Error(`Заказ ${orderId} уже оплачен и не может быть отменён без возврата`);
+        if (ord.status === 'refunded')
+            throw new Error(`Заказ ${orderId} сторнирован; отмена недоступна`);
         ord.status = 'canceled';
         ord.canceledAt = Date.now();
         let regionQuota = null;
@@ -2776,6 +2838,118 @@ export class LicenseStore {
         }
         this._save();
         return { ok: true, orderId: ord.orderId, order: ord, regionQuota };
+    }
+
+    /**
+     * Отозвать лицензию сервера (решение BOSS сервера поддержки).
+     * Отзыв подписывается в сертификате, база деактивируется, выдача файлов прекращается.
+     * Токен не гасится: по нему клиент при следующей синхронизации получает подписанный отзыв
+     * (пустой список файлов + сертификат с флагом revoked) и переходит в «Солопренер».
+     * Отзыв самого токена — отдельная операция revokeHubToken.
+     */
+    revokeLicense(licenseId, { reason = '' } = {}) {
+        const lic = this.findLicense(licenseId);
+        if (!lic)
+            throw new Error(`Лицензия ${licenseId} не найдена`);
+        if (lic.revoked === true)
+            return { ok: true, license: this.getLicenseSummary(lic.licenseId), alreadyRevoked: true };
+        lic.revoked = true;
+        lic.revokedAt = Date.now();
+        lic.revokeReason = String(reason || '');
+        lic.baseActivated = false;
+        for (const sub of (lic.addonSubscriptions || [])) {
+            if (sub && sub.status !== 'revoked' && sub.status !== 'canceled') {
+                sub.status = 'revoked';
+                sub.revokedAt = lic.revokedAt;
+            }
+        }
+        if (lic.network)
+            lic.network.discoverable = false;
+        this.state.licenses[lic.licenseId] = signCertificate(lic, this.authorityKeys);
+        this._save();
+        return { ok: true, license: this.getLicenseSummary(lic.licenseId) };
+    }
+
+    /**
+     * Отозвать токен привязки сервера без отзыва лицензии: старый токен перестаёт проходить проверку,
+     * владелец может получить новый в ЛК или администратор перевыпускает его.
+     */
+    revokeHubToken(licenseId) {
+        const lic = this.findLicense(licenseId);
+        if (!lic)
+            throw new Error(`Лицензия ${licenseId} не найдена`);
+        const oldTokenId = lic.hubTokenId || '';
+        lic.hubToken = '';
+        lic.hubTokenId = '';
+        lic.hubTokenSecret = '';
+        if (oldTokenId) {
+            for (const u of Object.values(this.state.users || {})) {
+                if (u.hubTokenId === oldTokenId) {
+                    u.hubToken = '';
+                    u.hubTokenId = '';
+                    u.hubTokenSecret = '';
+                }
+            }
+        }
+        this.state.licenses[lic.licenseId] = signCertificate(lic, this.authorityKeys);
+        this._save();
+        return { ok: true, license: this.getLicenseSummary(lic.licenseId) };
+    }
+
+    /**
+     * Сторно оплаченного заказа (канон: исправление — сторно): откат активации базы и доп. подписок,
+     * сторно продажи партнёра. Денежный возврат выполняется через кабинет ЮKassa (API возврата — этап биллинга).
+     */
+    reversePaidOrder(orderId, { reason = '' } = {}) {
+        const ord = this.state.orders[orderId];
+        if (!ord)
+            throw new Error(`Заказ ${orderId} не найден`);
+        if (ord.kind === 'franchise_reservation' || ord.kind === 'franchise_installment')
+            throw new Error('Сторно франшизных заказов выполняется в разделе франшиз (отдельный этап)');
+        if (ord.kind === 'wallet_topup')
+            throw new Error('Сторно пополнения кошелька требует симметричного списания и выполняется в биллинге (этап 3)');
+        if (ord.refundedAt)
+            return { ok: true, order: ord, alreadyProcessed: true };
+        if (ord.status !== 'paid')
+            throw new Error(`Сторно доступно только для оплаченных заказов (текущий статус: ${ord.status})`);
+        const now = Date.now();
+        const lic = ord.licenseId ? this.state.licenses[ord.licenseId] : null;
+        if (lic) {
+            for (const sub of (lic.addonSubscriptions || [])) {
+                if (sub && sub.orderId === ord.orderId && sub.status !== 'revoked') {
+                    sub.status = 'revoked';
+                    sub.revokedAt = now;
+                }
+            }
+            if (lic.baseOrderId === ord.orderId) {
+                lic.baseActivated = false;
+                lic.baseOrderId = '';
+            }
+            this.state.licenses[lic.licenseId] = signCertificate(lic, this.authorityKeys);
+        }
+        if (ord.partnerId && this.state.partners[ord.partnerId])
+            this.reversePartnerSale(ord.partnerId, ord.amountRub);
+        ord.status = 'refunded';
+        ord.refundedAt = now;
+        ord.refundReason = String(reason || '');
+        this._save();
+        return { ok: true, order: ord, license: lic ? this.getLicenseSummary(lic.licenseId) : null };
+    }
+
+    /** Сторно продажи партнёра (симметрично recordPartnerSale). */
+    reversePartnerSale(partnerId, saleAmountRub = 0) {
+        const p = this.state.partners[partnerId];
+        if (!p)
+            throw new Error(`Партнёр ${partnerId} не найден`);
+        const removed = Math.max(0, Number(saleAmountRub || 0));
+        const newSales = Math.max(0, Number(p.annualSalesRub || 0) - removed);
+        const discountInfo = calculatePartnerDiscount(newSales);
+        p.annualSalesRub = discountInfo.annualSalesRub;
+        p.discountPercent = discountInfo.discountPercent;
+        p.statusLevel = discountInfo.statusLevel;
+        p.updatedAt = Date.now();
+        this._save();
+        return this.getPartnerSummary(partnerId);
     }
 
     /**
@@ -3294,7 +3468,7 @@ export class LicenseStore {
         let hubMigrated = false;
         const result = serverLics.map((lic, idx) => {
             const targetHubUrl = this._resolveTargetHubUrl(lic.hubUrl);
-            if (lic.hubUrl !== targetHubUrl || this._tokenNeedsResign(lic.hubToken, targetHubUrl)) {
+            if (lic.revoked !== true && (lic.hubUrl !== targetHubUrl || this._tokenNeedsResign(lic.hubToken, targetHubUrl))) {
                 const tokData = createOwnerAccessToken({
                     hubUrl: targetHubUrl,
                     accountId: lic.ownerAccountId || user.userId || ('USR-' + lic.licenseId),
@@ -3323,8 +3497,8 @@ export class LicenseStore {
                 ...summary,
                 serverName: lic.serverName || `Сервер WORK #${idx + 1}`,
                 hubUrl: lic.hubUrl || targetHubUrl,
-                hubToken: lic.hubToken || user.hubToken || '',
-                hubTokenId: lic.hubTokenId || user.hubTokenId || '',
+                hubToken: lic.revoked === true ? '' : (lic.hubToken || user.hubToken || ''),
+                hubTokenId: lic.revoked === true ? '' : (lic.hubTokenId || user.hubTokenId || ''),
                 orders: serverOrders,
             };
         });
@@ -3422,6 +3596,11 @@ export class LicenseStore {
             throw new Error(`Сервер ${licenseId} не найден`);
         if (user && !user.isAdmin && lic.ownerAccountId && lic.ownerAccountId !== user.userId)
             throw new Error('Нет прав на изменение этого сервера');
+        if (lic.revoked === true) {
+            const err = new Error(`Сервер ${licenseId} отозван; переименование недоступно`);
+            err.statusCode = 409;
+            throw err;
+        }
         const cleanName = String(serverName || '').trim();
         if (!cleanName)
             throw new Error('Укажите название сервера');
@@ -3449,9 +3628,9 @@ export class LicenseStore {
         const hasPaidAddons = Array.isArray(lic.addonSubscriptions) && lic.addonSubscriptions.some(s => s.status === 'active');
         if (lic.baseActivated || hasPaidAddons)
             throw new Error('Нельзя удалить сервер с активированной платной лицензией');
-        // Отменяем неоплаченные заказы этого сервера
+        // Отменяем неоплаченные заказы этого сервера (сторно-историю не затираем)
         for (const ord of Object.values(this.state.orders || {})) {
-            if (ord.licenseId === licenseId && ord.status !== 'paid') {
+            if (ord.licenseId === licenseId && ord.status !== 'paid' && ord.status !== 'refunded') {
                 ord.status = 'canceled';
                 ord.canceledAt = Date.now();
             }
@@ -3504,6 +3683,11 @@ export class LicenseStore {
         const lic = this.state.licenses[licenseId];
         if (!lic)
             throw new Error(`Сервер ${licenseId} не найден`);
+        if (lic.revoked === true) {
+            const err = new Error(`Сервер ${licenseId} отозван; управление недоступно. Выпустите новую лицензию.`);
+            err.statusCode = 409;
+            throw err;
+        }
         if (serverName !== undefined && String(serverName).trim()) {
             lic.serverName = String(serverName).trim();
         }
@@ -3778,7 +3962,7 @@ export class LicenseStore {
             if (licenseId && this.findLicense(licenseId)) {
                 user.licenseId = this.findLicense(licenseId).licenseId;
             }
-            if (!user.hubToken) {
+            if (!user.hubToken && this.state.licenses[user.licenseId]?.revoked !== true) {
                 const tokData = createOwnerAccessToken({
                     hubUrl: hubUrl || this._resolveTargetHubUrl(user.hubUrl),
                     accountId: user.userId,
@@ -3909,6 +4093,11 @@ export class LicenseStore {
 
         const targetLicId = String(licenseId || user.licenseId || '').trim();
         const targetLic = targetLicId ? this.state.licenses[targetLicId] : null;
+        if (targetLic?.revoked === true) {
+            const err = new Error(`Лицензия ${targetLic.licenseId} отозвана; перевыпуск токена запрещён`);
+            err.statusCode = 409;
+            throw err;
+        }
         const resolvedHubUrl = String(hubUrl || this._resolveTargetHubUrl(targetLic?.hubUrl || user.hubUrl)).replace(/\/+$/, '');
 
         const tokData = createOwnerAccessToken({
@@ -4002,6 +4191,28 @@ export class LicenseStore {
             const err = new Error('Токен владельца был отозван или перевыпущен в личном кабинете');
             err.statusCode = 401;
             throw err;
+        }
+        if (targetLic?.revoked === true) {
+            // Отзыв доводится до клиента: подписанный сертификат с флагом revoked и пустой
+            // список файлов — клиент снимает базовые/addon файлы и переходит в «Солопренер».
+            const summary = this.getLicenseSummary(targetLic.licenseId);
+            return {
+                ok: true,
+                revoked: true,
+                accountId: user.userId,
+                ownerEmail: user.email,
+                companyName: user.companyName,
+                canonicalHubUrl: String(canonicalHubUrl || this._resolveTargetHubUrl(user.hubUrl || hubUrl)).replace(/\/+$/, ''),
+                licenseId: targetLic.licenseId,
+                baseActivated: false,
+                baseSeats: 0,
+                addonSeats: 0,
+                totalSeats: 1,
+                aiAgentsEnabled: true,
+                certificate: summary.certificate,
+                licenseFiles: summary.licenseFiles,
+                license: summary,
+            };
         }
 
         const targetLicenseId = targetLic ? targetLic.licenseId : user.licenseId;
@@ -4188,6 +4399,8 @@ export class LicenseStore {
         const out = [];
         for (const lic of Object.values(this.state.licenses || {})) {
             if (!lic)
+                continue;
+            if (lic.revoked === true)
                 continue;
             const net = lic.network || {};
             const origin = normalizeNetworkOrigin(net.publicOrigin || '');

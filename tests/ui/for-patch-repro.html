@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>Семантика ~for: замена массива, изменение записей, обёртка for-contents</title></head>
+<body>
+<script type="module">
+await import('/sources/client.js');
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try { await fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, error: String(e?.stack || e) }); }
+}
+const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
+const tick = (ms = 150) => new Promise(r => setTimeout(r, ms));
+
+const comp = {
+    items: [{ id: 'A', name: 'Alpha', off: false }, { id: 'B', name: 'Beta', off: false }],
+    busy: false,
+    template: /* html */`
+        <div>
+            <div class="card" ~for="items">
+                <span>{{$for.item.name}}</span>
+                <button :disabled="busy || $for.item.off">{{$for.item.name}}</button>
+            </div>
+        </div>`,
+};
+const proto = Object.defineProperties(Object.create(Object.getPrototypeOf(comp)), Object.getOwnPropertyDescriptors(comp));
+proto.is = 'for-patch-repro';
+await ODA(proto);
+await ODA.waitReg(proto.is);
+const el = ODA.createComponent(proto.is, {});
+el.style.cssText = 'width:600px;height:400px;';
+document.body.appendChild(el);
+await tick(400);
+
+const count = () => [...el.__shadowRoot__.querySelectorAll('.card')].filter(n => n.tagName.toLowerCase() !== 'for-contents').length;
+const tags = () => [...el.__shadowRoot__.querySelectorAll('.card')].map(n => n.tagName).join(',');
+
+await test('mount: две карточки', async () => {
+    assert(count() === 2, 'mount count=' + count() + ' tags=' + tags());
+});
+
+await test('замена массива с изменённой записью: карточки не задваиваются', async () => {
+    el.items = [{ id: 'A', name: 'Alpha', off: true }, { id: 'B', name: 'Beta', off: false }];
+    await tick(400);
+    assert(count() === 2, 'after replace count=' + count());
+});
+
+await test('повторная замена: карточки не задваиваются', async () => {
+    el.items = [{ id: 'A', name: 'Alpha', off: false }, { id: 'B', name: 'Beta', off: true }];
+    await tick(400);
+    assert(count() === 2, 'after second replace count=' + count());
+});
+
+await test('добавление записи: три карточки', async () => {
+    el.items = [...el.items, { id: 'C', name: 'Gamma', off: false }];
+    await tick(400);
+    assert(count() === 3, 'after add count=' + count());
+});
+
+window.__done = true;
+</script>
+</body>
+</html>

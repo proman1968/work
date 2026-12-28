@@ -833,7 +833,7 @@ export function createWorkSupportHub({
                 const tok = extractBearerToken(req, body, url);
                 if (!store.verifyAdminToken(tok))
                     return sendJson(res, 401, { error: 'Требуются права администратора для прямого выпуска лицензии' });
-                const summary = store.issueOrUpdateLicense(body);
+                const summary = store.issueOrUpdateLicense({ ...body, issuedManually: true });
                 await bots?.notifyAdmins('license_issued', { license: summary, source: 'Прямой выпуск /api/license/issue' }).catch(() => {});
                 return sendJson(res, 200, summary);
             }

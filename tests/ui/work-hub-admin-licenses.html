@@ -72,15 +72,50 @@ async function mountLicenses(state, calls) {
             const payload = post ? JSON.parse(post) : null;
             calls.push({ method, payload });
             if (method === 'support_overview')
-                return state;
+                return { ...state, counts: { ...state.counts }, licenses: [...state.licenses], orders: [...state.orders], tickets: [...state.tickets] };
             if (method === 'support_manage_server') {
                 const lic = state.licenses.find(l => l.licenseId === payload.licenseId);
                 if (!lic) throw new Error('Сервер не найден: ' + payload.licenseId);
+                if (payload.serverName) lic.serverName = payload.serverName;
                 if (payload.baseActivated !== undefined) lic.baseActivated = Boolean(payload.baseActivated);
                 if (payload.resetHwid) lic.hardware = { ...lic.hardware, hwid: 'PAK-NEW9999', hwidBound: false };
                 if (Number(payload.addonSeats) > 0)
                     lic.addonSubscriptions.push({ id: 'SUB-NEW', tier: payload.addonTier, seats: payload.addonSeats, years: payload.addonYears, issuedAt: Date.now(), expiresAt: Date.now() + 31536000000, status: 'active' });
                 return { ok: true, licenseId: lic.licenseId };
+            }
+            if (method === 'support_issue_license') {
+                const id = payload.licenseId || 'WORK-PAK-NEW0001';
+                state.licenses.push({
+                    licenseId: id, serverName: payload.serverName || 'Сервер WORK #1', ownerEmail: payload.ownerEmail,
+                    customer: payload.customer || { email: payload.ownerEmail },
+                    hardware: { hwid: payload.hwid || 'PAK-GEN0001', hwidBound: Boolean(payload.hwid) },
+                    baseActivated: Boolean(payload.baseActivated), baseSeats: payload.baseSeats || 10,
+                    unlimited: Boolean(payload.unlimited), issuedManually: true,
+                    addonSubscriptions: [], issuedAt: Date.now(),
+                });
+                state.counts.licenses = state.licenses.length;
+                return { ok: true, licenseId: id };
+            }
+            if (method === 'support_rotate_token') {
+                const lic = state.licenses.find(l => l.licenseId === payload.licenseId);
+                if (!lic) throw new Error('Сервер не найден: ' + payload.licenseId);
+                return { ok: true, token: 'owk1.NEW-TOKEN-' + lic.licenseId, licenseId: lic.licenseId };
+            }
+            if (method === 'support_revoke_license') {
+                const lic = state.licenses.find(l => l.licenseId === payload.licenseId);
+                if (!lic) throw new Error('Сервер не найден: ' + payload.licenseId);
+                lic.revoked = true;
+                return { ok: true };
+            }
+            if (method === 'support_revoke_token') {
+                return { ok: true };
+            }
+            if (method === 'support_reverse_order') {
+                const ord = state.orders.find(o => o.orderId === payload.orderId);
+                if (!ord) throw new Error('Заказ не найден: ' + payload.orderId);
+                ord.status = 'refunded';
+                ord.refundedAt = Date.now();
+                return { ok: true, order: ord };
             }
             if (method === 'support_confirm_invoice') {
                 const ord = state.orders.find(o => o.orderId === payload.orderId);
@@ -104,7 +139,10 @@ async function mountLicenses(state, calls) {
 }
 const textOf = el => String(el.__shadowRoot__?.textContent || '');
 const btnByText = (root, label) => [...root.querySelectorAll('button')].find(b => b.textContent.trim() === label);
-const cardOf = (el, licenseId) => [...el.__shadowRoot__.querySelectorAll('.lic-card')].find(c => c.textContent.includes(licenseId));
+// Обёртка <for-contents> (display:contents) наследует класс шаблона и содержит текст всех
+// карточек — исключаем её, иначе cardOf матчит обёртку вместо конкретной карточки.
+const realCards = el => [...el.__shadowRoot__.querySelectorAll('.lic-card')].filter(c => c.tagName.toLowerCase() !== 'for-contents');
+const cardOf = (el, licenseId) => realCards(el).find(c => c.textContent.includes(licenseId));
 const countCalls = (calls, method) => calls.filter(c => c.method === method).length;
 
 await test('licenses: сводка и реестр рендерятся из support_overview', async () => {
@@ -183,6 +221,7 @@ await test('licenses: активация/деактивация базы выз�
         eq(manage2.length, 2, 'второй вызов support_manage_server');
         eq(manage2[1].payload.baseActivated, false, 'baseActivated: false передан');
         assert(cardOf(el, 'WORK-PAK-BBBB2222').textContent.includes('база не активна'), 'карточка показывает неактивную базу после обновления');
+        eq(realCards(el).length, 2, 'реестр не задваивает карточки после действий');
     }
     finally { window.confirm = prevConfirm; el.remove(); }
 });
@@ -250,6 +289,132 @@ await test('licenses: подтверждение оплаты счёта выз�
         assert(textOf(el).includes('Оплачен'), 'заказ показывает статус оплаты после обновления');
         eq([...el.__shadowRoot__.querySelectorAll('button')].filter(b => b.textContent.trim() === 'Подтвердить оплату счёта').length, 0, 'кнопка подтверждения исчезла после оплаты');
         assert(el.notice.includes('Оплата счёта'), 'сообщение об успехе');
+    }
+    finally { window.confirm = prevConfirm; el.remove(); }
+});
+
+await test('licenses: ручной выпуск — форма передаёт параметры в support_issue_license и реестр обновляется', async () => {
+    const state = makeState();
+    const calls = [];
+    const el = await mountLicenses(state, calls);
+    try {
+        btnByText(el.__shadowRoot__, '＋ Выпустить лицензию').click();
+        await tick(150);
+        assert(el.issueForm, 'форма выпуска открыта');
+        eq(el.issueForm.baseActivated, true, 'активация по умолчанию включена (явное решение BOSS)');
+        el.issueForm = { ...el.issueForm, ownerEmail: 'new@example.ru', serverName: 'Новый сервер', customerName: 'ООО Новый', customerInn: '7701234567', baseSeats: 25, unlimited: false, tier: 'business', baseActivated: true };
+        await tick(100);
+        btnByText(el.__shadowRoot__, 'Выпустить').click();
+        await tick(250);
+        const issue = calls.filter(c => c.method === 'support_issue_license');
+        eq(issue.length, 1, 'один вызов support_issue_license');
+        eq(issue[0].payload.ownerEmail, 'new@example.ru', 'email владельца передан');
+        eq(issue[0].payload.baseSeats, 25, 'места переданы');
+        eq(issue[0].payload.baseActivated, true, 'явная активация передана');
+        eq(issue[0].payload.includedSupportTier, 'business', 'тариф поддержки передан');
+        eq(issue[0].payload.customer.inn, '7701234567', 'ИНН покупателя передан');
+        eq(el.issueForm, null, 'форма закрыта после выпуска');
+        const card = cardOf(el, 'WORK-PAK-NEW0001');
+        assert(card, 'новый сервер появился в реестре');
+        assert(card.textContent.includes('выдано вручную'), 'отметка ручного выпуска отображается');
+        // Без e-mail выпуск не вызывает RPC
+        btnByText(el.__shadowRoot__, '＋ Выпустить лицензию').click();
+        await tick(150);
+        btnByText(el.__shadowRoot__, 'Выпустить').click();
+        await tick(150);
+        eq(countCalls(calls, 'support_issue_license'), 1, 'пустой email не вызывает RPC');
+        assert(el.error.includes('e-mail'), 'ошибка валидации e-mail');
+    }
+    finally { el.remove(); }
+});
+
+await test('licenses: перевыпуск токена показывает новый токен одноразово', async () => {
+    const state = makeState();
+    const calls = [];
+    const el = await mountLicenses(state, calls);
+    const prevConfirm = window.confirm;
+    window.confirm = () => true;
+    try {
+        btnByText(cardOf(el, 'WORK-PAK-AAAA1111'), 'Перевыпустить токен').click();
+        await tick(250);
+        const rot = calls.filter(c => c.method === 'support_rotate_token');
+        eq(rot.length, 1, 'один вызов support_rotate_token');
+        eq(rot[0].payload.licenseId, 'WORK-PAK-AAAA1111', 'licenseId передан');
+        assert(el.issuedToken?.token.startsWith('owk1.'), 'токен показан в состоянии');
+        assert(textOf(el).includes('owk1.NEW-TOKEN-'), 'токен отображается в шаблоне');
+        btnByText(el.__shadowRoot__, 'Закрыть').click();
+        await tick(100);
+        eq(el.issuedToken, null, 'блок токена закрыт');
+        assert(!textOf(el).includes('owk1.NEW-TOKEN-'), 'токен скрыт после закрытия');
+    }
+    finally { window.confirm = prevConfirm; el.remove(); }
+});
+
+await test('licenses: отзыв лицензии и токена — с подтверждением вызывают RPC, карточка отозванной блокируется', async () => {
+    const state = makeState();
+    const calls = [];
+    const el = await mountLicenses(state, calls);
+    const prevConfirm = window.confirm;
+    try {
+        window.confirm = () => false;
+        btnByText(cardOf(el, 'WORK-PAK-AAAA1111'), 'Отозвать лицензию').click();
+        await tick(150);
+        eq(countCalls(calls, 'support_revoke_license'), 0, 'отказ в подтверждении не вызывает RPC');
+        window.confirm = () => true;
+        btnByText(cardOf(el, 'WORK-PAK-AAAA1111'), 'Отозвать лицензию').click();
+        await tick(250);
+        const rev = calls.filter(c => c.method === 'support_revoke_license');
+        eq(rev.length, 1, 'один вызов support_revoke_license');
+        eq(rev[0].payload.licenseId, 'WORK-PAK-AAAA1111', 'licenseId передан');
+        const card = cardOf(el, 'WORK-PAK-AAAA1111');
+        assert(card.textContent.includes('отозвана'), 'карточка показывает отзыв');
+        assert(btnByText(card, 'Активировать базу').disabled, 'управление отозванной лицензией заблокировано');
+        const btnRT = btnByText(cardOf(el, 'WORK-PAK-BBBB2222'), 'Отозвать токен');
+        assert(btnRT, 'кнопка отзыва токена найдена');
+        assert(!btnRT.disabled, 'кнопка отзыва токена не заблокирована после завершения действия');
+        btnRT.click();
+        await tick(250);
+        const rt = calls.filter(c => c.method === 'support_revoke_token');
+        eq(rt.length, 1, 'один вызов support_revoke_token');
+        eq(rt[0].payload.licenseId, 'WORK-PAK-BBBB2222', 'licenseId передан');
+    }
+    finally { window.confirm = prevConfirm; el.remove(); }
+});
+
+await test('licenses: переименование сервера передаёт serverName в support_manage_server', async () => {
+    const state = makeState();
+    const calls = [];
+    const el = await mountLicenses(state, calls);
+    const prevPrompt = window.prompt;
+    window.prompt = () => 'Новое имя сервера';
+    try {
+        btnByText(cardOf(el, 'WORK-PAK-AAAA1111'), 'Переименовать').click();
+        await tick(250);
+        const manage = calls.filter(c => c.method === 'support_manage_server');
+        eq(manage.length, 1, 'один вызов support_manage_server');
+        eq(manage[0].payload.serverName, 'Новое имя сервера', 'serverName передан');
+        assert(cardOf(el, 'WORK-PAK-AAAA1111').textContent.includes('Новое имя сервера'), 'реестр показывает новое имя');
+    }
+    finally { window.prompt = prevPrompt; el.remove(); }
+});
+
+await test('licenses: сторно оплаченного заказа вызывает support_reverse_order и обновляет статус', async () => {
+    const state = makeState();
+    const calls = [];
+    const el = await mountLicenses(state, calls);
+    const prevConfirm = window.confirm;
+    window.confirm = () => true;
+    try {
+        const btn = btnByText(el.__shadowRoot__, 'Сторно');
+        assert(btn, 'кнопка сторно есть у оплаченного заказа');
+        btn.click();
+        await tick(250);
+        const rev = calls.filter(c => c.method === 'support_reverse_order');
+        eq(rev.length, 1, 'один вызов support_reverse_order');
+        eq(rev[0].payload.orderId, 'ORD-2', 'orderId передан');
+        assert(textOf(el).includes('Сторно'), 'статус сторно отображается');
+        eq([...el.__shadowRoot__.querySelectorAll('button')].filter(b => b.textContent.trim() === 'Сторно').length, 0, 'кнопка сторно исчезла после проведения');
+        assert(el.notice.includes('ЮKassa'), 'напоминание о денежном возврате');
     }
     finally { window.confirm = prevConfirm; el.remove(); }
 });
