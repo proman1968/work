@@ -3,8 +3,9 @@
  * Скачивание релизных бинарников Piko и подготовка манифеста SHA-256 для tunnel_hub.
  *
  * Официальные релизы Piko (build/artifacts.sh) содержат только linux/amd64, linux/arm64,
- * darwin/amd64, darwin/arm64. Для win32-x64 бинарник собирается кросс-компиляцией через Go
- * (`go install github.com/andydunstall/piko@<version>` с GOOS=windows GOARCH=amd64).
+ * darwin/amd64, darwin/arm64. Для win32-x64 бинарник собирается через Go
+ * (`go install github.com/andydunstall/piko@<version>` с GOOS=windows GOARCH=amd64):
+ * кросс-компиляцией с другой ОС либо нативно на самом Windows x64.
  *
  * Использование:
  *   node scripts/fetch-piko-binaries.mjs --version v0.10.1 --out ./piko-binaries
@@ -68,13 +69,24 @@ function buildWindows() {
         console.warn(`[fetch-piko]   GOOS=windows GOARCH=amd64 go install github.com/andydunstall/piko@${version}`);
         return;
     }
-    console.log(`[fetch-piko] win32-x64: кросс-компиляция через go install (GOOS=windows GOARCH=amd64)…`);
+    console.log(`[fetch-piko] win32-x64: сборка через go install (GOOS=windows GOARCH=amd64, CGO_ENABLED=0)…`);
     const env = { ...process.env, GOOS: 'windows', GOARCH: 'amd64', CGO_ENABLED: '0' };
     execFileSync(goBin, ['install', `github.com/andydunstall/piko@${version}`], { env, stdio: 'inherit' });
-    const gopath = String(execFileSync(goBin, ['env', 'GOPATH'], { encoding: 'utf8' })).trim().split(path.delimiter)[0];
-    const built = path.join(gopath, 'bin', 'windows_amd64', 'piko.exe');
-    if (!fs.existsSync(built))
-        throw new Error(`Собранный piko.exe не найден: ${built}`);
+    // go install кладёт бинарник в GOBIN (если задан) либо в bin первого GOPATH.
+    // Подпапка windows_amd64 появляется только при кросс-компиляции (цель ≠ хост);
+    // на самом Windows x64 сборка нативная и piko.exe лежит прямо в bin/.
+    const goEnv = String(execFileSync(goBin, ['env', 'GOBIN', 'GOPATH'], { encoding: 'utf8' })).split(/\r?\n/);
+    const gobin = (goEnv[0] || '').trim();
+    const gopath = (goEnv[1] || '').trim().split(path.delimiter)[0];
+    const candidates = [
+        gobin && path.join(gobin, 'windows_amd64', 'piko.exe'),
+        gobin && path.join(gobin, 'piko.exe'),
+        gopath && path.join(gopath, 'bin', 'windows_amd64', 'piko.exe'),
+        gopath && path.join(gopath, 'bin', 'piko.exe'),
+    ].filter(Boolean);
+    const built = candidates.find(p => fs.existsSync(p));
+    if (!built)
+        throw new Error(`Собранный piko.exe не найден; проверены пути: ${candidates.join(', ')}`);
     const buf = fs.readFileSync(built);
     const filePath = path.join(outDir, 'piko-win32-x64.exe');
     fs.writeFileSync(filePath, buf);
