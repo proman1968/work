@@ -1,3 +1,5 @@
+import { fetchUserTaskFeed } from '/$server/$folder/lib/task-feed/task-feed.js';
+
 const DEFAULT_WORKSPACE_GROUP = { key: 'other', label: 'Прочее', color: '#64748b', icon: 'icons:dashboard', order: 90 };
 
 if (typeof ODA === 'function' && typeof customElements !== 'undefined' && !customElements.get('work-tabs-popover')) {
@@ -187,6 +189,39 @@ export default {
             #bottomBar oda-button#bottomHomeBtn[light] {
                 box-shadow: 0 2px 6px var(--shadow-color);
             }
+            #bottomBar .task-chip {
+                @apply --horizontal;
+                align-items: center;
+                gap: 6px;
+                margin-left: auto;
+                margin-right: 6px;
+                padding: 5px 10px;
+                border-radius: 999px;
+                border: 1px solid var(--subtle-border);
+                background: var(--subtle-background);
+                color: var(--content-color);
+                font: inherit;
+                font-size: 12px;
+                font-weight: 600;
+                line-height: 1;
+                cursor: pointer;
+                flex-shrink: 0;
+                box-sizing: border-box;
+                transition: background-color var(--duration-fast) var(--easing), border-color var(--duration-fast) var(--easing), opacity var(--duration-fast) var(--easing);
+            }
+            #bottomBar .task-chip:hover {
+                background: var(--accent-soft);
+                border-color: var(--accent-color);
+            }
+            #bottomBar .task-chip.is-muted {
+                color: var(--muted-color);
+                opacity: .65;
+            }
+            #bottomBar .task-chip-count {
+                min-width: 16px;
+                text-align: center;
+                font-variant-numeric: tabular-nums;
+            }
             .plugin-overlays {
                 position: absolute;
                 inset: 0;
@@ -233,6 +268,11 @@ export default {
                 @group-close="onGroupClose($event)"
                 style="min-width: 0; padding-left: 0; padding-right: 4px;">
             </oda-tabs>
+            <button type="button" id="taskChip" class="task-chip" ~class="{ 'is-muted': taskFeedTotal === 0 }"
+                :title="taskFeedTitle" :aria-label="taskFeedTitle" @tap="openTaskFeed($event)">
+                <oda-icon icon="carbon:task" :icon-size="16"></oda-icon>
+                <span class="task-chip-count">{{taskFeedTotal}}</span>
+            </button>
         </div>
     `,
     visibleMode: 'main',
@@ -252,7 +292,9 @@ export default {
             return false;
         if (this.mobile)
             return false;
-        return (Array.isArray(this.bookmarks) && this.bookmarks.length > 0) || this.visibleMode !== 'main' || Boolean(this.pluginOverlayActive);
+        if (this.visibleMode === 'user')
+            return (Array.isArray(this.bookmarks) && this.bookmarks.length > 0) || Boolean(this.pluginOverlayActive);
+        return true;
     },
     get hasBookmarks() {
         if (typeof window !== 'undefined' && window !== window.top)
@@ -639,6 +681,23 @@ export default {
                 },
             });
         }
+        if (WORK?.uid && this.mobile) {
+            const counts = this._taskFeedData?.counts || {};
+            const total = Number(counts.total) || 0;
+            const active = Number(counts.active) || 0;
+            buttons.push({
+                round: true,
+                icon: 'carbon:task',
+                default: '',
+                title: total > 0 ? `Мои задачи (${total})` : 'Мои задачи',
+                rainbow: active > 0,
+                errorInvert: false,
+                style: '',
+                click: () => {
+                    this.openTasksForm?.();
+                },
+            });
+        }
         if (WORK?.uid) {
             const supPending = Number(this._supportUnread || 0) + Number(this._supportRemotePending || 0);
             buttons.push({
@@ -748,6 +807,122 @@ export default {
             }
         }
         catch { /* ignore */ }
+    },
+    _taskFeedData: null,
+    _taskFeedWsTimer: 0,
+    _taskFeedWsBound: false,
+    _onTaskFeedWs: null,
+    _onTaskFeedWsConnect: null,
+    get taskFeedCounts() {
+        const c = this._taskFeedData?.counts;
+        return {
+            active: Number(c?.active) || 0,
+            pinned: Number(c?.pinned) || 0,
+            total: Number(c?.total) || 0,
+        };
+    },
+    get taskFeedTotal() {
+        return this.taskFeedCounts.total;
+    },
+    get taskFeedTitle() {
+        const c = this.taskFeedCounts;
+        return `Мои задачи · активных: ${c.active} · закреплённых: ${c.pinned}`;
+    },
+    _applyTaskFeedData(data) {
+        this._taskFeedData = data && typeof data === 'object' ? data : null;
+        this.invalidate?.('taskFeedCounts', 'taskFeedTotal', 'taskFeedTitle');
+        this._refreshLeftButtons?.();
+    },
+    async _loadTaskFeed() {
+        if (!WORK?.uid || typeof WORK?.fetch !== 'function') {
+            this._applyTaskFeedData(null);
+            return null;
+        }
+        try {
+            const res = await fetchUserTaskFeed();
+            this._applyTaskFeedData(res);
+            return res;
+        }
+        catch {
+            return null;
+        }
+    },
+    _scheduleTaskFeedRefresh() {
+        if (typeof window === 'undefined')
+            return;
+        if (this._taskFeedWsTimer)
+            clearTimeout(this._taskFeedWsTimer);
+        this._taskFeedWsTimer = setTimeout(() => {
+            this._taskFeedWsTimer = 0;
+            this._loadTaskFeed();
+        }, 300);
+    },
+    _bindTaskFeedLive() {
+        if (this._taskFeedWsBound || typeof WORK === 'undefined')
+            return;
+        this._taskFeedWsBound = true;
+        WORK.chatEvents ??= new EventTarget();
+        this._onTaskFeedWs = () => this._scheduleTaskFeedRefresh();
+        for (const name of ['chat:task_pins', 'chat:schedules', 'task.state', 'task.title', 'task.delta', 'node.deleted'])
+            WORK.chatEvents.addEventListener(name, this._onTaskFeedWs);
+        WORK.wsEvents ??= new EventTarget();
+        this._onTaskFeedWsConnect = () => {
+            if (WORK?.uid)
+                this._loadTaskFeed();
+        };
+        WORK.wsEvents.addEventListener('ws:connect', this._onTaskFeedWsConnect);
+    },
+    _unbindTaskFeedLive() {
+        if (!this._taskFeedWsBound)
+            return;
+        this._taskFeedWsBound = false;
+        if (this._onTaskFeedWs && WORK?.chatEvents) {
+            for (const name of ['chat:task_pins', 'chat:schedules', 'task.state', 'task.title', 'task.delta', 'node.deleted'])
+                WORK.chatEvents.removeEventListener(name, this._onTaskFeedWs);
+        }
+        if (this._onTaskFeedWsConnect && WORK?.wsEvents)
+            WORK.wsEvents.removeEventListener('ws:connect', this._onTaskFeedWsConnect);
+        this._onTaskFeedWs = null;
+        this._onTaskFeedWsConnect = null;
+        if (this._taskFeedWsTimer) {
+            clearTimeout(this._taskFeedWsTimer);
+            this._taskFeedWsTimer = 0;
+        }
+    },
+    async openTaskFeed(e) {
+        e?.stopPropagation?.();
+        e?.preventDefault?.();
+        if (typeof ODA === 'undefined')
+            return;
+        const anchor = e?.currentTarget || this.$('#taskChip');
+        const comp = ODA.createComponent('work-task-feed', { compact: true, data: this._taskFeedData || null });
+        comp?.addEventListener?.('task-feed-updated', (ev) => {
+            if (ev?.detail)
+                this._applyTaskFeedData(ev.detail);
+        });
+        this._loadTaskFeed();
+        try {
+            if (typeof WORK?.showDropdown === 'function') {
+                await WORK.showDropdown(comp, {
+                    placement: 'top',
+                    allowClose: true,
+                    TITLE: { label: 'Мои задачи', icon: 'carbon:task' },
+                }, anchor);
+            }
+        }
+        catch { /* закрытие поповера */ }
+    },
+    async openTasksForm() {
+        const topWin = typeof window !== 'undefined' ? (window.top || window) : null;
+        const exec = (topWin && topWin !== window && typeof topWin.execute === 'function')
+            ? topWin.execute
+            : (typeof window !== 'undefined' && typeof window.execute === 'function' ? window.execute : null);
+        const item = this.$item || (typeof WORK?.get_item === 'function' ? await WORK.get_item('/').catch(() => null) : null);
+        if (typeof exec === 'function' && item)
+            await exec(item, { view: 'tasks' });
+        if (this.mobile && this.left_drawer)
+            this.left_drawer.closed = true;
+        return true;
     },
     _onFocusedIndexChanged(e) {
         this.visibleMode = 'main';
@@ -2053,6 +2228,8 @@ export default {
         if (!this._supportBadgeTimer && typeof window !== 'undefined') {
             this._supportBadgeTimer = setInterval(() => this._refreshSupportBadge(), 60_000);
         }
+        this._bindTaskFeedLive();
+        this._loadTaskFeed();
         if (!this._onExplorerAuth && WORK.authEvents) {
             this._onExplorerAuth = () => {
                 const prevUid = this._lastAuthUid || '';
@@ -2090,6 +2267,10 @@ export default {
                 this._refreshLeftButtons(true);
                 this._initTopLicenseBanner();
                 this._refreshSupportBadge();
+                if (WORK.uid || WORK.DEV_MODE)
+                    this._loadTaskFeed();
+                else
+                    this._applyTaskFeedData(null);
                 this._syncExplorerTreeScope();
                 this.invalidate?.('available');
                 this.$('#consultant')?._refreshUserScope?.();
@@ -2343,6 +2524,7 @@ export default {
             clearInterval(this._supportBadgeTimer);
             this._supportBadgeTimer = null;
         }
+        this._unbindTaskFeedLive();
     },
 }
 

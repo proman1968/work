@@ -17,7 +17,7 @@ import { getMailer } from '../../host/mail.js';
 import { audit } from '../../server/access/audit.js';
 import { FS } from '../../server/index.js';
 import { indexDb, registerSchema } from '../../host/index-db.js';
-import { tx, baseDbFile, findNearestDbRootSync } from '../../data/db.js';
+import { tx, baseDbFile, findNearestDbRootSync, dataDb } from '../../data/db.js';
 import * as LOGS from '../../server/logs.js';
 import { dbForThreadStorage, twinThreadId } from '../../server/chat-threads.js';
 import { broadcastChatEvent } from '../../host/websocket.js';
@@ -214,15 +214,53 @@ export async function saveNodeRule(storage, params = {}) {
     return { ok: true, name };
 }
 
+async function notifyScheduleChanged(storage, nodePath, ownerUid, action, id, actorUid = '') {
+    try {
+        const uids = new Set();
+        if (ownerUid) uids.add(ownerUid);
+        if (actorUid) uids.add(actorUid);
+        try {
+            const { getPointMemberUids } = await import('../notify/index.js');
+            const members = await getPointMemberUids(storage || nodePath).catch(() => []);
+            for (const u of members || []) if (u) uids.add(u);
+        }
+        catch { /* точки без участников */ }
+        broadcastChatEvent(uids, {
+            type: 'chat:schedules',
+            nodePath,
+            uid: ownerUid || '',
+            action,
+            id: id || '',
+        });
+    }
+    catch (err) {
+        log.debug('saveNodeSchedule.broadcast:', err?.message || err);
+    }
+}
+
+async function lookupScheduleOwnerUid(id) {
+    try {
+        const db = await indexDb();
+        const row = db?.prepare('SELECT uid FROM agent_schedules WHERE id = ?').get(String(id));
+        return String(row?.uid || '').trim();
+    }
+    catch {
+        return '';
+    }
+}
+
 export async function saveNodeSchedule(storage, params = {}) {
     await assertRoleOrBoss(storage, params);
     const post = (typeof params.post === 'string' ? JSON.parse(params.post) : params.post) || params;
     const nodePath = storage?.path || '/';
-    const uid = storage.constructor?.resolveUid?.(params) || String(post.uid || '').trim();
+    const resolvedUid = storage.constructor?.resolveUid?.(params) || '';
+    const uid = resolvedUid || String(post.uid || '').trim() || params?.session?.uid || '';
+    const actorUid = resolvedUid || params?.session?.uid || '';
     if (!uid)
         throw new Error('Не определён владелец расписания');
 
     if (post.delete === true && post.id) {
+        const ownerUid = await lookupScheduleOwnerUid(post.id) || uid;
         await cancelSchedule({ uid, id: post.id }).catch(async () => {
             // Если расписание создавал прежний BOSS — разрешаем BOSS узла удалить
             const { indexDb } = await import('../../host/index-db.js');
@@ -233,6 +271,7 @@ export async function saveNodeSchedule(storage, params = {}) {
             title: `Удалено расписание (${post.id})`,
             summary: `В подразделении ${nodePath} удалено расписание ${post.id}.`,
         });
+        await notifyScheduleChanged(storage, nodePath, ownerUid, 'delete', post.id, actorUid);
         return { ok: true, deleted: post.id };
     }
     if (post.toggle === true && post.id) {
@@ -241,6 +280,7 @@ export async function saveNodeSchedule(storage, params = {}) {
             title: `${res.enabled ? 'Включено' : 'Приостановлено'} расписание «${res.label || post.id}»`,
             summary: `В подразделении ${nodePath} расписание «${res.label || post.id}» переведено в состояние: ${res.enabled ? 'активно' : 'пауза'}.`,
         });
+        await notifyScheduleChanged(storage, nodePath, res.uid || uid, 'toggle', post.id, actorUid);
         return res;
     }
     const created = await createSchedule({
@@ -256,6 +296,7 @@ export async function saveNodeSchedule(storage, params = {}) {
         title: `Добавлено расписание «${created.label}»`,
         summary: `В подразделении ${nodePath} добавлено расписание «${created.label}» (${created.when})${created.task ? ` на основе задачи ${created.task}` : ''}.`,
     });
+    await notifyScheduleChanged(storage, nodePath, created.uid || uid, 'save', created.id, actorUid);
     return created;
 }
 
@@ -2998,6 +3039,427 @@ export async function getChatTasksPanel(storage, params = {}) {
             pinned: pinned.length,
             schedules: schedules.length,
             total: active.length + pinned.length + schedules.length,
+        },
+    };
+}
+
+const USER_ACTIVE_STATUSES = new Set(['running', 'waiting', 'needs_review']);
+const TASK_STATUS_RANK = Object.freeze({ needs_review: 0, running: 1, waiting: 2 });
+
+function normalizeWorkPathForTask(raw) {
+    const s = String(raw || '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
+    if (!s)
+        return '';
+    return s[0] === '/' ? s : '/' + s;
+}
+
+function stripFormTailForTask(raw) {
+    return String(raw || '').trim().replace(/\/~\/handlers\/.*$/, '').replace(/\/+$/, '');
+}
+
+function taskPathOfBodyForUser(parsed, fallback) {
+    const role = stripFormTailForTask(parsed?.rolePath);
+    if (role)
+        return normalizeWorkPathForTask(role);
+    const context = stripFormTailForTask(parsed?.contextPath);
+    if (context)
+        return normalizeWorkPathForTask(context);
+    const node = stripFormTailForTask(parsed?.nodePath);
+    if (node && node !== '/')
+        return normalizeWorkPathForTask(node);
+    return normalizeWorkPathForTask(fallback);
+}
+
+function taskOwnedByUidForUser(parsed, fileName, uid) {
+    const author = String(parsed?.author || parsed?.authorUid || parsed?.createdBy || '').trim();
+    const participants = Array.isArray(parsed?.participants)
+        ? parsed.participants.map(p => typeof p === 'string' ? p : (p?.uid || p?.id || '')).filter(Boolean)
+        : [];
+    if (author)
+        return author === uid || participants.includes(uid);
+    if (participants.includes(uid))
+        return true;
+    const m = /^\d+\.([^.]+)\.task$/i.exec(String(fileName || ''));
+    return Boolean(m && m[1] === uid);
+}
+
+function taskFallbackTitleForUser(ms) {
+    const n = Number(ms);
+    if (!Number.isFinite(n) || n <= 0)
+        return 'Задача';
+    const d = new Date(n);
+    if (Number.isNaN(d.getTime()))
+        return 'Задача';
+    return `Задача от ${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}`;
+}
+
+const USER_TASK_SUMMARY_CACHE = new Map();
+
+async function readTaskSummaryForUser(full, fileName) {
+    let stat;
+    try {
+        stat = await fsp.stat(full);
+    }
+    catch {
+        return null;
+    }
+    const mtime = Number(stat.mtimeMs) || 0;
+    const size = Number(stat.size) || 0;
+    const cached = USER_TASK_SUMMARY_CACHE.get(full);
+    if (cached && cached.mtime === mtime && cached.size === size)
+        return cached;
+    let summary;
+    try {
+        const parsed = JSON.parse(await fsp.readFile(full, 'utf-8'));
+        if (!parsed || parsed.source === 'boss-setting' || parsed.channel) {
+            summary = { mtime, size, skip: true };
+        }
+        else {
+            const created = Number(parsed.created || 0) || 0;
+            const updated = Number(parsed.updated || parsed.created || mtime) || 0;
+            const fallback = taskFallbackTitleForUser(parsed.created || parsed.updated || mtime);
+            summary = {
+                mtime,
+                size,
+                author: String(parsed.author || parsed.authorUid || parsed.createdBy || '').trim(),
+                participants: Array.isArray(parsed.participants)
+                    ? parsed.participants.map(p => typeof p === 'string' ? p : (p?.uid || p?.id || '')).filter(Boolean)
+                    : [],
+                fileName,
+                status: String(parsed.status || 'idle').trim().toLowerCase() || 'idle',
+                updated,
+                created,
+                title: resolveTaskDisplayTitle(parsed, fallback) || fallback,
+                groupPath: taskPathOfBodyForUser(parsed, ''),
+            };
+        }
+    }
+    catch {
+        summary = { mtime, size, skip: true };
+    }
+    if (USER_TASK_SUMMARY_CACHE.size > 4000)
+        USER_TASK_SUMMARY_CACHE.clear();
+    USER_TASK_SUMMARY_CACHE.set(full, summary);
+    return summary;
+}
+
+function pointKindFromMetaName(metaName) {
+    return String(metaName || '').replace(/^\$/, '').toLowerCase();
+}
+
+function pointMetaInfoForUser(root, pointPath) {
+    const clean = normalizeWorkPathForTask(pointPath);
+    if (!clean)
+        return null;
+    const abs = path.join(root, clean.replace(/^\/+/, ''));
+    try {
+        const entries = fs.readdirSync(abs, { withFileTypes: true });
+        const meta = entries.find(e => e.isDirectory() && e.name[0] === '$');
+        if (!meta)
+            return { metaDir: '', metaName: '', kind: 'point', taskDir: '' };
+        const metaDir = path.join(abs, meta.name);
+        return {
+            metaDir,
+            metaName: meta.name,
+            kind: pointKindFromMetaName(meta.name),
+            taskDir: path.join(metaDir, 'task'),
+        };
+    }
+    catch {
+        return { metaDir: '', metaName: '', kind: 'point', taskDir: '' };
+    }
+}
+
+function readPointLabelFromDiskForUser(root, pointPath) {
+    const info = pointMetaInfoForUser(root, pointPath);
+    if (!info?.metaDir)
+        return '';
+    for (const file of [path.join(info.metaDir, '#system', 'class.js'), path.join(info.metaDir, 'class.js')]) {
+        try {
+            if (!fs.existsSync(file))
+                continue;
+            const text = fs.readFileSync(file, 'utf-8');
+            const m = text.match(/["']?label["']?\s*:\s*["']([^"']+)["']/);
+            if (m?.[1])
+                return m[1];
+        }
+        catch { /* ignore */ }
+    }
+    return '';
+}
+
+async function resolvePointMetaForUser(root, pointPath, cache) {
+    const clean = normalizeWorkPathForTask(pointPath) || '/';
+    if (cache?.has(clean))
+        return cache.get(clean);
+    const diskInfo = pointMetaInfoForUser(root, clean);
+    let item = null;
+    try {
+        const raw = await globalThis.WORK?.get_item?.(clean);
+        item = Array.isArray(raw) ? (raw.at(-1) || null) : (raw || null);
+    }
+    catch { /* ignore */ }
+    let kind = diskInfo?.kind || 'point';
+    const d = item?.DATA || {};
+    if (d.isProject === true || item?.isProject === true)
+        kind = 'project';
+    else if (d.isRole === true || item?.isRole === true)
+        kind = 'role';
+    else if (d.isUser === true || item?.isUser === true)
+        kind = 'user';
+    else if (d.isStructure === true || item?.isStructure === true)
+        kind = 'structure';
+    let label = '';
+    if (kind === 'user')
+        label = 'Личный кабинет';
+    else
+        label = String(item?.DATA?.label || item?.label || readPointLabelFromDiskForUser(root, clean) || clean.split('/').filter(Boolean).pop() || clean).trim();
+    const meta = {
+        pointPath: clean,
+        label,
+        kind,
+        icon: String(item?.icon || item?.DATA?.icon || ''),
+    };
+    cache?.set(clean, meta);
+    return meta;
+}
+
+/**
+ * Глобальная лента задач пользователя по всем его точкам (проект/роль/ЛК):
+ * активные (needs_review / running / waiting) + закреплённые им/в его задачах, без дублей,
+ * плюс все регулярные расписания владельца (включая выключенные). Только свои данные:
+ * uid берётся строго из сессии, параметры запроса его не подменяют.
+ */
+export async function getUserActiveTasks(storage, params = {}) {
+    const uid = String(storage?.constructor?.resolveUid?.(params) || params?.session?.uid || '').trim();
+    const empty = { groups: [], pinned: [], schedules: [], counts: { active: 0, pinned: 0, total: 0 } };
+    if (!uid)
+        return empty;
+    const root = globalThis.WORK?.real_dir || globalThis.WORK?.dir || process.cwd();
+    const usersRootDir = String(globalThis.WORK?.DATA?.users || 'USERS').replace(/^\/+/, '').replace(/\/+$/, '') || 'USERS';
+    const ownCabinetPath = '/' + usersRootDir + '/' + uid;
+
+    const pointPaths = new Map();
+    try {
+        const { findUserPoints } = await import('../notify/index.js');
+        const points = await findUserPoints(uid);
+        for (const p of points || []) {
+            const pp = normalizeWorkPathForTask(p?.path || p);
+            if (pp)
+                pointPaths.set(pp, String(p?.type || ''));
+        }
+    }
+    catch (err) {
+        log.debug('getUserActiveTasks.points:', err?.message || err);
+    }
+    pointPaths.set(ownCabinetPath, 'user');
+
+    const scanRoots = new Map();
+    const addScanRoot = (taskDir, basePath, pointPath, kind) => {
+        if (!taskDir || !fs.existsSync(taskDir))
+            return;
+        const key = path.resolve(taskDir);
+        if (!scanRoots.has(key)) {
+            const dbBase = findNearestDbRootSync(pointPath, root) || '';
+            scanRoots.set(key, { taskDir, basePath, point: pointPath, kind, dbBase });
+        }
+    };
+    for (const [pp, rawType] of pointPaths.entries()) {
+        const info = pointMetaInfoForUser(root, pp);
+        addScanRoot(info?.taskDir, pp, pp, pointKindFromMetaName(rawType) || info?.kind || 'point');
+        const dbRoot = findNearestDbRootSync(pp, root);
+        if (dbRoot && dbRoot !== pp) {
+            const projInfo = pointMetaInfoForUser(root, dbRoot);
+            addScanRoot(projInfo?.taskDir, dbRoot, dbRoot, projInfo?.kind || 'project');
+        }
+    }
+
+    const liveRuns = getLiveRunsSnapshot();
+    const allOwn = new Map();
+    const seenFiles = new Set();
+    for (const scan of scanRoots.values()) {
+        const walk = async (dir, relParts = []) => {
+            let entries;
+            try {
+                entries = await fsp.readdir(dir, { withFileTypes: true });
+            }
+            catch { return; }
+            for (const e of entries) {
+                const full = path.join(dir, e.name);
+                if (e.isDirectory()) {
+                    if (e.name[0] === '.' || e.name === 'history' || e.name === 'logs')
+                        continue;
+                    await walk(full, [...relParts, e.name]);
+                    continue;
+                }
+                if (!e.name.endsWith('.task'))
+                    continue;
+                const absKey = path.resolve(full);
+                if (seenFiles.has(absKey))
+                    continue;
+                seenFiles.add(absKey);
+                try {
+                    const summary = await readTaskSummaryForUser(full, e.name);
+                    if (!summary || summary.skip)
+                        continue;
+                    if (!taskOwnedByUidForUser(summary, e.name, uid))
+                        continue;
+                    const relKey = [...relParts, e.name].join('/');
+                    const taskPath = normalizeWorkPathForTask(scan.basePath + '/task/' + relKey);
+                    if (!taskPath || allOwn.has(taskPath))
+                        continue;
+                    const live = liveRuns?.get?.(taskPath) || liveRuns?.get?.(taskPath.replace(/^\/+/, '')) || null;
+                    const status = String(live?.status || summary.status || 'idle').trim().toLowerCase() || 'idle';
+                    const updatedAt = Number(live?.updated || summary.updated || 0) || 0;
+                    const title = live?.title ? String(live.title).trim() : summary.title;
+                    allOwn.set(taskPath, {
+                        path: taskPath,
+                        title,
+                        status,
+                        updatedAt,
+                        groupPath: summary.groupPath || normalizeWorkPathForTask(scan.basePath),
+                    });
+                }
+                catch (err) {
+                    log.debug('getUserActiveTasks.task:', full, err?.message || err);
+                }
+            }
+        };
+        await walk(scan.taskDir, []);
+    }
+
+    const pinByPath = new Map();
+    const dbBases = new Set(['']);
+    for (const scan of scanRoots.values())
+        dbBases.add(scan.dbBase || '');
+    for (const dbBase of dbBases) {
+        try {
+            const file = baseDbFile(root, dbBase);
+            if (!fs.existsSync(file))
+                continue;
+            const db = await dataDb(dbBase, root);
+            const rows = db.prepare('SELECT task_path, title, pinned_by, created FROM task_pins').all();
+            for (const r of rows) {
+                const tp = normalizeWorkPathForTask(r.task_path);
+                if (!tp || !allOwn.has(tp))
+                    continue;
+                const prev = pinByPath.get(tp);
+                if (!prev || Number(r.created || 0) > Number(prev.created || 0))
+                    pinByPath.set(tp, r);
+            }
+        }
+        catch (err) {
+            log.debug('getUserActiveTasks.pins:', dbBase, err?.message || err);
+        }
+    }
+
+    const selected = [];
+    for (const [taskPath, info] of allOwn.entries()) {
+        const pin = pinByPath.get(taskPath) || null;
+        const pinned = Boolean(pin);
+        const active = USER_ACTIVE_STATUSES.has(info.status);
+        if (!active && !pinned)
+            continue;
+        let title = info.title;
+        if ((!title || title === 'Задача') && pin?.title)
+            title = String(pin.title);
+        selected.push({
+            path: taskPath,
+            title,
+            status: info.status,
+            updatedAt: info.updatedAt,
+            pinned,
+            groupPath: info.groupPath,
+        });
+    }
+
+    const groupMap = new Map();
+    for (const task of selected) {
+        const gp = task.groupPath || '/';
+        let g = groupMap.get(gp);
+        if (!g) {
+            g = { pointPath: gp, tasks: [] };
+            groupMap.set(gp, g);
+        }
+        g.tasks.push(task);
+    }
+    const rankOfTask = (t) => Object.prototype.hasOwnProperty.call(TASK_STATUS_RANK, t.status) ? TASK_STATUS_RANK[t.status] : 3;
+    const pointMetaCache = new Map();
+    const groups = [];
+    for (const [pointPath, g] of groupMap.entries()) {
+        const meta = await resolvePointMetaForUser(root, pointPath, pointMetaCache);
+        g.tasks.sort((a, b) => (rankOfTask(a) - rankOfTask(b))
+            || ((Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0))
+            || String(a.title).localeCompare(String(b.title), 'ru'));
+        const tasks = g.tasks.map(({ groupPath, ...rest }) => rest);
+        const hasNeedsReview = tasks.some(t => t.status === 'needs_review');
+        const updatedAt = tasks.reduce((max, t) => Math.max(max, Number(t.updatedAt) || 0), 0);
+        groups.push({
+            pointPath,
+            label: meta.label,
+            kind: meta.kind,
+            icon: meta.icon,
+            hasNeedsReview,
+            updatedAt,
+            count: tasks.length,
+            tasks,
+        });
+    }
+    groups.sort((a, b) => (Number(b.hasNeedsReview) - Number(a.hasNeedsReview))
+        || ((Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0))
+        || String(a.label).localeCompare(String(b.label), 'ru'));
+
+    const pinned = selected
+        .filter(t => t.pinned)
+        .sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0))
+        .map(({ groupPath, ...rest }) => rest);
+
+    let schedules = [];
+    try {
+        const list = await listSchedules({ uid });
+        schedules = (Array.isArray(list) ? list : []).map(s => {
+            const nodePath = normalizeWorkPathForTask(s.nodePath || '');
+            return {
+                id: s.id,
+                uid: s.uid,
+                task: s.task || '',
+                nodePath,
+                nodeLabel: nodePath ? (pointMetaCache.get(nodePath)?.label || nodePath.split('/').filter(Boolean).pop() || nodePath) : '',
+                label: s.label || s.prompt?.slice(0, 60) || 'Расписание',
+                prompt: s.prompt || '',
+                rule: s.rule || {},
+                tz: s.tz || '',
+                when: s.when || '',
+                next: Number(s.next || 0),
+                last: Number(s.last || 0),
+                lastError: s.lastError || s.last_error || '',
+                last_error: s.last_error || s.lastError || '',
+                enabled: s.enabled !== false,
+            };
+        });
+        schedules.sort((a, b) => (Number(b.enabled) - Number(a.enabled))
+            || ((Number(a.next) || Number.MAX_SAFE_INTEGER) - (Number(b.next) || Number.MAX_SAFE_INTEGER)));
+    }
+    catch (err) {
+        log.debug('getUserActiveTasks.schedules:', err?.message || err);
+    }
+    for (const s of schedules) {
+        if (!s.nodePath)
+            continue;
+        const meta = await resolvePointMetaForUser(root, s.nodePath, pointMetaCache).catch(() => null);
+        if (meta?.label)
+            s.nodeLabel = meta.label;
+    }
+
+    const activeCount = selected.reduce((n, t) => n + (USER_ACTIVE_STATUSES.has(t.status) ? 1 : 0), 0);
+    return {
+        groups,
+        pinned,
+        schedules,
+        counts: {
+            active: activeCount,
+            pinned: pinned.length,
+            total: selected.length,
         },
     };
 }

@@ -235,6 +235,12 @@ export const classFeedMethods = {
         return toggleChatTaskPin(this, mergeChatPost(params, post));
     },
 
+    /** Глобальная лента задач текущего пользователя: активные + закреплённые по точкам и регулярные расписания. */
+    async user_active_tasks(params = {}) {
+        const { getUserActiveTasks } = await import('../../modules/agent/node-rules.js');
+        return getUserActiveTasks(this, params);
+    },
+
     /** Список проактивных правил и расписаний узла (только BOSS). */
     async agent_rules_list(params = {}) {
         const { listNodeRules } = await import('../../modules/agent/node-rules.js');

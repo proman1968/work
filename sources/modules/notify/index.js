@@ -31,6 +31,9 @@ export const ADAPTERS = {
     max: MAX,
 };
 
+/** Корневые контейнеры проектов/структур для обхода точек пользователя. */
+const POINT_ROOT_DIRS = ['PROJECTS', 'ORGANIZATIONS'];
+
 export const LINK_CODE_TTL_MS = 15 * 60_000;
 const POLL_INTERVAL_MS = 5_000;
 
@@ -403,7 +406,7 @@ export async function buildPointChain(point) {
 
     for (let len = baseSegs.length; len >= 1; len--) {
         const subSegs = baseSegs.slice(0, len);
-        if (subSegs.length === 1 && (subSegs[0] === 'ORGANIZATIONS' || subSegs[0] === 'PROJECTS' || subSegs[0] === 'USERS' || subSegs[0] === 'MODULES'))
+        if (subSegs.length === 1 && (POINT_ROOT_DIRS.includes(subSegs[0]) || subSegs[0] === 'USERS' || subSegs[0] === 'MODULES'))
             continue;
         const p = '/' + subSegs.join('/');
         if (seenPaths.has(p))
@@ -561,10 +564,9 @@ export async function findUserPoints(uid) {
     if (!uid || WORKPLACES.isPseudoUser(uid))
         return [];
     const root = process.cwd();
-    const orgsRoot = path.join(root, 'ORGANIZATIONS');
     const results = [];
-    if (!fs.existsSync(orgsRoot))
-        return results;
+    const roleMeta = roleMetaNameSync(root);
+    const seenPoints = new Set();
 
     const walk = async (dir, relParts) => {
         let entries;
@@ -574,17 +576,19 @@ export async function findUserPoints(uid) {
         catch {
             return;
         }
-        const roleMeta = roleMetaNameSync(root);
         const metaEntry = entries.find(e => e.isDirectory() && (e.name === '$project' || e.name === '$structure' || (roleMeta && e.name === roleMeta)));
         if (metaEntry && relParts.length >= 2) {
             const pointPath = '/' + relParts.join('/');
-            const members = await getPointMemberUids(pointPath);
-            if (members.includes(uid)) {
-                results.push({
-                    path: pointPath,
-                    label: relParts[relParts.length - 1],
-                    type: metaEntry.name,
-                });
+            if (!seenPoints.has(pointPath)) {
+                seenPoints.add(pointPath);
+                const members = await getPointMemberUids(pointPath);
+                if (members.includes(uid)) {
+                    results.push({
+                        path: pointPath,
+                        label: relParts[relParts.length - 1],
+                        type: metaEntry.name,
+                    });
+                }
             }
         }
         for (const e of entries) {
@@ -596,7 +600,11 @@ export async function findUserPoints(uid) {
         }
     };
 
-    await walk(orgsRoot, ['ORGANIZATIONS']);
+    for (const domain of POINT_ROOT_DIRS) {
+        const domainRoot = path.join(root, domain);
+        if (fs.existsSync(domainRoot))
+            await walk(domainRoot, [domain]);
+    }
     return results;
 }
 

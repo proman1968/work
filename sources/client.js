@@ -1080,7 +1080,7 @@ class WebSocketEvents {
                 }
                 if(item)
                     item.fire(data.type, data);
-                if (data.type === 'task.state' || data.type === 'task.title') {
+                if (data.type === 'task.state' || data.type === 'task.title' || data.type === 'task.delta') {
                     WORK.chatEvents ??= new EventTarget();
                     WORK.chatEvents.dispatchEvent(new CustomEvent(data.type, { detail: data }));
                 }
@@ -1132,6 +1132,7 @@ class WebSocketEvents {
             case 'chat:action':
             case 'chat:read':
             case 'chat:task_pins':
+            case 'chat:schedules':
             case 'feed:appended':
             case 'support:update':
             case 'search:overview': {

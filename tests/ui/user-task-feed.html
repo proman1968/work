@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>Глобальная лента активных задач пользователя</title></head>
+<body>
+<script type="module">
+await import('/sources/client.js');
+await import('/$server/$folder/lib/task-feed/task-feed.js');
+await ODA.waitReg('work-task-feed');
+
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try { await fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, error: String(e?.stack || e) }); }
+}
+const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
+const eq = (a, b, msg) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
+const tick = ms => new Promise(r => setTimeout(r, ms));
+const waitFor = async (fn, msg, tries = 120) => {
+    for (let i = 0; i < tries; i++) {
+        try { const v = await fn(); if (v) return v; } catch { /* ещё не готово */ }
+        await tick(60);
+    }
+    throw new Error(msg || 'waitFor timeout');
+};
+const srOf = el => el?.__shadowRoot__ || el?.shadowRoot || el;
+const findEl = (host, sel) => host?.$?.(sel) || host?.querySelector?.(sel) || srOf(host)?.querySelector?.(sel);
+const textOf = el => String(el?.textContent || '').replace(/\s+/g, ' ').trim();
+
+const explorerProto = (await import('/$server/$folder/lib/explorer/explorer.js')).default;
+const tasksForm = (await import('/$server/$folder/handlers/pages/form/tasks/$handler/class.js')).default;
+
+let currentFeed = { groups: [], pinned: [], schedules: [], counts: { active: 0, pinned: 0, total: 0 } };
+let feedFetches = 0;
+const prevFetch = WORK.fetch;
+WORK.fetch = async (url, method) => {
+    if (method === 'user_active_tasks') {
+        feedFetches++;
+        return JSON.parse(JSON.stringify(currentFeed));
+    }
+    if (method === 'my_scope') return { isUnassigned: false };
+    if (method === 'support_list') return { unreadTotal: 0, remoteRequests: 0 };
+    return null;
+};
+const prevUid = WORK.uid;
+WORK.uid = prevUid || 'U_FEED_TEST';
+
+async function mountExplorer(tag) {
+    const expComp = (await import('/$server/$folder/$class/$structure/handlers/pages/explorer/$handler/class.js')).default.component;
+    if (!customElements.get(tag)) {
+        ODA({ is: tag, imports: expComp.imports, extends: expComp.extends, template: expComp.template });
+    }
+    await ODA.waitReg(tag);
+    const ex = document.createElement(tag);
+    ex.style.cssText = 'position:fixed;inset:0;width:1000px;height:600px;';
+    ex.$item = {
+        id: 'WORK', type: '$server', path: '/', short: '/', label: 'WORK', icon: '/logo.png',
+        DATA: { label: 'WORK', icon: '/logo.png' },
+        isBoss: Promise.resolve(true),
+        items: Promise.resolve([]),
+        listen() {}, unlisten() {},
+    };
+    ex._restoreInitialRoute = async () => {};
+    ex._syncExplorerTreeScope = async () => {};
+    ex.bookmarks = [];
+    ex.visibleMode = 'main';
+    ex._saveBookmarksState = () => {};
+    document.body.appendChild(ex);
+    return ex;
+}
+
+let ex = null;
+
+await test('чип на нижней рейке: всегда виден на десктопе, приглушён при 0, счётчик и push-обновление', async () => {
+    currentFeed = { groups: [], pinned: [], schedules: [], counts: { active: 0, pinned: 0, total: 0 } };
+    feedFetches = 0;
+    ex = await mountExplorer('test-task-feed-explorer');
+    let chip = null;
+    for (let i = 0; i < 40 && !chip; i++) {
+        await tick(60);
+        chip = findEl(ex, '#taskChip');
+    }
+    if (!chip) {
+        const root = srOf(ex);
+        throw new Error('no chip; html=' + String(root.innerHTML || '').slice(0, 2500) + '; shadow=' + Boolean(ex.__shadowRoot__ || ex.shadowRoot));
+    }
+    await waitFor(() => feedFetches >= 1 && ex.taskFeedTotal === 0, 'стартовая загрузка ленты');
+    assert(ex.hasBottomBar === true, 'нижняя рейка видна на десктопе даже без вкладок');
+    const bottomBar = findEl(ex, '#bottomBar');
+    assert(bottomBar && !bottomBar.hidden, 'нижняя рейка отрисована как видимая');
+    eq(chip.querySelector('.task-chip-count')?.textContent.trim(), '0', 'счётчик 0');
+    assert(chip.classList.contains('is-muted'), 'при 0 чип приглушён');
+    assert(String(chip.getAttribute('title') || '').includes('Мои задачи'), 'подсказка чипа');
+
+    currentFeed = { groups: [], pinned: [], schedules: [], counts: { active: 2, pinned: 1, total: 2 } };
+    const before = feedFetches;
+    WORK.chatEvents.dispatchEvent(new CustomEvent('task.state', { detail: { type: 'task.state', path: '/PROJECTS/Org/task/1.U1.task', status: 'running' } }));
+    await waitFor(() => ex.taskFeedTotal === 2, 'счётчик обновился по task.state', 100);
+    assert(feedFetches > before, 'debounce re-fetch по task.state');
+    await waitFor(() => !chip.classList.contains('is-muted'), 'при ненулевом счётчике чип активен');
+    eq(chip.querySelector('.task-chip-count')?.textContent.trim(), '2', 'счётчик 2');
+
+    const beforeDelta = feedFetches;
+    WORK.chatEvents.dispatchEvent(new CustomEvent('task.delta', { detail: { type: 'task.delta', path: '/PROJECTS/Org/task/1.U1.task' } }));
+    await waitFor(() => feedFetches > beforeDelta, 'debounce re-fetch по task.delta', 100);
+    const beforeSched = feedFetches;
+    WORK.chatEvents.dispatchEvent(new CustomEvent('chat:schedules', { detail: { type: 'chat:schedules', nodePath: '/PROJECTS/Org', uid: WORK.uid } }));
+    await waitFor(() => feedFetches > beforeSched, 'debounce re-fetch по chat:schedules', 100);
+});
+
+await test('поповер: дерево по точкам, порядок строк, секция «Регулярные», клик по задаче открывает форму', async () => {
+    currentFeed = {
+        groups: [
+            {
+                pointPath: '/USERS/U1', label: 'Личный кабинет', kind: 'user', count: 2,
+                tasks: [
+                    { path: '/USERS/U1/task/1.U1.task', title: 'Проверка в ЛК', status: 'needs_review', updatedAt: 3000, pinned: false },
+                    { path: '/USERS/U1/task/2.U1.task', title: 'Выполняется в ЛК', status: 'running', updatedAt: 2000, pinned: true },
+                ],
+            },
+            {
+                pointPath: '/PROJECTS/Org/roleA', label: 'Роль A', kind: 'role', count: 1,
+                tasks: [
+                    { path: '/PROJECTS/Org/task/3.U1.task', title: 'Закреплённая', status: 'waiting', updatedAt: 1000, pinned: true },
+                ],
+            },
+        ],
+        pinned: [
+            { path: '/USERS/U1/task/2.U1.task', title: 'Выполняется в ЛК', status: 'running', updatedAt: 2000, pinned: true },
+            { path: '/PROJECTS/Org/task/3.U1.task', title: 'Закреплённая', status: 'waiting', updatedAt: 1000, pinned: true },
+        ],
+        schedules: [
+            { id: 's1', label: 'Ежедневная', enabled: true, when: 'ежедневно в 09:00', next: Date.now() + 3600000, last_error: '', nodePath: '/PROJECTS/Org/roleA', nodeLabel: 'Роль A', task: '' },
+            { id: 's2', label: 'Выключенная', enabled: false, when: 'каждые 60 мин', next: 0, last_error: '', nodePath: '/PROJECTS/Org', nodeLabel: 'Org', task: '' },
+        ],
+        counts: { active: 3, pinned: 2, total: 3 },
+    };
+    await ex._loadTaskFeed();
+
+    const prevDropdown = WORK.showDropdown;
+    const opened = [];
+    let shown = null;
+    WORK.showDropdown = async (comp, params, anchor) => {
+        const host = document.createElement('div');
+        host.className = 'test-task-popover';
+        host.closed = '';
+        host.close = kind => { host.closed = kind || 'closed'; };
+        host.TITLE = params?.TITLE;
+        host.appendChild(comp);
+        document.body.appendChild(host);
+        shown = { comp, params, anchor, host };
+        opened.push(shown);
+        return new Promise(() => {});
+    };
+    const prevGetItem = WORK.get_item;
+    const openedTasks = [];
+    const prevOpenItem = ex.openItem;
+    WORK.get_item = async (p) => ({ id: String(p).split('/').pop(), path: p, short: p, type: '$file', DATA: {} });
+    ex.openItem = async (item, nav) => { openedTasks.push({ path: item?.path, nav }); return item; };
+    window.explorer = ex;
+    try {
+        const chip = findEl(ex, '#taskChip');
+        chip.click();
+        await waitFor(() => shown?.comp, 'поповер создан');
+        eq(shown.comp.localName, 'work-task-feed', 'единый компонент ленты');
+        eq(shown.params?.TITLE?.label, 'Мои задачи', 'заголовок поповера');
+        assert(shown.anchor === chip, 'якорь поповера — чип');
+
+        const compRoot = srOf(shown.comp);
+        await waitFor(() => compRoot.querySelectorAll('.group-head').length === 2, 'группы точек отрисованы');
+        const groupLabels = [...compRoot.querySelectorAll('.group-label')].map(textOf);
+        eq(groupLabels, ['Личный кабинет', 'Роль A'], 'порядок групп по точкам');
+
+        const taskTitles = [...compRoot.querySelectorAll('.task-row')]
+            .filter(r => r.querySelector('.task-title') && !r.classList.contains('off') && !/включено|выключено/.test(textOf(r)))
+            .map(r => textOf(r.querySelector('.task-title')));
+        eq(taskTitles, ['Проверка в ЛК', 'Выполняется в ЛК', 'Закреплённая'], 'порядок задач внутри точек');
+        assert(compRoot.querySelectorAll('.pin-mark').length === 2, 'метки закрепления у закреплённых задач');
+
+        const heads = [...compRoot.querySelectorAll('.section-head')].map(textOf);
+        assert(heads.some(t => t.includes('Регулярные')), 'секция «Регулярные»');
+        const rowsText = [...compRoot.querySelectorAll('.task-row')].map(textOf);
+        assert(rowsText.some(t => t.includes('Ежедневная') && t.includes('включено')), 'включённое расписание');
+        assert(rowsText.some(t => t.includes('Выключенная') && t.includes('выключено')), 'выключенное расписание с пометкой');
+
+        const targetRow = [...compRoot.querySelectorAll('.task-row')].find(r => textOf(r.querySelector('.task-title')) === 'Проверка в ЛК');
+        assert(targetRow, 'строка задачи найдена');
+        targetRow.click();
+        await waitFor(() => openedTasks.length === 1, 'клик по задаче открыл форму');
+        eq(openedTasks[0].path, '/USERS/U1/task/1.U1.task', 'открыта нужная задача');
+        eq(shown.host.closed, 'pick', 'поповер закрыт после выбора');
+
+        // push-обновление открытой ленты: новое событие расписаний перечитывает данные
+        const before = feedFetches;
+        currentFeed = { ...currentFeed, schedules: [{ id: 's3', label: 'Новая', enabled: true, when: 'в 10:00', next: 0, last_error: '', nodePath: '', task: '' }] };
+        WORK.chatEvents.dispatchEvent(new CustomEvent('chat:schedules', { detail: { type: 'chat:schedules', nodePath: '/PROJECTS/Org', uid: WORK.uid } }));
+        await waitFor(() => feedFetches > before, 'лента перечиталась по chat:schedules', 100);
+        await waitFor(() => [...compRoot.querySelectorAll('.task-row')].some(r => textOf(r).includes('Новая')), 'новая секция обновилась в открытой ленте');
+    }
+    finally {
+        WORK.showDropdown = prevDropdown;
+        WORK.get_item = prevGetItem;
+        ex.openItem = prevOpenItem;
+        for (const item of opened)
+            item.host?.remove?.();
+    }
+});
+
+await test('мобильная навигация: кнопка «Мои задачи» в панели и скрытая форма-дерево', async () => {
+    const fake = Object.create(explorerProto);
+    Object.defineProperty(fake, 'mobile', { value: true, configurable: true });
+    fake.showUser = false;
+    fake._unassigned = false;
+    fake.left_drawer = { closed: false };
+    fake.$item = { id: 'WORK', type: '$server', path: '/', short: '/' };
+    fake._taskFeedData = { counts: { total: 3, active: 2, pinned: 1 } };
+    fake.openTasksForm = explorerProto.openTasksForm;
+    const buttons = explorerProto._buildLeftButtons.call(fake);
+    const taskBtn = buttons.find(b => b.icon === 'carbon:task');
+    assert(taskBtn, 'кнопка задач в мобильной навигации');
+    assert(String(taskBtn.title).includes('3'), 'в подсказке счётчик');
+
+    const desktopButtons = explorerProto._buildLeftButtons.call({ showUser: false, _taskFeedData: fake._taskFeedData });
+    assert(!desktopButtons.some(b => b.icon === 'carbon:task'), 'на десктопе кнопка в левой панели не дублируется');
+
+    const prevExec = window.execute;
+    const executed = [];
+    window.execute = async (item, nav) => { executed.push({ item, nav }); };
+    try {
+        taskBtn.click(new Event('tap'));
+        await waitFor(() => executed.length === 1, 'вызов маршрута формы');
+        assert(executed[0].item === fake.$item, 'открыт маршрут корневой формы');
+        eq(executed[0].nav?.view, 'tasks', 'представление tasks');
+        assert(fake.left_drawer.closed === true, 'мобильная панель навигации свернулась');
+    }
+    finally {
+        window.execute = prevExec;
+    }
+
+    eq(tasksForm.hidden, true, 'скрытый $handler формы не засоряет рейку представлений');
+    eq(tasksForm.label, 'Задачи', 'метка формы');
+    assert(String(tasksForm.component?.template || '').includes('<work-task-feed'), 'форма использует единый tree-компонент');
+});
+
+if (ex) {
+    ex.remove();
+    ex = null;
+}
+WORK.fetch = prevFetch;
+WORK.uid = prevUid;
+window.__done = true;
+</script>
+</body>
+</html>
