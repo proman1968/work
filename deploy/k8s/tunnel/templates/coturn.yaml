@@ -34,7 +34,7 @@ spec:
       protocol: TCP
       port: {{ .Values.coturn.ports.turnsTcp }}
       targetPort: {{ .Values.coturn.ports.turnsTcp }}
-    {{- range $p := untilStep (int .Values.coturn.ports.relayMin) (add (int .Values.coturn.ports.relayMax) 1) 1 }}
+    {{- range $p := untilStep (int .Values.coturn.ports.relayMin) (int (add (int .Values.coturn.ports.relayMax) 1)) 1 }}
     - name: relay-{{ $p }}
       protocol: UDP
       port: {{ $p }}
