@@ -236,6 +236,12 @@ export default {
                     <input type="text" ::value="ownerTokenInput" placeholder="Вставьте токен (owk1…)" />
                     <button type="button" class="btn btn-primary" :disabled="busy || !String(ownerTokenInput || '').trim()" @tap="bindOwnerToken">Привязать токен</button>
                 </div>
+                <div class="row" ~if="!isTokenBound" style="margin-top:8px">
+                    <input type="email" ::value="bindingEmail" placeholder="E-mail аккаунта портала (вход без токена)" />
+                    <button type="button" class="btn" :disabled="busy || !String(bindingEmail || '').trim()" @tap="requestBindingCode">Отправить код</button>
+                    <input type="text" ::value="bindingCode" placeholder="6-значный код из письма" />
+                    <button type="button" class="btn btn-primary" :disabled="busy || !String(bindingEmail || '').trim() || !String(bindingCode || '').trim()" @tap="bindWithEmailCode">Привязать по коду</button>
+                </div>
             </div>
 
             <!-- Шаг 3: Лицензия -->
@@ -277,6 +283,8 @@ export default {
     `,
     status: null,
     ownerTokenInput: '',
+    bindingEmail: '',
+    bindingCode: '',
     localUnbound: false,
     busy: false,
     message: '',
@@ -445,6 +453,46 @@ export default {
           : 'Токен привязан. Оплаченных лицензий пока нет — оплатите в личном кабинете и нажмите «Загрузить лицензию».');
       } catch (err) {
         this.setMessage('Ошибка привязки токена: ' + (err?.message || err), true);
+      } finally {
+        this.busy = false;
+      }
+    },
+    async requestBindingCode() {
+      const email = String(this.bindingEmail || '').trim().toLowerCase();
+      if (!email || this.busy) {
+        if (!email) this.setMessage('Укажите e-mail аккаунта личного кабинета портала.', true);
+        return;
+      }
+      this.busy = true;
+      try {
+        const res = await this.$item?.fetch('license_request_binding_code', { email, hubUrl: this.portalUrl || '' });
+        this.setMessage(res?.message || `На адрес ${email} отправлен код привязки.`);
+      } catch (err) {
+        this.setMessage('Ошибка запроса кода привязки: ' + (err?.message || err), true);
+      } finally {
+        this.busy = false;
+      }
+    },
+    async bindWithEmailCode() {
+      const email = String(this.bindingEmail || '').trim().toLowerCase();
+      const code = String(this.bindingCode || '').trim();
+      if (!email || !code || this.busy) {
+        if (!email || !code) this.setMessage('Укажите e-mail и код из письма.', true);
+        return;
+      }
+      this.busy = true;
+      try {
+        this.setMessage('Проверка кода и привязка сервера…');
+        this.status = await this.$item?.fetch('license_bind_email_code', { email, code, hubUrl: this.portalUrl || '' });
+        this.localUnbound = false;
+        this.bindingCode = '';
+        window.top?.dispatchEvent?.(new CustomEvent('work:license-changed', { detail: this.status }));
+        const count = (this.status?.licenseFiles || []).length;
+        this.setMessage(count > 0
+          ? `Сервер привязан по коду, загружено лицензий: ${count}.`
+          : 'Сервер привязан по коду. Оплаченных лицензий пока нет — оплатите в личном кабинете и нажмите «Загрузить лицензию».');
+      } catch (err) {
+        this.setMessage('Ошибка привязки по коду: ' + (err?.message || err), true);
       } finally {
         this.busy = false;
       }

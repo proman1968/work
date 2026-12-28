@@ -13,6 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { fingerprint } from '../../../../sources/modules/nodes/identity.js';
 import {
     PAK_PRODUCT,
     BASE_LICENSE_PRODUCT,
@@ -166,20 +167,23 @@ async function deliverSmtpEmail({ to, subject, textBody, htmlBody, store = null,
     return { ok: true, messageId: info?.messageId };
 }
 
-async function sendOtpEmail({ to, code, store = null, dataDir = '', isTest = false, client = null }) {
+async function sendOtpEmail({ to, code, store = null, dataDir = '', isTest = false, client = null, purpose = 'login' }) {
     const cfg = loadSmtpConfig(store, dataDir);
     const senderName = cfg?.senderName || 'ODANT-WORK';
     const fromAddr = cfg?.fromEmail || cfg?.user || 'noreply@odant.org';
     const clientName = String(client?.serverName || client?.customerName || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 80);
+    const isBinding = purpose === 'binding';
     const subject = isTest
         ? `Тестовое письмо SMTP · ${senderName}`
-        : (clientName ? `Код входа · ${clientName}` : `Код подтверждения ${senderName}`);
+        : (isBinding
+            ? `Код привязки сервера WORK · ${senderName}`
+            : (clientName ? `Код входа · ${clientName}` : `Код подтверждения ${senderName}`));
     const textBody = isTest
         ? `Почтовый сервер SMTP (${cfg?.host}:${cfg?.port}) успешно настроен и отправляет письма от ${senderName} <${fromAddr}>.`
-        : `Ваш одноразовый код: ${code}\n\nДействует 10 минут.${clientName ? `\n\nСервер: ${clientName}` : ''}`;
+        : `Ваш одноразовый код${isBinding ? ' привязки сервера' : ''}: ${code}\n\nДействует 10 минут.${clientName ? `\n\nСервер: ${clientName}` : ''}`;
     const htmlBody = isTest
         ? `<h2>Проверка SMTP прошла успешно</h2><p>Почтовый сервер <b>${escapeHtml(cfg?.host || '')}:${escapeHtml(cfg?.port || '')}</b> подключён и доставляет письма от <b>${escapeHtml(senderName)} &lt;${escapeHtml(fromAddr)}&gt;</b>.</p>`
-        : `<h2>Код подтверждения</h2><p>Ваш код для входа в систему WORK:</p><h1 style="font-size:48px;letter-spacing:10px;font-weight:bold;text-align:center">${escapeHtml(code)}</h1><p>Код действителен <strong>10 минут</strong>. Ни с кем не делитесь.</p>${clientName ? `<p>Сервер: <b>${escapeHtml(clientName)}</b></p>` : ''}<p>Если это не вы — просто проигнорируйте письмо.</p><p>С уважением,<br>${escapeHtml(senderName)}</p>`;
+        : `<h2>${isBinding ? 'Код привязки сервера' : 'Код подтверждения'}</h2><p>${isBinding ? 'Ваш код для привязки сервера WORK к личному кабинету:' : 'Ваш код для входа в систему WORK:'}</p><h1 style="font-size:48px;letter-spacing:10px;font-weight:bold;text-align:center">${escapeHtml(code)}</h1><p>Код действителен <strong>10 минут</strong>. Ни с кем не делитесь.</p>${clientName ? `<p>Сервер: <b>${escapeHtml(clientName)}</b></p>` : ''}<p>Если это не вы — просто проигнорируйте письмо.</p><p>С уважением,<br>${escapeHtml(senderName)}</p>`;
     return deliverSmtpEmail({ to, subject, textBody, htmlBody, store, dataDir });
 }
 
@@ -944,6 +948,82 @@ export function createWorkSupportHub({
                     licenseId: client.licenseId,
                     serverName: client.serverName,
                     message: `На адрес ${cleanEmail} отправлено письмо с 6-значным кодом подтверждения.`,
+                });
+            }
+            if (method === 'POST' && pathname === '/api/license/binding-code/request') {
+                const body = await readJsonBody(req);
+                const cleanEmail = String(body.email || '').trim().toLowerCase();
+                if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail))
+                    return sendJson(res, 400, { error: 'Укажите корректный email адрес' });
+                const ipKey = `bind-ip:${req.socket?.remoteAddress || 'unknown'}`;
+                if (!consumeClientLoginCodeLimit(ipKey, 20) || !consumeClientLoginCodeLimit(`email:${cleanEmail}`, 5))
+                    return sendJson(res, 429, { error: 'Слишком много запросов кода. Повторите позже.' });
+                // Анти-энумерация: одинаковый ответ для существующего и несуществующего адреса.
+                const genericResponse = {
+                    ok: true,
+                    email: cleanEmail,
+                    message: `Если аккаунт ${cleanEmail} зарегистрирован, на него отправлен 6-значный код привязки сервера.`,
+                };
+                let requested;
+                try {
+                    requested = store.requestBindingCode({ email: cleanEmail });
+                }
+                catch {
+                    return sendJson(res, 200, genericResponse);
+                }
+                const emptyClient = { licenseId: '', serverName: '' };
+                try {
+                    if (typeof sendEmail === 'function')
+                        await sendEmail({ to: cleanEmail, code: requested.code, client: emptyClient, purpose: 'binding' });
+                    else
+                        await sendOtpEmail({ to: cleanEmail, code: requested.code, store, dataDir, client: emptyClient, purpose: 'binding' });
+                }
+                catch {
+                    store.dropBindingCode(cleanEmail);
+                    return sendJson(res, 500, { error: 'Не удалось отправить письмо с кодом. Попробуйте позже.' });
+                }
+                return sendJson(res, 200, genericResponse);
+            }
+            if (method === 'POST' && pathname === '/api/license/binding-code/verify') {
+                const body = await readJsonBody(req);
+                const cleanEmail = String(body.email || '').trim().toLowerCase();
+                const code = String(body.code || '').trim();
+                const hwid = String(body.hwid || '').trim();
+                const failAuth = () => sendJson(res, 401, { error: 'Неверный или просроченный код привязки' });
+                if (!cleanEmail || !/^\d{6}$/.test(code) || !hwid)
+                    return sendJson(res, 400, { error: 'Укажите e-mail, HWID и 6-значный код из письма' });
+                // Доказательство владения узлом: отпечаток обязан соответствовать присланному ключу узла.
+                const nodePublicKey = String(body.nodePublicKey || '').trim();
+                const nodeFingerprint = String(body.nodeFingerprint || '').trim().toUpperCase();
+                if (nodePublicKey || nodeFingerprint) {
+                    if (!nodePublicKey || !nodeFingerprint || fingerprint(nodePublicKey) !== nodeFingerprint)
+                        return sendJson(res, 400, { error: 'Отпечаток узла не соответствует ключу узла' });
+                }
+                // Сначала без побочных эффектов проверяем допустимость привязки — код не сжигается на ошибках валидации.
+                try {
+                    store.precheckUserServerBinding(cleanEmail, hwid);
+                }
+                catch (err) {
+                    return sendJson(res, Number(err?.statusCode) || 400, { error: String(err?.message || err) });
+                }
+                try {
+                    store.verifyBindingCode({ email: cleanEmail, code });
+                }
+                catch {
+                    return failAuth();
+                }
+                const ensured = store.ensureUserServerByHwid(cleanEmail, {
+                    hwid,
+                    serverName: body.serverName || '',
+                    hubUrl: '',
+                    nodeFingerprint,
+                    nodePublicKey,
+                });
+                return sendJson(res, 200, {
+                    ok: true,
+                    token: ensured.server.hubToken,
+                    licenseId: ensured.server.licenseId,
+                    created: Boolean(ensured.created),
                 });
             }
             if (method === 'POST' && pathname === '/api/license/send-system-email') {

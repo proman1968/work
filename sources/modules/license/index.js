@@ -1656,6 +1656,63 @@ export async function syncWithLicenseHub({ hubUrl, licensePath, systemDir, token
 }
 
 /**
+ * Запросить код привязки сервера по e-mail аккаунта личного кабинета.
+ * Код генерирует и хранит ХАБ (хэш, TTL, лимит попыток) — серверная проверка владения почтой.
+ */
+export async function requestBindingCode({ email = '', hubUrl = '', fetchImpl = globalThis.fetch } = {}) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@'))
+        throw new Error('Укажите e-mail аккаунта личного кабинета портала');
+    const baseUrl = String(hubUrl || DEFAULT_LICENSE_HUB_URL).replace(/\/+$/, '');
+    const hw = getHardwareIdentity();
+    const res = await fetchImpl(`${baseUrl}/api/license/binding-code/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail, hwid: hw.hwid }),
+    });
+    if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        throw new Error(`Сервер поддержки (${baseUrl}) отклонил запрос кода (HTTP ${res.status}): ${text.slice(0, 200)}`);
+    }
+    return parseSupportHubJson(res, baseUrl, 'код привязки');
+}
+
+/**
+ * Привязать сервер по e-mail и коду из письма (код проверяет хаб): хаб привязывает сервер по HWID
+ * и выдаёт owk1-токен, после чего выполняется штатная привязка токена (файлы, сертификат, moduleSync).
+ */
+export async function bindWithEmailCode({ email = '', code = '', hubUrl = '', systemDir, licensePath, trustedPublicKey = '', fetchImpl = globalThis.fetch } = {}) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanCode = String(code || '').trim();
+    if (!cleanEmail || !cleanCode)
+        throw new Error('Укажите e-mail и код из письма');
+    const baseUrl = String(hubUrl || DEFAULT_LICENSE_HUB_URL).replace(/\/+$/, '');
+    const hw = getHardwareIdentity();
+    const res = await fetchImpl(`${baseUrl}/api/license/binding-code/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            email: cleanEmail,
+            code: cleanCode,
+            hwid: hw.hwid,
+            serverName: resolveSelfServerName(),
+            nodeFingerprint: hw.nodeFingerprint,
+            nodePublicKey: hw.nodePublicKey,
+            serverId: hw.serverId,
+            publicOrigin: resolvePublishOrigin(),
+        }),
+    });
+    if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        throw new Error(`Сервер поддержки (${baseUrl}) отклонил код привязки (HTTP ${res.status}): ${text.slice(0, 200)}`);
+    }
+    const data = await parseSupportHubJson(res, baseUrl, 'проверка кода привязки');
+    if (!data?.token)
+        throw new Error('Сервер поддержки не выдал токен привязки');
+    return bindOwnerTokenAndSync({ token: data.token, hubUrlOverride: baseUrl, systemDir, licensePath, trustedPublicKey, fetchImpl });
+}
+
+/**
  * Отправить одноразовый код входа/регистрации на Email через сервер поддержки,
  * когда на локальном WORK не настроен собственный почтовый сервер (SMTP).
  *
@@ -1898,6 +1955,20 @@ export const LICENSE_METHODS = Object.freeze({
         fn: async function (p = {}) {
             const body = typeof p.post === 'object' && p.post ? { ...p, ...p.post } : p;
             return createHubCheckoutOrder(body);
+        },
+    },
+    license_request_binding_code: {
+        level: 'admin',
+        fn: async function (p = {}) {
+            const body = typeof p.post === 'object' && p.post ? { ...p, ...p.post } : p;
+            return requestBindingCode({ email: body.email, hubUrl: body.hubUrl });
+        },
+    },
+    license_bind_email_code: {
+        level: 'admin',
+        fn: async function (p = {}) {
+            const body = typeof p.post === 'object' && p.post ? { ...p, ...p.post } : p;
+            return bindWithEmailCode({ email: body.email, code: body.code, hubUrl: body.hubUrl });
         },
     },
     updater_status: {

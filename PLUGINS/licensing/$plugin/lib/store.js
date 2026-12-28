@@ -1873,8 +1873,25 @@ export class LicenseStore {
         // (регистронезависимо, по hwid и bindCode) — иначе варианты licenseId/bindCode
         // создавали бы дубли с активной базой мимо оплаты.
         let existing = licenseId ? this.findLicense(licenseId) : null;
-        if (!existing && hwid)
-            existing = this.findLicense(hwid);
+        if (!existing && hwid) {
+            const byHwid = this.findLicense(hwid);
+            if (byHwid) {
+                // Чужой HWID не перехватывается: перенос лицензии на другого владельца — только администратором.
+                const inOwner = String(ownerAccountId || '').trim();
+                const inEmail = String(ownerEmail || customer?.email || '').trim().toLowerCase();
+                const exOwner = String(byHwid.ownerAccountId || '').trim();
+                const exEmail = String(byHwid.ownerEmail || byHwid.customer?.email || '').trim().toLowerCase();
+                const sameOwner = (inOwner && exOwner && inOwner === exOwner)
+                    || (inEmail && exEmail && inEmail === exEmail)
+                    || (!inOwner && !inEmail);
+                if (!sameOwner) {
+                    const err = new Error(`HWID ${byHwid.hardware?.hwid || hwid} уже привязан к лицензии ${byHwid.licenseId} другого владельца; перенос выполняет администратор`);
+                    err.statusCode = 409;
+                    throw err;
+                }
+                existing = byHwid;
+            }
+        }
         if (existing?.revoked === true) {
             const err = new Error(`Лицензия ${existing.licenseId} отозвана; выпуск и синхронизация по ней запрещены. Выпустите новую лицензию.`);
             err.statusCode = 409;
@@ -2231,7 +2248,7 @@ export class LicenseStore {
             updatedAt: lic.updatedAt,
             ownerAccountId: lic.ownerAccountId || '',
             ownerEmail: lic.ownerEmail || lic.customer?.email || '',
-            hubToken: lic.hubToken || '',
+            hubToken: lic.revoked === true ? '' : (lic.hubToken || ''),
             hubTokenId: lic.hubTokenId || '',
             hubUrl: this._resolveTargetHubUrl(lic.hubUrl),
             hwidBound: Boolean(lic.hardware?.hwidBound),
@@ -3517,6 +3534,8 @@ export class LicenseStore {
         serverName = '',
         hwid = '',
         hubUrl = '',
+        nodeFingerprint = '',
+        nodePublicKey = '',
     } = {}) {
         const user = this._findUser(sessionKeyOrEmail);
         if (!user)
@@ -3526,6 +3545,8 @@ export class LicenseStore {
         const summary = this.issueOrUpdateLicense({
             serverName: cleanName,
             hwid: hwid || '',
+            nodeFingerprint: nodeFingerprint || undefined,
+            nodePublicKey: nodePublicKey || undefined,
             baseActivated: false,
             ownerAccountId: user.userId,
             ownerEmail: user.email,
@@ -3558,6 +3579,8 @@ export class LicenseStore {
         hwid = '',
         serverName = '',
         hubUrl = '',
+        nodeFingerprint = '',
+        nodePublicKey = '',
     } = {}) {
         const user = this._findUser(sessionKeyOrEmail);
         if (!user)
@@ -3565,10 +3588,16 @@ export class LicenseStore {
         const cleanHwid = String(hwid || '').trim();
         if (!cleanHwid)
             throw new Error('Не указан HWID сервера');
+        const cleanUpper = cleanHwid.toUpperCase();
         const existingServers = this.listUserServers(user);
-        const matched = existingServers.find(s => String(s.hardware?.hwid || s.hwid || '').trim() === cleanHwid);
+        const matched = existingServers.find(s => String(s.hardware?.hwid || s.hwid || '').trim().toUpperCase() === cleanUpper);
         if (matched) {
             const lic = this.state.licenses[matched.licenseId];
+            if (lic?.revoked === true) {
+                const err = new Error(`Сервер ${matched.licenseId} отозван; привязка недоступна`);
+                err.statusCode = 409;
+                throw err;
+            }
             if (lic && lic.hardware && !lic.hardware.hwidBound) {
                 lic.hardware.hwidBound = true;
                 this._save();
@@ -3584,8 +3613,47 @@ export class LicenseStore {
             serverName,
             hwid: cleanHwid,
             hubUrl: hubUrl || this._resolveTargetHubUrl(user.hubUrl),
+            nodeFingerprint,
+            nodePublicKey,
         });
         return { ...res, created: true };
+    }
+
+    /**
+     * Проверка допустимости привязки сервера по e-mail+HWID БЕЗ побочных эффектов:
+     * аккаунт существует, HWID не принадлежит чужой лицензии, лицензия не отозвана.
+     * Используется до гашения кода привязки, чтобы ошибки валидации не сжигали код.
+     */
+    precheckUserServerBinding(email = '', hwid = '') {
+        const cleanEmail = String(email || '').trim().toLowerCase();
+        const user = Object.values(this.state.users || {}).find(u => String(u.email || '').toLowerCase() === cleanEmail);
+        if (!user) {
+            const err = new Error('Аккаунт с таким e-mail не найден в личном кабинете портала');
+            err.statusCode = 404;
+            throw err;
+        }
+        const cleanHwid = String(hwid || '').trim();
+        if (!cleanHwid) {
+            const err = new Error('Не указан HWID сервера');
+            err.statusCode = 400;
+            throw err;
+        }
+        const existing = this.findLicense(cleanHwid);
+        if (existing) {
+            const own = (existing.ownerAccountId && existing.ownerAccountId === user.userId)
+                || String(existing.ownerEmail || existing.customer?.email || '').toLowerCase() === cleanEmail;
+            if (!own) {
+                const err = new Error('HWID уже привязан к лицензии другого владельца');
+                err.statusCode = 409;
+                throw err;
+            }
+            if (existing.revoked === true) {
+                const err = new Error(`Лицензия ${existing.licenseId} отозвана; привязка недоступна`);
+                err.statusCode = 409;
+                throw err;
+            }
+        }
+        return { ok: true, userId: user.userId };
     }
 
     /**
@@ -4138,6 +4206,64 @@ export class LicenseStore {
             serverName: targetLic ? targetLic.serverName : '',
             user: this._formatUserResponse(user),
         };
+    }
+
+    /**
+     * Запросить код привязки сервера по e-mail (код генерирует и проверяет ХАБ, а не клиент):
+     * хэш кода + TTL 10 минут + лимит 5 попыток хранятся в состоянии; письмо отправляет HTTP-слой.
+     */
+    requestBindingCode({ email = '' } = {}) {
+        const cleanEmail = String(email || '').trim().toLowerCase();
+        const user = Object.values(this.state.users || {}).find(u => String(u.email || '').toLowerCase() === cleanEmail);
+        if (!user)
+            throw new Error('Аккаунт с таким e-mail не найден в личном кабинете портала');
+        // Эфемерные коды привязки живут в памяти процесса (TTL 10 минут), не в персистентном state.
+        this._bindingCodes ??= {};
+        const now = Date.now();
+        for (const [k, v] of Object.entries(this._bindingCodes)) {
+            if (!v || now > Number(v.expiresAt || 0))
+                delete this._bindingCodes[k];
+        }
+        const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+        const salt = crypto.randomBytes(8).toString('hex');
+        this._bindingCodes[cleanEmail] = {
+            salt,
+            hash: crypto.createHash('sha256').update(`${salt}:${code}`).digest('hex'),
+            expiresAt: now + 10 * 60_000,
+            attempts: 0,
+        };
+        return { ok: true, email: cleanEmail, code, expiresAt: this._bindingCodes[cleanEmail].expiresAt };
+    }
+
+    /** Проверить код привязки (timing-safe сравнение хэша, TTL, лимит 5 попыток); успех гасит код. */
+    verifyBindingCode({ email = '', code = '' } = {}) {
+        const cleanEmail = String(email || '').trim().toLowerCase();
+        const rec = this._bindingCodes?.[cleanEmail];
+        const fail = (message) => { throw new Error(message); };
+        if (!rec)
+            fail('Код привязки не запрашивался — запросите новый');
+        if (Date.now() > Number(rec.expiresAt || 0)) {
+            delete this._bindingCodes[cleanEmail];
+            fail('Срок действия кода истёк — запросите новый');
+        }
+        const hash = crypto.createHash('sha256').update(`${rec.salt}:${String(code || '').trim()}`).digest();
+        const expected = Buffer.from(String(rec.hash || ''), 'hex');
+        const matches = expected.length === hash.length && crypto.timingSafeEqual(expected, hash);
+        if (!matches) {
+            rec.attempts = Number(rec.attempts || 0) + 1;
+            if (rec.attempts >= 5)
+                delete this._bindingCodes[cleanEmail];
+            fail('Неверный код привязки');
+        }
+        delete this._bindingCodes[cleanEmail];
+        return { ok: true, email: cleanEmail };
+    }
+
+    /** Сбросить выданный код привязки (например, при сбое отправки письма). */
+    dropBindingCode(email = '') {
+        const cleanEmail = String(email || '').trim().toLowerCase();
+        if (this._bindingCodes)
+            delete this._bindingCodes[cleanEmail];
     }
 
     /**
