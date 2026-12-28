@@ -79,9 +79,11 @@ export default {
                     credentials: 'include',
                     body: fd,
                 });
-                const res = await resp.json().catch(() => null);
-                if (!resp.ok || res?.error)
-                    throw new Error(res?.error || `Ошибка создания из архива (${resp.status})`);
+                const rawText = await resp.text();
+                let res = null;
+                try { res = JSON.parse(rawText); } catch { /* тело ошибки — обычный текст */ }
+                if (!resp.ok || res?.error || !res)
+                    throw new Error(res?.error || rawText.trim() || `Ошибка создания из архива (${resp.status})`);
                 $context?.reset?.();
                 return res;
             }
@@ -400,9 +402,11 @@ const inputDialogDef = ODA({is: 'input-name-type', imports: '/oda//icon.js, /oda
         const fd = new FormData();
         fd.append('file', file, file.name);
         const resp = await fetch(`${targetUrl}?inspect_archive`, { method: 'POST', credentials: 'include', body: fd });
-        const res = await resp.json().catch(() => null);
-        if (!resp.ok || res?.error) {
-            this.archiveError = res?.error || `Ошибка чтения архива (${resp.status})`;
+        const rawText = await resp.text();
+        let res = null;
+        try { res = JSON.parse(rawText); } catch { /* тело ошибки — обычный текст */ }
+        if (!resp.ok || res?.error || !res) {
+            this.archiveError = res?.error || rawText.trim() || `Ошибка чтения архива (${resp.status})`;
             return;
         }
         this.archivePreview = res;

@@ -101,9 +101,11 @@ if (!customElements.get('work-class-update-dialog')) {
                 credentials: 'include',
                 body: fd,
             });
-            const res = await resp.json().catch(() => null);
-            if (!resp.ok || res?.error) {
-                this.error = res?.error || `Ошибка чтения архива (${resp.status})`;
+            const rawText = await resp.text();
+            let res = null;
+            try { res = JSON.parse(rawText); } catch { /* тело ошибки — обычный текст */ }
+            if (!resp.ok || res?.error || !res) {
+                this.error = res?.error || rawText.trim() || `Ошибка чтения архива (${resp.status})`;
                 return;
             }
             this.preview = res;
@@ -142,9 +144,11 @@ if (!customElements.get('work-class-update-dialog')) {
                 credentials: 'include',
                 body: fd,
             });
-            const res = await resp.json().catch(() => null);
-            if (!resp.ok || res?.error) {
-                this.error = res?.error || `Ошибка обновления (${resp.status})`;
+            const rawText = await resp.text();
+            let res = null;
+            try { res = JSON.parse(rawText); } catch { /* тело ошибки — обычный текст */ }
+            if (!resp.ok || res?.error || !res) {
+                this.error = res?.error || rawText.trim() || `Ошибка обновления (${resp.status})`;
                 return false;
             }
             this.$item?.reset?.();

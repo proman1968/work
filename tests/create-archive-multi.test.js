@@ -11,6 +11,14 @@ import { pathToFileURL } from 'node:url';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const CREATE_HANDLER = path.join(ROOT, '$server/$folder/$class/handlers/pages/form/system/actions/create/$handler/class.js');
 
+/** Ответ сервера для мока fetch: формы читают тело как текст с попыткой разбора JSON. */
+const jsonResponse = (obj, { ok = true, status = 200 } = {}) => ({
+    ok,
+    status,
+    json: async () => obj,
+    text: async () => JSON.stringify(obj),
+});
+
 function makeCtx(proto) {
     const previewDesc = Object.getOwnPropertyDescriptor(proto, 'archivePreview');
     const multiDesc = Object.getOwnPropertyDescriptor(proto, 'isMultiArchive');
@@ -57,19 +65,11 @@ test('create → из файла: множественный выбор архи
             const file = init.body?.get?.('file');
             if (s.includes('inspect_archive')) {
                 const id = String(file?.name || '').split('-')[0];
-                return {
-                    ok: true,
-                    status: 200,
-                    json: async () => ({ type: '$plugin', id, label: id, filesCount: 2, compatibleForCreate: true, hasSecrets: false, hasData: false }),
-                };
+                return jsonResponse({ type: '$plugin', id, label: id, filesCount: 2, compatibleForCreate: true, hasSecrets: false, hasData: false });
             }
             if (s.includes('create_from_archive')) {
                 const name = new URL('http://x' + s).searchParams.get('name');
-                return {
-                    ok: true,
-                    status: 200,
-                    json: async () => ({ ok: true, id: name, path: `/PLUGINS/${name}`, type: '$plugin', filesCount: 2 }),
-                };
+                return jsonResponse({ ok: true, id: name, path: `/PLUGINS/${name}`, type: '$plugin', filesCount: 2 });
             }
             throw new Error(`Неожиданный запрос: ${s}`);
         };
@@ -108,11 +108,7 @@ test('create → из файла: множественный выбор архи
         globalThis.fetch = async (url) => {
             const s = String(url);
             if (s.includes('inspect_archive')) {
-                return {
-                    ok: true,
-                    status: 200,
-                    json: async () => ({ type: '$plugin', id: 'same', label: 'same', filesCount: 1, compatibleForCreate: true, hasSecrets: false, hasData: false }),
-                };
+                    return jsonResponse({ type: '$plugin', id: 'same', label: 'same', filesCount: 1, compatibleForCreate: true, hasSecrets: false, hasData: false });
             }
             if (s.includes('create_from_archive'))
                 createCount++;
@@ -133,17 +129,13 @@ test('create → из файла: множественный выбор архи
             const file = init.body?.get?.('file');
             if (s.includes('inspect_archive')) {
                 const id = String(file?.name || '').split('-')[0];
-                return {
-                    ok: true,
-                    status: 200,
-                    json: async () => ({ type: '$plugin', id, label: id, filesCount: 1, compatibleForCreate: true, hasSecrets: false, hasData: false }),
-                };
+                return jsonResponse({ type: '$plugin', id, label: id, filesCount: 1, compatibleForCreate: true, hasSecrets: false, hasData: false });
             }
             if (s.includes('create_from_archive')) {
                 created++;
                 if (created === 2)
-                    return { ok: true, status: 200, json: async () => ({ error: 'Узел уже существует' }) };
-                return { ok: true, status: 200, json: async () => ({ ok: true, id: 'licensing', path: '/PLUGINS/licensing', type: '$plugin', filesCount: 1 }) };
+                    return jsonResponse({ error: 'Узел уже существует' });
+                return jsonResponse({ ok: true, id: 'licensing', path: '/PLUGINS/licensing', type: '$plugin', filesCount: 1 });
             }
             throw new Error(`Неожиданный запрос: ${s}`);
         };
@@ -165,17 +157,13 @@ test('create → из файла: множественный выбор архи
             if (s.includes('inspect_archive')) {
                 const id = String(file?.name || '').split('-')[0];
                 const type = id === 'licensing' ? '$plugin' : '$project';
-                return {
-                    ok: true,
-                    status: 200,
-                    json: async () => ({ type, id, label: id, filesCount: 1, compatibleForCreate: true, hasSecrets: false, hasData: false }),
-                };
+                return jsonResponse({ type, id, label: id, filesCount: 1, compatibleForCreate: true, hasSecrets: false, hasData: false });
             }
             if (s.includes('create_from_archive')) {
                 containerUrls.push(s);
                 const parsed = new URL('http://x' + s);
                 const name = parsed.searchParams.get('name');
-                return { ok: true, status: 200, json: async () => ({ ok: true, id: name, path: `${parsed.pathname}/${name}`, type: '$x', filesCount: 1 }) };
+                return jsonResponse({ ok: true, id: name, path: `${parsed.pathname}/${name}`, type: '$x', filesCount: 1 });
             }
             throw new Error(`Неожиданный запрос: ${s}`);
         };
@@ -189,6 +177,19 @@ test('create → из файла: множественный выбор архи
         assert.match(containerUrls[0], /^\/PLUGINS\?create_from_archive/);
         assert.match(containerUrls[1], /^\/PROJECTS\?create_from_archive/);
         assert.deepEqual(mixedOut.createdPaths, ['/PLUGINS/licensing', '/PROJECTS/Demo']);
+
+        // Ошибка сервера приходит текстом (text/plain, sendErrorResponse): форма показывает её текст, а не код 400.
+        const errCtx = makeCtx(proto);
+        globalThis.fetch = async (url) => {
+            const s = String(url);
+            if (s.includes('inspect_archive'))
+                return { ok: false, status: 400, text: async () => 'Error: Доступ запрещён: операция доступна только боссу (USER структуры, без замещения)' };
+            throw new Error(`Неожиданный запрос: ${s}`);
+        };
+        await proto._onArchivePicked.call(errCtx, { target: { files: [files[0]] } });
+        assert.equal(errCtx.archiveItems.length, 1);
+        assert.equal(errCtx.archiveItems[0].preview, null);
+        assert.match(errCtx.archiveItems[0].error, /только боссу/, 'текст ошибки сервера доходит до формы');
     }
     finally {
         globalThis.WORK = prevWork;

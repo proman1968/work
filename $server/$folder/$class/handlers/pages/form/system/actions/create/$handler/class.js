@@ -886,9 +886,12 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
                 const fd = new FormData();
                 fd.append('file', file, file.name);
                 const resp = await fetch(`${targetUrl}?inspect_archive`, { method: 'POST', credentials: 'include', body: fd });
-                const res = await resp.json().catch(() => null);
-                if (!resp.ok || res?.error)
-                    throw new Error(res?.error || `Ошибка чтения архива (${resp.status})`);
+                // Успех — JSON, ошибка сервера — text/plain: читаем текст и пробуем разобрать JSON.
+                const rawText = await resp.text();
+                let res = null;
+                try { res = JSON.parse(rawText); } catch { /* тело ошибки — обычный текст */ }
+                if (!resp.ok || res?.error || !res)
+                    throw new Error(res?.error || rawText.trim() || `Ошибка чтения архива (${resp.status})`);
                 return { file, preview: res, error: '' };
             }
             catch (err) {
@@ -1095,10 +1098,12 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
                         credentials: 'include',
                         body: fd,
                     });
-                    const res = await resp.json().catch(() => null);
-                    if (!resp.ok || res?.error) {
+                    const rawText = await resp.text();
+                    let res = null;
+                    try { res = JSON.parse(rawText); } catch { /* тело ошибки — обычный текст */ }
+                    if (!resp.ok || res?.error || !res) {
                         const done = createdPaths.length ? ` Уже создано: ${createdPaths.join(', ')}.` : '';
-                        throw new Error(`${res?.error || `Ошибка создания из архива (${resp.status})`} (${item.file?.name || rawName})${done}`);
+                        throw new Error(`${res?.error || rawText.trim() || `Ошибка создания из архива (${resp.status})`} (${item.file?.name || rawName})${done}`);
                     }
                     results.push(res);
                     const itemBase = (!itemTarget?.path || itemTarget.path === '/') ? '' : String(itemTarget.path).replace(/\/+$/, '');
