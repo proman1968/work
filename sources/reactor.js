@@ -397,8 +397,52 @@ export class Reactor extends EventTarget {
                     ra.sources.set(target, set = new Set());
                 set.add(key);
                 (ra.external ??= new Set()).add(Reactor._collectorKey);
+                // Пер-ключевой учёт связей «читатель → источник», чтобы при пересчёте геттера
+                // снять ПРЕЖНИЕ связи и не удерживать старые объекты (data/streams) вечно (OOM).
+                const links = (ra.srcLinks ??= new Map());
+                let bySource = links.get(Reactor._collectorKey);
+                if (!bySource)
+                    links.set(Reactor._collectorKey, bySource = new Map());
+                let ks = bySource.get(target);
+                if (!ks)
+                    bySource.set(target, ks = new Set());
+                ks.add(key);
             }
         }
+    }
+
+    /**
+     * Снять прежние внешние связи конкретного геттера читателя перед его пересчётом.
+     * Без этого каждый пересчёт добавлял новые источники (новый data/streams), а старые
+     * оставались в sources навсегда → линейный/квадратичный рост памяти (OOM).
+     */
+    static _unlinkSources(target, key) {
+        const ra = target?.[R];
+        const bySource = ra?.srcLinks?.get(key);
+        if (!bySource)
+            return;
+        for (const [source, keys] of bySource) {
+            const sa = source?.[R];
+            if (sa?.deps) {
+                for (const k of keys) {
+                    const map = sa.deps[k];
+                    if (map) {
+                        map.delete(target);
+                        if (!map.size)
+                            delete sa.deps[k];
+                    }
+                }
+            }
+            const set = ra.sources?.get(source);
+            if (set) {
+                for (const k of keys)
+                    set.delete(k);
+                if (!set.size)
+                    ra.sources.delete(source);
+            }
+        }
+        ra.srcLinks.delete(key);
+        ra.external?.delete(key);
     }
 
     /**
@@ -427,6 +471,7 @@ export class Reactor extends EventTarget {
             }
             actor.sources.clear();
         }
+        actor.srcLinks?.clear();
         for (const value of Object.values(actor.cache)) {
             const hosts = value?.[R]?.hosts;
             if (hosts) {
@@ -484,6 +529,7 @@ export class Reactor extends EventTarget {
         const old = actor.cache[key];
         actor.cache[key] = undefined;
         Reactor._detachStaleHost(target, actor, old);
+        Reactor._unlinkSources(target, key);
         const readers = actor.deps[key]?.get(target);
         if (readers)
             for (const k of readers)
@@ -598,6 +644,9 @@ export class Reactor extends EventTarget {
                 const beforeKey = Reactor._collectorKey;
                 Reactor._collectorTarget = target;
                 Reactor._collectorKey = key;
+                // снять прежние внешние связи: пересчёт подпишется на актуальные источники,
+                // старые (data/streams прошлых перечитов) не удерживаются (фикс OOM).
+                Reactor._unlinkSources(target, key);
                 try {
                     value = prop.get.getter.call(target);
                 }

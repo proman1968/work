@@ -55,6 +55,19 @@ describe('Reactor', () => {
         assert.equal(shared[R].hosts.length, 0);
     });
 
+    it('пересчёт геттера не копит старые источники (фикс OOM: data/streams прошлых перечитов)', () => {
+        const v = make({ src: null, get val() { return this.src?.a ?? 0; } });
+        const olds = [];
+        for (let i = 0; i < 50; i++) {
+            if (v.src) olds.push(v.src);
+            v.src = Reactor.activate({ a: i }); // новый объект-источник на каждый перечит
+            assert.equal(v.val, i); // пересчёт геттера
+        }
+        assert.equal(v[R].sources.size, 1, 'sources держит только актуальный источник, не 50 старых');
+        for (const o of olds)
+            assert.ok(!o[R].deps.a?.has(v), 'старый источник не удерживает читателя');
+    });
+
     it('invalidate: геттер с внешним источником пересчитывается, зависимые — тоже', () => {
         let ext = 1;
         const g = make({ get val() { return ext; }, get plus() { return this.val + 1; } });
