@@ -523,15 +523,15 @@ describe('расписание', () => {
 
         const runs = [];
         const [row] = await S.listSchedules({ uid: BOSS });
-        const due = Date.parse(row.next) + 1000;
+        const due = row.next + 1000;
         const done = await S.runDue(due, async r => runs.push(r));
         assert.equal(done.length, 1);
         assert.equal(runs[0].uid, BOSS);
         assert.equal(runs[0].prompt, 'Сводка за неделю');
         const [after] = await S.listSchedules({ uid: BOSS });
-        assert.ok(Date.parse(after.next) > due, 'перенесено на следующую неделю');
+        assert.ok(after.next > due, 'перенесено на следующую неделю');
         // отозванный доступ — расписание выключается
-        await S.runDue(Date.parse(after.next) + 1000, async () => { throw new Error('Доступ запрещён'); });
+        await S.runDue(after.next + 1000, async () => { throw new Error('Доступ запрещён'); });
         assert.equal((await S.listSchedules({ uid: BOSS }))[0].enabled, false);
         assert.match(await t.run({ action: 'cancel', id }, ctx), /удалено/);
     });

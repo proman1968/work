@@ -105,3 +105,58 @@ export function broadcastUserModel(model) {
     }
     catch { /* ignore */ }
 }
+
+/**
+ * Эффективная чат-модель с фолбэком — единая цепочка для формы задачи, чата и консультанта.
+ * Порядок: явно заданная model (если валидна) → предпочитаемая модель пользователя
+ * → дефолт точки/системы (`agent_default_model`) → активная/первая активная чат-модель.
+ * Возвращает путь или ''. Валидация — по списку `agent_chat_models` (если доступен);
+ * без списка — только фильтр не-чат-моделей. Неактивная предпочитаемая отбрасывается
+ * (поведение чата): список активных известен из `agent_chat_models`.
+ *
+ * Опции для переиспользования без дублей запросов/логики:
+ *  - `preferred` — явно заданное предпочтение ('' — пропустить шаг предпочитаемой,
+ *    напр. когда вызывающий уже проверил её своей специфичной логикой);
+ *  - `chatModels` — уже полученный список `agent_chat_models` (не запрашивать повторно).
+ */
+export async function resolveEffectiveModel({ model, nodePath, preferred, chatModels } = {}) {
+    const W = globalThis.WORK;
+    const fetch = typeof W?.fetch === 'function' ? W.fetch.bind(W) : null;
+    const list = chatModels !== undefined ? chatModels
+        : (fetch ? await fetch('/', 'agent_chat_models').catch(() => null) : null);
+    const validPaths = Array.isArray(list) ? new Set(list.map(m => m?.path).filter(Boolean)) : null;
+    const activePaths = Array.isArray(list) ? new Set(list.filter(m => m?.active).map(m => m?.path).filter(Boolean)) : null;
+    const usable = (m) => {
+        const p = normalizeModelPath(m);
+        if (!p || NON_CHAT_MODEL_RE.test(p))
+            return '';
+        if (validPaths && !validPaths.has(p))
+            return '';
+        return p;
+    };
+    // 1. Явно заданная модель.
+    let p = usable(model);
+    if (p)
+        return p;
+    // 2. Предпочитаемая модель пользователя (неактивная отбрасывается, как в чате).
+    const pref = preferred !== undefined ? preferred : getUserPreferredModel();
+    p = usable(pref);
+    if (p && activePaths && !activePaths.has(p))
+        p = '';
+    if (p)
+        return p;
+    // 3. Дефолт точки/системы.
+    if (fetch) {
+        const def = await fetch('/', 'agent_default_model', { nodePath: nodePath || '/' }).catch(() => '');
+        p = usable(typeof def === 'string' ? def : '');
+        if (p)
+            return p;
+    }
+    // 4. Активная/первая активная чат-модель (без неактивных — поведение чата).
+    if (Array.isArray(list) && list.length) {
+        const active = list.filter(m => m?.active);
+        const pick = active.find(m => m?.default) || active[0];
+        return usable(pick?.path || '');
+    }
+    return '';
+}

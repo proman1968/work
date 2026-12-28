@@ -1197,7 +1197,7 @@ describe('сессия .task', () => {
         const { closeIndexDb } = await import('../sources/host/index-db.js');
         try {
             const row = await S.createSchedule({ uid: CHILD_UID, task: file.path, prompt: 'сделай сводку', label: 'Сводка', rule: { every: 60 } });
-            const done = await S.runDue(Date.parse(row.next) + 1000);
+            const done = await S.runDue(row.next + 1000);
             assert.equal(done.length, 1);
             assert.equal(done[0].error, null, 'запуск от имени владельца прошёл');
             const body = await session.getBody(file);

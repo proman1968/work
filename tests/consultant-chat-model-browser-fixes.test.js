@@ -179,7 +179,11 @@ describe('Регрессии grill-me: модели, Консультант, б�
         assert.match(aiClass, /list:\s*\['chat',/, 'в METADATA.capabilities добавлен chat');
         const chatSrc = read('$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/class.js');
         assert.ok(chatSrc.includes('activePaths'), '_hydrateModel чата проверяет активность сохранённой модели');
-        assert.ok(chatSrc.includes('activeModels'), 'чат выбирает активную модель по умолчанию');
+        // Фолбэк чата (дефолт точки → активная/первая модель) — единая цепочка resolveEffectiveModel,
+        // без параллельной реализации в чате; выбор активной модели живёт в общем хелпере.
+        assert.ok(chatSrc.includes('resolveEffectiveModel'), 'чат переиспользует единую цепочку фолбэка resolveEffectiveModel');
+        const modelHelperSrc = read('$server/$folder/lib/user-ai-model.js');
+        assert.ok(/active\.find\(m => m\?\.default\) \|\| active\[0\]/.test(modelHelperSrc), 'хелпер выбирает активную модель по умолчанию (дефолтная среди активных → первая активная)');
     });
 
     it('ODA и microchat-browser: защита iframe.src от повторной перезагрузки и сохранение proxyUrl при SPA-навигации', () => {

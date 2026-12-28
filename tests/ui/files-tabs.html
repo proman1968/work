@@ -234,6 +234,46 @@ await test('нижние вкладки: back-стек хранится в со�
     localStorage.removeItem(key);
 });
 
+await test('нижние вкладки: восстановление groupIcon из метаданных группы при наличии groupLabel (C1)', () => {
+    const u = s => location.origin + s;
+    const key = 'work.explorer.bookmarks:/TESTS/groupicon';
+    localStorage.removeItem(key);
+    const short = '/TESTS/groupicon/f.png';
+    // Узел в клиентском кэше с метаданными группы «Файлы» (иконка из workspaceGroup).
+    const itemsMap = CORE.$item.ITEMS;
+    const hadKey = short in itemsMap;
+    const prevVal = itemsMap[short];
+    itemsMap[short] = { DATA: { workspaceGroup: { key: 'files', label: 'Файлы', color: '#d97706', icon: 'carbon:document-multiple', order: 50 } } };
+    try {
+        const exp = Object.create(explorerProto);
+        exp.$item = { short: '/TESTS/groupicon' };
+        exp.bookmarks = [
+            { url: u(short), short, hash: '#' + short, label: 'Фото', title: 'Фото', icon: 'files-color:s-png',
+              group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupOrder: 50, pinned: false },
+        ];
+        exp.focusedPage = u(short);
+        exp._saveBookmarksState();
+        const saved = JSON.parse(localStorage.getItem(key));
+        eq(saved.items[0].groupIcon, '', 'закладка сохранена без groupIcon');
+        eq(saved.items[0].groupLabel, 'Файлы', 'groupLabel при сохранении есть');
+
+        const exp2 = Object.create(explorerProto);
+        exp2.$item = { short: '/TESTS/groupicon' };
+        exp2._verifyBookmarksAlive = async () => {};
+        const restored = exp2._restoreBookmarksState();
+        assert(restored, 'состояние восстановлено');
+        eq(exp2.bookmarks[0].groupIcon, 'carbon:document-multiple', 'groupIcon восстановлен из метаданных группы независимо от наличия groupLabel');
+        eq(exp2.bookmarks[0].groupLabel, 'Файлы', 'groupLabel сохранён');
+        // Проброс иконки в стек: когда у закладки нет своей иконки и stackIcon, fallback берёт groupIcon.
+        const stackMeta = explorerProto._bookmarkStackMeta.call(exp2, { group: 'files', groupLabel: 'Файлы', groupIcon: 'carbon:document-multiple' });
+        eq(stackMeta.icon, 'carbon:document-multiple', 'иконка группы проброшена в fallback стека (нет своей иконки)');
+    }
+    finally {
+        localStorage.removeItem(key);
+        if (hadKey) itemsMap[short] = prevVal; else delete itemsMap[short];
+    }
+});
+
 await test('нижние вкладки: группы Chrome-стиля, стеки по расширению/корню, поповер с заголовком и крестиком, живое обновление и «Ещё N»', async () => {
     const expComp = (await import('/$server/$folder/$class/$structure/handlers/pages/explorer/$handler/class.js')).default.component;
     const tag = 'test-files-explorer';

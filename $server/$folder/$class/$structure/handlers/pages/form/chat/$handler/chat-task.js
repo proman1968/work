@@ -4,10 +4,10 @@
  * которой не было в ленте до отправки. Никаких «ближайших по времени».
  */
 
-import { NON_CHAT_MODEL_RE, normalizeModelPath, getUserPreferredModel, setUserPreferredModel } from '/~/lib/user-ai-model.js';
+import { NON_CHAT_MODEL_RE, normalizeModelPath, getUserPreferredModel, setUserPreferredModel, resolveEffectiveModel } from '/~/lib/user-ai-model.js';
 
-// Единый источник предпочитаемой модели (реэкспорт для потребителей чата).
-export { normalizeModelPath, getUserPreferredModel, setUserPreferredModel };
+// Единый источник предпочитаемой модели и цепочки фолбэка (реэкспорт для потребителей чата).
+export { normalizeModelPath, getUserPreferredModel, setUserPreferredModel, resolveEffectiveModel };
 
 /** Обещание с предельным временем: повисший запрос не держит отправку вечно (черновик вернётся по ошибке). */
 export function withTimeout(promise, ms, message = 'сервер не ответил') {

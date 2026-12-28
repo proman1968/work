@@ -4,6 +4,7 @@
  * Во время вопроса агента текст — ответ, во время подтверждения — отказ с комментарием.
  */
 import { findShell, attachmentName, offlineQueuePush, offlineQueue, offlineQueueDrop, resolveClientLocation } from './util.js';
+import { resolveEffectiveModel } from '/~/lib/user-ai-model.js';
 
 ODA({ is: 'microchat-panel',
     imports: 'oda//button, oda//icon, ~/lib//prompt-bar',
@@ -14,7 +15,7 @@ ODA({ is: 'microchat-panel',
             .go { border-radius: 999px; padding: 0 12px; height: 24px; font-size: x-small; border: 1px solid var(--subtle-border); }
         </style>
         <work-prompt-bar ai ::value ::files :pending="busy" :placeholder
-            :model="data?.model"
+            :model="barModel"
             @ai-status-changed="onAiStatusChanged($event)"
             @model-changed.stop="onModel"
             @send="send" @stop="stop"></work-prompt-bar>
@@ -23,19 +24,41 @@ ODA({ is: 'microchat-panel',
             <oda-button ~if="canContinue" class="go" icon="carbon:play" :icon-size="12" label="Продолжить" @tap="resume"></oda-button>
         </div>
     `,
-    data: null,
+    data: {
+        $def: null,
+        set() {
+            // Тело задачи пришло/сменилось — перегидратируем модель-фолбэк (модель могла появиться/исчезнуть).
+            this.async?.(() => this._hydrateModel(), 0);
+        },
+    },
     files: [],
     value: '',
     $item: null,
     aiChecked: false,
     aiAvailable: true,
     aiBlocked: false,
+    /** Эффективная модель-фолбэк (предпочитаемая/дефолт), когда у задачи нет своей модели. */
+    effectiveModel: '',
+    /** Модель строки ввода: своя модель задачи, иначе эффективная (не «Модель не выбрана»). */
+    get barModel() {
+        return String(this.data?.model || this.effectiveModel || '');
+    },
+    async _hydrateModel() {
+        if (globalThis.WORK?.uid && !globalThis.WORK._userSettingsLoaded && typeof globalThis.WORK.loadUserSettings === 'function')
+            await globalThis.WORK.loadUserSettings().catch(() => {});
+        const m = await resolveEffectiveModel({ model: this.data?.model || '', nodePath: this.$item?.path || '/' }).catch(() => '');
+        if (m)
+            this.effectiveModel = m;
+    },
     onAiStatusChanged(e) {
         const st = e?.detail;
         if (st && typeof st.available === 'boolean') {
             this.aiAvailable = st.available;
             this.aiBlocked = st.blocking === true;
             this.aiChecked = true;
+            // Фолбэк на дефолт системы, пока эффективная модель не гидратирована.
+            if (st.available && !this.data?.model && !this.effectiveModel && st.defaultModel)
+                this.effectiveModel = String(st.defaultModel);
         }
     },
     detached() {
@@ -92,6 +115,7 @@ ODA({ is: 'microchat-panel',
     attached() {
         resolveClientLocation(0).catch(() => {});
         this.focus();
+        this._hydrateModel();
         // 9.11: офлайн-очередь — сохранённые реплики уходят при возврате сети
         this._onOnline ??= () => this.drainOfflineQueue();
         globalThis.addEventListener?.('online', this._onOnline);

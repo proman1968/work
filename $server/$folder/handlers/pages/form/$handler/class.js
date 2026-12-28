@@ -1309,7 +1309,20 @@ ODA({is: 'work-form',
             }
             #formHeader ::slotted([slot="top-panel"]),
             #formHeader .form-header-inner > [slot="top-panel"] {
-                flex: 0 0 auto !important;
+                flex: 0 0 auto;
+            }
+            /* Декларативный флаг раскладки активного вида (topPanelGrow в метаданных $handler):
+               верхняя панель вида занимает остаток ширины шапки, заголовок не растягивается.
+               Раскладку задаёт work-form — без inline-override дочернего вида. Шапка распределяется
+               в light DOM (slot="header"), поэтому там заголовок управляется биндингом :flex="!topPanelGrow"
+               в шаблоне; эти стили покрывают рендеринг шапки внутри shadow-дерева. */
+            #formHeader[top-panel-grow] ::slotted([slot="top-panel"]),
+            #formHeader[top-panel-grow] .form-header-inner > [slot="top-panel"] {
+                flex: 1 1 auto;
+                min-width: 0;
+            }
+            #formHeader[top-panel-grow] .form-header-title {
+                flex: 0 1 auto;
             }
             .form-header-title {
                 min-width: 0;
@@ -1417,7 +1430,7 @@ ODA({is: 'work-form',
             <div ~if="ODA.states?.mobileMode && !isEmbeddedNoTree" class="mobile-back-spacer" style="width: 36px; flex-shrink: 0;"></div>
             <div center flex horizontal class="form-header-inner" style="min-width: 0; flex-wrap: wrap; gap: 16px; margin: 4px; align-items: center;">
                 <item-node-explorer no-flex :deep="headerCrumbDeep" :$item="headerPoint" @node-tap="onHeaderNodeTap($event)"></item-node-explorer>
-                <div ~if="headerTitle" class="form-header-title" flex :title="headerTitle">{{headerTitle}}</div>
+                <div ~if="headerTitle" class="form-header-title" :flex="!topPanelGrow" :title="headerTitle">{{headerTitle}}</div>
                 <div ~if="!ODA.states?.mobileMode && !headerTitle" flex></div>
                 <slot name="top-panel"></slot>
 
@@ -1872,6 +1885,8 @@ ODA({is: 'work-form',
             this._topPanelObserver.observe(this, { childList: true });
         }
         this._adoptTopPanelNodes();
+        // Вид мог смонтироваться до первой отрисовки шапки — применяем флаг раскладки повторно.
+        this._applyHeaderLayoutFlags(this.view);
     },
     detached() {
         this._topPanelObserver?.disconnect?.();
@@ -1888,6 +1903,22 @@ ODA({is: 'work-form',
                 anchor.parentNode.insertBefore(ch, anchor);
             }
         }
+    },
+    /**
+     * Флаги раскладки единой шапки из метаданных активного вида (декларативно, канон §7):
+     * `topPanelGrow` — верхняя панель вида (slot top-panel) растягивается на остаток ширины,
+     * заголовок формы не растягивается. Применяется CSS-атрибутом к #formHeader при каждой
+     * смене вида — при переключении на вид без флага раскладка восстанавливается.
+     */
+    _applyHeaderLayoutFlags(view) {
+        const header = this.$?.('#formHeader');
+        if (!header)
+            return;
+        const grow = Boolean(view?.DATA?.topPanelGrow ?? view?.topPanelGrow);
+        if (grow)
+            header.setAttribute('top-panel-grow', '');
+        else
+            header.removeAttribute('top-panel-grow');
     },
     _saveNav(short, nav) {
         const key = short || '/';
@@ -1977,6 +2008,16 @@ ODA({is: 'work-form',
     },
     get headerTitle() {
         return this.view_control?.headerTitle || '';
+    },
+    /**
+     * Декларативный флаг раскладки единой шапки из метаданных активного вида (канон §7):
+     * topPanelGrow — верхняя панель вида (slot top-panel) занимает остаток ширины шапки,
+     * заголовок формы не растягивается. Поведение задаётся метаданными $handler, а не
+     * inline-override со стороны дочернего вида. Шапка живёт в light DOM (slot="header"),
+     * поэтому раскладка применяется биндингом атрибута flex в шаблоне work-form.
+     */
+    get topPanelGrow() {
+        return Boolean(this.view?.DATA?.topPanelGrow ?? this.view?.topPanelGrow);
     },
     /** Исторический/датированный файл — крошки не раскрываем (подпись «дата · пользователь» самодостаточна). */
     get headerCrumbDeep() {
@@ -3302,6 +3343,7 @@ ODA({is: 'work-form',
             el[R].states.sleep = false;
         if (isNewEl)
             el.render?.(true);
+        this._applyHeaderLayoutFlags(n);
         el.mountToolbarSlots?.(this);
         this._checkToolbarSlots();
         this._checkFooterSlots();

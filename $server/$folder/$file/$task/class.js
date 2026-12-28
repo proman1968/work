@@ -14,12 +14,62 @@
  *   state()                                        — тело + running
  *   voice_config() / voice_speak({ text }) / voice_transcribe(WAV) — голосовой режим (см. sources/modules/agent/voice.js)
  */
+/** Кэш label/title задачи на узле: { mtime, title } — чтобы info() не читал тело каждый раз. */
+const _taskLabelCache = new WeakMap();
+
 export default {
     icon: 'bootstrap:robot',
     label: 'Задачи',
     contentType: 'application/json',
     point: true,
     METADATA: {},
+
+    /**
+     * Человеко-читаемый label узла .task = title задачи (канон: снаружи — читаемый label узла).
+     * Имя файла `<time>.<uid>.task` остаётся только адресом (id/href), не лейблом.
+     * Фолбэк при пустом title — «Задача от <дата>» (без UID). Инв. 12: .task-специфика в древесном слое.
+     */
+    async info(p = {}) {
+        // class.js-методы сливаются как собственные свойства экземпляра, super недоступен —
+        // базовый info ядра ($file) берём из прототипа.
+        let proto = Object.getPrototypeOf(this);
+        while (proto && !Object.prototype.hasOwnProperty.call(proto, 'info'))
+            proto = Object.getPrototypeOf(proto);
+        const out = proto ? await proto.info.call(this, p) : {};
+        if (out && typeof out === 'object') {
+            const title = await this._taskLabel();
+            out.label = title;
+            out.title = title;
+        }
+        return out;
+    },
+
+    /**
+     * Title задачи с кэшем по mtime файла: info() вызывается на каждый узел дерева/закладок,
+     * читать тело (мегабайты ленты) каждый раз — лишняя дисковая нагрузка при сотнях .task.
+     * Кэш живёт на экземпляре узла и инвалидируется сменой mtime (set_task_title пишет тело
+     * на диск). Пока задача работает, кэш не используем: title меняется в памяти до записи.
+     */
+    async _taskLabel() {
+        const core = await WORK_AGENT();
+        const running = Boolean(core.isRunning?.(this));
+        const mtime = Number(this.stat?.mtimeMs) || 0;
+        const cache = _taskLabelCache.get(this);
+        if (!running && cache && cache.mtime === mtime)
+            return cache.title;
+        let title = '';
+        try {
+            const body = await core.getBody(this);
+            title = String(body?.title || body?.name || '').trim();
+        } catch { /* тела ещё нет */ }
+        if (!title) {
+            const parsed = this.constructor.parseDatedFileName?.(this.id);
+            title = parsed ? `Задача от ${parsed.dateStr}` : 'Задача';
+        }
+        if (!running)
+            _taskLabelCache.set(this, { mtime, title });
+        return title;
+    },
 
     async prompt(params = {}) {
         await this._ensureVoiceModelsFresh();

@@ -57,9 +57,12 @@ ODA({ is: 'microchat-header',
         <style>
             :host { @apply --horizontal; align-items: center; gap: 8px; min-width: 0; box-sizing: border-box; }
             :host(:not([inline])) { padding: 4px 8px; min-height: 44px; @apply --accent-invert; box-shadow: 0 2px 6px var(--shadow-color); }
-            :host([inline]) { padding: 0 4px; flex: 0 0 auto !important; }
+            /* Виджет управляет своим flex; в work-form раскладку шапки задаёт флаг вида topPanelGrow
+               (стили work-form), поэтому без !important — иначе он перебивал бы стили формы. */
+            :host([inline]) { padding: 0 4px; flex: 1 1 auto; min-width: 0; }
             :host(:not([inline])) .title { text-align: center; font-weight: 600; font-size: 14px; padding: 0 8px; }
             .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+            .header-spacer { flex: 1 1 auto; min-width: 0; }
             .owner-crumb { min-width: 0; max-width: 34vw; flex-shrink: 1; }
             .chip { @apply --chip; background: var(--content-background); color: var(--content-color); }
             .chip-time { font-variant-numeric: tabular-nums; opacity: .88; font-weight: 500; }
@@ -88,10 +91,11 @@ ODA({ is: 'microchat-header',
             .close-btn { border-radius: 50% !important; flex-shrink: 0; }
         </style>
         <item-node-explorer class="owner-crumb" no-flex ~if="!inline && ownerPoint" :$item="ownerPoint"></item-node-explorer>
-        <span class="title" ~if="!inline" flex :title="title">{{title}}</span>
+        <span class="title" ~if="!inline" :title="title">{{title}}</span>
         <span class="chip" no-flex :running="status === 'running'" :waiting="status === 'waiting'" :bad="status === 'error' || status === 'limit' || status === 'needs_review'" :title="chipTitle">
             <oda-icon :icon="statusMeta.icon" :icon-size="12"></oda-icon>{{statusMeta.label}}<span class="chip-time" ~if="chipTime"> · {{chipTime}}</span>
         </span>
+        <div class="header-spacer" flex></div>
         <button class="dialog-btn" no-flex ~if="canVoice" :on="voiceOn" :title="voiceOn ? 'Выключить голосовой диалог' : 'Голосовой диалог: говорите с агентом'" :aria-pressed="voiceOn ? 'true' : 'false'" @tap="toggleVoice">
             <work-voice-bars :on="voiceOn"></work-voice-bars>
         </button>

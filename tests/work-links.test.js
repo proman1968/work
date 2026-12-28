@@ -141,6 +141,25 @@ describe('WORK-ссылки: обновление текста ссылок в D
         assert.equal(a.textContent, 'Моя организация', 'подпись из кэша применена синхронно');
         assert.equal(fetched, 0, 'info() не вызывался при наличии кэша');
     });
+
+    it('enhanceWorkLinks подменяет сырое имя файла .task на title задачи (label узла)', async () => {
+        const taskPath = '/PROJECTS/Org/task/2026-12-28/1793110507596.U1.task';
+        globalThis.CORE = { $item: { ITEMS: {} } };
+        globalThis.WORK = {
+            async get_item(p) {
+                if (p === taskPath)
+                    return { id: '1793110507596.U1.task', path: taskPath, ext: 'task', DATA: { label: 'Сверка НДС за квартал' } };
+                return null;
+            },
+        };
+        const { document } = parseHTML(`<!doctype html><html><body><div id="root"><a href="${taskPath}/~/handlers/pages/form/">${taskPath}</a></div></body></html>`);
+        const root = document.getElementById('root');
+        const a = root.querySelector('a');
+        enhanceWorkLinks(root);
+        await new Promise(r => setTimeout(r, 10));
+        assert.equal(a.textContent, 'Сверка НДС за квартал', 'ссылка на .task показывает title задачи, а не имя файла <time>.<uid>.task');
+        assert.ok(!a.textContent.includes('U1'), 'UID не выводится в подписи ссылки');
+    });
 });
 
 describe('WORK-ссылки: безопасный postMessage-мост для пользовательских .html', () => {

@@ -228,6 +228,10 @@ export class $handler extends $class {
             data.allowTools = Boolean(this.DATA.allowTools);
         if (this.DATA?.hideSingleViewSelector != null)
             data.hideSingleViewSelector = Boolean(this.DATA.hideSingleViewSelector);
+        // Декларативный флаг раскладки единой шапки work-form: top-panel вида растягивается,
+        // заголовок формы — нет (канон §7: поведение задаётся метаданными $handler).
+        if (this.DATA?.topPanelGrow != null)
+            data.topPanelGrow = Boolean(this.DATA.topPanelGrow);
         if (this.DATA?.openInTab != null)
             data.openInTab = Boolean(this.DATA.openInTab);
         if (this.DATA?.useItemIcon != null)

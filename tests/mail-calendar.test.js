@@ -9,6 +9,8 @@ import { closeBaseDb } from '../sources/data/db.js';
 import { closeIndexDb } from '../sources/host/index-db.js';
 import * as LINKS from '../sources/server/access/links.js';
 import { calendarMailTools } from '../sources/modules/agent/tools/calendar-mail.js';
+import { createSchedule, cancelSchedule } from '../sources/modules/agent/scheduler.js';
+import { indexDb } from '../sources/host/index-db.js';
 import { decide } from '../sources/modules/agent/permissions.js';
 import { imapFolderToBox } from '../sources/host/email-utils.js';
 
@@ -211,6 +213,41 @@ describe('Почта и Календарь WORK (mail_*, calendar_*, ИИ-инс
         });
         assert.equal(cabCal.events.length, 1);
         assert.equal(cabCal.events[0].summary, 'Утренняя планёрка');
+    });
+
+    it('Календарь: расписание ИИ (next — число мс) попадает в диапазон includeSchedules', async () => {
+        const logistics = await WORK.get_item('/PROJECTS/OrgMC/logistics');
+        await indexDb();
+        const day = (offset) => {
+            const d = new Date(Date.now() + offset * 86400000);
+            const p = n => String(n).padStart(2, '0');
+            return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+        };
+        let schedId = '';
+        try {
+            const sched = await createSchedule({
+                uid: BOSS_UID,
+                nodePath: '/PROJECTS/OrgMC/logistics',
+                label: 'Проверка остатков',
+                prompt: 'Проверь остатки на складе',
+                rule: { every: 15 },
+            });
+            schedId = sched.id;
+            assert.ok(typeof sched.next === 'number' && sched.next > Date.now(), 'next расписания — число мс в будущем');
+            const cal = await logistics.calendar_list({
+                ...as(BOSS_UID),
+                from: day(0),
+                to: day(1),
+                includeSchedules: true,
+            });
+            const ev = cal.events.find(e => e.kind === 'schedule' && e.scheduleId === schedId);
+            assert.ok(ev, 'расписание попало в календарь в диапазоне (next мс сравнивается без NaN)');
+            assert.equal(ev.summary, 'Проверка остатков');
+            assert.ok(!isNaN(Date.parse(ev.start)), 'start события — корректная дата');
+        }
+        finally {
+            if (schedId) await cancelSchedule({ uid: BOSS_UID, id: schedId });
+        }
     });
 
     it('Инструменты ИИ: защита от накладок в календаре, untrusted для mail_read и подтверждение для mail_send', async () => {

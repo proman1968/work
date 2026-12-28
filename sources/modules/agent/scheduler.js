@@ -382,12 +382,26 @@ export function describeRule(rule) {
 
 function row2obj(r) {
     const rule = JSON.parse(r.rule);
+    // next/last в БД хранятся числом мс; наружу отдаём тоже число мс (не ISO-строку),
+    // чтобы потребители (панель задач чата, календарь) могли сравнивать и форматировать без NaN.
+    const toMs = (v) => {
+        if (v === null || v === undefined || v === '')
+            return null;
+        const n = Number(v);
+        if (Number.isFinite(n))
+            return n;
+        const p = Date.parse(v);
+        return Number.isFinite(p) ? p : null;
+    };
+    const lastError = r.last_error || '';
     return {
         id: r.id, uid: r.uid, task: r.task || '', nodePath: r.node_path || '',
         label: r.label, prompt: r.prompt, rule, when: describeRule(rule), tz: r.tz,
-        next: r.next ? new Date(r.next).toISOString() : null,
-        last: r.last ? new Date(r.last).toISOString() : null,
-        lastError: r.last_error || undefined, enabled: !!r.enabled,
+        next: toMs(r.next),
+        last: toMs(r.last),
+        lastError: lastError || undefined,
+        last_error: lastError,
+        enabled: !!r.enabled,
     };
 }
 

@@ -739,6 +739,12 @@ export default {
             // Только чистый кэш-форматтер: fetch/реактивные чтения внутри геттера каждого узла дерева
             // на реальных данных дают лавину инвалидаций и вешают поток.
             if (this.isFileItem) {
+                // Читаемый label узла из серверного info (DATA.label) приоритетнее сырого id:
+                // что является лейблом, решает сам узел (напр. title задачи) — клиент расширений не знает.
+                const srvLabel = String(this.$item?.DATA?.label || '').trim();
+                if (srvLabel && srvLabel !== this.$item?.id)
+                    return srvLabel;
+                // Фолбэк для дат-файлов (время.пользователь.ext) без серверного читаемого label.
                 const dated = CORE.$file?.formatDatedFileLabelCached?.(this.$item?.id, this.$item?.DATA?.label);
                 if (dated)
                     return dated;

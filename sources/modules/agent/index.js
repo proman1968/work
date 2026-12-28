@@ -1384,5 +1384,5 @@ export async function runOnce({ place, session, prompt, model, agent, mode = 'au
         loadImage: env.loadImage,
         maxTurns: Number(env.config.maxTurns) || 30,
     });
-    return { status: res.status, content: res.content || '', items };
+    return { status: res.status, content: res.content || '', items, model: llm?.name || '' };
 }

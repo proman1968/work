@@ -703,7 +703,8 @@ export async function runNodeAutonomousAudit(nodeItem, { now = Date.now(), force
             status: res?.status === 'error' ? 'error' : 'done',
             source: 'autonomous-audit',
             mode: 'auto',
-            model: cfg.model || '',
+            // Фактически использованная модель (runOnce возвращает её), чтобы задача помнила модель.
+            model: res?.model || cfg.model || '',
             nodePath,
             created: now,
             updated: Date.now(),
@@ -733,7 +734,8 @@ export async function runNodeAutonomousAudit(nodeItem, { now = Date.now(), force
 
     if (!okQuiet && answer) {
         const CHAT = await import('../../server/chat-threads.js');
-        const linkLine = taskPath ? `\n\nЗадача аудита: ${taskPath}` : '';
+        // Ссылка на задачу аудита показывает читаемый title задачи, а не сырое имя файла <time>.<uid>.task.
+        const linkLine = taskPath ? `\n\nЗадача аудита: [${title}](${encodeURI(taskPath + '/~/handlers/pages/form/')})` : '';
         await CHAT.sendMessage(nodeItem, {
             uid: bossUid,
             asTwin: true,

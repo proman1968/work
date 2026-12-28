@@ -406,6 +406,8 @@ ODA({ is: 'work-prompt-bar',
     aiAvailable: true,
     aiBlocked: false,
     aiStatusModel: '',
+    /** Дефолт системы из agent_ai_status — фолбэк подписи, когда модель не выбрана. */
+    aiDefaultModel: '',
     _aiStatusReqSeq: 0,
     _aiStatusRequestedModel: '',
     aiChecked: false,
@@ -449,7 +451,13 @@ ODA({ is: 'work-prompt-bar',
     },
     get modelName() {
         const full = String(this.model || '').trim();
-        return full ? (full.split('/').pop() || full) : 'Модель не выбрана';
+        if (full)
+            return full.split('/').pop() || full;
+        // Модель не выбрана явно, но известен дефолт системы — показываем его, а не «Модель не выбрана».
+        const def = String(this.aiDefaultModel || '').trim();
+        if (def)
+            return def.split('/').pop() || def;
+        return 'Модель не выбрана';
     },
     /** Иконка выбранной модели — её собственная (наследуется от провайдера), как в дереве /MODELS. */
     get modelIcon() {
@@ -551,6 +559,7 @@ ODA({ is: 'work-prompt-bar',
                 this.aiAvailable = st.available;
                 this.aiBlocked = st.blocking === true;
                 this.aiStatusModel = requestedModel;
+                this.aiDefaultModel = String(st.defaultModel || '');
                 this.aiReason = String(st.reason || '');
                 this.aiStatusCode = String(st.code || '');
                 this.aiModelsCount = Number(st.modelsCount) || 0;

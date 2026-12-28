@@ -216,7 +216,7 @@ export default {
             <oda-button id="bottomHomeBtn" no-flex icon="icons:home" :icon-size="36" title="Главная"
                 :light="showHexagon" @tap="goHome($event)"
                 style="border-radius: 9px; min-width: 42px; min-height: 42px;"></oda-button>
-            <oda-tabs id="bookmarksBar" flex variant="rail" allow-close auto-collapse-groups
+            <oda-tabs id="bookmarksBar" flex variant="rail" allow-close
                 close-all-label="Закрыть все незакреплённые"
                 :hidden="!hasBookmarks" ~show="hasBookmarks"
                 :items="bookmarkTabItems" :focused-index="bookmarkFocusedIndex"
@@ -315,7 +315,7 @@ export default {
                 group: group.group,
                 stackKey: group.key,
                 stackLabel: shown.stackLabel || shown.groupLabel || 'Вкладки',
-                stackIcon: shown.stackIcon || shown.icon || '',
+                stackIcon: shown.stackIcon || shown.icon || shown.groupIcon || '',
                 label: shown.label,
                 title: `${shown.label || shown.short || ''} — ${group.items.length} вкладок`.trim(),
                 active: Boolean(activeItem),
@@ -396,7 +396,7 @@ export default {
         return {
             key: String(b?.stackKey || '').trim() || `group:${group.key || 'other'}`,
             label: String(b?.stackLabel || '').trim() || group.label || 'Вкладки',
-            icon: String(b?.stackIcon || '').trim() || String(b?.icon || '').trim(),
+            icon: String(b?.stackIcon || '').trim() || String(b?.icon || '').trim() || String(b?.groupIcon || '').trim(),
         };
     },
     _workspaceStackOfItem($item) {
@@ -430,7 +430,8 @@ export default {
         if (!target || !meta)
             return false;
         const nextOrder = Number(meta.order);
-        const nextIcon = String(meta.icon || '');
+        // Пустая иконка в метаданных не затирает уже известную иконку группы (иначе она теряется).
+        const nextIcon = String(meta.icon || '') || String(target.groupIcon || '');
         const changed = target.group !== meta.key
             || target.groupLabel !== meta.label
             || target.groupColor !== meta.color
@@ -871,6 +872,8 @@ export default {
     _defaultLabelForShort(short = '') {
         const clean = String(short || '').replace(/\/+$/, '');
         const last = clean.split('/').filter(Boolean).pop() || 'Форма';
+        // Фолбэк до гидратации узла: дат-файлы — «дата · пользователь»; читаемый label
+        // узла (напр. title задачи) подтянется из серверного info при гидратации закладки.
         const dated = CORE?.$file?.formatDatedFileLabel?.(last);
         if (dated)
             return dated;
@@ -1012,12 +1015,21 @@ export default {
                     b.icon = this._defaultIconForItem(null, b.short);
                 if (!b.title)
                     b.title = `${b.label} (${b.short})`;
-                if (b.group && !b.groupLabel) {
+                if (b.group) {
+                    // Backfill метаданных группы независимо от наличия groupLabel: иначе у закладки,
+                    // сохранённой без groupIcon, теряется иконка группы («Файлы» и др.). Источник иконки —
+                    // метаданные workspaceGroup узла (из клиентского кэша), а не только поля самой закладки.
+                    const cached = (typeof CORE !== 'undefined' && CORE?.$item?.ITEMS) ? CORE.$item.ITEMS[b.short] : null;
+                    const itemMeta = cached ? this._workspaceGroupMetaOfItem(cached) : null;
                     const meta = this._bookmarkGroupMeta(b);
-                    b.groupLabel = meta.label;
-                    b.groupColor = meta.color;
-                    b.groupIcon = meta.icon;
-                    b.groupOrder = meta.order;
+                    if (!b.groupLabel)
+                        b.groupLabel = itemMeta?.label || meta.label;
+                    if (!b.groupColor)
+                        b.groupColor = itemMeta?.color || meta.color;
+                    if (!b.groupIcon)
+                        b.groupIcon = itemMeta?.icon || meta.icon;
+                    if (b.groupOrder === undefined || b.groupOrder === null || b.groupOrder === '')
+                        b.groupOrder = itemMeta?.order ?? meta.order;
                 }
                 if (!b.stackKey)
                     this._applyStackMeta(b, this._bookmarkStackMeta(b));
@@ -1112,10 +1124,15 @@ export default {
             if (!item)
                 return;
             const code = entry.short.split('/').filter(Boolean).pop() || '';
-            const dated = (item instanceof CORE.$file || CORE?.$file?.parseDatedFileName?.(code))
+            // Читаемый label узла из серверного info (DATA.label) приоритетнее сырого id:
+            // что является лейблом, решает сам узел (напр. title задачи) — клиент расширений не знает.
+            // «дата · пользователь» — только фолбэк для дат-файлов без серверного читаемого label.
+            const srvLabel = String(item.DATA?.label || '').trim();
+            const hasReadable = Boolean(srvLabel && srvLabel !== item.id && srvLabel !== code);
+            const dated = (!hasReadable && (item instanceof CORE.$file || CORE?.$file?.parseDatedFileName?.(code)))
                 ? CORE?.$file?.formatDatedFileLabel?.(item?.id || code, item?.DATA?.label)
                 : '';
-            const rawLabel = dated || item.DATA?.label || item.label || item.id || entry.label;
+            const rawLabel = (hasReadable ? srvLabel : dated) || item.DATA?.label || item.label || item.id || entry.label;
             const isAcc = item.type === '$account' || /^\d+(?:\.\d+)?$/.test(code);
             let label = String(rawLabel || entry.label);
             if (code === 'REGISTER' && (label === 'REGISTER' || label === 'План счетов и журнал'))
@@ -1159,8 +1176,12 @@ export default {
         let bm = list.find(b => b.url === pageUrl);
         if (!bm) {
             const lastSeg = String(short || '').split('/').filter(Boolean).pop() || '';
-            const dated = CORE?.$file?.formatDatedFileLabel?.($item?.id || lastSeg, $item?.DATA?.label);
-            const label = dated || $item?.DATA?.label || $item?.label || this._defaultLabelForShort(short);
+            // Читаемый label узла из серверного info приоритетнее сырого id; «дата · пользователь» —
+            // фолбэк для дат-файлов без читаемого label (клиент расширений не знает).
+            const srvLabel = String($item?.DATA?.label || '').trim();
+            const hasReadable = Boolean(srvLabel && srvLabel !== $item?.id && srvLabel !== lastSeg);
+            const dated = !hasReadable ? CORE?.$file?.formatDatedFileLabel?.($item?.id || lastSeg, $item?.DATA?.label) : '';
+            const label = (hasReadable ? srvLabel : dated) || $item?.DATA?.label || $item?.label || this._defaultLabelForShort(short);
             const meta = this._groupForItem($item);
             const icon = this._defaultIconForItem($item, short);
             const stack = this._workspaceStackOfItem($item);

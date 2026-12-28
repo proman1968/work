@@ -341,6 +341,12 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
         for (const g of groupList) {
             const members = g.items;
             const total = members.reduce((sum, x) => sum + weightOf(x.item), 0);
+            // Одиночная группа (ровно одна вкладка, не стек) не сворачивается в плашку-пилюлю
+            // при потере фокуса: рисуем её как обычную одиночную вкладку с названием.
+            if (total === 1 && members.length === 1 && members[0].item?.kind !== 'stack') {
+                out.push(rowOf(members[0]));
+                continue;
+            }
             const fallbackIcon = members.find(x => x.item?.icon)?.item?.icon || 'icons:dashboard';
             const hidden = collapsed.has(g.key);
             const hasActive = members.some(isActiveEntry);
@@ -410,11 +416,16 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
         this._lastAutoCollapseSig = sig;
         const keys = [];
         const seen = new Set();
+        const weightOf = (it) => it?.kind === 'stack'
+            ? Math.max(1, Number(it?.count) || (Array.isArray(it?.items) ? it.items.length : 1))
+            : 1;
+        const counts = new Map();
         for (const it of list) {
             if (!it || it.pinned)
                 continue;
             const m = this._itemGroupMeta(it);
             const k = m?.key || '__default__';
+            counts.set(k, (counts.get(k) || 0) + weightOf(it));
             if (!seen.has(k)) {
                 seen.add(k);
                 keys.push(k);
@@ -422,7 +433,8 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
         }
         const prev = Array.isArray(this.collapsedGroups) ? this.collapsedGroups : [];
         const fixedCollapsed = prev.includes(PINNED_GROUP_KEY);
-        const next = keys.filter(k => k !== meta.key);
+        // Одиночные группы (count===1) не схлопываем в пилюлю — они остаются обычными вкладками.
+        const next = keys.filter(k => k !== meta.key && (counts.get(k) || 0) > 1);
         if (fixedCollapsed && !next.includes(PINNED_GROUP_KEY))
             next.push(PINNED_GROUP_KEY);
         if (prev.length !== next.length || next.some(k => !prev.includes(k)))
@@ -899,11 +911,6 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
         allowClose: false,
         allowList: true,
         allowContextMenu: true,
-        autoCollapseGroups: {
-            $def: false,
-            $type: Boolean,
-            $attr: true,
-        },
         closeAllLabel: 'Закрыть все',
         align: {
             $list: ['left', 'bottom', 'right', 'top'],

@@ -113,6 +113,7 @@ describe('oda-tabs: группы, fixed-группа и аккордеон', () 
     it('pinned-вкладки — отдельная fixed-группа первой, с иконкой закрепления и без крестика', () => {
         const inst = mountGrouped([
             { label: 'Проект', icon: 'carbon:rocket', group: 'structure', groupLabel: 'Структура', groupColor: '#2563eb', groupIcon: 'odant:structure', groupOrder: 10 },
+            { label: 'Проект 2', icon: 'carbon:rocket', group: 'structure', groupLabel: 'Структура', groupColor: '#2563eb', groupIcon: 'odant:structure', groupOrder: 10 },
             { label: 'Закреплённая', icon: 'carbon:image', pinned: true, group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupIcon: 'carbon:document-multiple', groupOrder: 50 },
         ], 0);
         inst._collapseOtherGroupsForIndex(0, { force: true });
@@ -138,24 +139,45 @@ describe('oda-tabs: группы, fixed-группа и аккордеон', () 
     it('иконка группы при отсутствии metadata — иконка первой вкладки; свёрнутая показывает count', () => {
         const inst = mountGrouped([
             { label: 'Файл', icon: 'icons:document', group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupOrder: 50 },
+            { label: 'Файл 2', icon: 'icons:document', group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupOrder: 50 },
             { label: 'Проект', icon: 'carbon:rocket', group: 'structure', groupLabel: 'Структура', groupColor: '#2563eb', groupOrder: 10 },
-        ], 1);
-        inst._collapseOtherGroupsForIndex(1, { force: true });
+        ], 2);
+        inst._collapseOtherGroupsForIndex(2, { force: true });
         const entries = inst.displayEntries;
         const filesHeader = entries.find(e => e.kind === 'group' && e.group === 'files');
         assert.equal(filesHeader.icon, 'icons:document', 'fallback — иконка первой вкладки группы');
         assert.equal(filesHeader.collapsed, true, 'неактивная группа свёрнута аккордеоном');
-        assert.equal(filesHeader.count, 1);
+        assert.equal(filesHeader.count, 2);
         assert.equal(entries.some(e => e.kind === 'tab' && e.tab?.label === 'Файл'), false, 'вкладки свёрнутой группы скрыты');
+    });
+
+    it('одиночная группа (count===1) не сворачивается в пилюлю при потере фокуса — остаётся вкладкой', () => {
+        const inst = mountGrouped([
+            { label: 'Файл', icon: 'icons:document', group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupOrder: 50 },
+            { label: 'Проект', icon: 'carbon:rocket', group: 'structure', groupLabel: 'Структура', groupColor: '#2563eb', groupOrder: 10 },
+            { label: 'Проект 2', icon: 'carbon:rocket', group: 'structure', groupLabel: 'Структура', groupColor: '#2563eb', groupOrder: 10 },
+        ], 1);
+        // Фокус на Структуре; Файлы — одиночная группа и не должна схлопнуться в пилюлю.
+        inst._collapseOtherGroupsForIndex(1, { force: true });
+        assert.equal(inst.collapsedGroups.includes('files'), false, 'одиночная группа Файлы не добавлена в свёрнутые');
+        const entries = inst.displayEntries;
+        assert.equal(entries.some(e => e.kind === 'group' && e.group === 'files'), false, 'у одиночной группы нет плашки-пилюли');
+        assert.ok(entries.find(e => e.kind === 'tab' && e.tab?.label === 'Файл'), 'одиночная группа остаётся обычной вкладкой с названием');
+        // Даже если ключ одиночной группы попал в collapsedGroups (аккордеон), она всё равно остаётся вкладкой.
+        inst.collapsedGroups = ['files'];
+        const entries2 = inst.displayEntries;
+        assert.ok(entries2.find(e => e.kind === 'tab' && e.tab?.label === 'Файл'), 'одиночная группа не сворачивается и при явном collapsed');
+        assert.equal(entries2.some(e => e.kind === 'group' && e.group === 'files'), false, 'плашки одиночной группы нет');
     });
 
     it('раскрытие группы сворачивает остальные, fixed-группа не сворачивается; выбор вкладки закрепляет группу', () => {
         const inst = mountGrouped([
             { label: 'Закреплённая', icon: 'carbon:image', pinned: true, group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupOrder: 50 },
             { label: 'Файл', icon: 'icons:document', group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupOrder: 50 },
+            { label: 'Файл 2', icon: 'icons:document', group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupOrder: 50 },
             { label: 'Проект', icon: 'carbon:rocket', group: 'structure', groupLabel: 'Структура', groupColor: '#2563eb', groupOrder: 10 },
-        ], 2);
-        inst._collapseOtherGroupsForIndex(2, { force: true });
+        ], 3);
+        inst._collapseOtherGroupsForIndex(3, { force: true });
         assert.equal(inst.collapsedGroups.includes('files'), true, 'Файлы свёрнуты при активной Структуре');
         inst.toggleGroup('files');
         assert.equal(inst.collapsedGroups.includes('files'), false, 'Файлы раскрыты');

@@ -103,6 +103,10 @@ describe('chat-tasks-panel: закрепления (task_pins), расписан
             assert.equal(panel.pinned[0].status, 'waiting');
             assert.equal(panel.active.length, 1, 'waiting задача попала и в Активные');
             assert.ok(panel.schedules.some(s => s.id === schedId), 'расписание попало в Периодические');
+            const panelSched = panel.schedules.find(s => s.id === schedId);
+            assert.ok(typeof panelSched.next === 'number' && panelSched.next > 0, 'next расписания в панели — число мс > 0 (не NaN)');
+            assert.equal(typeof panelSched.last_error, 'string', 'last_error отдаётся строкой (snake_case для UI)');
+            assert.ok(typeof sched.next === 'number' && sched.next > 0, 'createSchedule отдаёт next числом мс');
             assert.equal(panel.counts.total, panel.active.length + panel.pinned.length + panel.schedules.length);
 
             // Открепляем

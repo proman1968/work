@@ -14,6 +14,12 @@ await import('/sources/client.js');
 const base = '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/';
 await import(base + 'ui/feed.js');
 await ODA.waitReg('microchat-feed');
+await import(base + 'ui/dock.js');
+await ODA.waitReg('microchat-header');
+await import(base + 'ui/panel.js');
+await ODA.waitReg('microchat-panel');
+await import('/$server/$folder/lib/prompt-bar/prompt-bar.js');
+await ODA.waitReg('work-prompt-bar');
 const results = [];
 window.__results = results;
 async function test(name, fn) {
@@ -23,7 +29,14 @@ async function test(name, fn) {
 const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
 const eq = (a, b, msg) => { if (a !== b) throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-setTimeout(() => { if (!window.__done) { results.push({ name: 'WATCHDOG', ok: false, error: 'stuck' }); window.__done = true; } }, 25000);
+async function waitFor(fn, what, tries = 80) {
+    for (let i = 0; i < tries; i++) {
+        try { const v = fn(); if (v) return v; } catch { /* ещё не отрисовалось */ }
+        await sleep(50);
+    }
+    throw new Error('не дождались: ' + what);
+}
+setTimeout(() => { if (!window.__done) { results.push({ name: 'WATCHDOG', ok: false, error: 'stuck' }); window.__done = true; } }, 45000);
 
 const mkItems = n => Array.from({ length: n }, (_, i) => ({ id: 'u' + i, type: 'user', time: 1790000000000 + i * 1000, content: 'сообщение ' + i }));
 
@@ -70,6 +83,212 @@ await test('attention (вопрос/разрешение) вне окна 60 -> 
     assert(visIds.includes('g:a0'), 'attention-сегмент g:a0 виден, хотя вне последних 60');
     assert(f.visibleSegments.length <= 62, 'окно не раздуто: ' + f.visibleSegments.length);
     f.remove();
+});
+
+const mkHeaderShell = () => {
+    const calls = [];
+    return {
+        calls,
+        title: 'Сверка НДС', status: 'running',
+        stats: { activeMs: 60000, runActiveMs: 5000, modelMs: 30000, toolsMs: 10000, pct: 12, used: 1000, limit: 8000 },
+        ownerPoint: null, dockOpen: false, dockTab: 'context', voiceOn: false, closable: true,
+        items: [], data: {}, results: [], files: [],
+        toggleDock() { calls.push('toggleDock'); },
+        closeView() { calls.push('closeView'); },
+        toggleVoice() { calls.push('toggleVoice'); },
+    };
+};
+
+await test('шапка задачи: плашка статуса в title-зоне слева, кнопки действий справа, плашка не кликабельна', async () => {
+    const shell = mkHeaderShell();
+    const h = document.createElement('microchat-header');
+    h.shell = shell;
+    h.style.cssText = 'display:flex;width:640px;';
+    document.getElementById('host').appendChild(h);
+    await sleep(150);
+    const sr = h.__shadowRoot__ || h.shadowRoot;
+    const chip = sr.querySelector('.chip');
+    assert(chip, 'плашка статуса отрисована');
+    const spacer = sr.querySelector('.header-spacer');
+    assert(spacer, 'между плашкой и кнопками есть распорка');
+    const kids = [...sr.children].filter(el => el.localName !== 'style');
+    const chipIdx = kids.indexOf(chip);
+    const spacerIdx = kids.indexOf(spacer);
+    assert(chipIdx >= 0 && chipIdx < spacerIdx, 'плашка в левой (title) зоне, до распорки');
+    const ring = sr.querySelector('.ring');
+    assert(ring && kids.indexOf(ring) > spacerIdx, 'кнопки действий справа, после распорки');
+    const closeBtn = sr.querySelector('.close-btn');
+    assert(closeBtn && kids.indexOf(closeBtn) > spacerIdx, 'кнопка закрытия справа');
+    // Плашка информационная: клик по ней не вызывает действий (без @tap).
+    chip.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
+    await sleep(40);
+    eq(shell.calls.length, 0, 'клик по плашке не вызывает действий (она не кликабельна)');
+    h.remove();
+});
+
+await test('inline-шапка: заголовок рисует форма, плашка — первый элемент (title-зона), кнопки справа', async () => {
+    const shell = mkHeaderShell();
+    const h = document.createElement('microchat-header');
+    h.shell = shell;
+    h.inline = true;
+    h.style.cssText = 'display:flex;width:640px;';
+    document.getElementById('host').appendChild(h);
+    await sleep(150);
+    const sr = h.__shadowRoot__ || h.shadowRoot;
+    assert(!sr.querySelector('.title'), 'в inline заголовок не рисуется шапкой (его рисует форма)');
+    assert(!sr.querySelector('.owner-crumb'), 'в inline крошка владельца скрыта');
+    const chip = sr.querySelector('.chip');
+    const spacer = sr.querySelector('.header-spacer');
+    const kids = [...sr.children].filter(el => el.localName !== 'style');
+    eq(kids.indexOf(chip), 0, 'плашка — первый видимый элемент inline-шапки (примыкает к заголовку формы)');
+    assert(kids.indexOf(spacer) > 0, 'распорка после плашки');
+    const ring = sr.querySelector('.ring');
+    assert(ring && kids.indexOf(ring) > kids.indexOf(spacer), 'кнопки действий справа');
+    h.remove();
+});
+
+await test('prompt-bar: при пустой model и известном дефолте показывает дефолт, не «Модель не выбрана» (F3)', async () => {
+    const bar = document.createElement('work-prompt-bar');
+    document.getElementById('host').appendChild(bar);
+    await sleep(120);
+    bar.model = '';
+    bar.aiDefaultModel = '/MODELS/Prov/model-x';
+    eq(bar.modelName, 'model-x', 'дефолт системы показан вместо «Модель не выбрана»');
+    bar.model = '/MODELS/Prov/model-y';
+    eq(bar.modelName, 'model-y', 'явная модель приоритетнее дефолта');
+    bar.model = '';
+    bar.aiDefaultModel = '';
+    eq(bar.modelName, 'Модель не выбрана', 'без модели и без дефолта — прежняя подпись');
+    bar.remove();
+});
+
+await test('форма задачи: пустая data.model → строка ввода показывает эффективную модель, не «Модель не выбрана» (F2)', async () => {
+    const prevFetch = WORK.fetch;
+    WORK.fetch = async (path, method) => {
+        if (method === 'agent_chat_models') return [{ path: '/MODELS/Prov/model-x', active: true, default: true }];
+        if (method === 'agent_default_model') return '/MODELS/Prov/model-x';
+        if (method === 'agent_ai_status') return { available: true, defaultModel: '/MODELS/Prov/model-x', modelsCount: 1 };
+        return null;
+    };
+    try {
+        const panel = document.createElement('microchat-panel');
+        panel.$item = { path: '/PROJECTS/Org/task/1.U1.task', fetch: async () => ({}) };
+        panel.data = { model: '', items: [], status: 'idle' };
+        document.getElementById('host').appendChild(panel);
+        const bar = await (async () => {
+            for (let i = 0; i < 60; i++) {
+                const b = panel.$('work-prompt-bar');
+                if (b && b.modelName && b.modelName !== 'Модель не выбрана') return b;
+                await sleep(60);
+            }
+            return panel.$('work-prompt-bar');
+        })();
+        assert(bar, 'бар строки ввода есть');
+        assert(panel.barModel, 'barModel не пуст при пустой data.model');
+        assert(bar.modelName !== 'Модель не выбрана', 'показывает модель пользователя/дефолт, а не «Модель не выбрана»');
+        // Своя модель задачи приоритетнее фолбэка.
+        panel.data = { model: '/MODELS/Prov/model-y', items: [], status: 'idle' };
+        await sleep(80);
+        eq(panel.barModel, '/MODELS/Prov/model-y', 'модель задачи приоритетнее эффективной');
+        panel.remove();
+    }
+    finally {
+        WORK.fetch = prevFetch;
+    }
+});
+
+await test('шапка задачи ВНУТРИ work-form: декларативный topPanelGrow — плашка у заголовка, кнопки справа; переключение вида и перерендер (E)', async () => {
+    // Настоящий шелл формы задачи регистрируется под тестовым тегом (как в task-dock).
+    const taskMod = (await import(base + 'class.js')).default;
+    eq(taskMod.topPanelGrow, true, 'форма задачи объявляет флаг раскладки topPanelGrow в метаданных вида');
+    const shellDef = Object.defineProperties({ is: 'x-oom-task-shell' }, Object.getOwnPropertyDescriptors(taskMod.component));
+    ODA(shellDef);
+    await ODA.waitReg('x-oom-task-shell');
+    // Обычный вид без флага: заголовок рисует work-form, top-panel не монтируется.
+    ODA({
+        is: 'x-oom-plain-view',
+        template: '<div class="plain-marker">Обычный вид</div>',
+        get headerTitle() { return 'Обычный вид'; },
+    });
+    await ODA.waitReg('x-oom-plain-view');
+    await import('/$server/$folder/handlers/pages/form/$handler/class.js');
+    await ODA.waitReg('work-form');
+
+    const taskView = {
+        id: 'file', label: 'Задача', type: '$handler', default: true, order: 1,
+        DATA: { label: 'Задача', order: 1, default: true, topPanelGrow: taskMod.topPanelGrow },
+        async importView() { return { is: 'x-oom-task-shell' }; },
+    };
+    const plainView = {
+        id: 'plain', label: 'Обычный', type: '$handler', order: 2,
+        DATA: { label: 'Обычный', order: 2 },
+        async importView() { return { is: 'x-oom-plain-view' }; },
+    };
+    const body = { title: 'Сверка НДС за квартал', name: 'Сверка НДС', status: 'idle', created: Date.now() - 60000, items: [], results: [] };
+    const taskItem = WORK.__bind({
+        id: '1791000000999.U1.task',
+        path: '/BASE/USER/task/2026-10-08/1791000000999.U1.task',
+        short: '/BASE/USER/task/2026-10-08/1791000000999.U1.task',
+        ext: 'task', type: '$file',
+        DATA: { label: 'Сверка НДС за квартал', objects: false },
+        async load() { return JSON.stringify(body); },
+        async fetch(m) {
+            if (m === 'state') return { running: false, body, serverNow: Date.now() };
+            if (m === 'handlers') return { items: [taskView, plainView] };
+            return null;
+        },
+        async get_item() { return null; },
+    });
+    const wf = document.createElement('work-form');
+    wf.style.cssText = 'display:flex;width:1100px;height:700px;';
+    document.getElementById('host').appendChild(wf);
+    const findHeader = () => wf.querySelector('microchat-header[slot="top-panel"]') || wf.$('microchat-header[slot="top-panel"]');
+    const headerRow = () => wf.$('#formHeader');
+    const titleEl = () => wf.$('.form-header-title');
+    const flexOf = el => el ? getComputedStyle(el).flexGrow : null;
+    try {
+        wf.$item = taskItem;
+        const shell = await waitFor(() => wf.view_control, 'шелл задачи смонтирован');
+        const head = await waitFor(findHeader, 'microchat-header в slot=top-panel work-form');
+        await waitFor(() => head.offsetWidth > 0 && head.offsetHeight > 0, 'шапка задачи видима в шапке формы');
+        await waitFor(() => titleEl() && titleEl().textContent.includes('Сверка НДС'), 'заголовок задачи рисует work-form');
+        // Флаг активного вида применён к шапке work-form (декларативно, без inline-override).
+        assert(headerRow().hasAttribute('top-panel-grow'), 'work-form применил флаг topPanelGrow активного вида к #formHeader');
+        eq(head.style.getPropertyValue('flex'), '', 'нет inline-flex на шапке задачи (раскладка стилями work-form)');
+        eq(titleEl().style.getPropertyValue('flex'), '', 'нет inline-flex на заголовке формы');
+        // Раскладка: шапка задачи растягивается, заголовок — нет.
+        eq(flexOf(head), '1', 'top-panel растягивается (flex-grow:1)');
+        eq(flexOf(titleEl()), '0', 'заголовок формы не растягивается (flex-grow:0)');
+        // Геометрия: заголовок слева, за ним плашка статуса, кнопки действий — справа.
+        const chip = head.$('.chip');
+        const ring = head.$('.ring');
+        assert(chip && ring, 'плашка статуса и кольцо контекста отрисованы');
+        const tRect = titleEl().getBoundingClientRect();
+        const cRect = chip.getBoundingClientRect();
+        const rRect = ring.getBoundingClientRect();
+        assert(cRect.left >= tRect.right - 1, 'плашка статуса примыкает к заголовку (не отделена растяжением)');
+        assert(rRect.left > cRect.right, 'кнопки действий справа от плашки (распорка между ними)');
+        // Перерендер формы не теряет раскладку.
+        wf.render?.();
+        await sleep(120);
+        assert(headerRow().hasAttribute('top-panel-grow'), 'перерендер не снял флаг раскладки');
+        eq(flexOf(findHeader()), '1', 'перерендер: top-panel по-прежнему растягивается');
+        eq(flexOf(titleEl()), '0', 'перерендер: заголовок по-прежнему не растягивается');
+        // Переключение на вид без флага — раскладка восстанавливается (заголовок растягивается).
+        await wf.applyNav({ view: 'plain' });
+        await waitFor(() => wf.view_control?.localName === 'x-oom-plain-view', 'переключились на обычный вид');
+        await sleep(80);
+        assert(!headerRow().hasAttribute('top-panel-grow'), 'на виде без флага атрибут снят');
+        await waitFor(() => titleEl() && titleEl().textContent.includes('Обычный вид'), 'заголовок обычного вида');
+        eq(flexOf(titleEl()), '1', 'без флага заголовок формы снова растягивается');
+        // Возврат на вид задачи — раскладка снова декларативная.
+        await wf.applyNav({ view: 'file' });
+        await waitFor(() => wf.view_control?.localName === 'x-oom-task-shell', 'вернулись на вид задачи');
+        const head2 = await waitFor(findHeader, 'шапка задачи снова в top-panel');
+        await waitFor(() => headerRow().hasAttribute('top-panel-grow') && flexOf(head2) === '1', 'флаг и растяжение восстановлены');
+        eq(flexOf(titleEl()), '0', 'заголовок снова не растягивается');
+    }
+    finally { wf.remove(); }
 });
 
 window.__done = true;

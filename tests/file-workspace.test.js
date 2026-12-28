@@ -120,6 +120,72 @@ describe('файлы: универсальный редактор и групп�
             assert.equal(roleInfo.workspaceStack?.label, 'Роли', 'подпись стека ролей');
         }
     });
+
+    it('.task: label узла — title задачи; фолбэк «Задача от <дата>» без UID; не-задачи не затронуты', async () => {
+        const fs = await import('node:fs');
+        const path = await import('node:path');
+        const proj = await WORK.get_item('/PROJECTS/Маслоторг');
+        const baseDir = proj.real_dir || proj.dir;
+        const withTitle = '1793110507596.WORK.task';
+        const noTitle = '1793110507597.WORK.task';
+        const shot = '1793110507598.WORK.png';
+        fs.writeFileSync(path.join(baseDir, withTitle), JSON.stringify({ type: 'task', version: 2, title: 'Сверка НДС за квартал', items: [], status: 'idle' }), 'utf8');
+        fs.writeFileSync(path.join(baseDir, noTitle), JSON.stringify({ type: 'task', version: 2, items: [], status: 'idle' }), 'utf8');
+        fs.writeFileSync(path.join(baseDir, shot), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+        proj.reset?.();
+        try {
+            const t = await WORK.get_item('/PROJECTS/Маслоторг/' + withTitle);
+            const info = await t.info({ role: 'BOSS' });
+            assert.equal(info.label, 'Сверка НДС за квартал', 'label .task = title задачи');
+            assert.equal(info.title, 'Сверка НДС за квартал', 'title отдаётся наружу');
+            const t2 = await WORK.get_item('/PROJECTS/Маслоторг/' + noTitle);
+            const info2 = await t2.info({ role: 'BOSS' });
+            assert.match(info2.label, /^Задача от \d{2}\.\d{2}\.\d{4}$/, 'пустой title → «Задача от <дата>»');
+            assert.ok(!info2.label.includes('WORK'), 'UID не выводится в лейбле .task');
+            // Не-задача (дат-файл .png): label остаётся сырым id, .task-переопределение её не трогает.
+            const s = await WORK.get_item('/PROJECTS/Маслоторг/' + shot);
+            const sInfo = await s.info({ role: 'BOSS' });
+            assert.equal(sInfo.label, shot, 'дат-файл не-задача не затронут (label = id, форматируется на клиенте)');
+            assert.ok(!String(sInfo.label).startsWith('Задача от'), 'не-задача не получает task-фолбэк');
+        }
+        finally {
+            for (const f of [withTitle, noTitle, shot])
+                fs.rmSync(path.join(baseDir, f), { force: true });
+            proj.reset?.();
+        }
+    });
+
+    it('.task info(): кэш label по mtime — повторный info не читает тело; set_task_title инвалидирует кэш (D1)', async () => {
+        const fs = await import('node:fs');
+        const path = await import('node:path');
+        const { setTaskTitle } = await import(pathToFileURL(path.join(ROOT, 'sources/modules/agent/session.js')).href);
+        const proj = await WORK.get_item('/PROJECTS/Маслоторг');
+        const baseDir = proj.real_dir || proj.dir;
+        const fname = '1793110507600.WORK.task';
+        fs.writeFileSync(path.join(baseDir, fname), JSON.stringify({ type: 'task', version: 2, title: 'Исходный заголовок', items: [], status: 'idle' }), 'utf8');
+        proj.reset?.();
+        try {
+            const t = await WORK.get_item('/PROJECTS/Маслоторг/' + fname);
+            let loads = 0;
+            const origLoad = t.load.bind(t);
+            t.load = async (p) => { loads++; return origLoad(p); };
+            const i1 = await t.info({ role: 'BOSS' });
+            assert.equal(i1.label, 'Исходный заголовок', 'первый info отдаёт title');
+            assert.equal(loads, 1, 'первый info читает тело один раз');
+            const i2 = await t.info({ role: 'BOSS' });
+            assert.equal(i2.label, 'Исходный заголовок', 'повторный info отдаёт тот же title');
+            assert.equal(loads, 1, 'повторный info берёт label из кэша — тело не читается заново');
+            // set_task_title пишет тело на диск (mtime меняется) — кэш обязан инвалидироваться.
+            const r = await setTaskTitle(t, 'Обновлённый заголовок', { uid: 'WORK' }, { byAgent: false, manual: true });
+            assert.equal(r.ok, true, 'set_task_title выполнен');
+            const i3 = await t.info({ role: 'BOSS' });
+            assert.equal(i3.label, 'Обновлённый заголовок', 'после set_task_title info отдаёт свежий title');
+        }
+        finally {
+            fs.rmSync(path.join(baseDir, fname), { force: true });
+            proj.reset?.();
+        }
+    });
 });
 
 process.chdir(prevCwd);

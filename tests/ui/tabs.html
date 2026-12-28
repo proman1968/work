@@ -276,12 +276,13 @@ await test('oda-tabs: группы по иконкам на цветной пл�
             { label: 'Файл 1', icon: 'icons:document', kind: 'tab', ...filesGroup },
             { label: 'Стек .md', icon: 'icons:document', kind: 'stack', count: 3, items: [{ url: '/1' }, { url: '/2' }, { url: '/3' }], ...filesGroup },
             { label: 'Проект 1', icon: 'carbon:rocket', kind: 'tab', ...structGroup },
+            { label: 'Проект 2', icon: 'carbon:rocket', kind: 'tab', ...structGroup },
         ],
         focusedIndex: 3,
     });
     await tick(150);
     const kinds = () => tabs.$$('oda-tabs-tab').map(t => t.getAttribute('kind')).join(',');
-    eq(kinds(), 'group,tab,group,tab,group-close,group', 'fixed-группа первая; активная Структура раскрыта, Файлы свёрнута аккордеоном');
+    eq(kinds(), 'group,tab,group,tab,tab,group-close,group', 'fixed-группа первая; активная Структура раскрыта, Файлы свёрнута аккордеоном');
     let chips = tabs.$$('oda-tabs-tab').filter(t => t.getAttribute('kind') === 'group');
     eq(chips.length, 3, 'три плашки: fixed-группа, Структура, Файлы');
     assert(chips[0].hasAttribute('fixed-group'), 'fixed-группа помечена fixed-group');
@@ -310,7 +311,7 @@ await test('oda-tabs: группы по иконкам на цветной пл�
     const structTab = tabs.$$('oda-tabs-tab').find(t => t.getAttribute('kind') === 'tab' && (t.$('.tab-label')?.textContent || '').includes('Проект 1'));
     assert(!!structTab, 'вкладка внутри группы');
     eq(structTab.getAttribute('aria-selected'), 'true', 'активная вкладка группы');
-    eq(structTab.getAttribute('group-pos'), 'only', 'единственный элемент группы — group-pos=only');
+    eq(structTab.getAttribute('group-pos'), 'start', 'первый элемент группы из двух — group-pos=start');
     eq(Boolean(structTab.$('.group-line')), false, 'линии «направления вверх» у вкладок группы нет');
     eq(getComputedStyle(structTab).borderTopWidth, '0px', 'сверху активная вкладка группы открыта');
     eq(getComputedStyle(structTab).borderBottomWidth, '0px', 'активная вкладка группы без нижней обводки');
@@ -335,7 +336,7 @@ await test('oda-tabs: группы по иконкам на цветной пл�
     chips = tabs.$$('oda-tabs-tab').filter(t => t.getAttribute('kind') === 'group');
     eq(chips[1].entry?.collapsed, true, 'Структура свёрнута');
     eq(chips[2].entry?.collapsed, false, 'Файлы развёрнуты');
-    eq(chips[1].$('.group-count')?.textContent.trim(), '1', 'свёрнутая Структура показывает количество');
+    eq(chips[1].$('.group-count')?.textContent.trim(), '2', 'свёрнутая Структура показывает количество');
     eq(Boolean(chips[2].$('.group-count')), false, 'у открытой группы счётчик не показан');
     const fileTab = tabs.$$('oda-tabs-tab').find(t => t.getAttribute('kind') === 'tab' && (t.$('.tab-label')?.textContent || '').includes('Файл 1'));
     assert(!!fileTab, 'вкладка Файл 1 внутри открытой группы');

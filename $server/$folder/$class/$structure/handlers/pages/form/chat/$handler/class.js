@@ -1,4 +1,4 @@
-import { taskKeyOf, taskDayOf, isCreatedTask, pathOfLog, isChatModel, getUserPreferredModel, setUserPreferredModel } from './chat-task.js';
+import { taskKeyOf, taskDayOf, isCreatedTask, pathOfLog, isChatModel, getUserPreferredModel, setUserPreferredModel, resolveEffectiveModel } from './chat-task.js';
 import { openInExplorerTab } from '/~/lib/open-tab.js';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const SORT_TIMES = new WeakMap();
@@ -244,22 +244,13 @@ ODA({
       return;
     }
     this.model = '';
-    try {
-      let path = '';
-      if (typeof WORK?.fetch === 'function') {
-        const srvDefault = await WORK.fetch('/', 'agent_default_model', { nodePath: this.$item?.path || '/' }).catch(() => '');
-        if (typeof srvDefault === 'string' && srvDefault.startsWith('/'))
-          path = srvDefault;
-      }
-      if (!path && Array.isArray(chatModels) && chatModels.length) {
-        const activeModels = chatModels.filter(m => m?.active);
-        path = (activeModels.find(m => m?.default) || activeModels[0] || {}).path || '';
-      }
-      if (path) {
-        this.model = path;
-        setUserPreferredModel(path);
-      }
-    } catch {}
+    // Фолбэк (дефолт точки → активная/первая чат-модель) — единая цепочка resolveEffectiveModel;
+    // список моделей уже получен (без повторного запроса), persist предпочитаемой — специфика чата.
+    const path = await resolveEffectiveModel({ preferred: '', chatModels, nodePath: this.$item?.path || '/' }).catch(() => '');
+    if (path) {
+      this.model = path;
+      setUserPreferredModel(path);
+    }
     // Статус проверяем уже для выбранной модели, а не для пустого/дефолтного значения.
     await this.refreshAiStatus?.();
   },

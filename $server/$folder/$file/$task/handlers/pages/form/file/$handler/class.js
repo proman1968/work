@@ -34,6 +34,11 @@ function onMdLink(e) {
 export default {
   icon: 'bootstrap:robot',
   hideSingleViewSelector: true,
+  // Раскладка единой шапки work-form (декларативный флаг метаданных вида): шапка задачи
+  // (slot top-panel) занимает остаток ширины — плашка статуса примыкает к заголовку слева,
+  // кнопки действий справа; заголовок формы не растягивается. work-form применяет это
+  // своими стилями по флагу активного вида — без inline-override со стороны формы задачи.
+  topPanelGrow: true,
   component: {
     imports: 'oda//button, oda//icon, oda//splitter',
     template: /* html */`
@@ -489,6 +494,8 @@ export default {
       } else if (this._formHeader.parentElement !== form) {
         form.appendChild(this._formHeader);
       }
+      // Раскладка шапки (плашка статуса слева у заголовка, кнопки справа) задаётся декларативно:
+      // флаг topPanelGrow в метаданных вида → work-form применяет свои стили к шапке.
       this._syncFormHeader();
       form.render?.();
     },

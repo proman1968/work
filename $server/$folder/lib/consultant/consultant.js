@@ -12,7 +12,7 @@
  *    создание нового диалога и переход к полной задаче или ленте пользователя.
  */
 
-import { getUserPreferredModel, setUserPreferredModel } from '../user-ai-model.js';
+import { NON_CHAT_MODEL_RE, getUserPreferredModel, setUserPreferredModel, resolveEffectiveModel } from '../user-ai-model.js';
 
 let _uiLoaded = null;
 let _activityOf = null;
@@ -567,10 +567,11 @@ ODA({
         }
         if (this.aiChecked && this.aiAvailable && this.model)
             return;
-        if (this.model && !/(flux|sdxl|stable-?diffusion|z-image|embedding|bge-|rerank|whisper|\basr\b|\btts\b|\bstt\b|voice|kokoro|musicgen|wan2|ltx-video)/i.test(this.model))
+        if (this.model && !NON_CHAT_MODEL_RE.test(this.model))
             return;
         try {
-            const defModel = this.aiDefaultModel || await WORK.fetch('/', 'agent_default_model', { nodePath: '/' }).catch(() => '');
+            // Дефолт из статуса, иначе единая цепочка фолбэка (дефолт точки → активная/первая).
+            const defModel = this.aiDefaultModel || await resolveEffectiveModel({ preferred: '', nodePath: '/' }).catch(() => '');
             if (typeof defModel === 'string' && defModel.trim()) {
                 this.model = defModel.trim();
                 this._persistPreferredModel(this.model);

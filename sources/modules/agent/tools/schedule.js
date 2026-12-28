@@ -65,13 +65,13 @@ export const scheduleTools = [
                             repeat: args.repeat, scope: args.scope,
                         },
                     });
-                    return 'создано расписание ' + s.id + ': ' + s.when + ' (' + s.tz + '), ближайший запуск ' + s.next;
+                    return 'создано расписание ' + s.id + ': ' + s.when + ' (' + s.tz + '), ближайший запуск ' + (s.next ? new Date(s.next).toISOString() : '—');
                 }
                 case 'list': {
                     const list = await S.listSchedules({ uid, task: args.all ? undefined : task });
                     if (!list.length)
                         return 'расписаний нет';
-                    return list.map(s => s.id + '  ' + s.when + '  «' + s.label + '»  следующий: ' + (s.next || '—')
+                    return list.map(s => s.id + '  ' + s.when + '  «' + s.label + '»  следующий: ' + (s.next ? new Date(s.next).toISOString() : '—')
                         + (s.enabled ? '' : '  [выключено]') + (s.lastError ? '  ошибка: ' + s.lastError : '')
                         + (args.all ? '  ' + s.task : '')).join('\n');
                 }
