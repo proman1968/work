@@ -8,18 +8,10 @@
  * единообразно в `#system/class.js` корневого плагина (единый источник для «Свойств» и `tunnels-desk`).
  * Не входит в клиентский дистрибутив (`excludeFromDistro: true`, `tunnelHub: true`).
  */
-import fs from 'node:fs';
-import path from 'node:path';
-import crypto from 'node:crypto';
-import { pathToFileURL } from 'node:url';
-
 const _hubInstances = new Map();
 
-function resolveEngineDir(rootDir) {
-    return fs.existsSync(path.join(rootDir, 'sources')) ? rootDir : process.cwd();
-}
-
 async function loadHubLib(modItem) {
+    const [path, { pathToFileURL }] = await Promise.all([import('node:path'), import('node:url')]);
     const raw = await modItem?.get_item?.('~/lib/hub.js');
     const file = Array.isArray(raw) ? raw.at(-1) : raw;
     if (!file?.real_dir)
@@ -96,6 +88,7 @@ async function resolveClientAccount(params = {}) {
     if (!email && params?.session?.email)
         email = String(params.session.email).trim().toLowerCase();
     if (!hubAccountId && email) {
+        const crypto = await import('node:crypto');
         hubAccountId = 'USR-' + crypto.createHash('sha256').update(email).digest('hex').slice(0, 10).toUpperCase();
     }
     if (!hubAccountId)
@@ -164,6 +157,7 @@ export default {
     },
 
     async _getTunnelHubInstance() {
+        const [fs, path, { pathToFileURL }] = await Promise.all([import('node:fs'), import('node:path'), import('node:url')]);
         const origin = await resolveOriginPluginItem(this);
         const rootDir = globalThis.WORK?.real_dir || process.cwd();
         const metaDir = origin?.meta_folder?.real_dir || path.join(rootDir, 'PLUGINS', 'tunnel_hub', '$plugin');
@@ -177,7 +171,7 @@ export default {
             return cached.hub;
         }
 
-        const engineDir = resolveEngineDir(rootDir);
+        const engineDir = fs.existsSync(path.join(rootDir, 'sources')) ? rootDir : process.cwd();
         const [licCore, dbMod, mod] = await Promise.all([
             import(pathToFileURL(path.join(engineDir, 'sources', 'modules', 'license', 'index.js')).href),
             import(pathToFileURL(path.join(engineDir, 'sources', 'data', 'db.js')).href),

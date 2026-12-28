@@ -9,13 +9,10 @@
  * `requisitesInfoMethod: 'tunnel_status'` и поля-кнопки `Button`: `tunnel_start` / `tunnel_stop`).
  * Идемпотентный метод `tunnel_start` готов к вызову будущей системной подсистемой автозапуска.
  */
-import fs from 'node:fs';
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
-
 const _managers = new Map();
 
 async function loadManagerLib(modItem) {
+    const [path, { pathToFileURL }] = await Promise.all([import('node:path'), import('node:url')]);
     const raw = await modItem?.get_item?.('~/lib/manager.js');
     const file = Array.isArray(raw) ? raw.at(-1) : raw;
     if (!file?.real_dir)
@@ -26,6 +23,7 @@ async function loadManagerLib(modItem) {
 }
 
 async function loadCoreModules(rootDir) {
+    const [fs, path, { pathToFileURL }] = await Promise.all([import('node:fs'), import('node:path'), import('node:url')]);
     const engineDir = fs.existsSync(path.join(rootDir, 'sources')) ? rootDir : process.cwd();
     const toUrl = rel => pathToFileURL(path.join(engineDir, rel)).href;
     const [cfgMod, sidMod, idMod, licMod, statusMod] = await Promise.all([
@@ -38,7 +36,8 @@ async function loadCoreModules(rootDir) {
     return { cfgMod, sidMod, idMod, licMod, statusMod };
 }
 
-function readOwnerTokenData(rootDir) {
+async function readOwnerTokenData(rootDir) {
+    const [fs, path] = await Promise.all([import('node:fs'), import('node:path')]);
     const candidates = [
         path.join(rootDir, '$server', '#system', 'owner-token.json'),
         path.join(rootDir, '#system', 'owner-token.json'),
@@ -185,6 +184,7 @@ export default {
     },
 
     async _getManager() {
+        const path = await import('node:path');
         const rootDir = globalThis.WORK?.real_dir || process.cwd();
         const metaDir = this?.meta_folder?.real_dir || path.join(rootDir, 'PLUGINS', 'tunnel', '$plugin');
         const systemDir = path.join(metaDir, '#system');
@@ -211,7 +211,7 @@ export default {
     async _collectLaunchContext() {
         const rootDir = globalThis.WORK?.real_dir || process.cwd();
         const { cfgMod, sidMod, idMod, licMod } = await loadCoreModules(rootDir);
-        const ownerBinding = readOwnerTokenData(rootDir);
+        const ownerBinding = await readOwnerTokenData(rootDir);
         const hubUrl = String(this.DATA?.hubUrl || ownerBinding?.hubUrl || process.env.WORK_LICENSE_HUB_URL || '').trim().replace(/\/+$/, '');
         const ownerToken = String(ownerBinding?.token || '').trim();
         const moduleId = String(this.DATA?.marketplace?.moduleId || this.id || 'tunnel');
@@ -305,6 +305,7 @@ export default {
 
     async beforeDelete() {
         try {
+            const path = await import('node:path');
             const rootDir = globalThis.WORK?.real_dir || process.cwd();
             const metaDir = this?.meta_folder?.real_dir || path.join(rootDir, 'PLUGINS', 'tunnel', '$plugin');
             const systemDir = path.join(metaDir, '#system');

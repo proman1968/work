@@ -9,13 +9,11 @@
  *  - бесплатную установку (`0 ₽`) по `instanceId` и платные покупки через `work-wallet` (70/30) + Ed25519 `WORK-MOD-LIC-v1`;
  *  - тарифные политики `pricing` (дефолт 100 ₽/мес за проект, 1-й проект бесплатно), подписки, слоты проектов и зависимости `requires`.
  */
-import fs from 'node:fs';
-import path from 'node:path';
-
 const _hubInstances = new Map();
 
 /** Аккаунт клиента по сессии WORK: uid → профиль $user (email, hubAccountId). */
 async function resolveClientAccountId(params = {}) {
+    const [fs, path] = await Promise.all([import('node:fs'), import('node:path')]);
     const uid = String(params?.session?.uid || '').trim();
     if (!uid)
         throw new Error('Требуется вход в учётную запись WORK');
@@ -46,7 +44,7 @@ async function resolveClientAccountId(params = {}) {
     return { uid, email, accountId: hubAccountId };
 }
 
-function readMarkdownHeading(file) {
+function readMarkdownHeading(file, fs) {
     try {
         const m = fs.readFileSync(file, 'utf-8').match(/^\s*#\s+(.+)$/m);
         return m ? m[1].trim() : '';
@@ -62,6 +60,7 @@ function readMarkdownHeading(file) {
  * Плагины с `excludeFromDistro: true` собирает движок Маркетплейса отдельно по флагу.
  */
 export async function collectOfficialSeedItems({ rootDir = globalThis.WORK?.real_dir || process.cwd(), work = globalThis.WORK } = {}) {
+    const [fs, path] = await Promise.all([import('node:fs'), import('node:path')]);
     const items = [];
     const seen = new Set();
     const relOf = (abs) => (abs ? path.relative(rootDir, abs).replace(/\\/g, '/') : '');
@@ -89,7 +88,7 @@ export async function collectOfficialSeedItems({ rootDir = globalThis.WORK?.real
                         continue;
                     add('skill:' + absDir, {
                         kind: 'skill', absDir, moduleId: 'skill-' + ent.name,
-                        label: readMarkdownHeading(md) || ent.name,
+                        label: readMarkdownHeading(md, fs) || ent.name,
                         category: 'Навыки', folderName: ent.name, relLabel: relOf(absDir),
                     });
                 }
@@ -103,7 +102,7 @@ export async function collectOfficialSeedItems({ rootDir = globalThis.WORK?.real
                     const agentFile = path.join(agentsDir, ent.name);
                     add('agent:' + agentFile, {
                         kind: 'agent', agentFile, moduleId: 'agent-' + id,
-                        label: readMarkdownHeading(agentFile) || id,
+                        label: readMarkdownHeading(agentFile, fs) || id,
                         category: 'Субагенты', folderName: id, relLabel: relOf(agentFile),
                     });
                 }
@@ -228,7 +227,7 @@ async function resolveLicensingAuthorityKey(modItem) {
 }
 
 /** Файл данных маркетплейса: ближайший проект или корневая БД сервера (`.data/work.db`). */
-function resolveHubDbPath(modItem, rootDir) {
+function resolveHubDbPath(modItem, rootDir, path) {
     for (let cur = modItem; cur; cur = cur.$parent || cur.parent) {
         if (cur.DATA?.isProject === true && cur.meta_folder?.real_dir)
             return path.join(cur.meta_folder.real_dir, '#system', 'work.db');
@@ -237,10 +236,11 @@ function resolveHubDbPath(modItem, rootDir) {
 }
 
 async function getHubInstance(modItem) {
+    const path = await import('node:path');
     const rootDir = globalThis.WORK?.real_dir || process.cwd();
     const metaDir = modItem?.meta_folder?.real_dir || path.join(rootDir, 'PLUGINS', 'marketplace', '$plugin');
     const dataDir = path.join(metaDir, '#system', 'marketplace');
-    const dbPath = resolveHubDbPath(modItem, rootDir);
+    const dbPath = resolveHubDbPath(modItem, rootDir, path);
     const auth = await resolveLicensingAuthorityKey(modItem);
     const key = `${dataDir}|${dbPath}|${auth.publicKey}|${modItem?.DATA?.requireModeration !== false}|${modItem?.DATA?.autoApproveModeration === true}`;
     if (_hubInstances.has(key))

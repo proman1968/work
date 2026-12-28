@@ -7,9 +7,6 @@
  * Администрирование — через штатные формы и классы данных WORK (`Серверы`, `Лицензии`,
  * `Заказы`; смежные «Обращения», каталог и счета поставляют соседние плагины). Консультант — штатный ИИ-агент WORK (`ai/AGENT.md`).
  */
-import fs from 'node:fs';
-import path from 'node:path';
-
 async function loadWorkSupportModule(item, relPath) {
     const pathMod = await import('node:path');
     const { pathToFileURL } = await import('node:url');
@@ -373,6 +370,7 @@ export default {
     /** Одноразовая миграция из боевого legacy `license-server` (`store.json` + `authority-key.json`). */
     async support_migrate_legacy_store(params = {}) {
         await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
+        const path = await import('node:path');
         const payload = parsePostPayload(params);
         const rootDir = globalThis.WORK?.real_dir || process.cwd();
         const legacyDir = payload.legacyDir || path.join(rootDir, 'license-server', 'data');

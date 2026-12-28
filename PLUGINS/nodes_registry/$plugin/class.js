@@ -6,13 +6,11 @@
  * class.js исполняется как data:-модуль, поэтому модуль lib/registry.js грузится
  * через file-URL из штатного слоя `~/lib/registry.js`, без import.meta.url.
  */
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
-
 let _hub = null;
 let _hubKey = '';
 
 async function loadRegistryModule(modItem) {
+    const [path, { pathToFileURL }] = await Promise.all([import('node:path'), import('node:url')]);
     const raw = await modItem?.get_item?.('~/lib/registry.js');
     const file = Array.isArray(raw) ? raw.at(-1) : raw;
     if (!file?.real_dir)
@@ -22,7 +20,7 @@ async function loadRegistryModule(modItem) {
     return import(pathToFileURL(filePath).href);
 }
 
-function resolveHubDbPath(modItem, rootDir) {
+function resolveHubDbPath(modItem, rootDir, path) {
     for (let cur = modItem; cur; cur = cur.$parent || cur.parent) {
         if (cur.DATA?.isProject === true && cur.meta_folder?.real_dir)
             return path.join(cur.meta_folder.real_dir, '#system', 'work.db');
@@ -31,6 +29,7 @@ function resolveHubDbPath(modItem, rootDir) {
 }
 
 async function getHub(modItem) {
+    const path = await import('node:path');
     const rootDir = globalThis.WORK?.real_dir || process.cwd();
     const metaDir = modItem?.meta_folder?.real_dir || path.join(rootDir, 'PLUGINS', 'nodes_registry', '$plugin');
     const dataDir = path.join(metaDir, '#system');
@@ -42,7 +41,7 @@ async function getHub(modItem) {
     const mod = await loadRegistryModule(modItem);
     _hub = mod.createNodesRegistryHub({
         dataDir,
-        dbPath: resolveHubDbPath(modItem, rootDir),
+        dbPath: resolveHubDbPath(modItem, rootDir, path),
         projectDir,
         authorityKeyFile,
         issuer: String(modItem?.DATA?.issuer || globalThis.WORK?.DATA?.publicUrl || process.env.WORK_PUBLIC_ORIGIN || process.env.PUBLIC_ORIGIN || 'ODANT-WORK'),

@@ -10,13 +10,11 @@
  *  - подписки на плагины, автопродление и 7-дневный grace-буфер;
  *  - HTTP API `/api/billing/*` и `/api/wallet/*`.
  */
-import fs from 'node:fs';
-import path from 'node:path';
-
 const _hubInstances = new Map();
 
 /** Аккаунт клиента по сессии WORK: uid → профиль $user (email, hubAccountId). */
 async function resolveClientAccountId(params = {}) {
+    const [fs, path] = await Promise.all([import('node:fs'), import('node:path')]);
     const uid = String(params?.session?.uid || '').trim();
     if (!uid)
         throw new Error('Требуется вход в учётную запись WORK');
@@ -80,7 +78,7 @@ async function resolveLicensingPublicKey(modItem) {
 }
 
 /** Файл данных биллинга: ближайший проект или корневая БД сервера (`.data/work.db`). */
-function resolveHubDbPath(modItem, rootDir) {
+function resolveHubDbPath(modItem, rootDir, path) {
     for (let cur = modItem; cur; cur = cur.$parent || cur.parent) {
         if (cur.DATA?.isProject === true && cur.meta_folder?.real_dir)
             return path.join(cur.meta_folder.real_dir, '#system', 'work.db');
@@ -89,10 +87,11 @@ function resolveHubDbPath(modItem, rootDir) {
 }
 
 async function getHubInstance(modItem) {
+    const path = await import('node:path');
     const rootDir = globalThis.WORK?.real_dir || process.cwd();
     const metaDir = modItem?.meta_folder?.real_dir || path.join(rootDir, 'PLUGINS', 'billing', '$plugin');
     const dataDir = path.join(metaDir, '#system', 'billing');
-    const dbPath = resolveHubDbPath(modItem, rootDir);
+    const dbPath = resolveHubDbPath(modItem, rootDir, path);
     const trustedOwnerPublicKey = await resolveLicensingPublicKey(modItem);
     const marketItem = await findSiblingPlugin(modItem, 'marketplaceHub');
     const licenseRenewer = marketItem && marketItem.DATA?.disabled !== true && typeof marketItem._renewModuleLicense === 'function'
