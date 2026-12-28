@@ -202,6 +202,7 @@ export function createMarketplaceHub({
     royaltyHoldDays = 0,
     graceDays = 7,
     moduleLicenseProtocol = MODULE_LICENSE_PROTOCOL,
+    moduleLicenseIssuer = null,
 } = {}) {
     if (!dataDir)
         throw new Error('Не указана директория хранения Маркетплейса (dataDir)');
@@ -1418,6 +1419,88 @@ export function createMarketplaceHub({
         });
     }
 
+    /** Продление подписки: перевыпуск лицензии действующей покупки с новым сроком (единый выпускател хаба). */
+    async function renewModuleLicense({ accountId, moduleId, periodEnd, pricing = null, projects = 1, amount = 0 }) {
+        const row = db.prepare("SELECT * FROM purchases WHERE module_id = ? AND buyer_account_id = ? AND status != 'refunded'").get(moduleId, accountId);
+        if (!row)
+            return { ok: false, reason: 'no_purchase', moduleId, accountId };
+        let old = {};
+        try { old = JSON.parse(row.license_json || '{}'); } catch { old = {}; }
+        // Вечные/ручные/разовые лицензии продление не деградирует до срочной подписки.
+        if (old.perpetual === true || (old.licenseType && old.licenseType !== 'subscription'))
+            return { ok: false, reason: 'not_subscription_license', purchaseId: row.purchase_id };
+        const now = Date.now();
+        const end = Number(periodEnd) || (now + 30 * 24 * 3600 * 1000);
+        const policy = pricing && typeof pricing === 'object' ? pricing : (old.pricing || null);
+        const unit = policy?.unit || old.unit || 'per_project';
+        const projectCount = Math.max(1, Math.round(Number(projects) || 1));
+        const input = {
+            ...old,
+            moduleId,
+            ownerAccountId: accountId,
+            nodeFingerprint: old.nodeFingerprint || row.buyer_node_fingerprint || '',
+            price: Number(amount) || 0,
+            currency: 'RUB',
+            perpetual: false,
+            issuedAt: now,
+            expiresAt: end,
+            graceUntil: end + graceMs,
+            maxProjects: unit === 'per_server' ? 1 : Math.max(projectCount, Number(policy?.freeProjects) || 0),
+            licenseType: 'subscription',
+            period: policy?.period || old.period || 'month',
+            unit,
+            autoRenew: true,
+            ...(policy ? { pricing: policy } : {}),
+        };
+        const license = moduleLicenseIssuer
+            ? await moduleLicenseIssuer(input)
+            : signModuleLicense({ ...input, protocol: moduleLicenseProtocol }, keys.privateKey, keys.publicKey);
+        db.prepare('UPDATE purchases SET license_json = ? WHERE purchase_id = ?').run(JSON.stringify(license), row.purchase_id);
+        return { ok: true, purchaseId: row.purchase_id, license };
+    }
+
+    /** Ручной выпуск лицензии плагина администратором хаба (без оплаты): покупка с нулевой суммой. */
+    async function recordManualModuleLicense({ moduleId, buyerAccountId, buyerNodeFingerprint = '', years = 0, unit = 'per_project', maxProjects = 1, licenseType = 'manual' }) {
+        if (!moduleId || !buyerAccountId)
+            throw new Error('Для выпуска лицензии плагина нужны moduleId и аккаунт владельца');
+        const mod = db.prepare('SELECT * FROM modules WHERE module_id = ?').get(moduleId);
+        if (!mod)
+            throw new Error(`Модуль «${moduleId}» не найден в каталоге Маркетплейса`);
+        const now = Date.now();
+        const yearsN = Math.max(0, Math.round(Number(years) || 0));
+        const expiresAt = yearsN > 0 ? now + yearsN * 365 * 24 * 3600 * 1000 : null;
+        const input = {
+            moduleId,
+            ownerAccountId: buyerAccountId,
+            nodeFingerprint: buyerNodeFingerprint,
+            price: 0,
+            currency: 'RUB',
+            perpetual: !expiresAt,
+            issuedAt: now,
+            expiresAt,
+            graceUntil: expiresAt ? expiresAt + graceMs : null,
+            maxProjects: unit === 'per_server' ? 1 : Math.max(1, Math.round(Number(maxProjects) || 1)),
+            licenseType,
+            period: 'year',
+            unit,
+            autoRenew: false,
+        };
+        const license = moduleLicenseIssuer
+            ? await moduleLicenseIssuer(input)
+            : signModuleLicense({ ...input, protocol: moduleLicenseProtocol }, keys.privateKey, keys.publicKey);
+        const existing = db.prepare("SELECT * FROM purchases WHERE module_id = ? AND buyer_account_id = ? AND status != 'refunded'").get(moduleId, buyerAccountId);
+        if (existing) {
+            if (Number(existing.price) > 0)
+                throw new Error('Действующая оплаченная покупка уже есть — ручной выпуск не перетирает её лицензию');
+            db.prepare('UPDATE purchases SET license_json = ? WHERE purchase_id = ?').run(JSON.stringify(license), existing.purchase_id);
+            return { ok: true, purchaseId: existing.purchase_id, license, alreadyOwned: true };
+        }
+        const purchaseId = `PUR-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+        db.prepare(`INSERT INTO purchases (purchase_id, module_id, buyer_account_id, buyer_node_fingerprint, author_account_id, price, commission_amount, author_amount, license_json, created_at, status) VALUES (?, ?, ?, ?, ?, 0, 0, 0, ?, ?, 'active')`)
+            .run(purchaseId, moduleId, buyerAccountId, buyerNodeFingerprint, mod.author_account_id, JSON.stringify(license), now);
+        return { ok: true, purchaseId, license };
+    }
+
     /** Подписанные лицензии плагинов владельца (действующие покупки) — для единой синхронизации через licensing.
      *  Возвращённые покупки (status refunded) не доставляются: сторно терминально. */
     function getOwnerModuleLicenses(accountId) {
@@ -2182,6 +2265,8 @@ export function createMarketplaceHub({
         listUserPurchases,
         buyModule,
         getOwnerModuleLicenses,
+        renewModuleLicense,
+        recordManualModuleLicense,
         refundPurchase,
         installFreeModule,
         downloadModule,

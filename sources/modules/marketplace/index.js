@@ -297,10 +297,11 @@ export function evaluatePluginLicenseState({
     let trialActive = false;
     let trialUntil = null;
     if (policy.trialDays > 0 && used > 0) {
-        trialUntil = Number(license?.trialUntil || 0) || (Number(trialStartedAt) > 0
-            ? Number(trialStartedAt) + policy.trialDays * DAY_MS
-            : time + policy.trialDays * DAY_MS);
-        trialActive = time <= trialUntil;
+        // Пробный период якорится к записанному старту (лицензия/явный trialStartedAt),
+        // а не к моменту каждой проверки — иначе trial не истекает никогда.
+        const anchor = Number(trialStartedAt) > 0 ? Number(trialStartedAt) : Number(license?.issuedAt || 0);
+        trialUntil = Number(license?.trialUntil || 0) || (anchor > 0 ? anchor + policy.trialDays * DAY_MS : 0);
+        trialActive = trialUntil > 0 && time <= trialUntil;
     }
     const coveredByFree = policy.unit === 'per_project' && used <= policy.freeProjects;
     const base = {

@@ -203,7 +203,7 @@ async function resolveLicensingAuthorityKey(modItem) {
             if (!k || k === modItem)
                 continue;
             await k.init?.catch?.(() => null);
-            if (k.DATA?.licensingHub === true) {
+            if (k.DATA?.licensingHub === true && k.DATA?.disabled !== true) {
                 licensingItem = k;
                 break;
             }
@@ -216,11 +216,15 @@ async function resolveLicensingAuthorityKey(modItem) {
         try {
             const res = await licensingItem._licensing_hub_signing_key();
             if (res?.privateKey)
-                return { privateKey: String(res.privateKey), publicKey: String(res.publicKey || '') };
+                return {
+                    privateKey: String(res.privateKey),
+                    publicKey: String(res.publicKey || ''),
+                    issuer: typeof licensingItem._issueModuleLicense === 'function' ? (payload) => licensingItem._issueModuleLicense(payload) : null,
+                };
         }
         catch { /* ignore */ }
     }
-    return { privateKey: '', publicKey: '' };
+    return { privateKey: '', publicKey: '', issuer: null };
 }
 
 /** Файл данных маркетплейса: ближайший проект или корневая БД сервера (`.data/work.db`). */
@@ -266,6 +270,7 @@ async function getHubInstance(modItem) {
         allowAutoGenerateKey: process.env.NODE_ENV !== 'production',
         // Ключ ЦС получен от licensing — выпускаем модульные лицензии по протоколу v2 (kind в подписи).
         moduleLicenseProtocol: auth.privateKey ? (await import('../../../sources/modules/license/index.js')).MODULE_LICENSE_PROTOCOL_V2 : undefined,
+        moduleLicenseIssuer: auth.issuer || null,
     });
     _hubInstances.set(key, inst);
     return inst;
@@ -330,6 +335,18 @@ export default {
             return { ok: true, licenses: [] };
         const hub = await getHubInstance(this);
         return { ok: true, licenses: hub.getOwnerModuleLicenses(accountId) };
+    },
+
+    /** Внутренний sibling-метод для billing: продление подписки перевыпускает лицензию действующей покупки. */
+    async _renewModuleLicense(params = {}) {
+        const hub = await getHubInstance(this);
+        return hub.renewModuleLicense(params);
+    },
+
+    /** Внутренний sibling-метод для licensing: ручной выпуск лицензии плагина администратором хаба (без оплаты). */
+    async _issueManualModuleLicense(params = {}) {
+        const hub = await getHubInstance(this);
+        return hub.recordManualModuleLicense(params);
     },
 
     /** Полная сводка витрины, очереди модерации, кошельков work-wallet и заявок на вывод. */

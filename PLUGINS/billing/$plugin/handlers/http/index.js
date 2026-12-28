@@ -37,15 +37,38 @@ function resolveHubDbPath(targetItem, rootDir) {
     return path.join(rootDir, '.data', 'work.db');
 }
 
+/** Продление лицензий плагинов через sibling-маркетплейс (единый выпускател); отключённый маркетплейс не участвует. */
+async function resolveMarketplaceRenewer(targetItem) {
+    const container = targetItem?.$parent || null;
+    if (!container)
+        return null;
+    try {
+        const kids = (await Promise.resolve(container.children).catch(() => [])) || [];
+        for (const k of kids) {
+            if (!k || k === targetItem)
+                continue;
+            await k.init?.catch?.(() => null);
+            if (k.DATA?.marketplaceHub === true && k.DATA?.disabled !== true && typeof k._renewModuleLicense === 'function')
+                return async (p) => k._renewModuleLicense(p);
+        }
+    }
+    catch { /* ignore */ }
+    return null;
+}
+
 async function getHub(targetItem) {
     const rootDir = globalThis.WORK?.real_dir || process.cwd();
     const metaDir = targetItem?.meta_folder?.real_dir || path.join(rootDir, 'PLUGINS', 'billing', '$plugin');
     const dataDir = path.join(metaDir, '#system', 'billing');
     const dbPath = resolveHubDbPath(targetItem, rootDir);
     const trustedOwnerPublicKey = await resolveLicensingPublicKey(targetItem);
-    const key = `${dataDir}|${dbPath}|${trustedOwnerPublicKey}`;
+    const licenseRenewer = await resolveMarketplaceRenewer(targetItem);
+    const key = `${dataDir}|${dbPath}|${trustedOwnerPublicKey}|${licenseRenewer ? 'ren' : ''}`;
     if (cachedHub && cachedKey === key)
         return cachedHub;
+    if (cachedHub) {
+        try { cachedHub.close?.(); } catch { /* ignore */ }
+    }
     const rawLib = await targetItem?.get_item?.('~/lib/billing.js');
     const libFile = Array.isArray(rawLib) ? rawLib.at(-1) : rawLib;
     // $file.real_dir — путь к самому файлу; join с id задваивал имя (канонический паттерн — в class.js плагина).
@@ -64,6 +87,7 @@ async function getHub(targetItem) {
         minWithdrawal: Number(targetItem?.DATA?.minWithdrawal ?? 1000),
         partnerShareRate: Number(targetItem?.DATA?.partnerShareRate ?? 0),
         trustedOwnerPublicKey,
+        licenseRenewer,
     });
     cachedKey = key;
     return cachedHub;

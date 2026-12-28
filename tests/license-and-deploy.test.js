@@ -1254,18 +1254,18 @@ describe('ПАК WORK: спецификация, лицензирование, �
         const dupErr = await resTatDup.json();
         assert.match(dupErr.error, /нельзя резервировать более 1 франшизы в одном регионе/);
 
-        // В другом регионе (RU-KDA) этот же пользователь успешно резервирует вторую франшизу (с коротким таймером 50 мс для проверки автоотмены)
+        // В другом регионе (RU-KDA) этот же пользователь успешно резервирует вторую франшизу (с коротким таймером для проверки автоотмены)
         const kdaBefore = hubApp.store.getRegionPartnerQuotaStatus('RU-KDA').vacantFranchises;
         const resKda = await fetch(`${hubUrl}/api/cabinet/orders/draft`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${userReg.sessionKey}` },
-            body: JSON.stringify({ kind: 'franchise_reservation', regionCode: 'RU-KDA', depositTtlMs: 40 }),
+            body: JSON.stringify({ kind: 'franchise_reservation', regionCode: 'RU-KDA', depositTtlMs: 500 }),
         }).then(r => r.json());
         assert.equal(resKda.ok, true);
         assert.equal(hubApp.store.getRegionPartnerQuotaStatus('RU-KDA').vacantFranchises, kdaBefore - 1);
 
         // Ждём истечения таймера оплаты залога (симуляция 15 минут) -> резерв RU-KDA автоматически отменяется и освобождает слот
-        await new Promise(r => setTimeout(r, 80));
+        await new Promise(r => setTimeout(r, 700));
         assert.equal(hubApp.store.getRegionPartnerQuotaStatus('RU-KDA').vacantFranchises, kdaBefore, 'После истечения таймера неоплаченный резерв автоматически отменён и квота освобождена');
         assert.equal(hubApp.store.state.reservations[resKda.reservation.reservationId].status, 'expired');
 

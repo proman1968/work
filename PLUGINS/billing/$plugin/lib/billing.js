@@ -119,6 +119,7 @@ export function createBillingHub({
     minWithdrawal = MIN_WITHDRAWAL_AMOUNT,
     partnerShareRate = 0,
     trustedOwnerPublicKey = '',
+    licenseRenewer = null,
 } = {}) {
     if (!dataDir && !dbPath)
         throw new Error('Не указана директория хранения биллинга (dataDir)');
@@ -217,6 +218,10 @@ export function createBillingHub({
             UNIQUE(account_id, module_id)
         );
     `);
+
+    const subCols = new Set(db.prepare('PRAGMA table_info(subscriptions)').all().map(c => c.name));
+    if (!subCols.has('partner_account_id'))
+        db.exec("ALTER TABLE subscriptions ADD COLUMN partner_account_id TEXT DEFAULT ''");
 
     // Разовая идемпотентная миграция данных прежней billing.db в таблицы единой work.db
     if (prefix)
@@ -617,7 +622,7 @@ export function createBillingHub({
     }
 
     /** Создать/обновить подписку на плагин и списать первый период (с grace при нехватке средств). */
-    function subscribe({ accountId, moduleId, authorAccountId = '', pricing = {}, projects = 1, title = '', partnerAccountId = '' } = {}) {
+    async function subscribe({ accountId, moduleId, authorAccountId = '', pricing = {}, projects = 1, title = '', partnerAccountId = '' } = {}) {
         if (!accountId || !moduleId)
             throw new Error('Не указаны accountId и moduleId подписки');
         const policy = normalizePricingPolicy(pricing);
@@ -642,11 +647,11 @@ export function createBillingHub({
         const subscriptionId = existing?.subscription_id || `SUB-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
         if (existing) {
             db.prepare(`
-                UPDATE subscriptions SET author_account_id = ?, pricing_json = ?, projects = ?, status = ?,
+                UPDATE subscriptions SET author_account_id = ?, partner_account_id = ?, pricing_json = ?, projects = ?, status = ?,
                     period_start = ?, period_end = ?, next_charge_at = ?, grace_until = ?, updated_at = ?, last_charge_id = ?
                 WHERE subscription_id = ?
             `).run(
-                String(authorAccountId || existing.author_account_id || ''), JSON.stringify(policy), Math.max(1, Math.round(Number(projects) || 1)),
+                String(authorAccountId || existing.author_account_id || ''), String(partnerAccountId || existing.partner_account_id || ''), JSON.stringify(policy), Math.max(1, Math.round(Number(projects) || 1)),
                 status, now, now + periodMs, existing.next_charge_at || now + periodMs, graceUntil, now,
                 chargeResult?.chargeId || existing.last_charge_id || '', subscriptionId,
             );
@@ -654,14 +659,24 @@ export function createBillingHub({
         else {
             db.prepare(`
                 INSERT INTO subscriptions (
-                    subscription_id, account_id, module_id, author_account_id, pricing_json, projects, status,
+                    subscription_id, account_id, module_id, author_account_id, partner_account_id, pricing_json, projects, status,
                     period_start, period_end, next_charge_at, grace_until, last_charge_id, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `).run(
-                subscriptionId, accountId, String(moduleId), String(authorAccountId || ''), JSON.stringify(policy),
+                subscriptionId, accountId, String(moduleId), String(authorAccountId || ''), String(partnerAccountId || ''), JSON.stringify(policy),
                 Math.max(1, Math.round(Number(projects) || 1)), status, now, now + periodMs, now + periodMs,
                 graceUntil, chargeResult?.chargeId || '', now, now,
             );
+        }
+        // Продление/оформление подписки перевыпускает лицензию плагина через маркетплейс (единый выпускател).
+        // Только при действующей оплате (active): past_due получает grace, а не оплаченный период.
+        let licenseRenewed = false;
+        if (licenseRenewer && status === 'active') {
+            try {
+                const r = await licenseRenewer({ accountId, moduleId, periodEnd: now + periodMs, pricing: policy, projects: Math.max(1, Math.round(Number(projects) || 1)), amount: quote.amount });
+                licenseRenewed = r?.ok === true;
+            }
+            catch { /* сбой перевыпуска не отменяет списание; фиксируется в результате */ }
         }
         return {
             ok: true,
@@ -674,12 +689,26 @@ export function createBillingHub({
             quote,
             charge: chargeResult,
             graceUntil,
+            licenseRenewed,
             nextChargeAt: existing?.next_charge_at || now + periodMs,
         };
     }
 
     /** Продлить все подписки, у которых подошёл срок оплаты (автосписание с кошелька). */
-    function runRenewals({ now = Date.now() } = {}) {
+    let renewalsInFlight = false;
+    async function runRenewals({ now = Date.now() } = {}) {
+        // Мьютекс: параллельные вызовы (HTTP /renewals + RPC billing-desk) не списывают дважды.
+        if (renewalsInFlight)
+            return { ok: true, processed: 0, results: [], skipped: 'in_flight' };
+        renewalsInFlight = true;
+        try {
+            return await runRenewalsInner(now);
+        }
+        finally {
+            renewalsInFlight = false;
+        }
+    }
+    async function runRenewalsInner(now) {
         releaseRoyaltyHoldsInternal(now);
         const due = db.prepare("SELECT * FROM subscriptions WHERE status IN ('active', 'past_due') AND next_charge_at IS NOT NULL AND next_charge_at <= ?").all(now);
         const results = [];
@@ -692,7 +721,15 @@ export function createBillingHub({
             if (quote.amount <= 0) {
                 db.prepare("UPDATE subscriptions SET status = 'active', period_start = ?, period_end = ?, next_charge_at = ?, grace_until = NULL, updated_at = ? WHERE subscription_id = ?")
                     .run(now, now + periodMs, now + periodMs, now, sub.subscription_id);
-                results.push({ subscriptionId: sub.subscription_id, status: 'free', amount: 0 });
+                let licenseRenewed = false;
+                if (licenseRenewer) {
+                    try {
+                        const r = await licenseRenewer({ accountId: sub.account_id, moduleId: sub.module_id, periodEnd: now + periodMs, pricing: policy, projects: Number(sub.projects) || 1, amount: 0 });
+                        licenseRenewed = r?.ok === true;
+                    }
+                    catch { /* сбой перевыпуска фиксируется в результате */ }
+                }
+                results.push({ subscriptionId: sub.subscription_id, status: 'free', amount: 0, licenseRenewed });
                 continue;
             }
             try {
@@ -700,13 +737,22 @@ export function createBillingHub({
                     accountId: sub.account_id,
                     amount: quote.amount,
                     authorAccountId: sub.author_account_id,
+                    partnerAccountId: sub.partner_account_id || '',
                     moduleId: sub.module_id,
                     kind: 'subscription',
                     title: `Продление подписки ${sub.module_id}`,
                 });
                 db.prepare("UPDATE subscriptions SET status = 'active', period_start = ?, period_end = ?, next_charge_at = ?, grace_until = NULL, last_charge_id = ?, updated_at = ? WHERE subscription_id = ?")
                     .run(now, now + periodMs, now + periodMs, ch.chargeId, now, sub.subscription_id);
-                results.push({ subscriptionId: sub.subscription_id, status: 'charged', amount: quote.amount, chargeId: ch.chargeId });
+                let licenseRenewed = false;
+                if (licenseRenewer) {
+                    try {
+                        const r = await licenseRenewer({ accountId: sub.account_id, moduleId: sub.module_id, periodEnd: now + periodMs, pricing: policy, projects: Number(sub.projects) || 1, amount: quote.amount });
+                        licenseRenewed = r?.ok === true;
+                    }
+                    catch { /* сбой перевыпуска не отменяет списание; фиксируется в результате */ }
+                }
+                results.push({ subscriptionId: sub.subscription_id, status: 'charged', amount: quote.amount, chargeId: ch.chargeId, licenseRenewed });
             }
             catch (err) {
                 if (err?.code !== 'INSUFFICIENT_FUNDS')
@@ -917,11 +963,11 @@ export function createBillingHub({
                     if (method === 'POST' && pathname === '/api/billing/subscriptions') {
                         const auth = authenticateRequest(req.headers, rawBody, { requireAccount: !body.accountId, allowDevHeaderAccount });
                         const accountId = body.accountId && isAdmin() ? body.accountId : auth.accountId;
-                        return sendJson(200, subscribe({ ...body, accountId }));
+                        return sendJson(200, await subscribe({ ...body, accountId }));
                     }
                     if (method === 'POST' && pathname === '/api/billing/renewals') {
                         if (!isAdmin()) { const e = new Error('Требуются права администратора биллинга'); e.status = 403; throw e; }
-                        return sendJson(200, runRenewals({ now: body.now }));
+                        return sendJson(200, await runRenewals({ now: body.now }));
                     }
                     if (method === 'GET' && pathname === '/api/billing/dashboard') {
                         if (!isAdmin()) { const e = new Error('Требуются права администратора биллинга'); e.status = 403; throw e; }

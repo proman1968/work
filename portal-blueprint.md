@@ -72,7 +72,12 @@
 - licensing `_issueModuleLicense(payload)` — внутренний выпускател v2 для ручного выпуска/продлений (срез 2).
 - Пересоздание кэша хаба закрывает прежний SQLite-хэндл (close); код ошибки UNTRUSTED_LICENSE_FILE исправлен; JSDoc размещены корректно; доки/readme синхронизированы (v2, доставка, refund lifecycle).
 - Тесты: tests/module-license-unified.test.js (9: v1/v2, save-маршрутизация, untrusted, sync-доставка+отзыв, gateway-закрытость `_`-методов, refund-фильтр, клиентский bind/moduleSync, код ошибки), async-конверсии syncByOwnerToken в ux-licensing-polish/network-and-ui-fixes/license-admin-actions.
-Срез 2 (предстоит): продление подписки перевыпускает файл (billing runRenewals → marketplace _renewModuleLicense → выпускател); ручной выпуск плагинов формой админки (kind:module, license_install принимает module-файлы); проверки клиента per_server/per_project (Q19); фикс вечного trial (trialStartedAt).
+Срез 2 + fixes аудита — ГОТОВ (119/119 серверных, UI 12/12, канон 12/12):
+- Продление: billing licenseRenewer в обеих фабриках (class.js и handlers/http, ключ кэша, close), вызов только при active (past_due — grace), мьютекс параллельных продлений, licenseRenewed = r?.ok===true, партнёрская доля при продлении (partner_account_id в подписках).
+- Marketplace: renewModuleLicense (не деградирует вечные/ручные лицензии), recordManualModuleLicense (не перетирает оплаченную покупку), moduleLicenseIssuer, disabled-проверка licensing.
+- Ручной выпуск плагинов: форма kind:module + nodeFingerprint для per_server, e-mail→аккаунт.
+- Клиент: license_install module, per_server отпечаток, trial якорь (trial-start.json при первом подключении плагина).
+- Флейк таймера франшизы 40→500мс.
 Дизайн (до кода, 7 слоёв):
 - **Общий выпускател** — внутренний sibling-метод licensing `_issueModuleLicense(payload)` (паттерн `_licensing_hub_signing_key`, только серверный вызов): принимает moduleId, ownerAccountId, nodeFingerprint, unit, maxProjects, period, pricing, price, expiresAt, trialUntil, graceUntil, licenseType, autoRenew; подписывает ключом ЦС, возвращает подписанную лицензию. Marketplace buyModule вызывает его вместо локального signModuleLicense; запись остаётся в purchases.license_json (единый источник истины не дублируется).
 - **Протокол**: новый выпуск — WORK-MOD-LIC-v2, kind входит в каноническую строку/подпись; verifyModuleLicense версионно принимает v1 (старые файлы валидны) и v2. Клиентский signModuleLicense остаётся для совместимости, но боевой выпуск идёт через выпускател хаба.

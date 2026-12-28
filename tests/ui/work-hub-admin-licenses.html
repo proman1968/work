@@ -419,6 +419,38 @@ await test('licenses: сторно оплаченного заказа вызы�
     finally { window.confirm = prevConfirm; el.remove(); }
 });
 
+await test('licenses: ручной выпуск плагина — форма передаёт kind:module и параметры в support_issue_license', async () => {
+    const state = makeState();
+    const calls = [];
+    const el = await mountLicenses(state, calls);
+    try {
+        btnByText(el.__shadowRoot__, '＋ Выпустить лицензию').click();
+        await tick(150);
+        el.issueForm = { ...el.issueForm, kind: 'module', ownerEmail: 'client@example.ru', moduleId: 'mod-demo', unit: 'per_project', maxProjects: 3, years: 1 };
+        await tick(100);
+        btnByText(el.__shadowRoot__, 'Выпустить').click();
+        await tick(250);
+        const issue = calls.filter(c => c.method === 'support_issue_license');
+        eq(issue.length, 1, 'один вызов support_issue_license');
+        eq(issue[0].payload.kind, 'module', 'вид лицензии — плагин');
+        eq(issue[0].payload.moduleId, 'mod-demo', 'moduleId передан');
+        eq(issue[0].payload.ownerEmail, 'client@example.ru', 'email владельца передан');
+        eq(issue[0].payload.maxProjects, 3, 'лимит проектов передан');
+        eq(issue[0].payload.years, 1, 'срок передан');
+        eq(el.issueForm, null, 'форма закрыта после выпуска');
+        // Без moduleId выпуск не вызывает RPC
+        btnByText(el.__shadowRoot__, '＋ Выпустить лицензию').click();
+        await tick(150);
+        el.issueForm = { ...el.issueForm, kind: 'module', ownerEmail: 'client@example.ru', moduleId: '' };
+        await tick(100);
+        btnByText(el.__shadowRoot__, 'Выпустить').click();
+        await tick(150);
+        eq(countCalls(calls, 'support_issue_license'), 1, 'пустой moduleId не вызывает RPC');
+        assert(el.error.includes('moduleId'), 'ошибка валидации moduleId');
+    }
+    finally { el.remove(); }
+});
+
 window.__done = true;
 </script>
 </body>

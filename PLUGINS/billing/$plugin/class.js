@@ -94,7 +94,11 @@ async function getHubInstance(modItem) {
     const dataDir = path.join(metaDir, '#system', 'billing');
     const dbPath = resolveHubDbPath(modItem, rootDir);
     const trustedOwnerPublicKey = await resolveLicensingPublicKey(modItem);
-    const cacheKey = `${dataDir}|${dbPath}|${trustedOwnerPublicKey}`;
+    const marketItem = await findSiblingPlugin(modItem, 'marketplaceHub');
+    const licenseRenewer = marketItem && marketItem.DATA?.disabled !== true && typeof marketItem._renewModuleLicense === 'function'
+        ? async (p) => marketItem._renewModuleLicense(p)
+        : null;
+    const cacheKey = `${dataDir}|${dbPath}|${trustedOwnerPublicKey}|${licenseRenewer ? 'ren' : ''}`;
     if (_hubInstances.has(cacheKey))
         return _hubInstances.get(cacheKey);
     const { pathToFileURL } = await import('node:url');
@@ -115,6 +119,7 @@ async function getHubInstance(modItem) {
         minWithdrawal: Number(modItem?.DATA?.minWithdrawal ?? 1000),
         partnerShareRate: Number(modItem?.DATA?.partnerShareRate ?? 0),
         trustedOwnerPublicKey,
+        licenseRenewer,
     });
     _hubInstances.set(cacheKey, inst);
     return inst;

@@ -17,9 +17,11 @@ import {
     signModuleLicense,
     verifyModuleLicense,
     moduleLicenseFileName,
+    saveModuleLicenseFile,
     saveLicenseFilesToSystem,
     canonicalLicenseFileString,
     LICENSE_FILE_PROTOCOL,
+    LICENSE_METHODS,
     PAK_HARDWARE_SPEC,
 } from '../sources/modules/license/index.js';
 
@@ -330,6 +332,94 @@ test('клиентская привязка: moduleSync снимает возв�
     }
 });
 
+test('billing: past_due не продлевает лицензию; ok:false renewer не считается продлением; мьютекс параллельных продлений', async () => {
+    const { createBillingHub } = await import('../PLUGINS/billing/$plugin/lib/billing.js');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-bill-guards-'));
+    try {
+        const calls = [];
+        const hub = createBillingHub({
+            dataDir: tmp,
+            licenseRenewer: async (p) => { calls.push(p); return { ok: false, reason: 'no_purchase' }; },
+        });
+        // Нехватка средств → past_due: renewer не вызывается, лицензия не продлевается
+        const sub = await hub.subscribe({ accountId: 'ACC-POOR', moduleId: 'plugin-y', pricing: { model: 'subscription', period: 'month', unit: 'per_project', freeProjects: 0, price: 500 }, projects: 1 });
+        assert.equal(sub.status, 'past_due');
+        assert.equal(sub.licenseRenewed, false);
+        assert.equal(calls.length, 0, 'past_due не перевыпускает лицензию');
+        // Успешное списание, но renewer вернул ok:false → licenseRenewed false
+        hub.creditWallet({ accountId: 'ACC-OK', amount: 500 });
+        const sub2 = await hub.subscribe({ accountId: 'ACC-OK', moduleId: 'plugin-z', pricing: { model: 'subscription', period: 'month', unit: 'per_project', freeProjects: 0, price: 500 }, projects: 1 });
+        assert.equal(sub2.status, 'active');
+        assert.equal(sub2.licenseRenewed, false, 'ok:false renewer не считается продлением');
+        assert.equal(calls.length, 1);
+        // Мьютекс: параллельные runRenewals не списывают дважды
+        const slowHub = createBillingHub({
+            dataDir: path.join(tmp, 'mtx'),
+            licenseRenewer: async () => { await new Promise(r => setTimeout(r, 60)); return { ok: true }; },
+        });
+        slowHub.creditWallet({ accountId: 'ACC-MTX', amount: 2000 });
+        await slowHub.subscribe({ accountId: 'ACC-MTX', moduleId: 'plugin-m', authorAccountId: 'AUTH-M', pricing: { model: 'subscription', period: 'month', unit: 'per_project', freeProjects: 0, price: 500 }, projects: 1 });
+        const future = Date.now() + 31 * 24 * 3600 * 1000;
+        const [r1, r2] = await Promise.all([slowHub.runRenewals({ now: future }), slowHub.runRenewals({ now: future })]);
+        const skipped = [r1, r2].filter(r => r.skipped === 'in_flight');
+        assert.equal(skipped.length, 1, 'второй параллельный вызов пропущен мьютексом');
+        const processed = [r1, r2].find(r => !r.skipped);
+        assert.equal(processed.results[0].status, 'charged');
+        assert.equal(slowHub.getWalletBalance('ACC-MTX'), 1000, 'списание ровно одно');
+        slowHub.close();
+        hub.close();
+    }
+    finally {
+        try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
+        catch { /* WAL */ }
+    }
+});
+
+test('billing: доля партнёра при автопродлении уходит конкретному партнёру', async () => {
+    const { createBillingHub } = await import('../PLUGINS/billing/$plugin/lib/billing.js');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-bill-partner-'));
+    try {
+        const hub = createBillingHub({ dataDir: tmp, partnerShareRate: 0.1 });
+        hub.creditWallet({ accountId: 'ACC-P', amount: 1000 });
+        await hub.subscribe({ accountId: 'ACC-P', moduleId: 'plugin-p', authorAccountId: 'AUTH-P', partnerAccountId: 'PART-1', pricing: { model: 'subscription', period: 'month', unit: 'per_project', freeProjects: 0, price: 500 }, projects: 1 });
+        const before = hub.getWalletBalance('PART-1');
+        await hub.runRenewals({ now: Date.now() + 31 * 24 * 3600 * 1000 });
+        assert.ok(hub.getWalletBalance('PART-1') > before, 'партнёр получил долю при продлении');
+        hub.close();
+    }
+    finally {
+        try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
+        catch { /* WAL */ }
+    }
+});
+
+test('marketplace: продление не деградирует вечную лицензию; ручной выпуск не перетирает оплаченную покупку', async () => {
+    const { createMarketplaceHub } = await import('../PLUGINS/marketplace/$plugin/lib/hub.js');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-mp-guards-'));
+    try {
+        const hub = createMarketplaceHub({ dataDir: tmp, allowAutoGenerateKey: true, requireModeration: false });
+        const seed = await hub.seedOfficialCatalog({ modulesRootDir: path.resolve('PLUGINS'), absRepoRoot: process.cwd(), defaultPrice: 100 });
+        const moduleId = seed.seeded[0].moduleId;
+        hub.creditWallet({ accountId: 'ACC-BUYER', amount: 1000 });
+        const bought = hub.buyModule({ moduleId, buyerAccountId: 'ACC-BUYER' });
+        assert.equal(bought.license.perpetual, true, 'разовая покупка вечна');
+        const renewed = await hub.renewModuleLicense({ accountId: 'ACC-BUYER', moduleId, periodEnd: Date.now() + 30 * 24 * 3600 * 1000 });
+        assert.equal(renewed.ok, false);
+        assert.equal(renewed.reason, 'not_subscription_license', 'вечная лицензия не деградирует продлением');
+        assert.equal(hub.getOwnerModuleLicenses('ACC-BUYER')[0].perpetual, true);
+        await assert.rejects(
+            hub.recordManualModuleLicense({ moduleId, buyerAccountId: 'ACC-BUYER', years: 1 }),
+            /оплаченная покупка/,
+            'ручной выпуск не перетирает оплаченную покупку',
+        );
+        hub.close();
+    }
+    finally {
+        try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
+        catch { /* WAL */ }
+    }
+});
+
 test('недоверенный базовый файл: код ошибки UNTRUSTED_LICENSE_FILE', () => {
     const keys = makeKeys();
     const alien = makeKeys();
@@ -353,6 +443,164 @@ test('недоверенный базовый файл: код ошибки UNTR
         );
     }
     finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
+test('billing: продление подписки вызывает перевыпуск лицензии (licenseRenewer)', async () => {
+    const { createBillingHub } = await import('../PLUGINS/billing/$plugin/lib/billing.js');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-bill-renew-'));
+    try {
+        const calls = [];
+        const hub = createBillingHub({
+            dataDir: tmp,
+            licenseRenewer: async (p) => { calls.push(p); return { ok: true }; },
+        });
+        hub.creditWallet({ accountId: 'ACC-S', amount: 1200 });
+        const pricing = { model: 'subscription', period: 'month', unit: 'per_project', freeProjects: 0, price: 500 };
+        const sub = await hub.subscribe({ accountId: 'ACC-S', moduleId: 'plugin-x', authorAccountId: 'AUTH', pricing, projects: 1 });
+        assert.equal(sub.status, 'active');
+        assert.equal(sub.licenseRenewed, true, 'оформление подписки перевыпускает лицензию');
+        assert.equal(calls.length, 1);
+        assert.equal(calls[0].moduleId, 'plugin-x');
+        assert.ok(calls[0].periodEnd > Date.now());
+        const now = Date.now();
+        const renewal = await hub.runRenewals({ now: now + 31 * 24 * 3600 * 1000 });
+        assert.equal(renewal.results[0].status, 'charged');
+        assert.equal(renewal.results[0].licenseRenewed, true, 'автопродление перевыпускает лицензию');
+        assert.equal(calls.length, 2);
+        assert.ok(calls[1].periodEnd > calls[0].periodEnd, 'новый срок больше прежнего');
+        hub.close();
+    }
+    finally {
+        try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
+        catch { /* WAL */ }
+    }
+});
+
+test('marketplace: продление перевыпускает лицензию подписки; ручной выпуск создаёт покупку с нулевой суммой', async () => {
+    const { createMarketplaceHub } = await import('../PLUGINS/marketplace/$plugin/lib/hub.js');
+    const { pushModuleToMarketplace } = await import('../sources/modules/marketplace/index.js');
+    const { createOwnerAccessToken } = await import('../PLUGINS/licensing/$plugin/lib/crypto.js');
+    const { saveOwnerTokenBinding } = await import('../sources/modules/license/index.js');
+    const http = await import('node:http');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-mp-renew-'));
+    const hub = createMarketplaceHub({ dataDir: path.join(tmp, 'hub'), allowAutoGenerateKey: true, requireModeration: false });
+    const server = http.createServer((req, res) => {
+        hub.handleHttpRequest(req, res).catch(e => { res.writeHead(500); res.end(String(e?.message || e)); });
+    });
+    await new Promise(r => server.listen(0, '127.0.0.1', r));
+    const hubUrl = `http://127.0.0.1:${server.address().port}`;
+    try {
+        const hubKeys = hub.getKeys();
+        const authorRoot = path.join(tmp, 'author');
+        fs.mkdirSync(path.join(authorRoot, '#system'), { recursive: true });
+        const authorToken = createOwnerAccessToken({ hubUrl, accountId: 'ACC-AUTHOR', email: 'author@example.org', issuedAt: Date.now() }, { privateKey: hubKeys.privateKey, publicKey: hubKeys.publicKey });
+        saveOwnerTokenBinding(authorToken.token, { systemDir: path.join(authorRoot, '#system'), trustedPublicKey: hubKeys.publicKey });
+        const modDir = path.join(authorRoot, 'MODULES', 'Sub', 'SubBot');
+        fs.mkdirSync(path.join(modDir, '$module'), { recursive: true });
+        fs.writeFileSync(path.join(modDir, '$module', 'class.js'), 'export default { label: \'SubBot\', marketplace: { forSale: true, version: \'1.0.0\' } };\n');
+        fs.writeFileSync(path.join(modDir, '$module', 'readme.md'), '# SubBot\n\nПодписочный модуль для теста продления.\n');
+        const push = await pushModuleToMarketplace({
+            moduleDir: modDir, relPath: 'Sub/SubBot', hubUrl, rootDir: authorRoot,
+            overrides: { pricing: { model: 'subscription', period: 'month', unit: 'per_project', freeProjects: 0, price: 100 } },
+        });
+        assert.equal(push.ok, true);
+        const moduleId = push.module.moduleId;
+        hub.creditWallet({ accountId: 'ACC-BUYER', amount: 1000 });
+        const bought = hub.buyModule({ moduleId, buyerAccountId: 'ACC-BUYER' });
+        assert.equal(bought.license.licenseType, 'subscription');
+        const newEnd = Date.now() + 60 * 24 * 3600 * 1000;
+        const renewed = await hub.renewModuleLicense({ accountId: 'ACC-BUYER', moduleId, periodEnd: newEnd, amount: 100 });
+        assert.equal(renewed.ok, true);
+        assert.equal(renewed.license.expiresAt, newEnd, 'лицензия продлена до нового срока');
+        assert.equal(renewed.license.licenseType, 'subscription');
+        const delivered = hub.getOwnerModuleLicenses('ACC-BUYER');
+        assert.equal(delivered[0].expiresAt, newEnd, 'синхронизация доставляет продлённую лицензию');
+        // Ручной выпуск администратором: другой аккаунт, нулевая сумма
+        const manual = await hub.recordManualModuleLicense({ moduleId, buyerAccountId: 'ACC-MANUAL', years: 1, unit: 'per_project', maxProjects: 3 });
+        assert.equal(manual.ok, true);
+        assert.equal(manual.license.price, 0);
+        assert.equal(manual.license.licenseType, 'manual');
+        assert.equal(manual.license.maxProjects, 3);
+        assert.ok(manual.license.expiresAt > Date.now());
+        const manualDelivered = hub.getOwnerModuleLicenses('ACC-MANUAL');
+        assert.equal(manualDelivered.length, 1, 'ручная лицензия доставляется синхронизацией');
+        // Повторный ручной выпуск обновляет существующую покупку, не плодит дубли
+        const manual2 = await hub.recordManualModuleLicense({ moduleId, buyerAccountId: 'ACC-MANUAL', years: 2 });
+        assert.equal(manual2.alreadyOwned, true);
+        assert.equal(hub.getOwnerModuleLicenses('ACC-MANUAL').length, 1);
+    }
+    finally {
+        server.close();
+        hub.close();
+        try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
+        catch { /* WAL */ }
+    }
+});
+
+test('per_server: лицензия плагина с чужим отпечатком не действует на этом сервере', async () => {
+    const { checkModuleLicenseSync, getHardwareIdentity } = await import('../sources/modules/license/index.js');
+    const keys = makeKeys();
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-mod-perserver-'));
+    const prevCwd = process.cwd();
+    try {
+        process.chdir(tmp);
+        const sysDir = path.join(tmp, '#system');
+        fs.mkdirSync(sysDir, { recursive: true });
+        const hw = getHardwareIdentity();
+        const freshInput = { ...MODULE_INPUT, issuedAt: Date.now(), expiresAt: Date.now() + 30 * 24 * 3600 * 1000 };
+        const alienLic = signModuleLicense({ ...freshInput, unit: 'per_server', nodeFingerprint: 'CHURCH-FP', protocol: MODULE_LICENSE_PROTOCOL_V2 }, keys.privateKey, keys.publicKey);
+        saveModuleLicenseFile(alienLic, { systemDir: sysDir, trustedPublicKey: keys.publicKey });
+        const bad = checkModuleLicenseSync('mod-test', { systemDir: sysDir, trustedPublicKey: keys.publicKey });
+        assert.equal(bad.valid, false, 'чужой отпечаток per_server отклоняется');
+        assert.match(bad.reason, /другому серверу/);
+        const ownLic = signModuleLicense({ ...freshInput, unit: 'per_server', nodeFingerprint: hw.nodeFingerprint, protocol: MODULE_LICENSE_PROTOCOL_V2 }, keys.privateKey, keys.publicKey);
+        saveModuleLicenseFile(ownLic, { systemDir: sysDir, trustedPublicKey: keys.publicKey });
+        const good = checkModuleLicenseSync('mod-test', { systemDir: sysDir, trustedPublicKey: keys.publicKey });
+        assert.equal(good.valid, true, 'свой отпечаток per_server действует');
+    }
+    finally {
+        process.chdir(prevCwd);
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
+test('trial якорится к старту и истекает; без записанного старта пробного периода нет', async () => {
+    const { evaluatePluginLicenseState } = await import('../sources/modules/marketplace/index.js');
+    const DAY = 24 * 3600 * 1000;
+    const now = Date.now();
+    const pricing = { model: 'subscription', period: 'month', unit: 'per_project', freeProjects: 0, price: 100, trialDays: 14 };
+    // Лицензия выдана 20 дней назад, trialUntil не записан: trial 14 дней истёк
+    const lic = { issuedAt: now - 20 * DAY, maxProjects: 1 };
+    const st = evaluatePluginLicenseState({ pricing, license: lic, projectsUsed: 1, now });
+    assert.notEqual(st.state, 'trial', 'вечный trial исправлен');
+    // Свежая лицензия: trial активен
+    const fresh = evaluatePluginLicenseState({ pricing, license: { issuedAt: now - 2 * DAY, maxProjects: 1 }, projectsUsed: 1, now });
+    assert.equal(fresh.state, 'trial');
+    // Без лицензии и без записанного старта trial не возникает
+    const noAnchor = evaluatePluginLicenseState({ pricing, license: null, projectsUsed: 1, now });
+    assert.notEqual(noAnchor.state, 'trial');
+    // Явный старт работает
+    const explicit = evaluatePluginLicenseState({ pricing, license: null, projectsUsed: 1, now, trialStartedAt: now - 2 * DAY });
+    assert.equal(explicit.state, 'trial');
+});
+
+test('license_install принимает лицензию плагина (kind:module)', async () => {
+    const keys = makeKeys();
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-mod-install-'));
+    const prevCwd = process.cwd();
+    try {
+        process.chdir(tmp);
+        const sysDir = path.join(tmp, '#system');
+        fs.mkdirSync(sysDir, { recursive: true });
+        fs.writeFileSync(path.join(sysDir, 'hub-authority.json'), JSON.stringify({ publicKey: keys.publicKey }));
+        const modLic = signModuleLicense({ ...MODULE_INPUT, protocol: MODULE_LICENSE_PROTOCOL_V2 }, keys.privateKey, keys.publicKey);
+        await LICENSE_METHODS.license_install.fn({ certificate: modLic });
+        assert.ok(fs.existsSync(path.join(sysDir, moduleLicenseFileName('mod-test'))), 'лицензия плагина установлена');
+    }
+    finally {
+        process.chdir(prevCwd);
         fs.rmSync(tmp, { recursive: true, force: true });
     }
 });

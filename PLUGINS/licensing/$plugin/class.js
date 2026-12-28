@@ -172,10 +172,45 @@ export default {
         return hub.completeOrderPayment(String(payload.orderId), payload);
     },
 
-    /** Выпустить или обновить лицензию напрямую боссом сервера поддержки (ручной выпуск без заказа). */
+    /** Выпустить или обновить лицензию напрямую боссом сервера поддержки (ручной выпуск без заказа).
+     *  kind:module — лицензия плагина: выпуск через маркетплейс (запись покупки с нулевой суммой). */
     async support_issue_license(params = {}) {
         await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
         const payload = parsePostPayload(params);
+        if (String(payload.kind || '').toLowerCase() === 'module') {
+            let buyerAccountId = String(payload.ownerAccountId || payload.buyerAccountId || '').trim();
+            if (!buyerAccountId && payload.ownerEmail) {
+                const { getWorkSupportHub } = await loadWorkSupportModule(this, 'handlers/http/index.js');
+                const hub = await getWorkSupportHub(this);
+                const email = String(payload.ownerEmail).trim().toLowerCase();
+                const u = hub.store.state.users?.[email] || Object.values(hub.store.state.users || {}).find(x => String(x.email || '').toLowerCase() === email);
+                buyerAccountId = String(u?.userId || '');
+            }
+            if (!buyerAccountId)
+                throw new Error('Не найден аккаунт владельца — укажите e-mail зарегистрированного клиента или ID аккаунта');
+            const container = this.$parent || null;
+            const kids = (await Promise.resolve(container?.children || container?.items || []).catch(() => [])) || [];
+            let marketItem = null;
+            for (const k of kids) {
+                if (!k || k === this)
+                    continue;
+                await k.init?.catch?.(() => null);
+                if (k.DATA?.marketplaceHub === true && k.DATA?.disabled !== true && typeof k._issueManualModuleLicense === 'function') {
+                    marketItem = k;
+                    break;
+                }
+            }
+            if (!marketItem)
+                throw new Error('Плагин Маркетплейс не активен — выпуск лицензий плагинов недоступен');
+            return marketItem._issueManualModuleLicense({
+                moduleId: payload.moduleId,
+                buyerAccountId,
+                buyerNodeFingerprint: payload.nodeFingerprint || '',
+                years: payload.years,
+                unit: payload.unit,
+                maxProjects: payload.maxProjects,
+            });
+        }
         const { getWorkSupportHub } = await loadWorkSupportModule(this, 'handlers/http/index.js');
         const hub = await getWorkSupportHub(this);
         return hub.store.issueOrUpdateLicense({ ...payload, issuedManually: true });

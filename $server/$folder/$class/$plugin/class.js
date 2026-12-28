@@ -107,11 +107,33 @@ async function computePluginPricingContext(item, params = {}) {
     const moduleId = mpMeta.moduleId || mp.slugifyModuleId(item.id);
     const licMod = await import(process.cwd() + '/sources/modules/license/index.js');
     const licenseCheck = licMod.checkModuleLicenseSync(moduleId, { rootDir });
+    // Точка старта trial: фиксируется локально при первом подключении плагина
+    // (#system/trial-start.json папки плагина) — trial работает автономно и не бывает вечным.
+    let trialStartedAt = 0;
+    if (pricing.trialDays > 0 && !licenseCheck?.license && item.meta_folder?.real_dir) {
+        try {
+            const fsm = await import('node:fs');
+            const pathMod = await import('node:path');
+            const trialFile = pathMod.join(item.meta_folder.real_dir, '#system', 'trial-start.json');
+            try {
+                const parsed = JSON.parse(fsm.readFileSync(trialFile, 'utf8'));
+                trialStartedAt = Number(parsed?.startedAt) || 0;
+            }
+            catch { /* старт ещё не зафиксирован */ }
+            if (!trialStartedAt) {
+                trialStartedAt = Date.now();
+                fsm.mkdirSync(pathMod.dirname(trialFile), { recursive: true });
+                fsm.writeFileSync(trialFile, JSON.stringify({ startedAt: trialStartedAt, moduleId }, null, 2), 'utf8');
+            }
+        }
+        catch { /* ФС недоступна — trial без якоря не активируется */ }
+    }
     const licenseState = mp.evaluatePluginLicenseState({
         pricing,
         license: licenseCheck?.license || null,
         projectsUsed,
         allowFree,
+        trialStartedAt,
     });
     return {
         mp,

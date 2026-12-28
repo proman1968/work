@@ -513,6 +513,13 @@ export function checkModuleLicenseSync(moduleId = '', { systemDir = '', rootDir 
     if (lic.ownerAccountId && binding?.accountId && lic.ownerAccountId !== binding.accountId) {
         return { valid: false, reason: 'Лицензия принадлежит другому аккаунту владельца' };
     }
+    // per_server: лицензия привязана к железу этого сервера; копия на другой сервер не действует.
+    if (lic.unit === 'per_server' && lic.nodeFingerprint) {
+        const hw = getHardwareIdentity();
+        if (hw.nodeFingerprint && lic.nodeFingerprint !== hw.nodeFingerprint) {
+            return { valid: false, reason: 'Лицензия плагина привязана к другому серверу (per_server)' };
+        }
+    }
     const time = Number(now) || Date.now();
     if (lic.expiresAt && Number(lic.expiresAt) <= time) {
         const expiresAt = Number(lic.expiresAt);
@@ -1851,6 +1858,14 @@ export const LICENSE_METHODS = Object.freeze({
                     throw new Error('Подпись файла лицензии не принадлежит официальному центру сертификации ODANT');
                 }
                 saveLicenseFilesToSystem([cert], defaultSystemDir());
+                return getFullLicenseStatus();
+            }
+
+            // Лицензия плагина (kind:module): свой протокол подписи и имя файла.
+            if (cert.kind === 'module' || cert.protocol === MODULE_LICENSE_PROTOCOL || cert.protocol === MODULE_LICENSE_PROTOCOL_V2) {
+                if (!verifyModuleLicense(cert))
+                    throw new Error('Подпись лицензии плагина не принадлежит официальному центру сертификации ODANT');
+                saveModuleLicenseFile(cert, { systemDir: defaultSystemDir() });
                 return getFullLicenseStatus();
             }
 

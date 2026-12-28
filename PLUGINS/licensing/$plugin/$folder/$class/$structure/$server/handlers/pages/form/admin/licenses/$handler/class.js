@@ -87,30 +87,54 @@ export default {
         </div>
 
         <div ~if="issueForm" class="addon-box">
-            <div class="h"><oda-icon icon="carbon:certificate" :size="16"></oda-icon><span>Выпуск лицензии{{issueForm.licenseId ? ' · ' + issueForm.licenseId : ' · новый сервер'}}</span></div>
+            <div class="h"><oda-icon icon="carbon:certificate" :size="16"></oda-icon><span>Выпуск лицензии{{issueForm.kind === 'module' ? ' плагина' : (issueForm.licenseId ? ' · ' + issueForm.licenseId : ' · новый сервер')}}</span></div>
             <div class="addon-fields">
+                <label class="field"><span class="muted">Вид лицензии</span>
+                    <select class="sel" ::value="issueForm.kind">
+                        <option value="base">Сервер (база/addon)</option>
+                        <option value="module">Плагин Маркетплейса</option>
+                    </select>
+                </label>
                 <label class="field"><span class="muted">E-mail владельца (обязательно)</span>
                     <input type="email" class="inp" ::value="issueForm.ownerEmail" placeholder="client@example.com">
                 </label>
-                <label class="field"><span class="muted">Название сервера</span>
+                <label class="field" ~if="issueForm.kind !== 'module'"><span class="muted">Название сервера</span>
                     <input type="text" class="inp" ::value="issueForm.serverName" placeholder="Сервер WORK #1">
                 </label>
-                <label class="field"><span class="muted">ID лицензии (пусто = новая)</span>
+                <label class="field" ~if="issueForm.kind !== 'module'"><span class="muted">ID лицензии (пусто = новая)</span>
                     <input type="text" class="inp" ::value="issueForm.licenseId" placeholder="WORK-PAK-…">
                 </label>
-                <label class="field"><span class="muted">HWID (опционально)</span>
+                <label class="field" ~if="issueForm.kind !== 'module'"><span class="muted">HWID (опционально)</span>
                     <input type="text" class="inp" ::value="issueForm.hwid" placeholder="PAK-…">
                 </label>
-                <label class="field"><span class="muted">Покупатель (наименование)</span>
+                <label class="field" ~if="issueForm.kind === 'module'"><span class="muted">moduleId (из каталога)</span>
+                    <input type="text" class="inp" ::value="issueForm.moduleId" placeholder="mod-…">
+                </label>
+                <label class="field" ~if="issueForm.kind === 'module'"><span class="muted">Привязка</span>
+                    <select class="sel" ::value="issueForm.unit">
+                        <option value="per_project">По проектам</option>
+                        <option value="per_server">По серверу (железо)</option>
+                    </select>
+                </label>
+                <label class="field" ~if="issueForm.kind === 'module'"><span class="muted">Лимит проектов</span>
+                    <input type="number" class="inp" min="1" step="1" ::value="issueForm.maxProjects" :disabled="issueForm.unit === 'per_server'">
+                </label>
+                <label class="field" ~if="issueForm.kind === 'module'"><span class="muted">Срок (лет, 0 = бессрочно)</span>
+                    <input type="number" class="inp" min="0" max="5" step="1" ::value="issueForm.years">
+                </label>
+                <label class="field" ~if="issueForm.kind === 'module' && issueForm.unit === 'per_server'"><span class="muted">Отпечаток сервера (nodeFingerprint)</span>
+                    <input type="text" class="inp" ::value="issueForm.nodeFingerprint" placeholder="AAAA-BBBB-…">
+                </label>
+                <label class="field" ~if="issueForm.kind !== 'module'"><span class="muted">Покупатель (наименование)</span>
                     <input type="text" class="inp" ::value="issueForm.customerName">
                 </label>
-                <label class="field"><span class="muted">ИНН покупателя</span>
+                <label class="field" ~if="issueForm.kind !== 'module'"><span class="muted">ИНН покупателя</span>
                     <input type="text" class="inp" ::value="issueForm.customerInn">
                 </label>
-                <label class="field"><span class="muted">Базовые места</span>
+                <label class="field" ~if="issueForm.kind !== 'module'"><span class="muted">Базовые места</span>
                     <input type="number" class="inp" min="1" step="1" ::value="issueForm.baseSeats" :disabled="issueForm.unlimited">
                 </label>
-                <label class="field"><span class="muted">Поддержка</span>
+                <label class="field" ~if="issueForm.kind !== 'module'"><span class="muted">Поддержка</span>
                     <select class="sel" ::value="issueForm.tier">
                         <option value="start">Start</option>
                         <option value="business">Business</option>
@@ -118,11 +142,11 @@ export default {
                     </select>
                 </label>
             </div>
-            <div class="row">
+            <div class="row" ~if="issueForm.kind !== 'module'">
                 <label class="row" style="gap:6px"><input type="checkbox" ::checked="issueForm.unlimited"> Безлимит мест</label>
                 <label class="row" style="gap:6px"><input type="checkbox" ::checked="issueForm.baseActivated"> Активировать базу сразу</label>
             </div>
-            <div class="muted">Ручной выпуск BOSS без заказа и оплаты; решение об активации фиксируется в записи лицензии.</div>
+            <div class="muted">Ручной выпуск BOSS без заказа и оплаты; решение фиксируется в записи. Для плагинов — запись покупки с нулевой суммой в Маркетплейсе.</div>
             <div class="row">
                 <button type="button" class="btn primary" :disabled="busy" @tap="submitIssue()">Выпустить</button>
                 <button type="button" class="btn" @tap="closeIssueForm()">Отмена</button>
@@ -279,9 +303,10 @@ export default {
         },
         openIssueForm() {
             this.issueForm = {
-                ownerEmail: '', serverName: '', licenseId: '', hwid: '',
+                kind: 'base', ownerEmail: '', serverName: '', licenseId: '', hwid: '',
                 customerName: '', customerInn: '', baseSeats: 10, tier: 'enterprise',
                 unlimited: false, baseActivated: true,
+                moduleId: '', unit: 'per_project', maxProjects: 1, years: 1, nodeFingerprint: '',
             };
         },
         closeIssueForm() {
@@ -295,23 +320,43 @@ export default {
                 this.error = 'Укажите корректный e-mail владельца.';
                 return;
             }
-            const payload = {
-                ownerEmail,
-                serverName: String(f.serverName || '').trim() || undefined,
-                licenseId: String(f.licenseId || '').trim() || undefined,
-                hwid: String(f.hwid || '').trim() || undefined,
-                customer: { name: String(f.customerName || '').trim(), inn: String(f.customerInn || '').trim(), email: ownerEmail },
-                baseSeats: Math.max(1, Math.round(Number(f.baseSeats) || 10)),
-                unlimited: Boolean(f.unlimited),
-                includedSupportTier: ['start', 'business', 'enterprise'].includes(f.tier) ? f.tier : 'enterprise',
-                baseActivated: Boolean(f.baseActivated),
-            };
+            let payload;
+            if (f.kind === 'module') {
+                if (!String(f.moduleId || '').trim()) {
+                    this.error = 'Укажите moduleId плагина из каталога Маркетплейса.';
+                    return;
+                }
+                payload = {
+                    kind: 'module',
+                    ownerEmail,
+                    moduleId: String(f.moduleId).trim(),
+                    unit: f.unit === 'per_server' ? 'per_server' : 'per_project',
+                    maxProjects: Math.max(1, Math.round(Number(f.maxProjects) || 1)),
+                    years: Math.max(0, Math.min(5, Math.round(Number(f.years) || 0))),
+                    nodeFingerprint: String(f.nodeFingerprint || '').trim() || undefined,
+                };
+            }
+            else {
+                payload = {
+                    ownerEmail,
+                    serverName: String(f.serverName || '').trim() || undefined,
+                    licenseId: String(f.licenseId || '').trim() || undefined,
+                    hwid: String(f.hwid || '').trim() || undefined,
+                    customer: { name: String(f.customerName || '').trim(), inn: String(f.customerInn || '').trim(), email: ownerEmail },
+                    baseSeats: Math.max(1, Math.round(Number(f.baseSeats) || 10)),
+                    unlimited: Boolean(f.unlimited),
+                    includedSupportTier: ['start', 'business', 'enterprise'].includes(f.tier) ? f.tier : 'enterprise',
+                    baseActivated: Boolean(f.baseActivated),
+                };
+            }
             this.busy = true;
             this.error = '';
             this.notice = '';
             try {
                 const res = await (this.pluginSource || this.$item).fetch('support_issue_license', {}, JSON.stringify(payload));
-                this.notice = `Лицензия ${res?.licenseId || payload.licenseId || '(новая)'} выпущена вручную${payload.baseActivated ? ', база активирована' : ' (база не активирована)'}.`;
+                this.notice = payload.kind === 'module'
+                    ? `Лицензия плагина ${payload.moduleId} выпущена вручную.`
+                    : `Лицензия ${res?.licenseId || payload.licenseId || '(новая)'} выпущена вручную${payload.baseActivated ? ', база активирована' : ' (база не активирована)'}.`;
                 this.issueForm = null;
                 this.busy = false;
                 await this.refresh();

@@ -245,7 +245,7 @@ test('5. work-billing: двойная запись 70/30, холд, возвра
 
         // Подписка: списание, автопродление, нехватка средств → past_due + grace
         hub.creditWallet({ accountId: 'ACC-SUB', amount: 600 });
-        const sub = hub.subscribe({
+        const sub = await hub.subscribe({
             accountId: 'ACC-SUB',
             moduleId: 'plugin-sub',
             authorAccountId: 'AUTH-2',
@@ -255,7 +255,7 @@ test('5. work-billing: двойная запись 70/30, холд, возвра
         assert.equal(sub.status, 'active');
         assert.equal(hub.getWalletBalance('ACC-SUB'), 100);
         const now = Date.now();
-        const renewal = hub.runRenewals({ now: now + 31 * DAY_MS });
+        const renewal = await hub.runRenewals({ now: now + 31 * DAY_MS });
         assert.equal(renewal.results[0].status, 'past_due');
         const summary = hub.getWalletSummary('ACC-SUB');
         assert.equal(summary.subscriptions[0].status, 'past_due');
@@ -266,7 +266,7 @@ test('5. work-billing: двойная запись 70/30, холд, возвра
 
         // Пополнение и успешное продление
         hub.creditWallet({ accountId: 'ACC-SUB', amount: 500 });
-        const renewal2 = hub.runRenewals({ now: now + 32 * DAY_MS });
+        const renewal2 = await hub.runRenewals({ now: now + 32 * DAY_MS });
         assert.equal(renewal2.results[0].status, 'charged');
         assert.equal(hub.getWalletBalance('ACC-SUB'), 100);
 
