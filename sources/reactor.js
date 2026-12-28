@@ -426,8 +426,13 @@ export class Reactor extends EventTarget {
             if (sa?.deps) {
                 for (const k of keys) {
                     const map = sa.deps[k];
-                    if (map) {
-                        map.delete(target);
+                    const set = map?.get(target);
+                    if (set) {
+                        // снимаем только пересчитываемый геттер, не всего читателя:
+                        // sibling-геттеры на том же ключе источника сохраняют подписку.
+                        set.delete(key);
+                        if (!set.size)
+                            map.delete(target);
                         if (!map.size)
                             delete sa.deps[k];
                     }
@@ -435,8 +440,18 @@ export class Reactor extends EventTarget {
             }
             const set = ra.sources?.get(source);
             if (set) {
-                for (const k of keys)
-                    set.delete(k);
+                for (const k of keys) {
+                    // ключ источника убираем из sources, только если ни один другой геттер
+                    // читателя больше не ссылается на него (иначе портим индекс cleanupDeps).
+                    let still = false;
+                    for (const [otherKey, otherMap] of ra.srcLinks) {
+                        if (otherKey === key)
+                            continue;
+                        if (otherMap.get(source)?.has(k)) { still = true; break; }
+                    }
+                    if (!still)
+                        set.delete(k);
+                }
                 if (!set.size)
                     ra.sources.delete(source);
             }

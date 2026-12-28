@@ -68,6 +68,20 @@ describe('Reactor', () => {
             assert.ok(!o[R].deps.a?.has(v), 'старый источник не удерживает читателя');
     });
 
+    it('два геттера на одном ключе источника: пересчёт одного не лишает уведомлений второй', () => {
+        const data = Reactor.activate({ a: 1, b: 1 });
+        const v = make({ get total() { return data.a + data.b; }, get double() { return data.a * 2; } });
+        assert.equal(v.total, 2);
+        assert.equal(v.double, 2);
+        data.b = 10; // будит total (пересчёт), double не зависит от b
+        assert.equal(v.total, 11);
+        data.a = 5; // будит ОБА: total и double (подписка double сохранена)
+        assert.equal(v.total, 15);
+        assert.equal(v.double, 10, 'double обновился после пересчёта total (подписка не потеряна)');
+        assert.ok(data[R].deps.a.get(v)?.has('double'), 'подписка double на data.a жива');
+        assert.ok(data[R].deps.a.get(v)?.has('total'), 'подписка total жива');
+    });
+
     it('invalidate: геттер с внешним источником пересчитывается, зависимые — тоже', () => {
         let ext = 1;
         const g = make({ get val() { return ext; }, get plus() { return this.val + 1; } });
