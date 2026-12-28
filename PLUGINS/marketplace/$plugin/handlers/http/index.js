@@ -10,7 +10,7 @@ import { createAiModerationReviewer } from '../../lib/ai-moderation.js';
 let cachedHub = null;
 let cachedKey = '';
 
-/** Получить ключ подписи Хаба у соседнего плагина licensing по объявленному методу (без чтения чужого #system). */
+/** Получить ключ подписи Хаба у соседнего плагина licensing по внутреннему методу `_licensing_hub_signing_key` (без чтения чужого #system). */
 async function resolveLicensingAuthorityKey(targetItem) {
     const container = targetItem?.$parent || null;
     if (!container)
@@ -21,8 +21,8 @@ async function resolveLicensingAuthorityKey(targetItem) {
             if (!k || k === targetItem)
                 continue;
             await k.init?.catch?.(() => null);
-            if (k.DATA?.licensingHub === true && typeof k.licensing_hub_signing_key === 'function') {
-                const res = await k.licensing_hub_signing_key();
+            if (k.DATA?.licensingHub === true && typeof k._licensing_hub_signing_key === 'function') {
+                const res = await k._licensing_hub_signing_key();
                 if (res?.privateKey)
                     return { privateKey: String(res.privateKey), publicKey: String(res.publicKey || '') };
             }

@@ -72,7 +72,6 @@ export default {
     },
     ACCESS: {
         licensing_hub_public_key: 'read',
-        licensing_hub_signing_key: 'admin',
         support_overview: 'admin',
         support_activate_routes: 'admin',
         support_confirm_invoice: 'admin',
@@ -117,9 +116,10 @@ export default {
 
     /**
      * Внутренний ключ подписи Хаба для доверенных плагинов сервера поддержки (marketplace).
-     * В ACCESS не публикуется — вызывается только серверным sibling-плагином, не через RPC.
+     * Префикс `_` навсегда закрывает метод от RPC-шлюза, агентских инструментов и ИИ-схемы
+     * (в ACCESS не публикуется); вызывается только серверным sibling-плагином напрямую как JS-метод.
      */
-    async licensing_hub_signing_key() {
+    async _licensing_hub_signing_key() {
         const { getWorkSupportHub } = await loadWorkSupportModule(this, 'handlers/http/index.js');
         const hub = await getWorkSupportHub(this);
         return {

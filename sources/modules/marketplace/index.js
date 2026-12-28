@@ -1526,7 +1526,7 @@ export async function requestWalletWithdrawal({ hubUrl = '', rootDir = process.c
 
 /**
  * Купить модуль в Маркетплейсе WORK (списание с work-wallet),
- * сохранить подписанную Ed25519 лицензию в `#system/license-module-<id>.lic.json`
+ * сохранить подписанную Ed25519 лицензию в `#system/license-plugin-<id>.lic.json`
  * и установить пакет в корневой каталог модулей.
  */
 export async function buyAndInstallModule({

@@ -191,7 +191,7 @@ export async function collectOfficialSeedItems({ rootDir = globalThis.WORK?.real
     return items;
 }
 
-/** Получить ключ подписи Хаба у соседнего плагина licensing по объявленному методу (без чтения чужого #system). */
+/** Получить ключ подписи Хаба у соседнего плагина licensing по внутреннему методу `_licensing_hub_signing_key` (без чтения чужого #system). */
 async function resolveLicensingAuthorityKey(modItem) {
     const container = modItem?.$parent || null;
     if (!container)
@@ -212,9 +212,9 @@ async function resolveLicensingAuthorityKey(modItem) {
             licensingItem = await container.get_item('licensing').catch(() => null);
     }
     catch { licensingItem = null; }
-    if (licensingItem && typeof licensingItem.licensing_hub_signing_key === 'function') {
+    if (licensingItem && typeof licensingItem._licensing_hub_signing_key === 'function') {
         try {
-            const res = await licensingItem.licensing_hub_signing_key();
+            const res = await licensingItem._licensing_hub_signing_key();
             if (res?.privateKey)
                 return { privateKey: String(res.privateKey), publicKey: String(res.publicKey || '') };
         }

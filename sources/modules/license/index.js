@@ -437,6 +437,12 @@ export function verifyModuleLicense(lic, trustedPublicKeyB64 = '') {
     return false;
 }
 
+/** Признак файла лицензии плагина в `#system`: префикс `license-plugin-` и прежний `license-module-` (имя до v1.0.184). */
+export function isModuleLicenseFileName(name = '') {
+    const n = String(name || '');
+    return n.endsWith('.lic.json') && (n.startsWith('license-plugin-') || n.startsWith('license-module-'));
+}
+
 /** Безопасное имя файла лицензии плагина в `#system` (`license-plugin-<id>.lic.json`). */
 export function moduleLicenseFileName(moduleId = '') {
     const safe = String(moduleId || '').trim().replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -466,7 +472,7 @@ export function loadModuleLicenses({ systemDir = defaultSystemDir(), trustedPubl
         if (!fs.existsSync(systemDir))
             return out;
         const names = fs.readdirSync(systemDir)
-            .filter(name => name.endsWith('.lic.json') && (name.startsWith('license-plugin-') || name.startsWith('license-module-')))
+            .filter(name => isModuleLicenseFileName(name))
             .sort((a, b) => Number(b.startsWith('license-plugin-')) - Number(a.startsWith('license-plugin-')) || a.localeCompare(b));
         for (const name of names) {
             try {
@@ -676,7 +682,8 @@ export function saveLicenseFilesToSystem(licenseFiles = [], systemDir = defaultS
     if (replaceExisting) {
         try {
             for (const name of fs.readdirSync(systemDir)) {
-                if (name.endsWith('.lic.json') && !name.startsWith('license-module-') && !expectedNames.has(name)) {
+                // Лицензии плагинов живут отдельно от базовых/addon и не удаляются при синхронизации токена.
+                if (name.endsWith('.lic.json') && !isModuleLicenseFileName(name) && !expectedNames.has(name)) {
                     try { fs.unlinkSync(path.join(systemDir, name)); } catch { /* ignore */ }
                 }
             }
