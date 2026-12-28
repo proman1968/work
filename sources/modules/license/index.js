@@ -344,6 +344,8 @@ export function verifyLicenseFile(fileObj, trustedPublicKeyB64 = '') {
 
 /** Протокол криптографической лицензии купленного модуля Маркетплейса WORK. */
 export const MODULE_LICENSE_PROTOCOL = 'WORK-MOD-LIC-v1';
+/** Протокол v2: kind входит в каноническую строку и подпись (единый выпускател хаба). Старые v1-файлы остаются валидными. */
+export const MODULE_LICENSE_PROTOCOL_V2 = 'WORK-MOD-LIC-v2';
 const MODULE_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Дополнительные поля лицензии плагина (слоты, подписка, grace, пробный период). */
@@ -372,6 +374,7 @@ function moduleLicenseExtras(lic = {}) {
 export function canonicalModuleLicenseString(lic = {}) {
     const base = {
         protocol: lic.protocol || MODULE_LICENSE_PROTOCOL,
+        ...(lic.protocol === MODULE_LICENSE_PROTOCOL_V2 ? { kind: 'module' } : {}),
         licenseId: String(lic.licenseId || ''),
         moduleId: String(lic.moduleId || ''),
         ownerAccountId: String(lic.ownerAccountId || ''),
@@ -394,7 +397,7 @@ export function signModuleLicense(lic = {}, privateKeyB64 = '', publicKeyB64 = '
         type: 'pkcs8',
     });
     const normalized = {
-        protocol: MODULE_LICENSE_PROTOCOL,
+        protocol: lic.protocol === MODULE_LICENSE_PROTOCOL_V2 ? MODULE_LICENSE_PROTOCOL_V2 : MODULE_LICENSE_PROTOCOL,
         kind: 'module',
         licenseId: String(lic.licenseId || `MODLIC-${crypto.randomBytes(6).toString('hex').toUpperCase()}`),
         moduleId: String(lic.moduleId || ''),
@@ -662,13 +665,33 @@ export function saveLicenseFilesToSystem(licenseFiles = [], systemDir = defaultS
     const expectedNames = new Set();
     for (const item of licenseFiles) {
         const fileObj = item?.licenseFile || item;
-        if (!fileObj || typeof fileObj !== 'object' || !fileObj.fileId)
+        if (!fileObj || typeof fileObj !== 'object')
+            continue;
+        // Лицензии плагинов (kind:module) — свой протокол подписи и имя файла.
+        if (fileObj.kind === 'module' || fileObj.moduleId) {
+            if (!verifyModuleLicense(fileObj, trustedPublicKey)) {
+                const err = new Error(
+                    `Лицензия модуля ${fileObj.moduleId || '?'} отклонена: подпись не принадлежит официальному центру сертификации ODANT.`
+                );
+                err.code = 'UNTRUSTED_MODULE_LICENSE';
+                throw err;
+            }
+            const fileName = moduleLicenseFileName(fileObj.moduleId);
+            const fullPath = path.join(systemDir, fileName);
+            const tmp = `${fullPath}.${process.pid}.tmp`;
+            fs.writeFileSync(tmp, JSON.stringify(fileObj, null, 2), 'utf8');
+            fs.renameSync(tmp, fullPath);
+            expectedNames.add(fileName);
+            saved.push({ fileName, path: fullPath, kind: 'module', fileId: fileObj.licenseId || fileObj.moduleId, seats: 0 });
+            continue;
+        }
+        if (!fileObj.fileId)
             continue;
         if (!verifyLicenseFile(fileObj, trustedPublicKey)) {
             const err = new Error(
                 `Файл лицензии ${fileObj.fileId} отклонён: подпись не принадлежит официальному центру сертификации ODANT.`
             );
-            err.code = 'UNTRUSTED_defaultLicenseFile()';
+            err.code = 'UNTRUSTED_LICENSE_FILE';
             throw err;
         }
         const safeName = String(item?.fileName || `license-${fileObj.kind || 'base'}-${fileObj.fileId}.lic.json`)
@@ -1482,7 +1505,40 @@ export async function bindOwnerTokenAndSync({
     const binding = saveOwnerTokenBinding(token, { systemDir, canonicalHubUrl: effectiveHubUrl, trustedPublicKey });
 
     if (Array.isArray(data.licenseFiles)) {
-        saveLicenseFilesToSystem(data.licenseFiles, systemDir, { trustedPublicKey, replaceExisting: true });
+        const isModuleEntry = f => {
+            const o = f?.licenseFile || f;
+            return o?.kind === 'module' || Boolean(o?.moduleId);
+        };
+        const moduleFiles = data.licenseFiles.filter(isModuleEntry);
+        const baseFiles = data.licenseFiles.filter(f => !isModuleEntry(f));
+        // Базовые/addon: строгая проверка подписи, файлы вне ответа хаба снимаются.
+        saveLicenseFilesToSystem(baseFiles, systemDir, { trustedPublicKey, replaceExisting: true });
+        // Покупки плагинов: поштучно, недоверенная подпись не блокирует базовую синхронизацию.
+        const deliveredModuleIds = new Set();
+        for (const item of moduleFiles) {
+            const lic = item?.licenseFile || item;
+            try {
+                saveModuleLicenseFile(lic, { systemDir, trustedPublicKey });
+                deliveredModuleIds.add(String(lic.moduleId));
+            }
+            catch { /* модульная лицензия с недоверенной подписью пропускается */ }
+        }
+        // Авторитетный список покупок от хаба (moduleSync): возвращённые покупки снимаем локально.
+        if (data.moduleSync === true) {
+            try {
+                for (const name of fs.readdirSync(systemDir)) {
+                    if (!isModuleLicenseFileName(name))
+                        continue;
+                    try {
+                        const raw = JSON.parse(fs.readFileSync(path.join(systemDir, name), 'utf8'));
+                        if (raw?.moduleId && !deliveredModuleIds.has(String(raw.moduleId)))
+                            fs.unlinkSync(path.join(systemDir, name));
+                    }
+                    catch { /* битый файл не трогаем */ }
+                }
+            }
+            catch { /* ignore */ }
+        }
     }
 
     const targetLicPath = licensePath || path.join(systemDir, 'license.json');

@@ -264,6 +264,8 @@ async function getHubInstance(modItem) {
         royaltyHoldDays: Number(modItem?.DATA?.royaltyHoldDays ?? 14),
         graceDays: Number(modItem?.DATA?.graceDays ?? 7),
         allowAutoGenerateKey: process.env.NODE_ENV !== 'production',
+        // Ключ ЦС получен от licensing — выпускаем модульные лицензии по протоколу v2 (kind в подписи).
+        moduleLicenseProtocol: auth.privateKey ? (await import('../../../sources/modules/license/index.js')).MODULE_LICENSE_PROTOCOL_V2 : undefined,
     });
     _hubInstances.set(key, inst);
     return inst;
@@ -319,6 +321,15 @@ export default {
         client_my_products: 'user',
         client_marketplace_catalog: 'user',
         client_marketplace_buy: 'user',
+    },
+
+    /** Внутренний sibling-метод для licensing: подписанные лицензии плагинов владельца (покупки маркетплейса). Через RPC не вызывается. */
+    async _moduleLicensesForOwner(params = {}) {
+        const accountId = String(params.accountId || '').trim();
+        if (!accountId)
+            return { ok: true, licenses: [] };
+        const hub = await getHubInstance(this);
+        return { ok: true, licenses: hub.getOwnerModuleLicenses(accountId) };
     },
 
     /** Полная сводка витрины, очереди модерации, кошельков work-wallet и заявок на вывод. */

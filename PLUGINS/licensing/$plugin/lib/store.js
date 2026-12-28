@@ -666,7 +666,9 @@ export class LicenseStore {
         publicOrigin = resolveSupportPublicOrigin(),
         autoRecover = undefined,
         extraSearchRoots = [],
+        moduleLicenseProvider = null,
     } = {}) {
+        this.moduleLicenseProvider = typeof moduleLicenseProvider === 'function' ? moduleLicenseProvider : null;
         this.publicOrigin = String(publicOrigin || '').trim().replace(/\/+$/, '');
         const isExplicitDir = Boolean(
             dataDir && dataDir !== './data' && (autoRecover === false || !isEphemeralPackagePath(dataDir))
@@ -4140,10 +4142,12 @@ export class LicenseStore {
 
     /**
      * Проверить токен владельца/сервера (owk1...), привязать локальную систему (HWID / nodeFingerprint) к конкретному
-     * серверу из реестра владельца и выдать подписанные файлы лицензий (базовую на 10 вечных мест и дополнительные временные)
-     * для сохранения в папке #system.
+     * серверу из реестра владельца и выдать подписанные файлы лицензий (базовую на 10 вечных мест, дополнительные
+     * временные и действующие покупки плагинов владельца из маркетплейса) для сохранения в папке #system.
+     * `moduleSync: true` — авторитетный список покупок получен успешно (клиент снимает локальные файлы возвращённых
+     * покупок); при сбое провайдера флаг false — покупки не доставляются, но и не снимаются.
      */
-    syncByOwnerToken({
+    async syncByOwnerToken({
         token = '',
         hwid = '',
         nodeFingerprint = '',
@@ -4192,13 +4196,35 @@ export class LicenseStore {
             err.statusCode = 401;
             throw err;
         }
+        // Лицензии плагинов владельца (покупки маркетплейса) доставляются вместе с базовыми:
+        // единый контур синхронизации; провайдер инжектируется из sibling-плагина marketplace.
+        // moduleSync=true только при УСПЕШНОМ получении авторитетного списка: при ошибке
+        // провайдера покупки не доставляются, но и не снимаются с клиента (консервативно).
+        let moduleFiles = [];
+        let moduleSyncOk = false;
+        if (this.moduleLicenseProvider) {
+            try {
+                const mods = await this.moduleLicenseProvider(user.userId);
+                moduleSyncOk = true;
+                for (const m of (Array.isArray(mods) ? mods : [])) {
+                    if (!m || !m.moduleId || !m.signature)
+                        continue;
+                    const safeId = String(m.moduleId).trim().replace(/[^a-zA-Z0-9._-]/g, '_') || 'unknown';
+                    moduleFiles.push({ fileName: `license-plugin-${safeId}.lic.json`, kind: 'module', licenseFile: m });
+                }
+            }
+            catch { /* сбой маркетплейса не блокирует базовую синхронизацию и не снимает покупки */ }
+        }
+
         if (targetLic?.revoked === true) {
             // Отзыв доводится до клиента: подписанный сертификат с флагом revoked и пустой
-            // список файлов — клиент снимает базовые/addon файлы и переходит в «Солопренер».
+            // список базовых файлов — клиент снимает базовые/addon файлы и переходит в «Солопренер».
+            // Покупки плагинов сохраняются и доставляются.
             const summary = this.getLicenseSummary(targetLic.licenseId);
             return {
                 ok: true,
                 revoked: true,
+                moduleSync: moduleSyncOk,
                 accountId: user.userId,
                 ownerEmail: user.email,
                 companyName: user.companyName,
@@ -4210,7 +4236,7 @@ export class LicenseStore {
                 totalSeats: 1,
                 aiAgentsEnabled: true,
                 certificate: summary.certificate,
-                licenseFiles: summary.licenseFiles,
+                licenseFiles: [...summary.licenseFiles, ...moduleFiles],
                 license: summary,
             };
         }
@@ -4271,6 +4297,7 @@ export class LicenseStore {
         const resolvedHubUrl = String(canonicalHubUrl || this._resolveTargetHubUrl(user.hubUrl || hubUrl)).replace(/\/+$/, '');
         return {
             ok: true,
+            moduleSync: moduleSyncOk,
             accountId: user.userId,
             ownerEmail: user.email,
             companyName: user.companyName,
@@ -4282,7 +4309,7 @@ export class LicenseStore {
             totalSeats: summary.totalSeats,
             aiAgentsEnabled: summary.aiAgentsEnabled,
             certificate: summary.certificate,
-            licenseFiles: summary.licenseFiles,
+            licenseFiles: [...summary.licenseFiles, ...moduleFiles],
             license: summary,
         };
     }

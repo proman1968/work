@@ -35,7 +35,7 @@ test('module-status: allowUse === false на $class переводит узел 
     assert.equal(st.reason, 'Укажите API-ключ в свойствах');
 });
 
-test('licensing store: legacy publicOrigin (work.odant.org) переводится на license.odant.org, ensureUserServerByHwid и защита от чужого HWID', () => {
+test('licensing store: legacy publicOrigin (work.odant.org) переводится на license.odant.org, ensureUserServerByHwid и защита от чужого HWID', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'work-lic-polish-'));
     try {
         const store = new LicenseStore({
@@ -73,7 +73,7 @@ test('licensing store: legacy publicOrigin (work.odant.org) переводитс
         assert.equal(ens2.server.licenseId, ens1.server.licenseId);
 
         // 3. syncByOwnerToken с тем же HWID проходит
-        const syncOk = store.syncByOwnerToken({
+        const syncOk = await store.syncByOwnerToken({
             token: ens1.server.hubToken,
             hwid: 'PAK-1111-2222-3333',
             serverName: 'Офис-1',
@@ -82,22 +82,18 @@ test('licensing store: legacy publicOrigin (work.odant.org) переводитс
         assert.equal(syncOk.licenseId, ens1.server.licenseId);
 
         // 4. syncByOwnerToken с чужим HWID отклоняется (403)
-        assert.throws(() => {
-            store.syncByOwnerToken({
-                token: ens1.server.hubToken,
-                hwid: 'PAK-9999-8888-7777',
-                serverName: 'Чужой сервер',
-            });
-        }, (err) => err?.statusCode === 403);
+        await assert.rejects(store.syncByOwnerToken({
+            token: ens1.server.hubToken,
+            hwid: 'PAK-9999-8888-7777',
+            serverName: 'Чужой сервер',
+        }), (err) => err?.statusCode === 403);
 
         // 5. syncByOwnerToken с пустым HWID тоже отклоняется (403 — нет обхода проверки)
-        assert.throws(() => {
-            store.syncByOwnerToken({
-                token: ens1.server.hubToken,
-                hwid: '',
-                serverName: 'Без HWID',
-            });
-        }, (err) => err?.statusCode === 403);
+        await assert.rejects(store.syncByOwnerToken({
+            token: ens1.server.hubToken,
+            hwid: '',
+            serverName: 'Без HWID',
+        }), (err) => err?.statusCode === 403);
     }
     finally {
         fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -125,7 +121,7 @@ test('bindOwnerTokenAndSync: hubUrlOverride спасает старый токе
                 };
             }
             const body = JSON.parse(opts.body);
-            const res = store.syncByOwnerToken({
+            const res = await store.syncByOwnerToken({
                 ...body,
                 canonicalHubUrl: 'https://canonical.example.test',
             });
@@ -320,7 +316,7 @@ test('syncWithLicenseHub передаёт hubUrl в токен-синхрони�
             if (!url.startsWith('https://current.example.test'))
                 throw new Error('прежний адрес хаба недоступен: ' + url);
             const body = JSON.parse(opts.body);
-            const res = store.syncByOwnerToken({ ...body, canonicalHubUrl: 'https://current.example.test' });
+            const res = await store.syncByOwnerToken({ ...body, canonicalHubUrl: 'https://current.example.test' });
             return {
                 ok: true,
                 status: 200,

@@ -212,6 +212,7 @@ export function createWorkSupportHub({
     sendSystemEmail = null,
     skipSmsSend = false,
     yookassa = {},
+    moduleLicenseProvider = null,
 } = {}) {
     const resolvedPublicOrigin = resolveSupportPublicOrigin(publicOrigin);
     const resolvedSupportOrigin = resolveSupportPublicOrigin(supportOrigin) || resolvedPublicOrigin;
@@ -226,6 +227,7 @@ export function createWorkSupportHub({
         dbPath,
         publicOrigin,
         autoRecover,
+        moduleLicenseProvider,
     });
     const initSettings = typeof store._ensureSettingsObject === 'function' ? store._ensureSettingsObject() : {};
     const ykSettings = initSettings?.yookassa || store.state?.settings?.yookassa || {};
@@ -842,7 +844,7 @@ export function createWorkSupportHub({
                 const canonical = store.getEffectiveHubUrl();
                 if (body.token) {
                     return sendJson(res, 200, {
-                        ...store.syncByOwnerToken({ ...body, canonicalHubUrl: canonical }),
+                        ...(await store.syncByOwnerToken({ ...body, canonicalHubUrl: canonical })),
                         canonicalHubUrl: canonical,
                     });
                 }
@@ -869,7 +871,7 @@ export function createWorkSupportHub({
                 const tok = body.token || extractBearerToken(req, body, url);
                 const canonical = store.getEffectiveHubUrl();
                 return sendJson(res, 200, {
-                    ...store.syncByOwnerToken({ ...body, token: tok, canonicalHubUrl: canonical }),
+                    ...(await store.syncByOwnerToken({ ...body, token: tok, canonicalHubUrl: canonical })),
                     canonicalHubUrl: canonical,
                 });
             }

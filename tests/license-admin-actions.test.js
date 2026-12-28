@@ -72,7 +72,7 @@ test('канонические строки клиента и хаба зерк�
     }
 });
 
-test('отзыв лицензии: синхронизация и авторизация запрещены, файлы не выдаются, управление заблокировано', () => {
+test('отзыв лицензии: синхронизация и авторизация запрещены, файлы не выдаются, управление заблокировано', async () => {
     const { store, tmpDir } = mkStore();
     try {
         store.registerOrLoginUser({ email: 'owner@example.com', companyName: 'ООО Тест' });
@@ -80,7 +80,7 @@ test('отзыв лицензии: синхронизация и авториз�
         const licenseId = ens.server.licenseId;
         const token = ens.server.hubToken;
         store.adminManageServer({ licenseId, baseActivated: true });
-        assert.equal(store.syncByOwnerToken({ token, hwid: 'PAK-AAAA-BBBB' }).ok, true);
+        assert.equal((await store.syncByOwnerToken({ token, hwid: 'PAK-AAAA-BBBB' })).ok, true);
 
         const revoked = store.revokeLicense(licenseId, { reason: 'нарушение оферты' });
         assert.equal(revoked.ok, true);
@@ -90,7 +90,7 @@ test('отзыв лицензии: синхронизация и авториз�
         assert.equal(revoked.license.totalSeats, 1);
 
         // Отзыв доводится до клиента: синхронизация возвращает подписанный отзыв и пустые файлы
-        const syncRevoked = store.syncByOwnerToken({ token, hwid: 'PAK-AAAA-BBBB' });
+        const syncRevoked = await store.syncByOwnerToken({ token, hwid: 'PAK-AAAA-BBBB' });
         assert.equal(syncRevoked.ok, true);
         assert.equal(syncRevoked.revoked, true);
         assert.deepEqual(syncRevoked.licenseFiles, [], 'отозванная лицензия не получает файлов');
@@ -116,7 +116,7 @@ test('отзыв лицензии: синхронизация и авториз�
     }
 });
 
-test('отзыв токена без отзыва лицензии: старый токен не работает, перевыпуск восстанавливает синхронизацию', () => {
+test('отзыв токена без отзыва лицензии: старый токен не работает, перевыпуск восстанавливает синхронизацию', async () => {
     const { store, tmpDir } = mkStore();
     try {
         store.registerOrLoginUser({ email: 'owner@example.com' });
@@ -126,14 +126,14 @@ test('отзыв токена без отзыва лицензии: старый
         store.adminManageServer({ licenseId, baseActivated: true });
 
         store.revokeHubToken(licenseId);
-        assert.throws(() => store.syncByOwnerToken({ token: oldToken, hwid: 'PAK-CCCC-DDDD' }),
+        await assert.rejects(store.syncByOwnerToken({ token: oldToken, hwid: 'PAK-CCCC-DDDD' }),
             (err) => err?.statusCode === 401);
         assert.equal(store.getLicenseSummary(licenseId).revoked, false, 'лицензия не отозвана');
 
         const rotated = store.generateUserHubToken('owner@example.com', { licenseId });
         assert.ok(rotated.token.startsWith('owk1.'));
         assert.notEqual(rotated.token, oldToken);
-        assert.equal(store.syncByOwnerToken({ token: rotated.token, hwid: 'PAK-CCCC-DDDD' }).ok, true);
+        assert.equal((await store.syncByOwnerToken({ token: rotated.token, hwid: 'PAK-CCCC-DDDD' })).ok, true);
     }
     finally {
         fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -388,7 +388,7 @@ test('license_install не воскрешает отозванный серти�
     }
 });
 
-test('сторно базы работает после синхронизации клиента (baseOrderId сохраняется)', () => {
+test('сторно базы работает после синхронизации клиента (baseOrderId сохраняется)', async () => {
     const { store, tmpDir } = mkStore();
     try {
         store.registerOrLoginUser({ email: 'sync@example.com' });
@@ -398,7 +398,7 @@ test('сторно базы работает после синхронизаци
         const orderId = created.order?.orderId || created.orderId;
         store.completePaidOrder(orderId, { paymentId: 'pay-sync' });
         // Типовой поток: клиент синхронизируется при старте и периодически
-        const synced = store.syncByOwnerToken({ token: ens.server.hubToken, hwid: 'PAK-SYNC-0001' });
+        const synced = await store.syncByOwnerToken({ token: ens.server.hubToken, hwid: 'PAK-SYNC-0001' });
         assert.equal(synced.ok, true);
         assert.equal(store.state.licenses[licenseId].baseOrderId, orderId, 'baseOrderId переживает синхронизацию');
         const storno = store.reversePaidOrder(orderId, { reason: 'возврат после синка' });

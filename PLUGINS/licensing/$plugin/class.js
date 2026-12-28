@@ -192,6 +192,18 @@ export default {
         return hub.store.adminManageServer(payload);
     },
 
+    /**
+     * Внутренний единый выпускател лицензий плагинов для sibling-плагинов (marketplace),
+     * ручного выпуска и продлений: протокол v2 (kind в подписи), ключ ЦС хаба.
+     * Через RPC не вызывается (префикс `_`).
+     */
+    async _issueModuleLicense(payload = {}) {
+        const { getWorkSupportHub } = await loadWorkSupportModule(this, 'handlers/http/index.js');
+        const hub = await getWorkSupportHub(this);
+        const { signModuleLicense, MODULE_LICENSE_PROTOCOL_V2 } = await import('../../../sources/modules/license/index.js');
+        return signModuleLicense({ ...payload, protocol: MODULE_LICENSE_PROTOCOL_V2 }, hub.store.authorityKeys.privateKey, hub.store.authorityKeys.publicKey);
+    },
+
     /** Перевыпустить токен привязки сервера (BOSS): старый перестаёт работать, новый показывается одноразово. */
     async support_rotate_token(params = {}) {
         await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);

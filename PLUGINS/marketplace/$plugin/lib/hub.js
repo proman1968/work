@@ -45,6 +45,8 @@ import {
     parseOwnerAccessToken,
     verifyOwnerAccessToken,
     signModuleLicense,
+    MODULE_LICENSE_PROTOCOL,
+    MODULE_LICENSE_PROTOCOL_V2,
 } from '../../../../sources/modules/license/index.js';
 import { verify as verifyNodeSig } from '../../../../sources/modules/nodes/identity.js';
 
@@ -199,6 +201,7 @@ export function createMarketplaceHub({
     aiReviewer = null,
     royaltyHoldDays = 0,
     graceDays = 7,
+    moduleLicenseProtocol = MODULE_LICENSE_PROTOCOL,
 } = {}) {
     if (!dataDir)
         throw new Error('Не указана директория хранения Маркетплейса (dataDir)');
@@ -269,8 +272,7 @@ export function createMarketplaceHub({
             commission_amount INTEGER NOT NULL,
             author_amount INTEGER NOT NULL,
             license_json TEXT NOT NULL,
-            created_at INTEGER NOT NULL,
-            UNIQUE(module_id, buyer_account_id)
+            created_at INTEGER NOT NULL
         );
 
         CREATE TABLE IF NOT EXISTS ledger_entries (
@@ -347,6 +349,34 @@ export function createMarketplaceHub({
         db.exec("ALTER TABLE purchases ADD COLUMN status TEXT NOT NULL DEFAULT 'active'");
     if (!purCols.has('refunded_at'))
         db.exec('ALTER TABLE purchases ADD COLUMN refunded_at INTEGER');
+    // Возврат терминален для конкретной покупки, но не запрещает новую сделку:
+    // «одна действующая покупка на пару модуль+покупатель» — частичный уникальный индекс,
+    // возвращённые строки хранятся как история. Прежнее inline-UNIQUE пересоздаём миграцией.
+    const purSql = String(db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'purchases'").get()?.sql || '');
+    if (/UNIQUE\s*\(\s*module_id\s*,\s*buyer_account_id\s*\)/i.test(purSql)) {
+        db.exec(`
+            BEGIN IMMEDIATE;
+            CREATE TABLE purchases_migrated (
+                purchase_id TEXT PRIMARY KEY,
+                module_id TEXT NOT NULL,
+                buyer_account_id TEXT NOT NULL,
+                buyer_node_fingerprint TEXT DEFAULT '',
+                author_account_id TEXT NOT NULL,
+                price INTEGER NOT NULL,
+                commission_amount INTEGER NOT NULL,
+                author_amount INTEGER NOT NULL,
+                license_json TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                status TEXT NOT NULL DEFAULT 'active',
+                refunded_at INTEGER
+            );
+            INSERT INTO purchases_migrated SELECT purchase_id, module_id, buyer_account_id, buyer_node_fingerprint, author_account_id, price, commission_amount, author_amount, license_json, created_at, status, refunded_at FROM purchases;
+            DROP TABLE purchases;
+            ALTER TABLE purchases_migrated RENAME TO purchases;
+            COMMIT;
+        `);
+    }
+    db.exec("CREATE UNIQUE INDEX IF NOT EXISTS purchases_active_unique ON purchases(module_id, buyer_account_id) WHERE status != 'refunded'");
     const verCols = new Set(db.prepare('PRAGMA table_info(module_versions)').all().map(c => c.name));
     if (!verCols.has('status'))
         db.exec("ALTER TABLE module_versions ADD COLUMN status TEXT NOT NULL DEFAULT 'active'");
@@ -1388,12 +1418,28 @@ export function createMarketplaceHub({
         });
     }
 
+    /** Подписанные лицензии плагинов владельца (действующие покупки) — для единой синхронизации через licensing.
+     *  Возвращённые покупки (status refunded) не доставляются: сторно терминально. */
+    function getOwnerModuleLicenses(accountId) {
+        const rows = db.prepare("SELECT license_json FROM purchases WHERE buyer_account_id = ? AND status != 'refunded'").all(String(accountId || ''));
+        const out = [];
+        for (const row of rows) {
+            try {
+                const lic = JSON.parse(row.license_json);
+                if (lic && lic.moduleId && lic.signature)
+                    out.push(lic);
+            }
+            catch { /* пропускаем битую запись */ }
+        }
+        return out;
+    }
+
     /**
      * Купить модуль из Маркетплейса WORK:
      *  - если уже куплен этим аккаунтом — возвращает имеющуюся лицензию и актуальный пакет без повторного списания;
      *  - атомарно списывает сумму с work-wallet покупателя и расщепляет её:
      *    (1 - commissionRate) → work-wallet автора, commissionRate → platform:commission;
-     *  - подписывает Ed25519 лицензию `WORK-MOD-LIC-v1`.
+     *  - подписывает Ed25519 лицензию (WORK-MOD-LIC-v2 при ключе ЦС хаба, иначе v1).
      */
     function buyModule({ moduleId, buyerAccountId, buyerNodeFingerprint = '', projects = 1 }) {
         if (!buyerAccountId)
@@ -1407,8 +1453,8 @@ export function createMarketplaceHub({
             throw new Error('Архив актуальной версии модуля отсутствует на сервере');
         const bundleBase64 = fs.readFileSync(verRow.bundle_path).toString('base64');
 
-        // Если модуль уже куплен этим аккаунтом (или покупатель — сам автор)
-        const existingPurchase = db.prepare('SELECT * FROM purchases WHERE module_id = ? AND buyer_account_id = ?')
+        // Если модуль уже куплен этим аккаунтом (или покупатель — сам автор); возвращённые покупки не в счёт
+        const existingPurchase = db.prepare("SELECT * FROM purchases WHERE module_id = ? AND buyer_account_id = ? AND status != 'refunded'")
             .get(moduleId, buyerAccountId);
         if (existingPurchase) {
             return {
@@ -1481,7 +1527,7 @@ export function createMarketplaceHub({
         if (!keys.privateKey)
             throw new Error('На сервере Маркетплейса не настроен приватный ключ подписи лицензий Ed25519');
 
-        const license = signModuleLicense(licenseInput, keys.privateKey, keys.publicKey);
+        const license = signModuleLicense({ ...licenseInput, protocol: moduleLicenseProtocol }, keys.privateKey, keys.publicKey);
         const purchaseId = `PUR-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
 
         db.exec('BEGIN IMMEDIATE');
@@ -1658,7 +1704,7 @@ export function createMarketplaceHub({
             throw new Error(`Модуль «${moduleId}» не найден`);
         const isAuthor = requesterAccountId && mod.author_account_id === requesterAccountId;
         const purchase = requesterAccountId
-            ? db.prepare('SELECT * FROM purchases WHERE module_id = ? AND buyer_account_id = ?').get(moduleId, requesterAccountId)
+            ? db.prepare("SELECT * FROM purchases WHERE module_id = ? AND buyer_account_id = ? AND status != 'refunded'").get(moduleId, requesterAccountId)
             : null;
         if (Number(mod.price) > 0 && !isAuthor && !purchase)
             throw new Error('Для скачивания файла платного модуля необходимо сначала приобрести его');
@@ -1682,7 +1728,7 @@ export function createMarketplaceHub({
             throw new Error(`Модуль «${moduleId}» не найден`);
         const isAuthor = requesterAccountId && mod.author_account_id === requesterAccountId;
         const purchase = requesterAccountId
-            ? db.prepare('SELECT * FROM purchases WHERE module_id = ? AND buyer_account_id = ?').get(moduleId, requesterAccountId)
+            ? db.prepare("SELECT * FROM purchases WHERE module_id = ? AND buyer_account_id = ? AND status != 'refunded'").get(moduleId, requesterAccountId)
             : null;
         if (Number(mod.price) > 0 && !isAuthor && !purchase)
             throw new Error('Для скачивания платного модуля необходимо сначала приобрести его');
@@ -2135,6 +2181,7 @@ export function createMarketplaceHub({
         getAuthorStats,
         listUserPurchases,
         buyModule,
+        getOwnerModuleLicenses,
         refundPurchase,
         installFreeModule,
         downloadModule,

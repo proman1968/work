@@ -62,12 +62,25 @@
 - Д3: авто-синхронизация work.js — отозванный клиент опрашивает хаб раз в 15 мин, не каждые 30 с.
 - Д4: webhook-ответ _finalizePaidOrder — status 'refunded' для сторнированного.
 
-### 1.3. Единый выпускател module-лицензий — В РАБОТЕ
-- Общая подпись/каноническая строка: kind входит в подпись; новый выпуск — новая версия протокола, старые файлы WORK-LIC-v1 / WORK-MOD-LIC-v1 остаются валидными (verify принимает обе).
-- Записи остаются у владельцев (base/addon — licensing state, module — marketplace purchases): единый источник истины не дублируется; общий выпускател в licensing lib, marketplace вызывает его (sibling-паттерн).
-- Sync по токену отдаёт и module-лицензии: licensing агрегирует через внутренний sibling-метод маркетплейса `_moduleLicensesForOwner(accountId)` (`_`-префикс, только серверный вызов).
-- Клиент: `saveLicenseFilesToSystem` принимает kind:module (имя `moduleLicenseFileName`), загрузчик/оценщик единый.
-- Проверки на клиенте: per_server → nodeFingerprint; per_project → maxProjects; trial хранит старт (фикс вечного trial).
+### 1.3. Единый выпускател module-лицензий — СРЕЗ 1 ГОТОВ (109/109 тестов, UI 11/11+4/4, канон 12/12)
+Срез 1 (крипто + доставка + closure аудита CANON_GAP):
+- Протокол WORK-MOD-LIC-v2: kind входит в каноническую строку/подпись; v1-файлы валидны (версионная канонизация); даунгрейд протокола ломает подпись.
+- saveLicenseFilesToSystem маршрутизирует kind:module (verifyModuleLicense + moduleLicenseFileName), покупки плагинов переживают replaceExisting.
+- marketplace: при ключе ЦС от licensing покупки подписываются протоколом v2 (опция moduleLicenseProtocol); getOwnerModuleLicenses(accountId) читает purchases БЕЗ возвращённых (refunded терминален — принцип владельца распространён на module-покупки, зафиксировано в docs §5.2 п.5).
+- licensing: syncByOwnerToken async, moduleLicenseProvider инжектируется из sibling marketplace (_moduleLicensesForOwner) в getWorkSupportHub (disabled marketplace не поставляет покупки); sync доставляет module-лицензии вместе с базовыми и при отзыве базы; флаг moduleSync — авторитетный список покупок.
+- Клиент bindOwnerTokenAndSync: базовые файлы строго, module поштучно (чужая подпись не блокирует базу), при moduleSync снимает локальные файлы возвращённых покупок.
+- licensing `_issueModuleLicense(payload)` — внутренний выпускател v2 для ручного выпуска/продлений (срез 2).
+- Пересоздание кэша хаба закрывает прежний SQLite-хэндл (close); код ошибки UNTRUSTED_LICENSE_FILE исправлен; JSDoc размещены корректно; доки/readme синхронизированы (v2, доставка, refund lifecycle).
+- Тесты: tests/module-license-unified.test.js (9: v1/v2, save-маршрутизация, untrusted, sync-доставка+отзыв, gateway-закрытость `_`-методов, refund-фильтр, клиентский bind/moduleSync, код ошибки), async-конверсии syncByOwnerToken в ux-licensing-polish/network-and-ui-fixes/license-admin-actions.
+Срез 2 (предстоит): продление подписки перевыпускает файл (billing runRenewals → marketplace _renewModuleLicense → выпускател); ручной выпуск плагинов формой админки (kind:module, license_install принимает module-файлы); проверки клиента per_server/per_project (Q19); фикс вечного trial (trialStartedAt).
+Дизайн (до кода, 7 слоёв):
+- **Общий выпускател** — внутренний sibling-метод licensing `_issueModuleLicense(payload)` (паттерн `_licensing_hub_signing_key`, только серверный вызов): принимает moduleId, ownerAccountId, nodeFingerprint, unit, maxProjects, period, pricing, price, expiresAt, trialUntil, graceUntil, licenseType, autoRenew; подписывает ключом ЦС, возвращает подписанную лицензию. Marketplace buyModule вызывает его вместо локального signModuleLicense; запись остаётся в purchases.license_json (единый источник истины не дублируется).
+- **Протокол**: новый выпуск — WORK-MOD-LIC-v2, kind входит в каноническую строку/подпись; verifyModuleLicense версионно принимает v1 (старые файлы валидны) и v2. Клиентский signModuleLicense остаётся для совместимости, но боевой выпуск идёт через выпускател хаба.
+- **Ручной выпуск плагинов** — та же форма админки «Выпустить лицензию» с kind:module (moduleId, unit, maxProjects, срок); licensing вызывает внутренний метод marketplace `_recordManualModuleLicense` для записи в purchases (без оплаты, отметка manual).
+- **Sync по токену отдаёт module-лицензии**: licensing агрегирует через внутренний sibling-метод marketplace `_moduleLicensesForOwner(accountId)`; licenseFiles пополняются kind:module с именем moduleLicenseFileName. Клиентский saveLicenseFilesToSystem маршрутизирует kind:module через verifyModuleLicense; загрузчик/оценщик module — существующие loadModuleLicenses/checkModuleLicenseSync.
+- **Продление перевыпускает файл**: billing runRenewals после успешного charge вызывает sibling-метод marketplace `_renewModuleLicense(accountId, moduleId, {periodEnd, pricing, projects})` → общий выпускател → обновление purchases.license_json; клиент подтягивает по sync.
+- **Проверки на клиенте (Q19)**: per_server → nodeFingerprint, per_project → maxProjects; фикс вечного trial (trialStartedAt хранится в лицензии).
+- Слои: канон/типы — без новых типов, `_`-методы; данные — записи у владельцев, без dual-write; права — выпуск BOSS, sibling только серверный; сервер — sync/renewals/webhook; UI — форма выпуска расширяется kind:module, my-products показывает срок; проза — readme + docs §5; контроль — тесты выпуска/sync/renewal/ручного выпуска + регрессия marketplace/billing.
 
 ### 1.4. Автопривязка (Q24)
 Факт: email-код сейчас генерирует и проверяет клиент, хаб только пересылает письмо. Для автопривязки нужен серверный шов:

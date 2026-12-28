@@ -104,10 +104,23 @@ export async function getWorkSupportHub(targetItem) {
     const dataDir = path.join(metaDir, '#system', 'license-store');
     const dbPath = resolveHubDbPath(targetItem, rootDir);
     const publicOrigin = resolveSupportPublicOrigin();
-    const key = `${dataDir}|${dbPath}|${publicOrigin}`;
+    const container = targetItem?.$parent || null;
+    const marketItem = await findSiblingHub(container, 'marketplace', 'marketplaceHub').catch(() => null);
+    const marketActive = marketItem && marketItem.DATA?.disabled !== true;
+    const moduleLicenseProvider = marketActive && typeof marketItem._moduleLicensesForOwner === 'function'
+        ? async (accountId) => {
+            const r = await marketItem._moduleLicensesForOwner({ accountId });
+            return Array.isArray(r?.licenses) ? r.licenses : [];
+        }
+        : null;
+    const key = `${dataDir}|${dbPath}|${publicOrigin}|${moduleLicenseProvider ? 'mod' : ''}`;
     if (cachedHub && cachedKey === key) {
         applyPluginSettings(cachedHub, targetItem);
         return cachedHub;
+    }
+    // Пересоздание хаба (смена компонента ключа, вкл/выкл marketplace): закрываем прежний SQLite-хэндл.
+    if (cachedHub) {
+        try { cachedHub.store?.close?.(); } catch { /* ignore */ }
     }
     cachedHub = createWorkSupportHub({
         dataDir,
@@ -115,6 +128,7 @@ export async function getWorkSupportHub(targetItem) {
         publicOrigin,
         supportOrigin: publicOrigin,
         onWalletTopupPaid: (payload) => creditWorkMarketWallet(targetItem, payload),
+        moduleLicenseProvider,
     });
     cachedKey = key;
     applyPluginSettings(cachedHub, targetItem);

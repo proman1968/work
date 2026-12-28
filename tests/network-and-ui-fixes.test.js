@@ -176,7 +176,7 @@ describe('Сеть (каталог work.odant.org), $user Система, openVi
             const { getHardwareIdentity } = await import('../sources/modules/license/index.js');
             const hw = getHardwareIdentity();
 
-            store.syncByOwnerToken({
+            await store.syncByOwnerToken({
                 token: srvA.hubToken,
                 hwid: 'HWID-A',
                 nodeFingerprint: fpA,
@@ -185,7 +185,7 @@ describe('Сеть (каталог work.odant.org), $user Система, openVi
                 publicOrigin: 'https://alpha.work.example.com',
                 discoverable: true,
             });
-            store.syncByOwnerToken({
+            await store.syncByOwnerToken({
                 token: srvB.hubToken,
                 hwid: hw.hwid,
                 nodeFingerprint: hw.nodeFingerprint,
