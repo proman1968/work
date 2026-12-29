@@ -1329,46 +1329,110 @@ function runSpawnCapture(cmd, args, timeoutMs = 900000, env = process.env, onLin
     });
 }
 
+/**
+ * Имя и адрес релиза uv для платформы и архитектуры: Windows — zip с `uv.exe`, Linux — tar.gz с бинарником `uv`.
+ * Неподдерживаемая платформа — null (uv не бутстрапится, остаётся системный Python с проверкой pip).
+ */
+export function uvReleaseAssetFor(platform = os.platform(), arch = process.arch) {
+    const arm = arch === 'arm64' || arch === 'aarch64';
+    if (platform === 'win32') {
+        const triple = arm ? 'aarch64-pc-windows-msvc' : 'x86_64-pc-windows-msvc';
+        return { kind: 'zip', url: `https://github.com/astral-sh/uv/releases/latest/download/uv-${triple}.zip`, file: 'uv.exe' };
+    }
+    if (platform === 'linux') {
+        const triple = arm ? 'aarch64-unknown-linux-gnu' : 'x86_64-unknown-linux-gnu';
+        return { kind: 'tar.gz', url: `https://github.com/astral-sh/uv/releases/latest/download/uv-${triple}.tar.gz`, file: 'uv' };
+    }
+    return null;
+}
+
+function findFileInDir(dir, name, depth = 3) {
+    if (!dir || depth < 0 || !fs.existsSync(dir))
+        return '';
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return ''; }
+    for (const e of entries) {
+        if (e.isFile() && e.name === name)
+            return path.join(dir, e.name);
+    }
+    for (const e of entries) {
+        if (!e.isDirectory())
+            continue;
+        const found = findFileInDir(path.join(dir, e.name), name, depth - 1);
+        if (found)
+            return found;
+    }
+    return '';
+}
+
+/** Распаковать Linux-архив релиза uv (tar.gz) и положить исполняемый бинарник `uv` в `uvDir/uv`. */
+export async function extractUvFromLinuxTarGz(buf, uvDir) {
+    if (!Buffer.isBuffer(buf) || !buf.length)
+        throw new Error('Пустой архив uv');
+    const zlib = await import('node:zlib');
+    const { Readable } = await import('node:stream');
+    const { extractTarStream } = await import('./tar-stream.js');
+    const tarBuf = zlib.gunzipSync(buf);
+    await extractTarStream(Readable.from(tarBuf), uvDir);
+    // В релизе бинарник лежит внутри папки дистрибутива (`uv-<triple>/uv`) — поднимаем на верхний уровень.
+    const found = findFileInDir(uvDir, 'uv', 3);
+    if (!found)
+        throw new Error('Архив uv не содержит бинарник uv');
+    const dest = path.join(uvDir, 'uv');
+    if (path.resolve(found) !== path.resolve(dest))
+        fs.copyFileSync(found, dest);
+    try { fs.chmodSync(dest, 0o755); } catch { /* ФС без chmod */ }
+    return dest;
+}
+
 async function ensureUvBinary(rootDir = process.cwd()) {
     const rt = runtimeRoot(rootDir);
     const uvDir = path.join(rt, 'uv');
-    const uvExe = path.join(uvDir, os.platform() === 'win32' ? 'uv.exe' : 'uv');
+    const isWin = os.platform() === 'win32';
+    const uvExe = path.join(uvDir, isWin ? 'uv.exe' : 'uv');
     if (fs.existsSync(uvExe))
         return uvExe;
-    const sysUv = await execText(os.platform() === 'win32' ? 'where.exe' : 'which', ['uv'], 2000);
+    const sysUv = await execText(isWin ? 'where.exe' : 'which', ['uv'], 2000);
     const first = sysUv.split(/\r?\n/).map(s => s.trim()).find(Boolean);
     if (first && fs.existsSync(first))
         return first;
 
-    if (os.platform() !== 'win32' && os.platform() !== 'linux')
+    const asset = uvReleaseAssetFor(os.platform(), process.arch);
+    if (!asset)
         return '';
 
     const { proxyUrl } = buildProxyEnv(rootDir);
     const netFetch = createNetworkFetch({ proxyUrl });
     fs.mkdirSync(uvDir, { recursive: true });
+    const resp = await netFetch(asset.url, { redirect: 'follow', signal: AbortSignal.timeout(180000) });
+    if (!resp.ok)
+        throw new Error(`Не удалось скачать uv (${resp.status})`);
+    const buf = Buffer.from(await resp.arrayBuffer());
+    if (asset.kind === 'tar.gz')
+        return extractUvFromLinuxTarGz(buf, uvDir);
 
-    if (os.platform() === 'win32') {
-        const url = process.arch === 'arm64'
-            ? 'https://github.com/astral-sh/uv/releases/latest/download/uv-aarch64-pc-windows-msvc.zip'
-            : 'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip';
-        const resp = await netFetch(url, { redirect: 'follow', signal: AbortSignal.timeout(120000) });
-        if (!resp.ok)
-            throw new Error(`Не удалось скачать uv (${resp.status})`);
-        const zipBuf = Buffer.from(await resp.arrayBuffer());
-        const { default: AdmZip } = await import('adm-zip');
-        const zip = new AdmZip(zipBuf);
-        for (const entry of zip.getEntries()) {
-            if (!entry.isDirectory && /uv\.exe$/i.test(entry.entryName)) {
-                fs.writeFileSync(uvExe, entry.getData());
-                break;
-            }
+    const { default: AdmZip } = await import('adm-zip');
+    const zip = new AdmZip(buf);
+    for (const entry of zip.getEntries()) {
+        if (!entry.isDirectory && /(^|\/)uv\.exe$/i.test(entry.entryName)) {
+            fs.writeFileSync(uvExe, entry.getData());
+            break;
         }
-        if (!fs.existsSync(uvExe))
-            throw new Error('Архив uv не содержит uv.exe');
-        return uvExe;
     }
+    if (!fs.existsSync(uvExe))
+        throw new Error('Архив uv не содержит uv.exe');
+    return uvExe;
+}
 
-    return '';
+/** Проверить, что у интерпретатора есть pip (`-m pip --version`). */
+async function pythonHasPip(cmd, args = []) {
+    try {
+        const r = await runSpawnCapture(cmd, [...args, '-m', 'pip', '--version'], 15000);
+        return Boolean(r?.ok);
+    }
+    catch {
+        return false;
+    }
 }
 
 /**
@@ -1378,8 +1442,11 @@ async function ensureUvBinary(rootDir = process.cwd()) {
 export async function ensureLocalPythonRuntime(rootDir = process.cwd()) {
     const existing = await resolvePythonCommandAsync(rootDir);
     const venvPy = runtimeVenvPython(rootDir);
-    if (existing && isValidRuntimeVenv(rootDir) && await probePython(venvPy, []))
-        return { ok: true, python: venvPy, uv: fs.existsSync(path.join(runtimeRoot(rootDir), 'uv', 'uv.exe')) ? path.join(runtimeRoot(rootDir), 'uv', 'uv.exe') : '' };
+    const uvBinaryName = os.platform() === 'win32' ? 'uv.exe' : 'uv';
+    if (existing && isValidRuntimeVenv(rootDir) && await probePython(venvPy, [])) {
+        const uvPath = path.join(runtimeRoot(rootDir), 'uv', uvBinaryName);
+        return { ok: true, python: venvPy, uv: fs.existsSync(uvPath) ? uvPath : '' };
+    }
 
     const rt = runtimeRoot(rootDir);
     const pyDir = path.join(rt, 'python');
@@ -1392,10 +1459,12 @@ export async function ensureLocalPythonRuntime(rootDir = process.cwd()) {
     const { env: proxyEnv } = buildProxyEnv(rootDir);
 
     let uv = '';
+    let uvErr = '';
     try {
         uv = await ensureUvBinary(rootDir);
     }
     catch (e) {
+        uvErr = String(e?.message || e);
         if (!existing)
             throw e;
     }
@@ -1442,8 +1511,24 @@ export async function ensureLocalPythonRuntime(rootDir = process.cwd()) {
     if (existing) {
         const mk = await runSpawnCapture(existing.cmd, [...existing.args, '-m', 'venv', venvDir], 120000, proxyEnv);
         if (mk.ok && isValidRuntimeVenv(rootDir)) {
-            resetPythonCache();
-            return { ok: true, python: venvPy, uv: '' };
+            // В venv может не быть pip (Debian/Ubuntu без ensurepip): пробуем доустановить и не отдаём «пустую» среду как готовую.
+            let pipOk = await pythonHasPip(venvPy);
+            if (!pipOk) {
+                await runSpawnCapture(venvPy, ['-m', 'ensurepip', '--upgrade'], 120000, proxyEnv);
+                pipOk = await pythonHasPip(venvPy);
+            }
+            if (pipOk) {
+                resetPythonCache();
+                return { ok: true, python: venvPy, uv: '' };
+            }
+        }
+        // Системный Python без pip/venv: честная ошибка с подсказкой вместо «тихого ok»
+        // (иначе установка пакетов падает сырым `No module named pip`).
+        if (!(await pythonHasPip(existing.cmd, existing.args))) {
+            const hint = `Не удалось создать изолированную среду Python: системный ${existing.cmd} без pip/venv`
+                + (uvErr ? ` (uv не загружен: ${uvErr})` : '')
+                + '. Установите пакеты python3-venv и python3-pip либо обеспечьте доступ к GitHub для загрузки uv.';
+            throw new Error(hint);
         }
         return { ok: true, python: existing.cmd, args: existing.args, uv: '' };
     }
@@ -1587,6 +1672,15 @@ export async function installLocalPythonDeps(packages = [], { rootDir = process.
     }
 
     const { env: proxyEnv } = buildProxyEnv(rootDir);
+    // Без uv установка идёт через `python -m pip`: если pip нет — пробуем ensurepip, иначе понятная ошибка вместо сырого `No module named pip`.
+    if (!uv && !(await pythonHasPip(py.cmd, py.args))) {
+        await runSpawnCapture(py.cmd, [...py.args, '-m', 'ensurepip', '--upgrade'], 120000, proxyEnv);
+        if (!(await pythonHasPip(py.cmd, py.args))) {
+            const msg = `Не удалось подготовить Python-пакеты (${clean.join(', ')}): у интерпретатора ${py.cmd} нет pip. Установите пакеты python3-venv и python3-pip либо обеспечьте доступ к GitHub для загрузки uv.`;
+            _pythonProvisionState = { active: false, stage: '', packages: clean, startedAt: 0, lastError: msg };
+            return { ok: false, error: msg };
+        }
+    }
     const rtDir = runtimeRoot(rootDir);
     fs.mkdirSync(rtDir, { recursive: true });
     const ovrFile = path.join(rtDir, 'uv-overrides.txt');

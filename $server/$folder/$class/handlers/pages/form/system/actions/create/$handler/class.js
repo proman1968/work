@@ -470,6 +470,10 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
         </div>
 
         <div class="err-box" ~if="submitError">{{submitError}}</div>
+        <div class="hint" ~if="submitting">
+            <oda-icon icon="spinners:3-dots-bounce" icon-size="16"></oda-icon>
+            {{ mode === 'zip' ? 'Загрузка архива и создание узла…' : 'Создание…' }}
+        </div>
     `,
 
     $item: null,
@@ -496,6 +500,7 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
     searchQuery: '',
     _dirty: false,
     submitError: '',
+    submitting: false,
 
     userEmail: '',
     userPhone: '',
@@ -572,6 +577,8 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
         return tLbl ? `${mLbl} · ${tLbl}` : mLbl;
     },
     get cleanName() { return sanitizeName(this.name); },
+    /** Кнопка OK диалога заблокирована, пока идёт отправка (загрузка архива/создание). */
+    get enable() { return !this.submitting; },
     get selectableCandidates() { return (this.filteredCandidates || []).filter(c => !c.installed); },
     get allSelectableChecked() {
         const list = this.selectableCandidates;
@@ -1305,16 +1312,30 @@ export default {
                 icon: 'icons:check',
                 infoInvert: true,
                 tap: async (dlg) => {
+                    if (el.submitting)
+                        return;
                     if (el.step !== 'details') {
                         el.submitError = 'Выберите вариант на текущем шаге мастера';
                         return;
                     }
+                    el.submitError = '';
+                    el.submitting = true;
                     try {
                         const out = await el.submit();
-                        dlg?.close?.(out);
+                        const createdPaths = Array.isArray(out?.createdPaths) ? out.createdPaths : (out?.createdPath ? [out.createdPath] : []);
+                        if (createdPaths.length && typeof ODA !== 'undefined' && typeof ODA.toast === 'function')
+                            ODA.toast(createdPaths.length === 1 ? `Создано: ${createdPaths[0]}` : `Создано узлов: ${createdPaths.length}`, { kind: 'success' });
+                        // Закрываем диалог: содержимое закрывает окно через parentElement.close(result) (канон ODA-поповера).
+                        if (typeof el.parentElement?.close === 'function')
+                            el.parentElement.close(out);
+                        else
+                            dlg?.close?.(out);
                     }
                     catch (err) {
                         el.submitError = String(err?.message || err);
+                    }
+                    finally {
+                        el.submitting = false;
                     }
                 },
             },
