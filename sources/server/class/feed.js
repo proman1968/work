@@ -337,10 +337,9 @@ export const classFeedMethods = {
         return runNodeAutonomousAudit(this, { force: true, session: params.session });
     },
 
-    /** Пакетное подтверждение однотипных обратимых действий (карточки ленты задач: risk=write, не outbound/danger/защищённые). */
+    /** Пакетное подтверждение однотипных обратимых действий (карточки ленты задач: только свои задачи — проверяет assertTaskOwner). */
     async agent_approvals_batch(params = {}) {
         await this.init;
-        await this.assertAccess(params, FS.$class.ACCESS_LEVEL.WRITE);
         const { batchApproveTasks } = await import('../../modules/agent/approval-batch.js');
         return batchApproveTasks({
             items: params.items,
