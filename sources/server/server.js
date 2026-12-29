@@ -22,7 +22,9 @@ import { serverId } from "../host/server-id.js";
 import { guardedGet } from "../host/net-guard.js";
 import { tlsAgentFor } from "../host/tls-ca.js";
 import { rootSystemPath } from "../host/system-dir.js";
+import { sendWsRaw, isWsSockOpen } from "../host/ws-send.js";
 import { serverDistroMethods } from "./class/distro.js";
+import { serverMetricsMethods } from "./class/metrics.js";
 
 /**
  * Ядро агента (sources/modules/agent) для слоёв дерева: class.js грузятся как data:-модули
@@ -82,14 +84,8 @@ const sessionProto = {
     /** Отправить JSON только в сокеты этой сессии. */
     send(data) {
         const payload = JSON.stringify(data);
-        for (const sock of Object.values(this.sockets || {})) {
-            try {
-                if (sock?.ws?.readyState === 1)
-                    sock.ws.send(payload);
-            } catch (e) {
-                console.warn('[user.send]', e.message);
-            }
-        }
+        for (const sock of Object.values(this.sockets || {}))
+            sendWsRaw(sock, payload);
     },
 };
 
@@ -239,14 +235,8 @@ export class $server extends $class {
     wsSend(data) {
         const payload = JSON.stringify(data);
         for (const session of Object.values(this.constructor.sessions)) {
-            for (const id in session.sockets) {
-                const socket = session.sockets[id];
-                try {
-                    socket.ws.send(payload);
-                } catch (e) {
-                    console.warn('[wsSend]', e.message);
-                }
-            }
+            for (const id in session.sockets)
+                sendWsRaw(session.sockets[id], payload);
         }
     }
 
@@ -666,14 +656,30 @@ export class $server extends $class {
         return session;
     }
 
+    /**
+     * Убрать из сессии сокеты, которые уже не OPEN (закрытые/оборванные/без ws).
+     * Возвращает число живых сокетов; мёртвые не держат сессию и не копят буферы.
+     */
+    static pruneSessionSockets(session) {
+        let live = 0;
+        for (const [id, sock] of Object.entries(session?.sockets || {})) {
+            if (isWsSockOpen(sock))
+                live++;
+            else
+                delete session.sockets[id];
+        }
+        return live;
+    }
+
     static #gcSessions() {
         const now = Date.now();
         if (now - this.#gcAt < 10 * 60_000)
             return;
         this.#gcAt = now;
         for (const [id, s] of Object.entries(this.sessions)) {
+            const live = this.pruneSessionSockets(s);
             const idle = now - (s.lastSeen || s.created || 0);
-            if (idle > this.SESSION_IDLE_MS && !Object.keys(s.sockets || {}).length)
+            if (idle > this.SESSION_IDLE_MS && !live)
                 delete this.sessions[id];
         }
     }
@@ -739,10 +745,8 @@ export class $server extends $class {
         for (const session of list) {
             if (!session?.sockets)
                 continue;
-            for (const sock of Object.values(session.sockets)) {
-                if (sock?.ws?.readyState === 1)
-                    sock.ws.send(message);
-            }
+            for (const sock of Object.values(session.sockets))
+                sendWsRaw(sock, message);
         }
     }
 
@@ -757,10 +761,8 @@ export class $server extends $class {
         for (const session of Object.values(this.sessions)) {
             if (!session?.sockets)
                 continue;
-            for (const sock of Object.values(session.sockets)) {
-                if (sock?.ws?.readyState === 1)
-                    sock.ws.send(message);
-            }
+            for (const sock of Object.values(session.sockets))
+                sendWsRaw(sock, message);
         }
     }
 
@@ -1414,5 +1416,5 @@ export class $server extends $class {
     }
 }
 $server.type_chain = Object.create(null);
-Object.assign($server.prototype, authMethods, serverDistroMethods);
+Object.assign($server.prototype, authMethods, serverDistroMethods, serverMetricsMethods);
 globalThis.$server = $server;

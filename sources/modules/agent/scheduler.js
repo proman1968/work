@@ -11,6 +11,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { indexDb, registerSchema } from '../../host/index-db.js';
+import { metricsInc } from '../../host/metrics.js';
 
 registerSchema(`
 CREATE TABLE IF NOT EXISTS agent_schedules(
@@ -526,6 +527,7 @@ export async function runDue(now = Date.now(), runner = defaultRunner) {
     }
     if (runner === defaultRunner && !process.env.WORK_TEST && now - lastAutonomousAuditAt >= 15 * 60_000) {
         lastAutonomousAuditAt = now;
+        metricsInc('auditLaunches');
         import('./node-rules.js')
             .then(m => m.runAutonomousAudits?.({ now }))
             .catch(() => {});
@@ -533,6 +535,7 @@ export async function runDue(now = Date.now(), runner = defaultRunner) {
     // RSA-пульс корня и проектов (постоянная самоадаптация); внутренний gate/cooldown/backoff и бюджет — в rsa.js
     if (runner === defaultRunner && !process.env.WORK_TEST && now - lastRsaPulseAt >= 15 * 60_000) {
         lastRsaPulseAt = now;
+        metricsInc('rsaLaunches');
         import('./rsa.js')
             .then(m => m.runRsaPulses?.({ now }))
             .catch(() => {});
@@ -647,6 +650,7 @@ export function startScheduler() {
         if (busy)
             return;
         busy = true;
+        metricsInc('schedulerTicks');
         try {
             await runDue();
         }

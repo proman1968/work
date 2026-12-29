@@ -21,6 +21,7 @@ import * as SB from '../../host/secret-box.js';
 import { rootSystemPath, resolveRootMetaDir } from '../../host/system-dir.js';
 import { roleMetaNameSync } from '../../server/class/scaffold.js';
 import * as WORKPLACES from '../../server/access/workplaces.js';
+import { securityCacheEpoch } from '../../server/access/cache-epoch.js';
 import * as TG from './telegram.js';
 import * as MAX from './max.js';
 
@@ -557,13 +558,16 @@ export async function getPointMemberUids(point, { roles = null } = {}) {
     return [...uids];
 }
 
-/**
- * Найти все точки ($project / $structure), к которым пользователь формально привязан в #security.
- */
-export async function findUserPoints(uid) {
-    if (!uid || WORKPLACES.isPseudoUser(uid))
-        return [];
-    const root = process.cwd();
+/** Краткий кэш findUserPoints: обход дерева на каждый вызов ленты/уведомлений не нужен. */
+export const FIND_USER_POINTS_TTL_MS = 30_000;
+const _findUserPointsCache = new Map();
+
+/** Сброс кэша findUserPoints (тесты и явная инвалидация). */
+export function clearFindUserPointsCache() {
+    _findUserPointsCache.clear();
+}
+
+async function computeUserPoints(uid, root) {
     const results = [];
     const roleMeta = roleMetaNameSync(root);
     const seenPoints = new Set();
@@ -606,6 +610,32 @@ export async function findUserPoints(uid) {
             await walk(domainRoot, [domain]);
     }
     return results;
+}
+
+/**
+ * Найти все точки ($project / $structure), к которым пользователь формально привязан в #security.
+ * Результат кэшируется на FIND_USER_POINTS_TTL_MS; параллельные вызовы делят один обход.
+ */
+export async function findUserPoints(uid) {
+    if (!uid || WORKPLACES.isPseudoUser(uid))
+        return [];
+    const root = process.cwd();
+    const key = root + '\n' + uid;
+    const epoch = securityCacheEpoch();
+    let entry = _findUserPointsCache.get(key);
+    if (!entry || entry.epoch !== epoch || Date.now() - entry.at >= FIND_USER_POINTS_TTL_MS) {
+        entry = { at: Date.now(), epoch, promise: null };
+        entry.promise = computeUserPoints(uid, root).catch((e) => {
+            if (_findUserPointsCache.get(key) === entry)
+                _findUserPointsCache.delete(key);
+            throw e;
+        });
+        if (_findUserPointsCache.size >= 500)
+            _findUserPointsCache.delete(_findUserPointsCache.keys().next().value);
+        _findUserPointsCache.set(key, entry);
+    }
+    const results = await entry.promise;
+    return results.map(r => ({ ...r }));
 }
 
 /**

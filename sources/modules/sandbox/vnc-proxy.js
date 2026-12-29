@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseCookies } from '../../host/http-server.js';
 import { sameOrigin } from '../../host/websocket.js';
+import { sendWsRaw } from '../../host/ws-send.js';
 import { $server } from '../../server/server.js';
 import { createDemuxStream } from './stream.js';
 import { getDocker } from './driver.js';
@@ -95,7 +96,9 @@ export function pipeSocket(a, b) {
 export function pipeVnc(ws, stream) {
     const demux = createDemuxStream();
     const onMsg = d => { try { stream.write(Buffer.isBuffer(d) ? d : Buffer.from(d)); } catch { /* закрыт */ } };
-    const onData = d => { try { ws.send(d); } catch { /* закрыт */ } };
+    // Медленный/мёртвый зритель не копит кадры VNC в памяти: потолок буфера и обрыв — общим sendWsRaw
+    const sock = { ws };
+    const onData = d => { sendWsRaw(sock, d); };
     const onClose = () => { try { stream.destroy?.(); } catch { /* уже */ } };
     const onEnd = () => { try { ws.close?.(); } catch { /* уже */ } };
     ws.on?.('message', onMsg);

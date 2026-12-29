@@ -1,0 +1,162 @@
+/**
+ * Телеметрия живости сервера (sources/host/metrics.js + методы $server metrics_snapshot/metrics_log_tail):
+ * счётчики/тайминги, форма снимка, WS-статистика, запись JSONL с ротацией, кольцо, чтение хвоста, методы.
+ */
+import '../sources/reactor.js';
+import { it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { $server } from '../sources/server/server.js';
+import {
+    metricsInc, metricsTiming, metricsCounters, takeMetricsSample, collectWsStats,
+    appendMetricsLine, readMetricsTail, sampleMetrics, metricsRing, startMetrics, stopMetrics,
+    resetMetricsForTests, METRICS_RING_MAX,
+} from '../sources/host/metrics.js';
+import { serverMetricsMethods } from '../sources/server/class/metrics.js';
+
+it('metricsInc/metricsTiming: счётчики копятся, снимок забирает дельту и обнуляет её', () => {
+    resetMetricsForTests();
+    metricsInc('wsConnect');
+    metricsInc('wsConnect', 2);
+    metricsInc('watchEvents');
+    metricsTiming('userActiveTasks', 12);
+    metricsTiming('userActiveTasks', 8);
+    const c = metricsCounters();
+    assert.equal(c.counters.wsConnect, 3);
+    assert.equal(c.timings.userActiveTasks.count, 2);
+    assert.equal(c.timings.userActiveTasks.ms, 20);
+
+    const sample = takeMetricsSample(1_700_000_000_000);
+    assert.equal(sample.counters.wsConnect, 3, 'снимок несёт дельту интервала');
+    assert.equal(sample.counters.watchEvents, 1);
+    assert.equal(typeof sample.mem.rss, 'number');
+    assert.equal(typeof sample.heapLimitMb, 'number');
+    assert.ok(sample.iso.startsWith('2023-11-14'));
+    assert.ok(sample.ws && typeof sample.ws.sessionsTotal === 'number');
+
+    const next = takeMetricsSample(1_700_000_030_000);
+    assert.deepEqual(next.counters, {}, 'после снимка счётчики интервала обнулены');
+    resetMetricsForTests();
+});
+
+it('collectWsStats: считает сессии, OPEN/мёртвые сокеты и неотправленные буферы (топ)', () => {
+    const sessions = {
+        a: { uid: 'U1', sockets: { s1: { ws: { readyState: 1, bufferedAmount: 0 } }, s2: { ws: { readyState: 1, bufferedAmount: 2048 } } } },
+        b: { uid: 'U2', sockets: { s3: { ws: { readyState: 3, bufferedAmount: 100 } } } },
+        c: { uid: 'U3', sockets: {} },
+    };
+    const st = collectWsStats(sessions);
+    assert.equal(st.sessionsTotal, 3);
+    assert.equal(st.sessionsWithSockets, 2);
+    assert.equal(st.sockets, 3);
+    assert.equal(st.open, 2);
+    assert.equal(st.dead, 1);
+    assert.equal(st.bufferedSum, 2148);
+    assert.equal(st.bufferedMax, 2048);
+    assert.equal(st.topBuffered[0].buffered, 2048);
+    assert.equal(st.topBuffered[0].uid, 'U1');
+    assert.deepEqual(collectWsStats(null), {
+        sessionsTotal: 0, sessionsWithSockets: 0, sockets: 0, open: 0, dead: 0,
+        bufferedSum: 0, bufferedMax: 0, topBuffered: [],
+    });
+});
+
+it('appendMetricsLine/readMetricsTail: JSONL пишется, ротация по размеру, хвост читается', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'work-metrics-'));
+    const file = path.join(dir, 'work-metrics.log');
+    try {
+        assert.equal(appendMetricsLine(file, '{"n":1,"pad":"aaaaaaaaaa"}', 10_000), true);
+        assert.equal(appendMetricsLine(file, '{"n":2,"pad":"bbbbbbbbbb"}', 10_000), true);
+        assert.equal(appendMetricsLine(file, '{"n":3,"pad":"cccccccccc"}', 10_000), true);
+        assert.deepEqual(readMetricsTail(file, 2).map(l => JSON.parse(l).n), [2, 3]);
+        assert.deepEqual(readMetricsTail(file, 500).map(l => JSON.parse(l).n), [1, 2, 3]);
+
+        // ротация: файл превысил потолок — уезжает в .1, новый начинается с нуля
+        appendMetricsLine(file, '{"n":4,"pad":"dddddddddd"}', 10);
+        const kept = readMetricsTail(file, 10).map(l => JSON.parse(l).n);
+        assert.deepEqual(kept, [4], 'после ротации в основном файле — новый снимок');
+        const rotated = readMetricsTail(file + '.1', 10).map(l => JSON.parse(l).n);
+        assert.deepEqual(rotated, [1, 2, 3], 'ротированный журнал сохранён в .1');
+        assert.deepEqual(readMetricsTail(path.join(dir, 'нет.log'), 5), [], 'нет файла — пустой список');
+    }
+    finally {
+        try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
+    }
+});
+
+it('sampleMetrics: снимок идёт в кольцо и в файл; кольцо ограничено; start/stop управляют записью', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'work-metrics-'));
+    const file = path.join(dir, 'work-metrics.log');
+    try {
+        resetMetricsForTests();
+        const s1 = await sampleMetrics(Date.now());
+        assert.ok(s1.t && s1.ws, 'снимок сформирован');
+        assert.ok(Array.isArray(metricsRing()));
+        // без startMetrics файл не пишется
+        assert.equal(fs.existsSync(file), false);
+
+        startMetrics({ intervalMs: 1000, filePath: file, maxBytes: 10_000 });
+        // первый тик выполняется сразу при старте (асинхронно — ждём записи в файл)
+        const deadline = Date.now() + 3000;
+        let lines = [];
+        while (Date.now() < deadline) {
+            lines = readMetricsTail(file, 10);
+            if (lines.length >= 1)
+                break;
+            await new Promise(r => setTimeout(r, 25));
+        }
+        assert.ok(lines.length >= 1, 'телеметрия пишется в файл');
+        const parsed = JSON.parse(lines.at(-1));
+        assert.ok(parsed.t && parsed.mem && parsed.ws && typeof parsed.loop === 'object', 'строка — валидный снимок с event-loop гистограммой');
+        stopMetrics();
+        resetMetricsForTests();
+    }
+    finally {
+        try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
+    }
+});
+
+it('методы $server metrics_snapshot/metrics_log_tail: BOSS-уровень, отдают кольцо и хвост журнала', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'work-metrics-'));
+    const file = path.join(dir, 'work-metrics.log');
+    try {
+        const { MEMBERS, LEVEL } = await import('../sources/server/access/gateway.js');
+        assert.equal(MEMBERS.metrics_snapshot, LEVEL.BOSS, 'метод шлюза — только BOSS (журнал в #system)');
+        assert.equal(MEMBERS.metrics_log_tail, LEVEL.BOSS, 'метод шлюза — только BOSS (журнал в #system)');
+        resetMetricsForTests();
+        startMetrics({ intervalMs: 1000, filePath: file, maxBytes: 10_000 });
+        await new Promise(r => setTimeout(r, 150));
+        stopMetrics();
+        let levels = [];
+        const ctx = {
+            assertAccess: async (_p, level) => { levels.push(level); },
+            constructor: { ACCESS_LEVEL: { READ: 'read', BOSS: 'admin' } },
+        };
+        const snap = await serverMetricsMethods.metrics_snapshot.call(ctx, { limit: 5 });
+        assert.deepEqual(levels, ['admin'], 'проверка доступа запрошена на уровне BOSS');
+        assert.ok(Array.isArray(snap.samples) && snap.samples.length >= 1);
+        assert.ok(snap.samples.length <= 5);
+        assert.equal(snap.intervalMs, 1000);
+        assert.ok(snap.counters && snap.timings);
+
+        const tail = await serverMetricsMethods.metrics_log_tail.call(ctx, { lines: 1 });
+        assert.equal(tail.lines.length, 1);
+        assert.equal(tail.file, file);
+        assert.ok(JSON.parse(tail.lines[0]).t);
+
+        let denied = 0;
+        const badCtx = { assertAccess: async () => { denied++; throw new Error('Доступ запрещён'); }, constructor: { ACCESS_LEVEL: { BOSS: 'admin' } } };
+        await assert.rejects(() => serverMetricsMethods.metrics_snapshot.call(badCtx, {}));
+        assert.equal(denied, 1, 'метод уважает проверку доступа');
+        assert.equal(METRICS_RING_MAX, 240);
+        assert.ok($server.prototype.metrics_snapshot, 'метод объявлен на прототипе $server');
+        assert.ok($server.prototype.metrics_log_tail, 'метод log_tail объявлен на прототипе $server');
+    }
+    finally {
+        stopMetrics();
+        resetMetricsForTests();
+        try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
+    }
+});

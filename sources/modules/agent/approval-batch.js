@@ -25,7 +25,7 @@ export function isBatchableApproval(entry) {
     if (String(entry.risk || '') !== 'write')
         return false;
     // Признак outbound обязателен (loop.js проставляет его для каждого подтверждения):
-    // legacy-записи без поля считаются «возможно outbound» и в пакет не попадают (консервативно).
+    // старые записи без поля считаются «возможно outbound» и в пакет не попадают (консервативно).
     if (entry.outbound !== false)
         return false;
     if (entry.noAlways || entry.hideArgs)

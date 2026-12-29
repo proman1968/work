@@ -13,6 +13,7 @@ import { getClass } from '../../data/classes.js';
 import { FAMILY } from '../../data/schema.js';
 import { isModuleType } from './module-status.js';
 import { structureItemRank } from './structure-order.js';
+import { bumpSecurityCacheEpoch, securityCacheEpoch } from '../access/cache-epoch.js';
 
 const ACCESS_DENIED = 'Доступ запрещён';
 
@@ -21,18 +22,14 @@ const ACCESS_DENIED = 'Доступ запрещён';
  * Инвалидируется немедленно при любом изменении прав (`bumpSecurityCacheEpoch`) и по TTL (2с),
  * поэтому безопасен даже если вызывающий код переиспользует один и тот же объект `params`.
  */
-let _secCacheEpoch = 1;
 const _REQ_SEC_CACHE = new WeakMap();
-export function bumpSecurityCacheEpoch() {
-    _secCacheEpoch++;
-}
 function getReqSecCache(params) {
     if (!params || typeof params !== 'object')
         return null;
     const now = Date.now();
     let entry = _REQ_SEC_CACHE.get(params);
-    if (!entry || entry.epoch !== _secCacheEpoch || (now - entry.at) > 2000) {
-        entry = { epoch: _secCacheEpoch, at: now, isWorkBoss: undefined, roles: new Map(), allowAccess: new Map() };
+    if (!entry || entry.epoch !== securityCacheEpoch() || (now - entry.at) > 2000) {
+        entry = { epoch: securityCacheEpoch(), at: now, isWorkBoss: undefined, roles: new Map(), allowAccess: new Map() };
         _REQ_SEC_CACHE.set(params, entry);
     }
     return entry;

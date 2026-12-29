@@ -9,6 +9,7 @@ import * as MAILCAL from './mail-calendar.js';
 import * as POLICY from '../access/policy.js';
 import * as WORKPLACES from '../access/workplaces.js';
 import { DEV_MODE } from '../../host/config.js';
+import { metricsTiming } from '../../host/metrics.js';
 
 const ACCESS_DENIED = 'Доступ запрещён';
 
@@ -256,7 +257,13 @@ export const classFeedMethods = {
     /** Глобальная лента задач текущего пользователя: активные + закреплённые по точкам и регулярные расписания. */
     async user_active_tasks(params = {}) {
         const { getUserActiveTasks } = await import('../../modules/agent/node-rules.js');
-        return getUserActiveTasks(this, params);
+        const t0 = Date.now();
+        try {
+            return await getUserActiveTasks(this, params);
+        }
+        finally {
+            metricsTiming('userActiveTasks', Date.now() - t0);
+        }
     },
 
     /** Список проактивных правил и расписаний узла (только BOSS). */
@@ -490,7 +497,7 @@ export const classFeedMethods = {
     /** Сохранить права/роли подразделения (#security) с фиксацией таски босса (только BOSS). */
     async security_update(params = {}) {
         const { saveNodeSecurity } = await import('../../modules/agent/node-rules.js');
-        const { bumpSecurityCacheEpoch } = await import('./security.js');
+        const { bumpSecurityCacheEpoch } = await import('../access/cache-epoch.js');
         const res = await saveNodeSecurity(this, params);
         bumpSecurityCacheEpoch();
         return res;

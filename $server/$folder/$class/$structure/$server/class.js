@@ -11,6 +11,8 @@ export default {
     ACCESS: {
         distro_info: 'read',
         export_distro: 'read',
+        metrics_snapshot: 'admin',
+        metrics_log_tail: 'admin',
     },
     async computeTreeSubtitle(p = {}) {
         const path = await import('node:path');
@@ -29,5 +31,17 @@ export default {
         const path = await import('node:path');
         const { serverDistroMethods } = await import(pathToFileURL(path.resolve('sources/server/class/distro.js')).href);
         return serverDistroMethods.export_distro.call(this, params);
+    },
+    async metrics_snapshot(params = {}) {
+        const { pathToFileURL } = await import('node:url');
+        const path = await import('node:path');
+        const { serverMetricsMethods } = await import(pathToFileURL(path.resolve('sources/server/class/metrics.js')).href);
+        return serverMetricsMethods.metrics_snapshot.call(this, params);
+    },
+    async metrics_log_tail(params = {}) {
+        const { pathToFileURL } = await import('node:url');
+        const path = await import('node:path');
+        const { serverMetricsMethods } = await import(pathToFileURL(path.resolve('sources/server/class/metrics.js')).href);
+        return serverMetricsMethods.metrics_log_tail.call(this, params);
     },
 }

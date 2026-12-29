@@ -13,6 +13,7 @@ import './server/server.js';
 import { $server } from './server/server.js';
 import { createRequestHandler, startServers } from './host/http-server.js';
 import { attachWebSocket } from './host/websocket.js';
+import { startMetrics } from './host/metrics.js';
 import { migrateRoleMetasSync, repairProjectModuleStubAncestorsSync, repairProjectModuleStubLabelsSync } from './server/class/scaffold.js';
 import { syncUsersPluginProjections } from './server/class/plugin-project.js';
 import { startPluginUpdateBackgroundCheck } from './modules/marketplace/index.js';
@@ -48,6 +49,9 @@ catch (e) {
 const requestHandler = createRequestHandler();
 const { httpServer, httpsServer } = startServers(requestHandler);
 attachWebSocket(httpServer, httpsServer);
+// телеметрия живости (память/event loop/WS-буферы/активность) в #system/work-metrics.log; WORK_METRICS=0 — выключить
+if (!process.env.WORK_TEST && process.env.WORK_METRICS !== '0')
+    startMetrics();
 if (!process.env.WORK_TEST)
     startPluginUpdateBackgroundCheck({ rootDir: process.cwd() });
 const listenMs = Date.now() - bootT0;

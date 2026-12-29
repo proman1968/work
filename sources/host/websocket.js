@@ -5,9 +5,43 @@ import { getPublicOrigin } from './config.js';
 import { dispatchModuleUpgrade, isConfiguredOriginHost } from './http-routes.js';
 import { $server } from '../server/server.js';
 import { recordUserLastSeen } from '../server/user.js';
+import { sendWsRaw } from './ws-send.js';
+import { metricsInc } from './metrics.js';
 
 /** F24 (final 8.17): потолок WS-сообщения (подписки — маленькие JSON; RFB-клиент шлёт события мыши/клавиатуры). */
 export const WS_MAX_PAYLOAD = 1024 * 1024;
+
+/** Интервал серверного ping: half-open соединение (сон, обрыв сети) не живёт дольше двух тиков. */
+export const WS_HEARTBEAT_INTERVAL_MS = 30_000;
+
+/** Проверенный интервал heartbeat из env (невалидное/слишком малое значение → штатные 30 с). */
+export function resolveWsHeartbeatMs(raw = process.env.WORK_WS_HEARTBEAT_MS) {
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 200 ? n : WS_HEARTBEAT_INTERVAL_MS;
+}
+
+/**
+ * Один такт heartbeat: у кого не было pong с прошлого такта — terminate; остальным — ping.
+ * Экспортировано для теста.
+ */
+export function wsHeartbeatTick(wsServer) {
+    for (const ws of wsServer?.clients || []) {
+        if (ws.isWorkAlive === false) {
+            metricsInc('wsTerminate');
+            try { ws.terminate?.(); } catch { /* уже закрыт */ }
+            continue;
+        }
+        ws.isWorkAlive = false;
+        try { ws.ping?.(); } catch { /* уже закрыт */ }
+    }
+}
+
+function startWsHeartbeat(wsServer, intervalMs) {
+    const timer = setInterval(() => wsHeartbeatTick(wsServer), intervalMs);
+    timer.unref?.();
+    wsServer.on?.('close', () => clearInterval(timer));
+    return timer;
+}
 
 function isLoopOrPrivateProxyAddr(rawAddr) {
     const addr = String(rawAddr || '').trim().replace(/^::ffff:/i, '');
@@ -154,8 +188,7 @@ export function broadcastUserPath(user) {
         if (!session?.$user)
             continue; // анонимная сессия — без присутствия
         for (const sock of Object.values(session.sockets || {})) {
-            if (sock?.ws?.readyState === 1)
-                sock.ws.send(message);
+            sendWsRaw(sock, message);
         }
     }
 }
@@ -170,8 +203,7 @@ export function sendToSession(session, payload) {
         return;
     const raw = JSON.stringify(payload);
     for (const sock of Object.values(session.sockets)) {
-        if (sock?.ws?.readyState === 1)
-            sock.ws.send(raw);
+        sendWsRaw(sock, raw);
     }
 }
 
@@ -191,8 +223,7 @@ export function broadcastChatEvent(uids, payload) {
         if (!uid || !targets.has(uid))
             continue;
         for (const sock of Object.values(session.sockets || {})) {
-            if (sock?.ws?.readyState === 1)
-                sock.ws.send(raw);
+            sendWsRaw(sock, raw);
         }
     }
 }
@@ -262,8 +293,7 @@ export function broadcastUserSettings(uid, settings) {
         if (session?.uid !== uid)
             continue;
         for (const sock of Object.values(session.sockets || {})) {
-            if (sock?.ws?.readyState === 1)
-                sock.ws.send(raw);
+            sendWsRaw(sock, raw);
         }
     }
 }
@@ -279,8 +309,7 @@ export function broadcastNodeDeleted(nodePath, parentPath = '/') {
         if (!session?.uid)
             continue;
         for (const sock of Object.values(session.sockets || {})) {
-            if (sock?.ws?.readyState === 1)
-                sock.ws.send(raw);
+            sendWsRaw(sock, raw);
         }
     }
 }
@@ -293,8 +322,7 @@ export function broadcastNodeChanged(nodePath) {
         if (!session?.uid)
             continue;
         for (const sock of Object.values(session.sockets || {})) {
-            if (sock?.ws?.readyState === 1)
-                sock.ws.send(raw);
+            sendWsRaw(sock, raw);
         }
     }
 }
@@ -314,6 +342,11 @@ export function onWebSocketConnect(ws, request) {
         try { ws.close(4403, 'чужой origin'); } catch (e) { log.debug('ws.origin', e); /* уже закрыт */ }
         return;
     }
+    // Liveness для ВСЕХ сокетов этого WS-сервера (включая VNC): pong возвращает признак жизни.
+    ws.isWorkAlive = true;
+    ws.on('pong', () => { ws.isWorkAlive = true; });
+    metricsInc('wsConnect');
+    ws.on('close', () => metricsInc('wsClose'));
     // Экран компьютера (RFB через docker exec) — отдельный обработчик, не подписка на пути
     try {
         if (/^\/~computer\//.test(String(request?.url || '').split('?')[0])) {
@@ -428,14 +461,17 @@ function bindServerUpgrade(server, wss) {
 }
 
 export function attachWebSocket(httpServer, httpsServer) {
+    const heartbeatMs = resolveWsHeartbeatMs();
     // F24: maxPayload — гигантский кадр от клиента не оседает в памяти
     const wsServer = new WebSocket.WebSocketServer({ noServer: true, maxPayload: WS_MAX_PAYLOAD });
     wsServer.on('connection', onWebSocketConnect);
+    startWsHeartbeat(wsServer, heartbeatMs);
     bindServerUpgrade(httpServer, wsServer);
 
     if (httpsServer) {
         const wssServer = new WebSocket.WebSocketServer({ noServer: true, maxPayload: WS_MAX_PAYLOAD });
         wssServer.on('connection', onWebSocketConnect);
+        startWsHeartbeat(wssServer, heartbeatMs);
         bindServerUpgrade(httpsServer, wssServer);
     }
 }

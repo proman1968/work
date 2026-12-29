@@ -8,6 +8,7 @@ import { buildAiSchema, parseJSDocFromSource } from '../modules/ai-schema.js';
 import { safeNodeName, safeRelPath, isPlainName, assertInside } from './safe-node-name.js';
 import { isUpload } from './upload-mark.js';
 import { DEV_MODE } from '../host/config.js';
+import { sendWsRaw } from '../host/ws-send.js';
 import { assertNotMemory } from './memory-mark.js';
 import { markClassesDirty, classObjectCount } from '../data/api.js';
 import { isModuleType } from './class/module-status.js';
@@ -3174,7 +3175,7 @@ export class $folder extends $item{
                 let socket = session.sockets[id];
                 let list = [...(socket.events || [])].filter(e=>isSubscribedTo(e, key));
                 if(list.length) // todo возможно надо посылать события всем в списке
-                    socket.ws.send(JSON.stringify({path: key, initiator: initiator?.id}));
+                    sendWsRaw(socket, JSON.stringify({path: key, initiator: initiator?.id}));
             }
         }
         if(!(this instanceof FS.$class) && !opts?.selfOnly){

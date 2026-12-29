@@ -13,6 +13,7 @@ import { resetMergeCaches } from '../server/folder.js';
 import { markClassesDirty } from '../data/api.js';
 import { clearModulesScanCache } from '../server/class/module-status.js';
 import { findRootContainersByFlagSync } from '../server/class/scaffold.js';
+import { metricsInc } from './metrics.js';
 
 const ROOTS = ['$server', 'sources', 'oda', 'PLUGINS', 'MODELS', 'PROJECTS', 'NODES'];
 const watchRootsNow = () => [...new Set([
@@ -68,6 +69,8 @@ export async function invalidateWorkCaches(workPath) {
     }
     markClassesDirty();
     clearModulesScanCache();
+    // Состав точек пользователя (findUserPoints) производен от дерева и прав — сбрасываем кэш вместе с деревом.
+    import('../modules/notify/index.js').then(m => m.clearFindUserPointsCache?.()).catch(() => {});
     const segs = norm.split('/').filter(Boolean);
     if (segs[0]) {
         const topItem = await srv.get_item('/' + segs[0]).catch(() => null);
@@ -92,6 +95,7 @@ export async function invalidateWorkCaches(workPath) {
 
 function flush(srv) {
     timer = null;
+    metricsInc('watchFlushes');
     const files = [...pending];
     pending.clear();
     const abs = new Set(files.map(f => path.resolve(f)));
@@ -169,6 +173,8 @@ function flush(srv) {
             }).catch(() => {});
         }
     }
+    // Состав точек пользователя (findUserPoints) производен от дерева и прав — сбрасываем кэш вместе с деревом.
+    import('../modules/notify/index.js').then(m => m.clearFindUserPointsCache?.()).catch(() => {});
     if (process.env.WORK_WATCH_LOG)
         console.log('[watch]', files.length, 'файл(ов), сборок сброшено:', dropped);
 }
@@ -181,6 +187,7 @@ export function watchCode($server) {
             continue;
         try {
             watchers.push(fs.watch(root, { recursive: true }, (_type, name) => {
+                metricsInc('watchEvents');
                 if (!name)
                     return;
                 const rel = path.join(root, String(name));

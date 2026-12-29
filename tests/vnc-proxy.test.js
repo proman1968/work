@@ -69,7 +69,7 @@ it('страница, скриншот, takeover — свой компьютер
     const page = res();
     assert.equal(await handleComputerHttp(req('/~computer/main', s), page, new URL('http://x/~computer/main'), readBody), true);
     assert.equal(page.status, 200);
-    assert.match(page.text(), /Компьютер main/);
+    assert.match(page.text(), /Компьютер\s*«main»/);
     assert.match(page.text(), /\/~\/lib\/novnc\/core\/rfb\.js/);
 
     const shot = res();
@@ -143,7 +143,7 @@ it('F24: присутствие не рассылается анонимным �
     try {
         broadcastUserPath({ id: 'U9', short: '/ORG/Продажи' });
         assert.equal(sent.length, 1, 'получила только вошедшая с открытым сокетом: ' + JSON.stringify(sent));
-        assert.deepEqual(JSON.parse(sent[0]), { path: '/ORG/Продажи', initiator: 'U9', online: false });
+        assert.deepEqual(JSON.parse(sent[0]), { path: '/ORG/Продажи', initiator: 'U9', online: false, onlineTabs: 0, lastSeen: 0 });
     }
     finally {
         $server.sessions = prevSessions;
@@ -227,7 +227,7 @@ it('доступ: без сессии 401, чужой — 403, админ вид
     const admin = res();
     await handleComputerHttp(req('/~computer/main?owner=other1', sess('admin')), admin, new URL('http://x/~computer/main?owner=other1'), readBody);
     assert.equal(admin.status, 200);
-    assert.match(admin.text(), /Компьютер main/);
+    assert.match(admin.text(), /Компьютер\s*«main»/);
     resetRegistryForTests();
 });
 
@@ -269,6 +269,7 @@ it('мост сокетов гоняет байты в обе стороны и 
 it('pipeVnc: кадры режутся, байты в контейнер идут как есть', async () => {
     const ws = new EventEmitter();
     const sent = [];
+    ws.readyState = 1;
     ws.send = d => sent.push(Buffer.from(d));
     ws.close = () => {};
     const stream = new EventEmitter();
