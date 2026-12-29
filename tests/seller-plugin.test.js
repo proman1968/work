@@ -6,7 +6,8 @@
  * allowUse = собственный класс (не купленный, не publishable:false, свой ключ, непродаваемый тип скрыт),
  * предпросмотр ничего не меняет и не отправляет; публикация сама поднимает целую версию на 1, пишет её и
  * подпись происхождения (`origin`) в class.js, упаковывает без секретов, отправляет на хаб (pending → модерация);
- * проектный плагин уходит в библиотеку /PLUGINS; рождение нового класса подписывается ключом узла.
+ * проектный плагин уходит в библиотеку /PLUGINS; рождение нового класса подписывается ключом узла;
+ * экран «Мои публикации» плагина «Продавец» показывает товары автора после стандартной публикации.
  */
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -75,7 +76,8 @@ describe('Публикация класса: стандартное действ
         copyRepo('sources');
         copyRepo('PLUGINS/$domain');
         copyRepo('PLUGINS/Seller');
-        copyRepo('PLUGINS/marketplace');
+        // Локальный плагин-хаб сюда не копируем: в этом тесте хаб — отдельный сервер (HTTP), иначе
+        // экран «Мои публикации» искал бы локальный хаб в этом дереве и не нашёл бы товаров автора.
         copyRepo('PLUGINS/1C');
         // «Продавец» активен — его экран «Мои публикации» остаётся; публикация от него больше не зависит.
         {
@@ -351,5 +353,37 @@ describe('Публикация класса: стандартное действ
         assert.equal(mpMod.verifyClassOrigin(obj.origin, 'foreign-key'), false);
         const plug = await globalThis.WORK.get_item('/PROJ/BirthPlug');
         assert.ok(plug, 'созданный класс виден в дереве');
+    });
+
+    it('7. Экран «Мои публикации» («Продавец»): после стандартной публикации видны товары автора, версии и статусы', async () => {
+        const seller = await globalThis.WORK.get_item('/PLUGINS/Seller');
+        assert.ok(seller, 'плагин «Продавец» загружен');
+        assert.equal(typeof seller.seller_publications, 'function');
+
+        const res = await seller.seller_publications({ ...asAdmin });
+        assert.equal(res.ok, true);
+        const authored = Array.isArray(res.authored) ? res.authored : [];
+        assert.ok(authored.length >= 2, 'в «Моих публикациях» есть опубликованные товары');
+
+        const onec = authored.find(x => x.moduleId === '1c');
+        assert.ok(onec, 'публикация 1C видна в «Моих публикациях»');
+        assert.equal(onec.kind, 'plugin');
+        assert.equal(onec.status, 'active');
+        assert.equal(onec.version, '1');
+        const versions = Array.isArray(onec.versions) ? onec.versions : [];
+        assert.ok(versions.length >= 2, 'видны обе версии: активная 1 и ожидающая 2');
+        assert.ok(versions.some(v => String(v.version) === '2' && v.status === 'pending'), 'версия 2 ждёт модерации');
+
+        const model = authored.find(x => x.kind === 'model');
+        assert.ok(model, 'опубликованная модель видна в «Моих публикациях»');
+        assert.match(model.moduleId, /testmodel/i);
+        assert.equal(model.status, 'pending', 'модель ждёт модерации');
+        assert.equal(model.version, '1');
+
+        // Доступ к экрану — только BOSS («Продавец» не открывает публикации посторонним).
+        await assert.rejects(
+            () => seller.seller_publications({ session: { uid: 'GUEST', principal: { kind: 'user', id: 'GUEST' } } }),
+            /Доступ запрещён/,
+        );
     });
 });
