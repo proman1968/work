@@ -82,6 +82,45 @@ describe('Reactor', () => {
         assert.ok(data[R].deps.a.get(v)?.has('total'), 'подписка total жива');
     });
 
+    it('srcKeys refcount: пересчёт геттера не снимает общий с другим геттером ключ и снимает уникальный', () => {
+        const s1 = Reactor.activate({ a: 1, b: 1, c: 1 });
+        const s2 = Reactor.activate({ d: 1 });
+        const raw = (x) => x?.[R]?.target || x; // ключи sources/srcKeys — сырые цели прокси
+        let useS2 = true;
+        const v = make({
+            get g1() { return useS2 ? s1.a + s1.b + s2.d : s1.a; },
+            get g2() { return s1.a; },
+            get g3() { return s1.c; },
+        });
+        assert.equal(v.g1, 3);
+        assert.equal(v.g2, 1);
+        assert.equal(v.g3, 1);
+        assert.deepEqual([...v[R].srcKeys.get(raw(s1)).get('a')].sort(), ['g1', 'g2']);
+        // Пересчёт g1: теперь читает только s1.a — уникальные s1.b и s2.d снимаются, общий s1.a остаётся.
+        useS2 = false;
+        v.invalidate('g1');
+        assert.equal(v.g1, 1);
+        assert.deepEqual([...v[R].srcKeys.get(raw(s1)).get('a')].sort(), ['g1', 'g2'], 'общий ключ a не потерян для g2');
+        assert.ok(!v[R].srcKeys.get(raw(s1)).has('b'), 'уникальный ключ b снят');
+        assert.ok(!v[R].srcKeys.has(raw(s2)), 'источник s2 снят целиком');
+        assert.ok(v[R].sources.get(raw(s1)).has('a'), 's1.a остаётся в sources');
+        assert.ok(!v[R].sources.get(raw(s1)).has('b'), 's1.b удалён из sources');
+        assert.deepEqual([...v[R].srcKeys.get(raw(s1)).get('c')], ['g3']);
+        // Уведомления работают: g1 и g2 живы на s1.a, g3 — на s1.c.
+        s1.a = 10;
+        assert.equal(v.g2, 10);
+        assert.equal(v.g1, 10);
+        assert.equal(v.g3, 1);
+        s1.c = 2;
+        assert.equal(v.g3, 2);
+        assert.ok(!raw(s2)[R].deps.d?.has(v), 'источник s2 больше не держит читателя v');
+        s2.d = 100;
+        assert.equal(v.g1, 10, 'g1 больше не зависит от s2.d');
+        Reactor.cleanupDeps(v);
+        assert.equal(v[R].srcKeys?.size || 0, 0, 'cleanupDeps очищает srcKeys');
+        assert.equal(v[R].sources?.size || 0, 0, 'cleanupDeps очищает sources');
+    });
+
     it('invalidate: геттер с внешним источником пересчитывается, зависимые — тоже', () => {
         let ext = 1;
         const g = make({ get val() { return ext; }, get plus() { return this.val + 1; } });

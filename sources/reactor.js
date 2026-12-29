@@ -370,6 +370,8 @@ export class Reactor extends EventTarget {
      * Зависимость: читатель (Reactor._collectorTarget, вычисляемый геттер _collectorKey) прочитал target[key].
      *   target[R].deps[key]  : Map(reader → Set(readerKey))   — кого сбросить при изменении key;
      *   reader[R].sources     : Map(source → Set(sourceKey))  — обратный индекс, чтобы отписаться при отключении;
+     *   reader[R].srcKeys     : Map(source → Map(sourceKey → Set(readerKey))) — тот же индекс в разрезе геттеров
+     *                           (refcount для быстрого _unlinkSources без перебора всех srcLinks читателя);
      *   reader[R].external    : Set(readerKey)                — геттеры читателя, зависящие от чужих данных.
      */
     static collect_deps(target, key, actor) {
@@ -407,6 +409,16 @@ export class Reactor extends EventTarget {
                 if (!ks)
                     bySource.set(target, ks = new Set());
                 ks.add(key);
+                // Обратный учёт «какие геттеры читателя держат (источник, ключ)»: без него
+                // _unlinkSources на каждый ключ перебирал все геттеры читателя (O(геттеры × ключи)).
+                const srcKeys = (ra.srcKeys ??= new Map());
+                let bySrc = srcKeys.get(target);
+                if (!bySrc)
+                    srcKeys.set(target, bySrc = new Map());
+                let holders = bySrc.get(key);
+                if (!holders)
+                    bySrc.set(key, holders = new Set());
+                holders.add(Reactor._collectorKey);
             }
         }
     }
@@ -439,22 +451,36 @@ export class Reactor extends EventTarget {
                 }
             }
             const set = ra.sources?.get(source);
+            const bySrc = ra.srcKeys?.get(source);
             if (set) {
                 for (const k of keys) {
-                    // ключ источника убираем из sources, только если ни один другой геттер
-                    // читателя больше не ссылается на него (иначе портим индекс cleanupDeps).
-                    let still = false;
-                    for (const [otherKey, otherMap] of ra.srcLinks) {
-                        if (otherKey === key)
-                            continue;
-                        if (otherMap.get(source)?.has(k)) { still = true; break; }
+                    const holders = bySrc?.get(k);
+                    if (holders) {
+                        holders.delete(key);
+                        if (!holders.size) {
+                            bySrc.delete(k);
+                            // ключ источника убираем из sources, только если ни один другой геттер
+                            // читателя больше не ссылается на него (иначе портим индекс cleanupDeps).
+                            set.delete(k);
+                        }
                     }
-                    if (!still)
-                        set.delete(k);
+                    else if (!bySrc) {
+                        // запись без srcKeys (неполный учёт) — консервативно перебираем srcLinks
+                        let still = false;
+                        for (const [otherKey, otherMap] of ra.srcLinks) {
+                            if (otherKey === key)
+                                continue;
+                            if (otherMap.get(source)?.has(k)) { still = true; break; }
+                        }
+                        if (!still)
+                            set.delete(k);
+                    }
                 }
                 if (!set.size)
                     ra.sources.delete(source);
             }
+            if (bySrc && !bySrc.size)
+                ra.srcKeys.delete(source);
         }
         ra.srcLinks.delete(key);
         ra.external?.delete(key);
@@ -487,6 +513,7 @@ export class Reactor extends EventTarget {
             actor.sources.clear();
         }
         actor.srcLinks?.clear();
+        actor.srcKeys?.clear();
         for (const value of Object.values(actor.cache)) {
             const hosts = value?.[R]?.hosts;
             if (hosts) {
