@@ -339,7 +339,6 @@ export default {
         hub_update_listing: 'admin',
         hub_moderate_listing: 'admin',
         hub_ai_moderate: 'admin',
-        hub_publish_from_seller: 'admin',
         hub_wallet_credit: 'admin',
         hub_confirm_topup: 'admin',
         hub_resolve_withdrawal: 'admin',
@@ -412,50 +411,6 @@ export default {
         if (!payload.moduleId || !ver)
             throw new Error('Укажите moduleId и version');
         return hub.runAiModeration({ moduleId: payload.moduleId, version: ver });
-    },
-
-    /** Локальная публикация из плагина «Продавец» на этом же хабе (без внешнего HTTP и owk1). */
-    async hub_publish_from_seller(params = {}) {
-        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
-        const payload = parsePostPayload(params);
-        const hub = await getHubInstance(this);
-        let authorAccountId = '';
-        let email = '';
-        try {
-            const who = await resolveClientAccountId(params);
-            authorAccountId = who.accountId;
-            email = who.email || '';
-        }
-        catch { /* профиль не найден — попробуем привязку владельца */ }
-        if (!authorAccountId) {
-            try {
-                const licMod = await import(process.cwd() + '/sources/modules/license/index.js');
-                const sysMod = await import(process.cwd() + '/sources/host/system-dir.js');
-                const rootDir = globalThis.WORK?.real_dir || process.cwd();
-                authorAccountId = String(licMod.loadOwnerTokenBinding(sysMod.rootSystemDir(rootDir))?.accountId || '').trim();
-            }
-            catch { /* ignore */ }
-        }
-        if (!authorAccountId)
-            throw new Error('Не удалось определить аккаунт автора публикации');
-        const published = hub.publishModule({
-            ...payload,
-            authorAccountId,
-            official: false,
-            authorName: payload.authorName || email || authorAccountId,
-            authorNodePubkey: payload.authorNodePubkey || payload.authorSignature?.nodePublicKey || '',
-        });
-        if (published?.status === 'pending' && typeof hub.runAiModeration === 'function') {
-            const aiRes = await hub.runAiModeration({ moduleId: published.module?.moduleId || payload.moduleId, version: published.version || payload.version }).catch(() => null);
-            if (aiRes) {
-                published.ai = aiRes.ai || null;
-                if (aiRes.status) {
-                    published.status = aiRes.status;
-                    if (published.module) published.module.status = aiRes.status;
-                }
-            }
-        }
-        return published;
     },
 
     /** Ручное зачисление средств в work-wallet (по безналичному счёту / от work-support). */

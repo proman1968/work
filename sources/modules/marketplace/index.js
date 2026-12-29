@@ -19,13 +19,14 @@ import {
     saveModuleLicenseFile,
     checkModuleLicenseSync,
 } from '../license/index.js';
-import { serverKeys, sign as signNodeData, fingerprint as nodeKeyFingerprint } from '../nodes/identity.js';
+import { serverKeys, existingServerKeys, verify as verifyNodeSignature, sign as signNodeData, fingerprint as nodeKeyFingerprint } from '../nodes/identity.js';
 import { serverId } from '../../host/server-id.js';
 import { rootSystemDir } from '../../host/system-dir.js';
 import {
     parseClassVersion,
     nextClassVersion,
     patchTopLevelVersion,
+    insertTopLevelProperty,
 } from '../../server/class/version.js';
 import {
     CLASS_ARCHIVE_MANIFEST,
@@ -39,6 +40,8 @@ import {
     ITEM_KIND_SPECS,
     KIND_PERMISSION_MATRIX,
     normalizeItemKind,
+    itemKindForMetaDir,
+    itemKindForTypeChain,
     packageExtensionForKind,
     getItemKindSpec,
     resolveInstallTarget,
@@ -57,6 +60,8 @@ export {
     ITEM_KIND_SPECS,
     KIND_PERMISSION_MATRIX,
     normalizeItemKind,
+    itemKindForMetaDir,
+    itemKindForTypeChain,
     packageExtensionForKind,
     getItemKindSpec,
     resolveInstallTarget,
@@ -93,6 +98,7 @@ export const ROYALTY_HOLD_DAYS = 14;
 export const MIN_WITHDRAWAL_AMOUNT = 1000;
 export const PRICING_PROTOCOL = 'WORK-PLUGIN-PRICING-v1';
 export const AUTHORSHIP_PROTOCOL = 'WORK-PLUGIN-AUTHOR-v1';
+export const CLASS_ORIGIN_PROTOCOL = 'WORK-CLASS-ORIGIN-v1';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -215,34 +221,71 @@ export function computePricingQuote(rawPricing = {}, { projects = 1, allowFree =
     };
 }
 
-/** Прочитать/создать пару ключей узла в `#system/node-key.json` указанного корня. */
-function rootNodeKeyPair(rootDir = process.cwd()) {
-    const sysDir = rootSystemDir(rootDir);
-    const keyFile = path.join(sysDir, 'node-key.json');
-    let data = null;
-    try {
-        data = JSON.parse(fs.readFileSync(keyFile, 'utf-8'));
-    }
-    catch { /* создадим ниже */ }
-    if (!data?.privateKey || !data?.publicKey) {
-        const pair = crypto.generateKeyPairSync('ed25519');
-        data = {
-            publicKey: pair.publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
-            privateKey: pair.privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64'),
-            created: Date.now(),
-        };
-        fs.mkdirSync(sysDir, { recursive: true });
-        fs.writeFileSync(keyFile, JSON.stringify(data), { mode: 0o600 });
-    }
-    return {
-        publicKey: data.publicKey,
-        private: crypto.createPrivateKey({ key: Buffer.from(data.privateKey, 'base64'), format: 'der', type: 'pkcs8' }),
+/**
+ * Подпись происхождения класса «при рождении»: класс создан на этом сервере и подписан ключом узла.
+ * Хранится верхнеуровневым свойством `origin` в `class.js`; по ней определяется свой класс.
+ */
+export function signClassOrigin({ classId = '', type = '', rootDir = process.cwd() } = {}) {
+    const keys = serverKeys(rootDir);
+    const payload = {
+        protocol: CLASS_ORIGIN_PROTOCOL,
+        classId: String(classId || '').trim(),
+        type: String(type || '').trim(),
+        nodePublicKey: keys.publicKey,
+        nodeFingerprint: nodeKeyFingerprint(keys.publicKey),
     };
+    const signature = crypto.sign(null, Buffer.from(JSON.stringify(payload), 'utf8'), keys.private).toString('base64');
+    return { ...payload, signedAt: Date.now(), signature };
+}
+
+/** Проверить целостность подписи происхождения класса (при указании trustedPublicKey — строго против него). */
+export function verifyClassOrigin(origin = {}, trustedPublicKey = '') {
+    if (!origin || typeof origin !== 'object' || !origin.signature || !origin.nodePublicKey)
+        return false;
+    if (origin.protocol && origin.protocol !== CLASS_ORIGIN_PROTOCOL)
+        return false;
+    const payload = JSON.stringify({
+        protocol: origin.protocol || CLASS_ORIGIN_PROTOCOL,
+        classId: String(origin.classId || ''),
+        type: String(origin.type || ''),
+        nodePublicKey: String(origin.nodePublicKey || ''),
+        nodeFingerprint: String(origin.nodeFingerprint || nodeKeyFingerprint(origin.nodePublicKey)),
+    });
+    return verifyNodeSignature(payload, String(origin.signature || ''), trustedPublicKey || String(origin.nodePublicKey));
+}
+
+/**
+ * Собственный ли класс: создан на этом сервере (подпись происхождения/авторства ключом этого узла) или
+ * старый неподписанный свой класс (доподписывается при первой публикации). Купленные и подписанные
+ * чужим ключом — не собственные.
+ * @returns {{ ok: boolean, signed?: boolean, error?: string }}
+ */
+export function isOwnClassObject(clsObj, { rootDir = process.cwd() } = {}) {
+    if (!clsObj || typeof clsObj !== 'object')
+        return { ok: false, error: 'Класс не прочитан' };
+    if (clsObj.marketplace && typeof clsObj.marketplace === 'object' && clsObj.marketplace.source === 'purchased')
+        return { ok: false, error: 'Купленный чужой модуль нельзя выставлять на продажу' };
+    if (clsObj.publishable === false)
+        return { ok: false, error: 'Публикация класса из этого раздела недоступна' };
+    const ownKey = existingServerKeys(rootDir)?.publicKey || '';
+    const origin = clsObj.origin && typeof clsObj.origin === 'object' ? clsObj.origin : null;
+    if (origin && origin.signature) {
+        if (!ownKey || String(origin.nodePublicKey || '') !== ownKey || !verifyClassOrigin(origin, ownKey))
+            return { ok: false, error: 'Публиковать можно только собственный класс: подпись происхождения выдана другим сервером' };
+        return { ok: true, signed: true };
+    }
+    const author = (clsObj.marketplace && clsObj.marketplace.author) || clsObj.author || null;
+    if (author && typeof author === 'object' && author.signature) {
+        if (!ownKey || String(author.nodePublicKey || '') !== ownKey || !verifyPluginAuthorship(author, ownKey))
+            return { ok: false, error: 'Публикация заблокирована: класс уже подписан другим ключом/аккаунтом' };
+        return { ok: true, signed: true };
+    }
+    return { ok: true, signed: false };
 }
 
 /** Подписать авторство плагина ключом узла WORK (первая ступень: локально, до публикации в Маркетплейс). */
 export function signPluginAuthorship({ pluginId = '', version = '', classObj = {}, rootDir = process.cwd(), ownerAccountId = '' } = {}) {
-    const keys = rootNodeKeyPair(rootDir);
+    const keys = serverKeys(rootDir);
     const pricing = normalizePricingPolicy(classObj?.pricing || classObj?.marketplace?.pricing || {});
     const payloadObj = {
         protocol: AUTHORSHIP_PROTOCOL,
@@ -650,7 +693,7 @@ export function packModuleBundle(moduleDir, meta = {}) {
     const bundleObj = {
         format: BUNDLE_FORMAT,
         moduleId: String(meta.moduleId || ''),
-        version: String(meta.version || '1.0.0'),
+        version: String(meta.version ?? 1),
         meta: {
             label: String(meta.label || ''),
             icon: String(meta.icon || ''),
@@ -709,7 +752,7 @@ export function packModuleZip(moduleDir, meta = {}) {
     if (!validation.ok && (kind === 'skill' || kind === 'agent'))
         throw new Error(validation.errors.join('; '));
     const folderName = String(meta.folderName || path.basename(moduleDir));
-    const version = String(meta.version ?? '1.0.0');
+    const version = String(meta.version ?? 1);
     const weightFiles = kind === 'model'
         ? collectWeightFiles(moduleDir).map(w => ({ path: w.path, size: w.size, sha256: w.sha256 }))
         : [];
@@ -899,7 +942,7 @@ export function unpackModuleBundle(gzipInput, targetDir, {
         return !sameBytesFile(dest, buf);
     };
     let outModuleId = '';
-    let outVersion = '1.0.0';
+    let outVersion = '1';
     let outMeta = {};
     let outSha = '';
 
@@ -942,7 +985,7 @@ export function unpackModuleBundle(gzipInput, targetDir, {
         if (manifest?.marketplace?.bundleSha256 && Object.keys(fileShaMap).length === computedPairs.length && expectedSha !== manifest.marketplace.bundleSha256)
             throw new Error('Нарушена контрольная сумма архива модуля (bundleSha256)');
         outModuleId = String(manifest?.marketplace?.moduleId || manifest?.id || '');
-        outVersion = String(manifest?.marketplace?.version || manifest?.classVersion || '1.0.0');
+        outVersion = String(manifest?.marketplace?.version || manifest?.classVersion || '1');
         outMeta = manifest?.marketplace || {};
         outSha = manifest?.marketplace?.bundleSha256 || expectedSha;
     }
@@ -980,7 +1023,7 @@ export function unpackModuleBundle(gzipInput, targetDir, {
             written.push(rel);
         }
         outModuleId = String(bundle.moduleId || '');
-        outVersion = String(bundle.version || '1.0.0');
+        outVersion = String(bundle.version || '1');
         outMeta = bundle.meta || {};
         outSha = expectedHash;
     }
@@ -1265,6 +1308,131 @@ export async function publishProjectModuleToRoot({
     };
 }
 
+/**
+ * Предпросмотр выгрузки проектного модуля в корневую библиотеку: куда встанет, какая будет версия,
+ * состав файлов и результаты проверки на секреты — без копирования и записи файлов.
+ */
+export async function previewProjectPublication({ projectModuleDir, modulesRootDir = '', modulesRootPath = '', targetGroup = '', targetId = '' } = {}) {
+    const preview = await previewPublishModule(projectModuleDir);
+    if (preview.secretFindings.length > 0) {
+        const first = preview.secretFindings[0];
+        throw new Error(`Обнаружен возможный секрет в файле ${first.file}:${first.line} (${first.label}). Перенесите секреты в поля с isSecret: true (#secret/class.js).`);
+    }
+    const folderId = String(targetId || path.basename(projectModuleDir)).trim();
+    const groupClean = String(targetGroup || '').trim().replace(/^\/+|\/+$/g, '');
+    const relTarget = groupClean ? `${groupClean}/${folderId}` : folderId;
+    const rootPathNorm = '/' + String(modulesRootPath || '').replace(/^\/+|\/+$/g, '');
+    const targetPath = `${rootPathNorm}/${relTarget}`.replace(/\/+/g, '/');
+    const prevTargetClassFile = modulesRootDir ? path.join(modulesRootDir, ...relTarget.split('/'), preview.metaDir, 'class.js') : '';
+    const prevTargetExists = Boolean(prevTargetClassFile && fs.existsSync(prevTargetClassFile));
+    const prevTargetObj = prevTargetExists ? await readClassObject(prevTargetClassFile) : {};
+    const prevVerNum = parseClassVersion(prevTargetObj?.version ?? prevTargetObj?.marketplace?.version);
+    const srcVerNum = parseClassVersion(preview.version);
+    const baseVer = prevTargetExists ? Math.max(prevVerNum ?? 0, srcVerNum ?? 0) : (srcVerNum ?? 0);
+    const nextVersion = prevTargetExists ? nextClassVersion(baseVer) : baseVer;
+    const sizeBytes = (preview.includedFiles || []).reduce((s, f) => s + Number(f.size || 0), 0);
+    return {
+        ok: true,
+        preview: true,
+        target: 'library',
+        targetPath,
+        relPath: relTarget,
+        metaDir: preview.metaDir,
+        version: String(nextVersion),
+        label: preview.label,
+        files: (preview.includedFiles || []).length,
+        sizeBytes,
+        excluded: (preview.excludedFiles || []).length,
+        readmePresent: preview.readmePresent,
+        pricing: preview.pricing,
+        requires: preview.requires,
+    };
+}
+
+/** Относительный путь для moduleId: внутри корневого контейнера модулей — от него, иначе — полный путь узла. */
+export function resolvePublicationRelPath({ workPath = '', containerPath = '' } = {}) {
+    const p = String(workPath || '').replace(/\/+$/, '');
+    const c = String(containerPath || '').replace(/\/+$/, '');
+    if (c && p.startsWith(c + '/'))
+        return p.slice(c.length + 1).replace(/^\/+/, '');
+    return p.replace(/^\/+/, '');
+}
+
+/** Найти корневой контейнер модулей (по метаданным `modulesContainer`), без привязки к имени ветки. */
+export async function findRootModulesContainer(work = globalThis.WORK) {
+    const kids = (await work?.children) || [];
+    for (const k of kids) {
+        if (!k)
+            continue;
+        await k.init?.catch?.(() => null);
+        if (k.DATA?.modulesContainer === true)
+            return k;
+    }
+    return null;
+}
+
+/**
+ * Контекст узла класса для публикации: папка модуля, метапапка, WORK-путь и путь контейнера модулей.
+ * @returns {{ ok: boolean, error?: string, realDir?: string, workPath?: string, metaDir?: string, containerPath?: string, clsFile?: string, relPath?: string }}
+ */
+export async function resolvePublicationHost(item) {
+    if (!item)
+        return { ok: false, error: 'Класс не выбран' };
+    const workPath = String(item.path || '');
+    if (!workPath || workPath === '/')
+        return { ok: false, error: 'Корень сервера не публикуется' };
+    const realDir = String(item.real_dir || '');
+    if (!realDir || !fs.existsSync(realDir))
+        return { ok: false, error: 'У класса нет папки на диске' };
+    const metaDir = findMetaDirName(realDir);
+    if (!metaDir)
+        return { ok: false, error: 'У класса нет метапапки типа — это не самостоятельный класс' };
+    let containerPath = '';
+    for (let cur = item.$parent || item.parent; cur; cur = cur.$parent || cur.parent) {
+        await cur.init?.catch?.(() => null);
+        if (cur.DATA?.modulesContainer === true) {
+            containerPath = String(cur.path || '');
+            break;
+        }
+    }
+    return {
+        ok: true,
+        realDir,
+        workPath,
+        metaDir,
+        containerPath,
+        clsFile: path.join(realDir, metaDir, 'class.js'),
+        relPath: resolvePublicationRelPath({ workPath, containerPath }),
+    };
+}
+
+/**
+ * Описать класс как товар Маркетплейса: вид, цель публикации (маркетплейс/библиотека), свой ли он.
+ * @returns {{ ok: boolean, error?: string, kind?: string, target?: 'marketplace'|'library', metaDir?: string, relPath?: string }}
+ */
+export function describePublishable(clsObj, { type = '', typeChain = [], realDir = '', workPath = '', containerPath = '', rootDir = process.cwd() } = {}) {
+    if (!clsObj || typeof clsObj !== 'object')
+        return { ok: false, error: 'Класс не прочитан' };
+    if (!workPath || workPath === '/')
+        return { ok: false, error: 'Корень сервера не публикуется' };
+    const metaDir = String(type || (realDir ? findMetaDirName(realDir) : '') || '');
+    const declaredKind = clsObj.marketplace && typeof clsObj.marketplace === 'object' ? String(clsObj.marketplace.kind || '') : '';
+    // Вид товара — по объявленному kind или по цепочке типов узла ($data и потомки → class, $ai → model, …).
+    const kindByType = itemKindForTypeChain(typeChain) || itemKindForMetaDir(metaDir);
+    if (!declaredKind && !kindByType)
+        return { ok: false, error: 'Этот тип класса не продаётся в Маркетплейсе' };
+    const own = isOwnClassObject(clsObj, { rootDir });
+    if (!own.ok)
+        return { ok: false, error: own.error };
+    return {
+        ok: true,
+        kind: normalizeItemKind(declaredKind || kindByType),
+        target: String(clsObj.publishTarget || '') === 'library' ? 'library' : 'marketplace',
+        metaDir,
+        relPath: resolvePublicationRelPath({ workPath, containerPath }),
+    };
+}
+
 export const DEFAULT_MARKETPLACE_HUB_URL = process.env.WORK_MARKETPLACE_HUB_URL || '';
 
 /** Вычислить URL центрального хаба Маркетплейса WORK. */
@@ -1275,8 +1443,10 @@ export function resolveMarketplaceHubUrl({ rootDir = process.cwd(), overrideUrl 
         return String(process.env.WORK_MARKETPLACE_HUB_URL).trim().replace(/\/+$/, '');
     const sysDir = rootSystemDir(rootDir);
     const binding = loadOwnerTokenBinding(sysDir);
-    if (binding?.marketplaceHubUrl)
-        return String(binding.marketplaceHubUrl).trim().replace(/\/+$/, '');
+    // Привязка владельца хранит адрес центра (hubUrl); marketplaceHubUrl — возможное переопределение.
+    const boundUrl = binding?.marketplaceHubUrl || binding?.hubUrl || '';
+    if (boundUrl)
+        return String(boundUrl).trim().replace(/\/+$/, '');
     return String(DEFAULT_MARKETPLACE_HUB_URL || '').replace(/\/+$/, '');
 }
 
@@ -1284,10 +1454,10 @@ export function resolveMarketplaceHubUrl({ rootDir = process.cwd(), overrideUrl 
 export function buildMarketplaceAuthHeaders({ rootDir = process.cwd(), payload = '' } = {}) {
     const sysDir = rootSystemDir(rootDir);
     const binding = loadOwnerTokenBinding(sysDir);
-    const keys = serverKeys();
+    const keys = serverKeys(rootDir);
     const ts = String(Date.now());
     const bodyHash = crypto.createHash('sha256').update(String(payload || '')).digest('hex');
-    const sig = signNodeData(`${ts}.${bodyHash}`);
+    const sig = signNodeData(`${ts}.${bodyHash}`, rootDir);
     const headers = {
         'Content-Type': 'application/json',
         'x-work-server-id': String(serverId || ''),
@@ -1336,21 +1506,20 @@ export async function fetchMarketplaceCatalog({ hubUrl = '', rootDir = process.c
     return hubJsonRequest(base, `/api/marketplace/catalog${suffix}`, { method: 'GET', rootDir });
 }
 
-/** Отправить модуль с флагом «для продажи» на витрину центрального Маркетплейса WORK. */
-export async function pushModuleToMarketplace({
-    moduleDir,
-    relPath = '',
-    hubUrl = '',
-    rootDir = process.cwd(),
-    overrides = {},
-} = {}) {
+/**
+ * Подготовить публикацию модуля в Маркетплейс WORK (общая часть предпросмотра и отправки):
+ * проверки (свой класс, секреты, readme), целая версия (+1), тариф, подпись автора, упаковка и веса.
+ * Ничего не пишет на диск и не отправляет.
+ */
+async function prepareModulePublication({ moduleDir, relPath = '', hubUrl = '', rootDir = process.cwd(), overrides = {}, sign = true } = {}) {
     const metaDir = findMetaDirName(moduleDir);
     if (!metaDir)
         throw new Error('Метапапка модуля не найдена');
     const clsFile = path.join(moduleDir, metaDir, 'class.js');
     const clsObj = await readClassObject(clsFile);
-    if (clsObj?.marketplace?.source === 'purchased')
-        throw new Error('Купленный чужой модуль нельзя выставлять на продажу');
+    const ownCheck = isOwnClassObject(clsObj, { rootDir });
+    if (!ownCheck.ok)
+        throw new Error(ownCheck.error);
 
     const secretFindings = scanDirectoryForSecrets(moduleDir);
     if (secretFindings.length > 0) {
@@ -1360,18 +1529,30 @@ export async function pushModuleToMarketplace({
 
     const label = String(clsObj.label || path.basename(moduleDir)).trim();
     if (!label)
-        throw new Error('Публикация заблокирована: у плагина не задано название (label)');
+        throw new Error('Публикация заблокирована: у класса не задано название (label)');
     const readmeFound = [
         path.join(moduleDir, 'readme.md'),
         path.join(moduleDir, metaDir, 'readme.md'),
     ].some(f => fs.existsSync(f));
-    const preKind = normalizeItemKind(overrides.kind || clsObj.marketplace?.kind || 'plugin');
-    if (!readmeFound && preKind === 'plugin')
+    const kind = normalizeItemKind(overrides.kind || clsObj.marketplace?.kind || itemKindForMetaDir(metaDir) || 'plugin');
+    if (!readmeFound && kind === 'plugin')
         throw new Error('Публикация заблокирована: добавьте readme.md с описанием плагина');
 
     const parts = String(relPath || '').split('/').filter(Boolean);
     const defaultCategory = parts.length > 1 ? parts[0] : '';
-    const clsVersion = clsObj.version ?? clsObj.marketplace?.version ?? 0;
+    // Версия — одно целое число (канон §5.1.10): при публикации +1; старое нечисловое ('1.0.0') → 1.
+    const hasExplicitVersion = overrides.version !== undefined && overrides.version !== null && overrides.version !== '';
+    let version;
+    if (hasExplicitVersion) {
+        version = parseClassVersion(overrides.version);
+        if (version == null)
+            throw new Error(`Версия модуля должна быть целым числом, получено: ${JSON.stringify(overrides.version)}`);
+    }
+    else {
+        version = nextClassVersion(clsObj.version ?? clsObj.marketplace?.version ?? 0);
+    }
+    const versionStr = String(version);
+
     const allowFree = Boolean(clsObj?.marketplace?.official === true || overrides.official === true);
     const hasPricingBlock = Boolean(
         overrides.pricing
@@ -1392,8 +1573,8 @@ export async function pushModuleToMarketplace({
 
     const mp = normalizeMarketplaceMeta({
         ...(clsObj.marketplace || {}),
-        version: clsVersion,
         ...overrides,
+        version: versionStr,
         price: pricing.price,
         pricing,
         requires,
@@ -1403,7 +1584,7 @@ export async function pushModuleToMarketplace({
         id: path.basename(moduleDir),
         category: defaultCategory,
         summary: clsObj.description || '',
-        version: clsVersion,
+        version: versionStr,
         allowFree,
     });
 
@@ -1412,28 +1593,31 @@ export async function pushModuleToMarketplace({
         ownerAccountId = loadOwnerTokenBinding(rootSystemDir(rootDir))?.accountId || '';
     }
     catch { /* аккаунт не привязан */ }
-    const author = signPluginAuthorship({
-        pluginId: mp.moduleId,
-        version: mp.version,
-        classObj: { pricing },
-        rootDir,
-        ownerAccountId,
-    });
+    // Предпросмотр (sign: false) не подписывает и не создаёт ключ узла.
+    const author = sign
+        ? signPluginAuthorship({
+            pluginId: mp.moduleId,
+            version: versionStr,
+            classObj: { pricing },
+            rootDir,
+            ownerAccountId,
+        })
+        : null;
 
-    const kind = normalizeItemKind(overrides.kind || clsObj.marketplace?.kind || 'plugin');
     const explicitPrice = overrides.price !== undefined
         ? overrides.price
         : (clsObj.marketplace?.price !== undefined ? clsObj.marketplace.price : undefined);
+    const price = explicitPrice !== undefined ? Number(explicitPrice) : pricing.price;
     const packed = packModuleZip(moduleDir, {
         moduleId: mp.moduleId,
         kind,
-        version: mp.version,
+        version: versionStr,
         label,
         icon: clsObj.icon || '',
         color: clsObj.color || '',
         category: mp.category,
         summary: mp.summary,
-        price: explicitPrice !== undefined ? Number(explicitPrice) : pricing.price,
+        price,
         pricing,
         requires,
         author,
@@ -1459,42 +1643,124 @@ export async function pushModuleToMarketplace({
             weightsPayload.push(entry);
         }
     }
-    const published = await hubJsonRequest(base, '/api/marketplace/publish', {
+    const payload = {
+        moduleId: mp.moduleId,
+        kind,
+        version: versionStr,
+        label,
+        icon: clsObj.icon || '',
+        color: clsObj.color || '',
+        category: mp.category,
+        summary: mp.summary,
+        price,
+        pricing: hasPricingBlock ? pricing : null,
+        requires,
+        authorSignature: author,
+        tags: mp.tags,
+        folderName: path.basename(moduleDir),
+        provider: mp.provider || '',
+        archiveFilename: packed.archiveFilename,
+        bundleFormat: ZIP_BUNDLE_FORMAT,
+        bundleSha256: packed.bundleSha256,
+        bundleBase64: packed.zipBase64,
+        ...(weightsPayload.length ? { weights: weightsPayload } : {}),
+    };
+    return {
+        metaDir,
+        clsFile,
+        clsObj,
+        kind,
+        moduleId: mp.moduleId,
+        version: versionStr,
+        label,
+        price,
+        pricing,
+        hasPricingBlock,
+        requires,
+        mp,
+        author,
+        packed,
+        weightsPayload,
+        payload,
+        base,
+    };
+}
+
+/** Записать в class.js новую версию и (если её нет) подпись происхождения ключом этого сервера. */
+function writePublicationToClassFile({ clsFile, clsObj, version, classId = '', type = '', rootDir = process.cwd() }) {
+    if (!clsFile || !fs.existsSync(clsFile))
+        return false;
+    const raw = fs.readFileSync(clsFile, 'utf-8');
+    let next = patchTopLevelVersion(raw, Number(version));
+    if (!clsObj?.origin) {
+        const origin = signClassOrigin({ classId, type, rootDir });
+        next = insertTopLevelProperty(next, 'origin', origin);
+    }
+    if (next !== raw) {
+        fs.writeFileSync(clsFile, next, 'utf-8');
+        return true;
+    }
+    return false;
+}
+
+/** Предпросмотр публикации в Маркетплейс WORK: пробная сборка без записи файлов и без отправки. */
+export async function previewModulePublication({ moduleDir, relPath = '', hubUrl = '', rootDir = process.cwd(), overrides = {} } = {}) {
+    const prep = await prepareModulePublication({ moduleDir, relPath, hubUrl, rootDir, overrides, sign: false });
+    return {
+        ok: true,
+        preview: true,
+        target: 'marketplace',
+        moduleId: prep.moduleId,
+        kind: prep.kind,
+        version: prep.version,
+        label: prep.label,
+        price: prep.price,
+        pricing: prep.pricing,
+        category: prep.mp.category,
+        summary: prep.mp.summary,
+        provider: prep.mp.provider || '',
+        requires: prep.requires,
+        archiveFilename: prep.packed.archiveFilename,
+        files: prep.packed.fileCount,
+        sizeBytes: prep.packed.sizeBytes,
+        weights: prep.weightsPayload.map(w => ({ path: w.path, size: w.size, sha256: w.sha256, streaming: !w.base64 })),
+    };
+}
+
+/** Отправить модуль с флагом «для продажи» на витрину центрального Маркетплейса WORK. */
+export async function pushModuleToMarketplace({
+    moduleDir,
+    relPath = '',
+    hubUrl = '',
+    rootDir = process.cwd(),
+    overrides = {},
+} = {}) {
+    const prep = await prepareModulePublication({ moduleDir, relPath, hubUrl, rootDir, overrides });
+    // Версия +1 и подпись происхождения (одноразовая доподпись старого своего класса) фиксируются в class.js.
+    writePublicationToClassFile({
+        clsFile: prep.clsFile,
+        clsObj: prep.clsObj,
+        version: prep.version,
+        classId: path.basename(moduleDir),
+        type: prep.metaDir,
+        rootDir,
+    });
+    const published = await hubJsonRequest(prep.base, '/api/marketplace/publish', {
         method: 'POST',
         rootDir,
-        body: {
-            moduleId: mp.moduleId,
-            kind,
-            version: mp.version,
-            label,
-            icon: clsObj.icon || '',
-            color: clsObj.color || '',
-            category: mp.category,
-            summary: mp.summary,
-            price: explicitPrice !== undefined ? Number(explicitPrice) : pricing.price,
-            pricing: hasPricingBlock ? pricing : null,
-            requires,
-            authorSignature: author,
-            tags: mp.tags,
-            folderName: path.basename(moduleDir),
-            archiveFilename: packed.archiveFilename,
-            bundleFormat: ZIP_BUNDLE_FORMAT,
-            bundleSha256: packed.bundleSha256,
-            bundleBase64: packed.zipBase64,
-            ...(weightsPayload.length ? { weights: weightsPayload } : {}),
-        },
+        body: prep.payload,
     });
 
     // Веса > 8 МБ не помещаются inline в publish — загружаем их потоково после публикации.
-    if (kind === 'model') {
-        const ver = String(published?.version || mp.version || '1.0.0');
-        for (const w of weightsPayload) {
+    if (prep.kind === 'model') {
+        const ver = String(published?.version || prep.version);
+        for (const w of prep.weightsPayload) {
             if (w.base64)
                 continue; // уже передан inline
             const abs = path.join(moduleDir, ...String(w.path).split('/'));
             await uploadModelWeightFile({
-                hubUrl: base,
-                moduleId: mp.moduleId,
+                hubUrl: prep.base,
+                moduleId: prep.moduleId,
                 version: ver,
                 rel: w.path,
                 absPath: abs,
@@ -1674,7 +1940,7 @@ export async function buyAndInstallModule({
         stripPluginDisabled: true,
         patchMarketplaceMeta: {
             moduleId,
-            version: meta.version || '1.0.0',
+            version: meta.version || 1,
             kind: effectiveKind,
             price: Number(meta.price ?? DEFAULT_MODULE_PRICE),
             pricing: meta.pricing || null,
@@ -1722,7 +1988,7 @@ export async function buyAndInstallModule({
             weightsReport = await downloadModelWeights({
                 baseUrl: base,
                 moduleId,
-                version: meta.version || unpacked.version || '1.0.0',
+                version: meta.version || unpacked.version || '1',
                 targetDir,
                 weights,
                 rootDir,
@@ -1756,7 +2022,7 @@ export async function buyAndInstallModule({
 export async function downloadModelWeights({
     baseUrl = '',
     moduleId,
-    version = '1.0.0',
+    version = '1',
     targetDir,
     weights = [],
     rootDir = process.cwd(),
@@ -1807,7 +2073,7 @@ export async function downloadModelWeights({
 export async function uploadModelWeightFile({
     hubUrl = '',
     moduleId,
-    version = '1.0.0',
+    version = '1',
     rel = '',
     absPath,
     sha256 = '',
@@ -1872,7 +2138,7 @@ export async function updateInstalledModule({
         preserveExistingPluginDisabled: true,
         patchMarketplaceMeta: {
             moduleId,
-            version: meta.version || dl.version || '1.0.0',
+            version: meta.version || dl.version || '1',
             kind: effectiveKind,
             price: Number(meta.price ?? DEFAULT_MODULE_PRICE),
             pricing: meta.pricing || null,
@@ -1896,7 +2162,7 @@ export async function updateInstalledModule({
             weights = await downloadModelWeights({
                 baseUrl: base,
                 moduleId,
-                version: meta.version || unpacked.version || '1.0.0',
+                version: meta.version || unpacked.version || '1',
                 targetDir: unpacked.targetDir,
                 weights: list,
                 rootDir,

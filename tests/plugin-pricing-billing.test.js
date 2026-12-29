@@ -158,12 +158,12 @@ test('4. work-market: 70/30, подписка/бесплатный слот, 14-
         const makeModule = (id, pricing) => {
             const dir = path.join(tmp, id);
             fs.mkdirSync(path.join(dir, '$plugin'), { recursive: true });
-            fs.writeFileSync(path.join(dir, '$plugin', 'class.js'), `export default { label: '${id}', version: '1.0.0' };\n`, 'utf-8');
-            const packed = packModuleZip(dir, { moduleId: id, version: '1.0.0', label: id, pricing, folderName: id });
+            fs.writeFileSync(path.join(dir, '$plugin', 'class.js'), `export default { label: '${id}', version: 1 };\n`, 'utf-8');
+            const packed = packModuleZip(dir, { moduleId: id, version: '1', label: id, pricing, folderName: id });
             hub.publishModule({
                 moduleId: id,
                 label: id,
-                version: '1.0.0',
+                version: '1',
                 pricing,
                 bundleBase64: packed.zipBase64,
                 authorAccountId: 'ACC-AUTHOR',

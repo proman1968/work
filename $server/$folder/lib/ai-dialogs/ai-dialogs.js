@@ -566,7 +566,7 @@ ODA({
         if (this.ttsKind === 'silero') {
             const pf = String(this.info?.primaryFile || this.$item?.DATA?.primaryFile || '').toLowerCase();
             if (pf.includes('cis_base'))
-                return [{ label: 'Жадыра (ru_zhadyra)', speaker: 'ru_zhadyra' }, { label: 'Екатерина (ru_ekaterina)', speaker: 'ru_ekaterina' }, { label: 'Дмитрий (ru_dmitriy)', speaker: 'ru_dmitriy' }, { label: 'Александр (ru_alexandr)', speaker: 'ru_alexandr' }];
+                return [{ label: 'Жадыра (ru_zhadyra)', speaker: 'ru_zhadyra' }, { label: 'Екатерина (ru_ekaterina)', speaker: 'ru_ekaterina' }, { label: 'Альбина (ru_albina)', speaker: 'ru_albina' }, { label: 'Дмитрий (ru_dmitriy)', speaker: 'ru_dmitriy' }, { label: 'Александр (ru_alexandr)', speaker: 'ru_alexandr' }, { label: 'Игорь (ru_igor)', speaker: 'ru_igor' }];
             return [{ label: 'Ксения (xenia)', speaker: 'xenia' }, { label: 'Бая (baya)', speaker: 'baya' }, { label: 'Айдар (aidar)', speaker: 'aidar' }, { label: 'Евгений (eugene)', speaker: 'eugene' }];
         }
         if (this.ttsKind === 'kokoro')

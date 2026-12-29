@@ -308,6 +308,28 @@ export function patchTopLevelVersion(src, nextVersion) {
 }
 
 /**
+ * Вставить верхнеуровневое свойство `key: <JSON value>` в текст `class.js`,
+ * не затрагивая импорты, комментарии и вложенные свойства.
+ * Отсутствие свойства проверяет вызывающий код (по разобранному объекту класса).
+ */
+export function insertTopLevelProperty(src, key, value) {
+    const info = inspectTopLevelVersion(src);
+    if (!info || !key)
+        return src;
+    const afterOpen = src.slice(info.openBraceIdx + 1);
+    const isMultiline = afterOpen.includes('\n');
+    const serialized = JSON.stringify(value);
+    const k = info.quotedKeys ? JSON.stringify(key) : key;
+    if (isMultiline) {
+        const m = afterOpen.match(/^\r?\n([ \t]*)/);
+        const nl = afterOpen.startsWith('\r\n') ? '\r\n' : '\n';
+        const indent = (m && m[1]) ? m[1] : '    ';
+        return src.slice(0, info.openBraceIdx + 1) + `${nl}${indent}${k}: ${serialized},` + afterOpen;
+    }
+    return src.slice(0, info.openBraceIdx + 1) + ` ${k}: ${serialized},` + afterOpen;
+}
+
+/**
  * Найти класс-владелец, чьё определение (метапапка) было изменено по пути `absFilePath`.
  * Игнорирует `#system/`, `#secret/`, скрытые `.*`, `history/`, `ai/memory.md`, `.task`, `.db`, `.logs`.
  */

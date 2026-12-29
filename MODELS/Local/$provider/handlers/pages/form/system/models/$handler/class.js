@@ -1007,15 +1007,34 @@ export default {
         this.installingPythonDeps = false;
       }
     },
+    /** Корневой контейнер модулей (витрина Маркетплейса) — по метаданным `modulesContainer`, без имени ветки. */
+    async _marketplaceContainer() {
+      try {
+        const wk = globalThis.WORK || window.WORK;
+        const root = await wk?.get_item('/').catch(() => null);
+        const kids = root ? await root.children : null;
+        return (kids || []).find(k => k?.DATA?.modulesContainer === true) || null;
+      } catch {
+        return null;
+      }
+    },
     async loadMarketplaceModels() {
       if (!this.$item) return;
       this.mpLoading = true;
       this.mpError = '';
       try {
-        const res = await this.$item.fetch('marketplace_model_catalog', {});
-        this.mpItems = Array.isArray(res?.items) ? res.items : [];
+        const box = await this._marketplaceContainer();
+        if (!box?.fetch) throw new Error('Контейнер модулей (витрина Маркетплейса) не найден');
+        const res = await box.fetch('marketplace_catalog', {}, { kind: 'model' });
+        const localIds = new Set((this.localModels || []).map(m => String(m?.id || '')).filter(Boolean));
         this.mpOffline = Boolean(res?.offline);
-        this.mpError = res?.offline ? (res?.error || 'Маркетплейс недоступен') : '';
+        const errText = res?.error ? String(res.error) : '';
+        this.mpError = errText ? (res?.offline ? errText : ('Каталог Маркетплейса недоступен: ' + errText)) : '';
+        const items = Array.isArray(res?.items) ? res.items : [];
+        this.mpItems = items.map(m => ({
+          ...m,
+          installed: Boolean(m?.folderName && localIds.has(m.folderName)),
+        }));
         this.mpLoaded = true;
       } catch (e) {
         this.mpError = String(e?.message || e);
@@ -1030,7 +1049,9 @@ export default {
       this.error = '';
       this.notice = '';
       try {
-        const res = await this.$item.fetch('marketplace_model_install', {}, { moduleId: item.moduleId });
+        const box = await this._marketplaceContainer();
+        if (!box?.fetch) throw new Error('Контейнер модулей (витрина Маркетплейса) не найден');
+        const res = await box.fetch('marketplace_buy', {}, { moduleId: item.moduleId, kind: 'model' });
         if (res?.ok) {
           const py = res.pythonProvision;
           if (py && py.ok === false) {

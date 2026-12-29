@@ -16,6 +16,7 @@ import {
     nextClassVersion,
     inspectTopLevelVersion,
     patchTopLevelVersion,
+    insertTopLevelProperty,
     readClassVersionFromDiskSync,
     bumpClassVersionFile,
 } from './class/version.js';
@@ -1855,6 +1856,21 @@ export class $class extends $folder {
                 if (/Некорректные выражения/.test(String(e?.message || '')))
                     throw e;
             }
+        }
+        // Подпись происхождения: класс создан на этом сервере — ключ узла фиксируется при рождении.
+        if (typeof openPost === 'string' && openPost) {
+            try {
+                const script = /export\s+default/.test(openPost) ? openPost : ('export default ' + openPost);
+                const parsed = await this.constructor.importScript(script);
+                if (parsed && typeof parsed === 'object' && !parsed.origin) {
+                    const { pathToFileURL } = await import('node:url');
+                    const rootDir = globalThis.WORK?.real_dir || process.cwd();
+                    const mp = await import(pathToFileURL(path.join(rootDir, 'sources/modules/marketplace/index.js')).href);
+                    const origin = mp.signClassOrigin({ classId: id, type, rootDir });
+                    openPost = insertTopLevelProperty(openPost, 'origin', origin);
+                }
+            }
+            catch { /* без подписи класс остаётся своим как неподписанный */ }
         }
         const log = await meta.save_file({
             ...saveParams,

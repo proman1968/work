@@ -11,35 +11,61 @@ import { findRootSystemFile, rootSystemPath } from '../../host/system-dir.js';
 
 export const PROTOCOL = 'work-node/2';
 
-let keys = null;
+const keysByRoot = new Map();
 
-/** Ключи сервера (создаются при первом обращении). */
-export function serverKeys() {
-    if (keys)
-        return keys;
-    const readPath = findRootSystemFile(process.cwd(), 'node-key.json');
+/** Прочитать уже существующую пару ключей узла из `#system/node-key.json` (без создания файла). */
+function readRootKeys(absRoot) {
+    const readPath = findRootSystemFile(absRoot, 'node-key.json');
     let data = null;
     try {
         data = JSON.parse(fs.readFileSync(readPath, 'utf-8'));
     }
-    catch { /* нет ключа — создаём */ }
-    if (!data?.privateKey || !data?.publicKey) {
+    catch { /* нет ключа */ }
+    if (!data?.privateKey || !data?.publicKey)
+        return null;
+    return {
+        publicKey: data.publicKey,
+        private: crypto.createPrivateKey({ key: Buffer.from(data.privateKey, 'base64'), format: 'der', type: 'pkcs8' }),
+    };
+}
+
+/** Ключи сервера, если они уже созданы (без побочного создания файла ключа). */
+export function existingServerKeys(rootDir = process.cwd()) {
+    const absRoot = path.resolve(rootDir || process.cwd());
+    const cached = keysByRoot.get(absRoot);
+    if (cached)
+        return cached;
+    const keys = readRootKeys(absRoot);
+    if (keys)
+        keysByRoot.set(absRoot, keys);
+    return keys;
+}
+
+/** Ключи сервера (создаются при первом обращении). Кэш — по корню `rootDir`. */
+export function serverKeys(rootDir = process.cwd()) {
+    const absRoot = path.resolve(rootDir || process.cwd());
+    const cached = keysByRoot.get(absRoot);
+    if (cached)
+        return cached;
+    let keys = readRootKeys(absRoot);
+    if (!keys) {
         const pair = crypto.generateKeyPairSync('ed25519');
-        data = {
+        const data = {
             publicKey: pair.publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
             privateKey: pair.privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64'),
             created: Date.now(),
         };
-        const dst = rootSystemPath(process.cwd(), 'node-key.json');
+        const dst = rootSystemPath(absRoot, 'node-key.json');
         fs.mkdirSync(path.dirname(dst), { recursive: true });
         const tmp = dst + '.' + process.pid + '.tmp';
         fs.writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 });
         fs.renameSync(tmp, dst);
+        keys = {
+            publicKey: data.publicKey,
+            private: crypto.createPrivateKey({ key: Buffer.from(data.privateKey, 'base64'), format: 'der', type: 'pkcs8' }),
+        };
     }
-    keys = {
-        publicKey: data.publicKey,
-        private: crypto.createPrivateKey({ key: Buffer.from(data.privateKey, 'base64'), format: 'der', type: 'pkcs8' }),
-    };
+    keysByRoot.set(absRoot, keys);
     return keys;
 }
 
@@ -49,8 +75,8 @@ export function fingerprint(publicKeyB64) {
     return hex.match(/.{4}/g).join('-');
 }
 
-export function sign(data) {
-    return crypto.sign(null, Buffer.from(data), serverKeys().private).toString('base64');
+export function sign(data, rootDir = process.cwd()) {
+    return crypto.sign(null, Buffer.from(data), serverKeys(rootDir).private).toString('base64');
 }
 
 export function verify(data, signatureB64, publicKeyB64) {

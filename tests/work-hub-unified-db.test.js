@@ -27,12 +27,12 @@ test('Единая work.db: licensing, billing и marketplace в одном фа
         const oldMarket = createMarketplaceHub({ dataDir: marketDir, allowAutoGenerateKey: true, requireModeration: false });
         const modDir = path.join(tmp, 'mod-a');
         fs.mkdirSync(path.join(modDir, '$plugin'), { recursive: true });
-        fs.writeFileSync(path.join(modDir, '$plugin', 'class.js'), "export default { label: 'mod-a', version: '1.0.0' };\n", 'utf-8');
-        const packed = packModuleZip(modDir, { moduleId: 'mod-a', version: '1.0.0', label: 'mod-a', folderName: 'mod-a' });
+        fs.writeFileSync(path.join(modDir, '$plugin', 'class.js'), "export default { label: 'mod-a', version: 1 };\n", 'utf-8');
+        const packed = packModuleZip(modDir, { moduleId: 'mod-a', version: 1, label: 'mod-a', folderName: 'mod-a' });
         oldMarket.publishModule({
             moduleId: 'mod-a',
             label: 'mod-a',
-            version: '1.0.0',
+            version: 1,
             bundleBase64: packed.zipBase64,
             authorAccountId: 'ACC-AUTHOR',
             authorName: 'Автор',

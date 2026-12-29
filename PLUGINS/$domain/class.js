@@ -101,6 +101,7 @@ export default {
                 rootDir,
                 query: payload.q || payload.query || '',
                 category: payload.category || '',
+                kind: payload.kind || '',
             });
             return { ok: true, ...res };
         }
@@ -134,12 +135,29 @@ export default {
         const mp = await WORK_MARKETPLACE();
         const payload = parsePostPayload(params);
         const rootDir = globalThis.WORK?.real_dir || process.cwd();
+        const pathMod = await import('node:path');
+        const { pathToFileURL } = await import('node:url');
+        const { isRealRootBoss } = await import(pathToFileURL(pathMod.join(rootDir, 'sources/server/class/archive.js')).href);
+        const rootBoss = await isRealRootBoss(this, params).catch(() => false);
         const res = await mp.buyAndInstallModule({
             moduleId: payload.moduleId,
             hubUrl: payload.hubUrl || '',
             rootDir,
             modulesRootDir: this.real_dir,
+            kind: payload.kind || payload.itemKind || '',
+            rootBoss,
+            enforcePermissions: true,
         });
+        // Модель: после стандартной установки (веса + обвязка) готовим среду Python, чтобы модель заработала сразу.
+        if (res?.kind === 'model' && res?.targetDir) {
+            try {
+                const { ensureModelPythonRuntime } = await import(pathToFileURL(pathMod.join(rootDir, 'sources/modules/trainer/local-engine.js')).href);
+                res.pythonProvision = await ensureModelPythonRuntime({ targetDir: res.targetDir, moduleId: res.moduleId, rootDir });
+            }
+            catch (e) {
+                res.pythonProvision = { ok: false, error: String(e?.message || e) };
+            }
+        }
         await resetAgentScopeCache();
         this.resetSubtree?.();
         this.reset?.();

@@ -1,8 +1,8 @@
 /**
- * Плагин «Продавец»: публикация плагинов WORK в Маркетплейс, версии, статусы модерации.
+ * Плагин «Продавец»: экран «Мои публикации» — товары автора, версии, статусы и отчёты модерации.
  *
- * Вся публикация вынесена из ядра в этот плагин: действие «Публиковать» и экран
- * «Мои публикации» наследуются активными плагинами через ветку `$plugin/$folder/...`.
+ * Сама публикация — стандартное действие босса любого класса «Публиковать» (`$class`-слой:
+ * `handlers/.../actions/publish` → методы `publish_preview`/`publish`), одинаковое для плагинов и моделей.
  * node:-импорты ленивые (внутри функций): class.js грузится и в браузере (typifier ~/class.js).
  */
 
@@ -25,36 +25,14 @@ export default {
     label: 'Продавец',
     version: 1,
     category: 'Маркетплейс',
-    description: 'Публикация плагинов в Маркетплейс WORK, версии, отчёты модерации и состояние публикаций',
+    description: 'Экран «Мои публикации»: товары автора в Маркетплейсе WORK, версии, отчёты модерации и состояние публикаций',
     icon: 'carbon:currency',
     sellerPlugin: true,
     excludeFromDistro: true,
     disabled: true,
     form: 'seller',
     ACCESS: {
-        seller_publish: 'admin',
         seller_publications: 'admin',
-    },
-
-    /** Опубликовать целевой плагин (params.path): корневой — в Маркетплейс, проектная копия — в /PLUGINS. */
-    async seller_publish(params = {}) {
-        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
-        const payload = parsePostPayload(params);
-        const targetPath = String(payload.targetPath || payload.path || '').trim();
-        if (!targetPath)
-            throw new Error('Не указан плагин для публикации');
-        const target = await globalThis.WORK?.get_item?.(targetPath).catch(() => null);
-        if (!target)
-            throw new Error(`Плагин «${targetPath}» не найден`);
-        const lib = await loadSellerLib(this);
-        const rootDir = globalThis.WORK?.real_dir || process.cwd();
-        const res = await lib.publishPlugin({
-            item: target,
-            params: { ...params, ...payload, path: undefined, targetPath: undefined },
-            session: payload.session || params.session,
-            rootDir,
-        });
-        return res;
     },
 
     /** Мои публикации: плагины автора, версии, статусы и отчёты модерации. */

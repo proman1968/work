@@ -117,7 +117,7 @@ if (!customElements.get('work-class-export-dialog')) {
 
 export default {
     icon: 'carbon:export',
-    label: 'Сохранить в файл',
+    label: 'Экспорт',
     description: 'Выгрузить класс в файл (<name>.<type>)',
     category: 'Дистрибутив',
     roles: ['BOSS'],

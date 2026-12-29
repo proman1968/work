@@ -1746,6 +1746,68 @@ export async function ensurePythonForModality(modality = 'llm', { weightsDir = '
     }
 }
 
+/**
+ * Шаг после установки модели из Маркетплейса: подготовить среду Python под её модальность
+ * (`capabilities`/`modality` карточки модели), чтобы модель заработала сразу.
+ */
+export async function ensureModelPythonRuntime({ targetDir = '', moduleId = '', rootDir = process.cwd() } = {}) {
+    try {
+        if (!targetDir)
+            return { ok: false, error: 'Не указана папка установленной модели' };
+        let metaDir = '';
+        try {
+            const meta = fs.readdirSync(targetDir, { withFileTypes: true }).find(e => e.isDirectory() && e.name.startsWith('$'));
+            if (meta)
+                metaDir = meta.name;
+        }
+        catch { /* ignore */ }
+        if (!metaDir)
+            return { ok: false, error: 'В папке установленной модели нет метапапки класса' };
+        const classFile = path.join(targetDir, metaDir, 'class.js');
+        let clsObj = null;
+        let raw = '';
+        if (fs.existsSync(classFile)) {
+            raw = fs.readFileSync(classFile, 'utf-8');
+            // Штатный разбор class.js (любое JS-оформление: одинарные кавычки, комментарии), затем JSON-fallback.
+            try {
+                const importScript = globalThis.FS?.$class?.importScript;
+                if (typeof importScript === 'function') {
+                    const parsed = await importScript.call(globalThis.FS.$class, raw, classFile);
+                    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
+                        clsObj = parsed;
+                }
+            }
+            catch { clsObj = null; }
+            if (!clsObj) {
+                try { clsObj = JSON.parse(raw.replace(/^[^{]*/, '').replace(/;\s*$/, '')); }
+                catch { clsObj = null; }
+            }
+        }
+        const caps = Array.isArray(clsObj?.capabilities) ? clsObj.capabilities : [];
+        const clsModality = typeof clsObj?.modality === 'string' ? clsObj.modality : '';
+        let modality = pythonModalityForCapabilities(caps, clsModality, moduleId);
+        if (!caps.length && !clsModality) {
+            // Нестрогий разбор, если class.js не разобрался: capabilities/modality в одинарных или двойных кавычках.
+            const has = (re) => re.test(raw);
+            if (has(/['"]music['"]/i)) modality = 'music';
+            else if (has(/['"]tts['"]/i)) modality = 'tts';
+            else if (has(/['"](stt|asr)['"]/i)) modality = 'stt';
+            else if (has(/['"]video['"]/i)) modality = 'video';
+            else if (has(/['"](image|text-to-image)['"]/i)) modality = 'image';
+            else if (has(/['"](embeddings|embed)['"]/i)) modality = 'embed';
+            else if (has(/['"]rerank['"]/i)) modality = 'rerank';
+        }
+        const weightsDir = path.join(targetDir, metaDir, '#weights');
+        const prov = await ensurePythonForModality(modality, { weightsDir, rootDir });
+        if (prov && prov.ok === false)
+            return { ok: false, error: prov.error || 'не удалось подготовить среду Python' };
+        return { ok: true, skipped: false, ...(prov || {}) };
+    }
+    catch (e) {
+        return { ok: false, error: String(e?.message || e) };
+    }
+}
+
 let _warmupPromise = null;
 let _warmupState = { active: false, startedAt: 0, finishedAt: 0, warmed: [], error: '' };
 

@@ -23,6 +23,7 @@ import {
     hasExcludeFromDistroFlagSync,
     scanDirectoryForSecrets,
     packModuleBundle,
+    packModuleZip,
     unpackModuleBundle,
     previewPublishModule,
     publishProjectModuleToRoot,
@@ -299,17 +300,21 @@ test('5. Сквозной цикл Маркетплейса WORK: seed ODANT, pu
             rootDir: authorRoot,
         });
         assert.equal(push1.ok, true);
+        assert.equal(push1.module.version, '1', 'Публикация сама поднимает целую версию 0 → 1');
         assert.equal(push1.module.price, 100, 'Если цена не задана — должна быть 100 ₽');
+        assert.match(fs.readFileSync(path.join(authorModDir, '$module', 'class.js'), 'utf-8'), /version:\s*1\b/, 'новая версия записана в class.js');
+        assert.match(fs.readFileSync(path.join(authorModDir, '$module', 'class.js'), 'utf-8'), /origin:\s*\{/, 'старый свой класс доподписан при первой публикации');
 
-        // Автор видит спрос и корректирует цену на 500 ₽
+        // Автор видит спрос и корректирует цену на 500 ₽ (новая целая версия — 2)
         const push2 = await pushModuleToMarketplace({
             moduleDir: authorModDir,
             relPath: 'Коннекторы/SuperBot',
             hubUrl,
             rootDir: authorRoot,
-            overrides: { price: 500, version: '1.0.1' },
+            overrides: { price: 500, version: 2 },
         });
         assert.equal(push2.module.price, 500);
+        assert.equal(push2.module.version, '2');
 
         const catalog = await fetchMarketplaceCatalog({ hubUrl, rootDir: buyerRoot, query: 'СуперБот' });
         assert.equal(catalog.items.length, 1);
@@ -379,13 +384,13 @@ test('5. Сквозной цикл Маркетплейса WORK: seed ODANT, pu
         const boughtClassRaw = fs.readFileSync(boughtClassFile, 'utf-8');
         fs.writeFileSync(boughtClassFile, boughtClassRaw.replace(/export\s+default\s*\{/, 'export default {\n  disabled: true,'), 'utf-8');
 
-        fs.writeFileSync(path.join(authorModDir, '$module', 'readme.md'), '# СуперБот v1.0.2 (обновление)\n', 'utf-8');
+        fs.writeFileSync(path.join(authorModDir, '$module', 'readme.md'), '# СуперБот v3 (обновление)\n', 'utf-8');
         await pushModuleToMarketplace({
             moduleDir: authorModDir,
             relPath: 'Коннекторы/SuperBot',
             hubUrl,
             rootDir: authorRoot,
-            overrides: { price: 700, version: '1.0.2' },
+            overrides: { price: 700, version: 3 },
         });
         const upd = await updateInstalledModule({
             moduleId: modId,
@@ -393,8 +398,8 @@ test('5. Сквозной цикл Маркетплейса WORK: seed ODANT, pu
             hubUrl,
             rootDir: buyerRoot,
         });
-        assert.equal(upd.version, '1.0.2');
-        assert.ok(fs.readFileSync(path.join(bought.targetDir, '$module', 'readme.md'), 'utf-8').includes('1.0.2'));
+        assert.equal(upd.version, '3');
+        assert.ok(fs.readFileSync(path.join(bought.targetDir, '$module', 'readme.md'), 'utf-8').includes('v3'));
         assert.ok(fs.readFileSync(path.join(buyerSecretDir, 'class.js'), 'utf-8').includes('keep-me'));
         assert.match(fs.readFileSync(boughtClassFile, 'utf-8'), /disabled\s*:\s*true/, 'обновление из Маркетплейса сохраняет disabled: true выключенной копии');
         assert.equal(hub.getWalletBalance('ACC-BUYER'), 500, 'Обновление уже купленного модуля бесплатно');
@@ -472,7 +477,7 @@ test('6. Товар-модель с весами: публикация + пот�
             protocol: 'local',
             primaryFile: 'model.pt',
             voice: 'ru_zhadyra',
-            marketplace: { kind: 'model', provider: 'Local', forSale: true, version: '1.0.0', pricing: { model: 'free' } },
+            marketplace: { kind: 'model', provider: 'Local', forSale: true, version: 1, pricing: { model: 'free' } },
         }, null, 4)};\n`, 'utf-8');
         fs.writeFileSync(path.join(modelDir, '$ai', 'readme.md'), '# Test TTS\n', 'utf-8');
         const weightBytes = crypto.randomBytes(9 * 1024 * 1024); // > 8 МБ → не inline
@@ -482,10 +487,12 @@ test('6. Товар-модель с весами: публикация + пот�
         const push = await pushModuleToMarketplace({ moduleDir: modelDir, relPath: 'MODELS/Local/TestTTS', hubUrl, rootDir: authorRoot });
         assert.equal(push.ok, true);
         assert.equal(push.module.kind, 'model');
+        assert.equal(push.module.version, '2', 'публикация поднимает версию класса 1 → 2');
         assert.equal(push.module.price, 0, 'MIT-товар бесплатный');
+        assert.equal(push.module.provider, 'Local', 'provider сквозной: карточка → хаб → каталог (V3)');
 
         // Веса реально загружены на хаб (потоковый приёмник), а не только объявлены.
-        const wf = hub.resolveWeightFile({ moduleId: push.module.moduleId, requesterAccountId: 'ACC-AUTHOR', filePath: '$ai/#weights/model.pt', version: '1.0.0' });
+        const wf = hub.resolveWeightFile({ moduleId: push.module.moduleId, requesterAccountId: 'ACC-AUTHOR', filePath: '$ai/#weights/model.pt', version: '2' });
         assert.equal(wf.size, weightBytes.length);
         assert.equal(crypto.createHash('sha256').update(fs.readFileSync(wf.filePath)).digest('hex'), weightSha);
 
@@ -505,6 +512,126 @@ test('6. Товар-модель с весами: публикация + пот�
     }
     finally {
         await new Promise(resolve => server.close(resolve));
+        hub.close();
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
+test('7. Модерация: версия товара — целое число (канон §5.1.10), нецелая отклоняется, после одобрения товар ставится', async () => {
+    const tmp = mkTempDir('work-mp-mod-');
+    const hubDir = path.join(tmp, 'hub-data');
+    const authorRoot = path.join(tmp, 'author-server');
+    const buyerRoot = path.join(tmp, 'buyer-server');
+    fs.mkdirSync(path.join(authorRoot, '#system'), { recursive: true });
+    fs.mkdirSync(path.join(buyerRoot, '#system'), { recursive: true });
+    const hub = createMarketplaceHub({ dataDir: hubDir, allowAutoGenerateKey: true, requireModeration: true });
+    const hubKeys = hub.getKeys();
+    const server = http.createServer((req, res) => { hub.handleHttpRequest(req, res).catch(err => { res.writeHead(500); res.end(String(err?.message || err)); }); });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const hubUrl = `http://127.0.0.1:${server.address().port}`;
+    try {
+        const authorToken = makeSignedOwnerToken({ hubUrl, accountId: 'ACC-AUTHOR', email: 'author@example.org', tokenId: 'TOK-A' }, hubKeys.privateKey);
+        saveOwnerTokenBinding(authorToken, { systemDir: path.join(authorRoot, '#system'), trustedPublicKey: hubKeys.publicKey });
+        const modelDir = path.join(authorRoot, 'MODELS', 'Local', 'ModTTS');
+        fs.mkdirSync(path.join(modelDir, '$ai', '#weights'), { recursive: true });
+        fs.writeFileSync(path.join(modelDir, '$ai', 'class.js'), `export default ${JSON.stringify({
+            label: 'Mod TTS', modality: 'audio', capabilities: ['tts'], protocol: 'local',
+            marketplace: { kind: 'model', provider: 'Local', forSale: true, version: 1, pricing: { model: 'free' } },
+        })};\n`, 'utf-8');
+        fs.writeFileSync(path.join(modelDir, '$ai', '#weights', 'model.pt'), crypto.randomBytes(1024 * 1024));
+
+        // Нецелая версия при модерации отклоняется.
+        await assert.rejects(() => pushModuleToMarketplace({ moduleDir: modelDir, relPath: 'MODELS/Local/ModTTS', hubUrl, rootDir: authorRoot, overrides: { version: '1.0.0' } }), /целым числом/);
+
+        // Целая версия публикуется (pending), после одобрения — ставится одним кликом.
+        const push = await pushModuleToMarketplace({ moduleDir: modelDir, relPath: 'MODELS/Local/ModTTS', hubUrl, rootDir: authorRoot });
+        assert.equal(push.ok, true);
+        assert.equal(push.module.status, 'pending');
+        hub.moderateModule({ moduleId: push.module.moduleId, approve: true, version: push.module.version });
+        const installed = await buyAndInstallModule({ moduleId: push.module.moduleId, hubUrl, rootDir: buyerRoot, trustedPublicKey: hubKeys.publicKey });
+        assert.equal(installed.ok, true);
+        assert.ok(fs.existsSync(path.join(buyerRoot, 'MODELS', 'Local', 'ModTTS', '$ai', '#weights', 'model.pt')));
+    }
+    finally {
+        await new Promise(resolve => server.close(resolve));
+        hub.close();
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
+test('8. Приёмник весов: только автор, только объявленный путь/версия, сверка SHA-256 и размера', async () => {
+    const tmp = mkTempDir('work-mp-wguard-');
+    const hubDir = path.join(tmp, 'hub-data');
+    const authorRoot = path.join(tmp, 'author-server');
+    fs.mkdirSync(path.join(authorRoot, '#system'), { recursive: true });
+    const hub = createMarketplaceHub({ dataDir: hubDir, allowAutoGenerateKey: true, requireModeration: false });
+    const hubKeys = hub.getKeys();
+    const server = http.createServer((req, res) => { hub.handleHttpRequest(req, res).catch(err => { res.writeHead(err?.status || 500); res.end(JSON.stringify({ error: String(err?.message || err) })); }); });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const hubUrl = `http://127.0.0.1:${server.address().port}`;
+    try {
+        const authorToken = makeSignedOwnerToken({ hubUrl, accountId: 'ACC-AUTHOR', email: 'author@example.org', tokenId: 'TOK-A' }, hubKeys.privateKey);
+        saveOwnerTokenBinding(authorToken, { systemDir: path.join(authorRoot, '#system'), trustedPublicKey: hubKeys.publicKey });
+        const modelDir = path.join(authorRoot, 'MODELS', 'Local', 'GuardTTS');
+        fs.mkdirSync(path.join(modelDir, '$ai', '#weights'), { recursive: true });
+        fs.writeFileSync(path.join(modelDir, '$ai', 'class.js'), `export default ${JSON.stringify({
+            label: 'Guard TTS', modality: 'audio', capabilities: ['tts'], protocol: 'local',
+            marketplace: { kind: 'model', provider: 'Local', forSale: true, version: 1, pricing: { model: 'free' } },
+        })};\n`, 'utf-8');
+        const bytes = crypto.randomBytes(9 * 1024 * 1024);
+        fs.writeFileSync(path.join(modelDir, '$ai', '#weights', 'model.pt'), bytes);
+        const push = await pushModuleToMarketplace({ moduleDir: modelDir, relPath: 'MODELS/Local/GuardTTS', hubUrl, rootDir: authorRoot });
+        const moduleId = push.module.moduleId;
+        const ver = String(push.module.version);
+        assert.equal(ver, '2', 'версия поднята публикацией (1 → 2)');
+        const sha = crypto.createHash('sha256').update(bytes).digest('hex');
+
+        // Не-автор не может загружать веса (403).
+        const otherRoot = path.join(tmp, 'other-server');
+        fs.mkdirSync(path.join(otherRoot, '#system'), { recursive: true });
+        const otherToken = makeSignedOwnerToken({ hubUrl, accountId: 'ACC-OTHER', email: 'other@example.org', tokenId: 'TOK-O' }, hubKeys.privateKey);
+        saveOwnerTokenBinding(otherToken, { systemDir: path.join(otherRoot, '#system'), trustedPublicKey: hubKeys.publicKey });
+        const { uploadModelWeightFile } = await import('../sources/modules/marketplace/index.js');
+        await assert.rejects(() => uploadModelWeightFile({ hubUrl, moduleId, version: ver, rel: '$ai/#weights/model.pt', absPath: path.join(modelDir, '$ai', '#weights', 'model.pt'), sha256: sha, size: bytes.length, rootDir: otherRoot }), /автор/);
+
+        // Несовпадение SHA-256 отклоняется.
+        await assert.rejects(() => uploadModelWeightFile({ hubUrl, moduleId, version: ver, rel: '$ai/#weights/model.pt', absPath: path.join(modelDir, '$ai', '#weights', 'model.pt'), sha256: '0'.repeat(64), size: bytes.length, rootDir: authorRoot }), /SHA-256/);
+
+        // Путь с '..' отклоняется.
+        await assert.rejects(() => uploadModelWeightFile({ hubUrl, moduleId, version: ver, rel: '$ai/#weights/../../evil.pt', absPath: path.join(modelDir, '$ai', '#weights', 'model.pt'), sha256: sha, size: bytes.length, rootDir: authorRoot }), /путь/);
+
+        // Неопубликованная версия отклоняется.
+        await assert.rejects(() => uploadModelWeightFile({ hubUrl, moduleId, version: '999', rel: '$ai/#weights/model.pt', absPath: path.join(modelDir, '$ai', '#weights', 'model.pt'), sha256: sha, size: bytes.length, rootDir: authorRoot }), /не опубликована/);
+    }
+    finally {
+        await new Promise(resolve => server.close(resolve));
+        hub.close();
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
+test('9. Хаб без модерации: версия — целое число, строго больше активной и не повторяется (канон §5.1.10)', async () => {
+    const tmp = mkTempDir('work-mp-ver-');
+    const hub = createMarketplaceHub({ dataDir: path.join(tmp, 'hub'), allowAutoGenerateKey: true, requireModeration: false });
+    try {
+        const modDir = path.join(tmp, 'VerMod');
+        fs.mkdirSync(path.join(modDir, '$plugin'), { recursive: true });
+        fs.writeFileSync(path.join(modDir, '$plugin', 'class.js'), "export default { label: 'VerMod', version: 1 };\n", 'utf-8');
+        fs.writeFileSync(path.join(modDir, '$plugin', 'readme.md'), '# VerMod\n', 'utf-8');
+        const packed = packModuleZip(modDir, { moduleId: 'vermod', kind: 'plugin', version: '1', label: 'VerMod', folderName: 'VerMod' });
+        const base = { moduleId: 'vermod', kind: 'plugin', label: 'VerMod', folderName: 'VerMod', bundleBase64: packed.zipBase64, authorAccountId: 'ACC-AUTHOR' };
+
+        assert.throws(() => hub.publishModule({ ...base, version: '1.0.0' }), /целым числом/, 'дробная версия отклоняется и без модерации');
+        const p1 = hub.publishModule({ ...base, version: '1' });
+        assert.equal(p1.status, 'active');
+        assert.equal(p1.version, '1');
+        assert.throws(() => hub.publishModule({ ...base, version: '1' }), /уже публиковалась|больше активной/, 'повтор версии отклоняется');
+        assert.throws(() => hub.publishModule({ ...base, version: '0' }), /больше активной/, 'версия меньше активной отклоняется');
+        const p2 = hub.publishModule({ ...base, version: '2' });
+        assert.equal(p2.version, '2');
+        assert.equal(hub.listCatalog().items.find(m => m.moduleId === 'vermod')?.version, '2');
+    }
+    finally {
         hub.close();
         fs.rmSync(tmp, { recursive: true, force: true });
     }

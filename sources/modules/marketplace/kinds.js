@@ -46,6 +46,30 @@ export function normalizeItemKind(kind) {
     return KIND_ALIASES[k] || 'plugin';
 }
 
+/** Вид товара по метапапке класса (`$plugin` → plugin, `$ai` → model, `$data` → class…); пусто — не товар. */
+export function itemKindForMetaDir(metaDir) {
+    const name = String(metaDir || '').trim();
+    if (!name || name[0] !== '$')
+        return '';
+    if (name === '$' + 'module')
+        return 'plugin';
+    for (const k of MARKETPLACE_ITEM_KINDS) {
+        if (ITEM_KIND_SPECS[k].treeType === name)
+            return k;
+    }
+    return '';
+}
+
+/** Вид товара по цепочке типов узла (`['$class', '$data', '$catalog']` → class): первый шаг, известный реестру видов. */
+export function itemKindForTypeChain(chain = []) {
+    for (const step of (Array.isArray(chain) ? chain : [])) {
+        const k = itemKindForMetaDir(step);
+        if (k)
+            return k;
+    }
+    return '';
+}
+
 export function packageExtensionForKind(kind) {
     return '.' + typeName(normalizeItemKind(kind));
 }

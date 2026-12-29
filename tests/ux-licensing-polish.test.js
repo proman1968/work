@@ -230,7 +230,7 @@ test('ЛК и вкладка «Действия»: переименование 
         const upd = (await import('../$server/$folder/$class/handlers/pages/form/system/actions/update/$handler/class.js')).default;
         const dst = (await import('../$server/$folder/$class/$structure/$server/handlers/pages/form/system/actions/distro/$handler/class.js')).default;
         assert.equal(exp.category, 'Дистрибутив');
-        assert.equal(exp.label, 'Сохранить в файл');
+        assert.equal(exp.label, 'Экспорт');
         assert.equal(upd.category, 'Дистрибутив');
         assert.equal(upd.label, 'Обновить из файла');
         assert.equal(dst.category, 'Дистрибутив');

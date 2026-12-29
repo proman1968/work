@@ -41,6 +41,7 @@ import {
     streamFileWithRange,
 } from '../../../../sources/modules/marketplace/index.js';
 import { CLASS_ARCHIVE_MANIFEST, buildArchiveFilename } from '../../../../sources/server/class/archive.js';
+import { parseClassVersion } from '../../../../sources/server/class/version.js';
 import {
     parseOwnerAccessToken,
     verifyOwnerAccessToken,
@@ -240,7 +241,7 @@ export function createMarketplaceHub({
             author_name TEXT DEFAULT '',
             author_node_pubkey TEXT DEFAULT '',
             price INTEGER NOT NULL DEFAULT 100,
-            version TEXT NOT NULL DEFAULT '1.0.0',
+            version TEXT NOT NULL DEFAULT '1',
             bundle_sha256 TEXT NOT NULL,
             official INTEGER NOT NULL DEFAULT 0,
             status TEXT NOT NULL DEFAULT 'active',
@@ -351,6 +352,8 @@ export function createMarketplaceHub({
         db.exec("ALTER TABLE modules ADD COLUMN author_signature_json TEXT DEFAULT ''");
     if (!modCols.has('weights_json'))
         db.exec("ALTER TABLE modules ADD COLUMN weights_json TEXT DEFAULT '[]'");
+    if (!modCols.has('provider'))
+        db.exec("ALTER TABLE modules ADD COLUMN provider TEXT DEFAULT ''");
     const purCols = new Set(db.prepare('PRAGMA table_info(purchases)').all().map(c => c.name));
     if (!purCols.has('status'))
         db.exec("ALTER TABLE purchases ADD COLUMN status TEXT NOT NULL DEFAULT 'active'");
@@ -802,7 +805,7 @@ export function createMarketplaceHub({
     function publishModule({
         moduleId,
         kind = 'plugin',
-        version = '1.0.0',
+        version = '1',
         label,
         icon = 'odant:module',
         color = '',
@@ -821,6 +824,7 @@ export function createMarketplaceHub({
         authorName = '',
         authorNodePubkey = '',
         official = false,
+        provider = '',
     }) {
         if (!authorAccountId)
             throw new Error('Требуется аккаунт автора (токен владельца owk1)');
@@ -829,16 +833,15 @@ export function createMarketplaceHub({
         const existing = db.prepare('SELECT * FROM modules WHERE module_id = ?').get(cleanId);
         if (existing && existing.author_account_id !== authorAccountId)
             throw new Error(`Модуль «${cleanId}» уже опубликован другим автором`);
-        const verStrInput = String(version || '1.0.0');
-        if (moderationEnabled) {
-            if (!/^\d+$/.test(verStrInput))
-                throw new Error('Версия модуля должна быть целым числом');
-            if (existing && Number(verStrInput) <= Number(existing.version))
-                throw new Error(`Версия должна быть больше активной (${existing.version})`);
-            const sameVer = db.prepare('SELECT 1 AS x FROM module_versions WHERE module_id = ? AND version = ?').get(cleanId, verStrInput);
-            if (sameVer)
-                throw new Error(`Версия ${verStrInput} уже публиковалась`);
-        }
+        // Версия модуля — одно целое число (канон §5.1.10): проверяется всегда, не только при модерации.
+        const verStrInput = String(version ?? '').trim() || '1';
+        if (!/^\d+$/.test(verStrInput))
+            throw new Error('Версия модуля должна быть целым числом');
+        if (existing && Number(verStrInput) <= Number(existing.version))
+            throw new Error(`Версия должна быть больше активной (${existing.version})`);
+        const sameVer = db.prepare('SELECT 1 AS x FROM module_versions WHERE module_id = ? AND version = ?').get(cleanId, verStrInput);
+        if (sameVer)
+            throw new Error(`Версия ${verStrInput} уже публиковалась`);
 
         const hasPricing = pricing && typeof pricing === 'object' && !Array.isArray(pricing);
         const nextPricing = hasPricing ? normalizePricingPolicy(pricing, { allowFree: Boolean(official) }) : null;
@@ -851,7 +854,7 @@ export function createMarketplaceHub({
                 throw new Error('Подпись авторства относится к другому pluginId');
             if (authorSignature.ownerAccountId && authorSignature.ownerAccountId !== authorAccountId)
                 throw new Error('Подпись авторства выдана на другой аккаунт владельца');
-            if (authorSignature.version && String(authorSignature.version) !== String(version || '1.0.0'))
+            if (authorSignature.version && String(authorSignature.version) !== verStrInput)
                 throw new Error('Подпись авторства относится к другой версии');
             if (authorSignature.pricingHash) {
                 const signedRaw = hasPricing
@@ -901,7 +904,7 @@ export function createMarketplaceHub({
         const checked = validateIncomingBundle(bundleBase64);
         const modBundlesDir = path.join(bundlesDir, cleanId);
         fs.mkdirSync(modBundlesDir, { recursive: true });
-        const safeVer = String(version || '1.0.0').replace(/[^a-zA-Z0-9._-]/g, '_');
+        const safeVer = verStrInput.replace(/[^a-zA-Z0-9._-]/g, '_');
         const ext = checked.isZip ? '.zip' : '.bundle.gz';
         const bundleFile = path.join(modBundlesDir, `${safeVer}${ext}`);
         fs.writeFileSync(bundleFile, checked.rawBuf);
@@ -967,7 +970,7 @@ export function createMarketplaceHub({
         const finalArchiveName = String(archiveFilename || buildArchiveFilename({
             type: checked.bundle?.type || '$class',
             id: fName,
-            version: String(version || '1.0.0'),
+            version: verStrInput,
             hasSecrets: false,
             hasData: false,
         }));
@@ -1007,10 +1010,11 @@ export function createMarketplaceHub({
             authorNodePubkey: incomingNodePubkey || String(existing?.author_node_pubkey || ''),
             weights: nextWeights,
             official: official ? 1 : Number(existing?.official || 0),
+            provider: String(provider || existing?.provider || ''),
         };
         const metaJson = JSON.stringify(metaSnapshot);
         const reportJson = moderationReport ? JSON.stringify(moderationReport) : '';
-        const verStr = String(version || '1.0.0');
+        const verStr = verStrInput;
 
         db.exec('BEGIN IMMEDIATE');
         try {
@@ -1026,7 +1030,7 @@ export function createMarketplaceHub({
                             folder_name = ?, archive_filename = ?, author_name = ?, author_node_pubkey = ?, price = ?,
                             version = ?, bundle_sha256 = ?, official = ?, status = ?, updated_at = ?,
                             pricing_json = ?, requires_json = ?, author_signature_json = ?, weights_json = ?,
-                            moderation_note = ?
+                            moderation_note = ?, provider = ?
                         WHERE module_id = ?
                     `).run(
                         cleanKind,
@@ -1051,6 +1055,7 @@ export function createMarketplaceHub({
                         authorSigJson,
                         weightsJson,
                         note,
+                        metaSnapshot.provider,
                         cleanId,
                     );
                 }
@@ -1060,8 +1065,8 @@ export function createMarketplaceHub({
                             module_id, kind, label, icon, color, category, summary, tags_json, folder_name, archive_filename,
                             author_account_id, author_name, author_node_pubkey, price, version,
                             bundle_sha256, official, status, created_at, updated_at,
-                            pricing_json, requires_json, author_signature_json, weights_json, moderation_note
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            pricing_json, requires_json, author_signature_json, weights_json, moderation_note, provider
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     `).run(
                         cleanId,
                         cleanKind,
@@ -1088,6 +1093,7 @@ export function createMarketplaceHub({
                         authorSigJson,
                         weightsJson,
                         note,
+                        metaSnapshot.provider,
                     );
                 }
                 db.prepare(`
@@ -1128,13 +1134,14 @@ export function createMarketplaceHub({
                             module_id, kind, label, icon, color, category, summary, tags_json, folder_name, archive_filename,
                             author_account_id, author_name, author_node_pubkey, price, version,
                             bundle_sha256, official, status, created_at, updated_at,
-                            pricing_json, requires_json, author_signature_json, weights_json, moderation_note
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            pricing_json, requires_json, author_signature_json, weights_json, moderation_note, provider
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     `).run(
                         cleanId, cleanKind, metaSnapshot.label, metaSnapshot.icon, metaSnapshot.color, metaSnapshot.category,
                         metaSnapshot.summary, tagsJson, fName, finalArchiveName, authorAccountId, metaSnapshot.authorName,
                         metaSnapshot.authorNodePubkey, finalPrice, verStr, checked.bundleSha256, metaSnapshot.official,
                         finalStatus, now, now, pricingJson, requiresJson, authorSigJson, weightsJson, note,
+                        metaSnapshot.provider,
                     );
                 }
                 else if (existing.status !== 'active') {
@@ -1144,13 +1151,14 @@ export function createMarketplaceHub({
                         SET kind = ?, label = ?, icon = ?, color = ?, category = ?, summary = ?, tags_json = ?,
                             folder_name = ?, archive_filename = ?, author_name = ?, author_node_pubkey = ?, price = ?,
                             version = ?, bundle_sha256 = ?, official = ?, status = ?, updated_at = ?,
-                            pricing_json = ?, requires_json = ?, author_signature_json = ?, weights_json = ?, moderation_note = ?
+                            pricing_json = ?, requires_json = ?, author_signature_json = ?, weights_json = ?,
+                            moderation_note = ?, provider = ?
                         WHERE module_id = ?
                     `).run(
                         cleanKind, metaSnapshot.label, metaSnapshot.icon, metaSnapshot.color, metaSnapshot.category,
                         metaSnapshot.summary, tagsJson, fName, finalArchiveName, metaSnapshot.authorName,
                         metaSnapshot.authorNodePubkey, finalPrice, verStr, checked.bundleSha256, metaSnapshot.official,
-                        finalStatus, now, pricingJson, requiresJson, authorSigJson, weightsJson, note, cleanId,
+                        finalStatus, now, pricingJson, requiresJson, authorSigJson, weightsJson, note, metaSnapshot.provider, cleanId,
                     );
                 }
             }
@@ -1360,7 +1368,8 @@ export function createMarketplaceHub({
                     SET kind = ?, label = ?, icon = ?, color = ?, category = ?, summary = ?, tags_json = ?,
                         folder_name = ?, archive_filename = ?, author_name = ?, author_node_pubkey = ?, price = ?,
                         version = ?, bundle_sha256 = ?, official = ?, status = 'active', updated_at = ?,
-                        pricing_json = ?, requires_json = ?, author_signature_json = ?, weights_json = ?, moderation_note = ?
+                        pricing_json = ?, requires_json = ?, author_signature_json = ?, weights_json = ?, moderation_note = ?,
+                        provider = ?
                     WHERE module_id = ?
                 `).run(
                     meta.kind || row.kind,
@@ -1384,6 +1393,7 @@ export function createMarketplaceHub({
                     sigJson,
                     weightsJson,
                     String(note || ''),
+                    meta.provider != null ? String(meta.provider) : (row.provider || ''),
                     moduleId,
                 );
                 db.prepare("UPDATE module_versions SET status = 'active', moderation_note = ? WHERE id = ?").run(String(note || ''), verRow.id);
@@ -1910,6 +1920,8 @@ export function createMarketplaceHub({
         const ver = String(version || mod.version);
         const safeVer = ver.replace(/[^a-zA-Z0-9._-]/g, '_');
         const verRow = db.prepare('SELECT * FROM module_versions WHERE module_id = ? AND version = ?').get(moduleId, ver);
+        if (!verRow)
+            throw new Error(`Версия «${ver}» модуля «${moduleId}» не опубликована`);
         let declared = [];
         try {
             const vmeta = verRow?.meta_json ? JSON.parse(verRow.meta_json) : null;
@@ -1937,18 +1949,36 @@ export function createMarketplaceHub({
         try {
             await new Promise((resolve, reject) => {
                 const out = fs.createWriteStream(tmp);
+                let settled = false;
+                const fail = (err) => {
+                    if (settled)
+                        return;
+                    settled = true;
+                    out.destroy();
+                    try { req.destroy(); } catch { /* ignore */ }
+                    reject(err);
+                };
                 req.on('data', (chunk) => {
                     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
                     size += buf.length;
+                    // Ранний стоп: больше объявленного размера — не ждём конца потока.
+                    if (expectSize && size > expectSize)
+                        return fail(new Error(`Размер потока превышает объявленный (${size} > ${expectSize})`));
                     hash.update(buf);
                     if (!out.write(buf))
                         req.pause();
                 });
                 out.on('drain', () => req.resume());
                 req.on('end', () => out.end());
-                req.on('error', reject);
-                out.on('error', reject);
-                out.on('finish', resolve);
+                req.on('aborted', () => fail(new Error('Клиент прервал загрузку файла весов')));
+                req.on('error', fail);
+                out.on('error', fail);
+                out.on('finish', () => {
+                    if (settled)
+                        return;
+                    settled = true;
+                    resolve();
+                });
             });
             const sha = hash.digest('hex');
             if (expectSha && sha !== expectSha)
@@ -2045,7 +2075,7 @@ export function createMarketplaceHub({
             catch { return ''; }
         };
 
-        const publishOne = async ({ absDir, kind, moduleId, label, summary, category, folderName, version = '1.0.0', icon = 'odant:module', provider = '', relLabel = '', price = undefined }) => {
+        const publishOne = async ({ absDir, kind, moduleId, label, summary, category, folderName, version = '1', icon = 'odant:module', provider = '', relLabel = '', price = undefined }) => {
             const findings = scanDirectoryForSecrets(absDir);
             if (findings.length > 0) {
                 skipped.push({ rel: relLabel || folderName || moduleId, reason: `Найден секрет в ${findings[0].file}:${findings[0].line}` });
@@ -2092,7 +2122,7 @@ export function createMarketplaceHub({
                         const category = clsObj?.category || (rel.includes('/') ? rel.split('/')[0] : '');
                         const moduleId = slugifyModuleId(rel);
                         const mp = clsObj?.marketplace || {};
-                        const clsVer = String(clsObj?.version ?? mp.version ?? '1.0.0');
+                        const clsVer = String(parseClassVersion(clsObj?.version ?? mp.version) ?? 1);
                         const kind = normalizeItemKind(mp.kind || 'plugin');
                         const itemPrice = mp.price !== undefined ? Number(mp.price) : officialPrice;
                         await publishOne({
@@ -2147,7 +2177,7 @@ export function createMarketplaceHub({
                     absDir,
                     kind,
                     moduleId: item.moduleId || `${kind}-${folderName}`,
-                    version: String(item.version || clsObj?.version || '1.0.0'),
+                    version: String(parseClassVersion(item.version ?? clsObj?.version) ?? 1),
                     label: item.label || clsObj?.label || folderName,
                     icon: item.icon || clsObj?.icon || 'odant:module',
                     category: item.category || '',
@@ -2556,6 +2586,7 @@ function formatModuleRow(r) {
         tags,
         folderName: r.folder_name,
         archiveFilename: r.archive_filename || '',
+        provider: r.provider || '',
         moderationNote: r.moderation_note || '',
         authorAccountId: r.author_account_id,
         authorName: r.author_name || r.author_account_id,

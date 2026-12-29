@@ -34,13 +34,13 @@ test('маркетплейс на ledger billing: покупка → холд р
     try {
         const dir = path.join(tmp, 'paid-sub');
         fs.mkdirSync(path.join(dir, '$plugin'), { recursive: true });
-        fs.writeFileSync(path.join(dir, '$plugin', 'class.js'), "export default { label: 'paid-sub', version: '1.0.0' };\n", 'utf-8');
+        fs.writeFileSync(path.join(dir, '$plugin', 'class.js'), "export default { label: 'paid-sub', version: 1 };\n", 'utf-8');
         const pricing = { model: 'subscription', period: 'month', unit: 'per_project', freeProjects: 0, price: 300 };
-        const packed = packModuleZip(dir, { moduleId: 'paid-sub', version: '1.0.0', label: 'paid-sub', pricing, folderName: 'paid-sub' });
+        const packed = packModuleZip(dir, { moduleId: 'paid-sub', version: 1, label: 'paid-sub', pricing, folderName: 'paid-sub' });
         market.publishModule({
             moduleId: 'paid-sub',
             label: 'paid-sub',
-            version: '1.0.0',
+            version: 1,
             pricing,
             bundleBase64: packed.zipBase64,
             authorAccountId: 'ACC-AUTHOR',
@@ -87,11 +87,11 @@ test('переход на единый ledger: старые проводки/х�
     const addModule = (hub) => {
         const dir = path.join(tmp, 'paid-sub');
         fs.mkdirSync(path.join(dir, '$plugin'), { recursive: true });
-        fs.writeFileSync(path.join(dir, '$plugin', 'class.js'), "export default { label: 'paid-sub', version: '1.0.0' };\n", 'utf-8');
+        fs.writeFileSync(path.join(dir, '$plugin', 'class.js'), "export default { label: 'paid-sub', version: 1 };\n", 'utf-8');
         const pricing = { model: 'subscription', period: 'month', unit: 'per_project', freeProjects: 0, price: 300 };
-        const packed = packModuleZip(dir, { moduleId: 'paid-sub', version: '1.0.0', label: 'paid-sub', pricing, folderName: 'paid-sub' });
+        const packed = packModuleZip(dir, { moduleId: 'paid-sub', version: 1, label: 'paid-sub', pricing, folderName: 'paid-sub' });
         hub.publishModule({
-            moduleId: 'paid-sub', label: 'paid-sub', version: '1.0.0', pricing,
+            moduleId: 'paid-sub', label: 'paid-sub', version: 1, pricing,
             bundleBase64: packed.zipBase64, authorAccountId: 'ACC-AUTHOR', authorName: 'Автор',
         });
     };
