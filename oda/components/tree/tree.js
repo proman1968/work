@@ -621,12 +621,31 @@ ODA({is: 'oda-tree-cell',
                 height: 100%;
                 @apply --content;
             }
+            .text{
+                @apply --flex;
+                min-width: 0;
+                padding: 0 8px;
+                font-size: 12.5px;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
         </style>
-        <div class="input" ~is="descriptor?.editor" flex :descriptor></div>
+        <span class="text" ~if="!descriptor?.editor" :title="text">{{text}}</span>
+        <div class="input" ~if="descriptor?.editor" ~is="descriptor?.editor" flex :descriptor></div>
     `,
     get descriptor(){
         if(this.col?.id)
             return this.row?.[this.col.id];
+    },
+    /** Текст ячейки для скалярного дескриптора (строка/число) или объекта-дескриптора {label|value|text}. */
+    get text(){
+        const d = this.descriptor;
+        if(d === undefined || d === null)
+            return '';
+        if(typeof d === 'object')
+            return String(d.label ?? d.value ?? d.text ?? '');
+        return String(d);
     },
     row: null,
     col: null

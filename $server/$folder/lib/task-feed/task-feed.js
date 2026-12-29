@@ -1,9 +1,15 @@
 /**
- * Глобальная лента активных задач пользователя: единый компонент-дерево «задачи по точкам»
- * для десктоп-поповера на рейке explorer и мобильной формы (скрытый $handler `form/tasks`).
- * Данные — только с сервера (`user_active_tasks`), обновление — push по WS без поллинга.
+ * Лента активных задач: единый компонент-дерево «задачи по точкам».
+ * Два режима: глобальный (все точки + расписания) и режим одной точки (вкладка группы «Задачи»
+ * нижней рейки explorer, скрытый `$handler` `form/tasks` с `?point=…`). Оба режима используют один
+ * пользовательский источник `user_active_tasks` (только свои задачи, без чужих данных); режим точки
+ * фильтрует его по `pointPath` (`filterPointTaskFeed`): только активные и закреплённые задачи точки,
+ * без расписаний, approvals только по её задачам.
+ * Данные — только с сервера, обновление — push по WS без поллинга; ошибки видны с повтором.
  */
 import { openInExplorerTab } from '/~/lib/open-tab.js';
+
+export const TASK_FEED_EVENTS = ['chat:task_pins', 'chat:schedules', 'task.state', 'task.title', 'task.delta', 'task.moved', 'node.deleted'];
 
 export async function fetchUserTaskFeed() {
     const WORK = globalThis.WORK;
@@ -12,7 +18,39 @@ export async function fetchUserTaskFeed() {
     return WORK.fetch('/', 'user_active_tasks');
 }
 
-const TASK_FEED_EVENTS = ['chat:task_pins', 'chat:schedules', 'task.state', 'task.title', 'task.delta', 'node.deleted'];
+/**
+ * Срез пользовательской ленты по одной точке: тот же `user_active_tasks` (только свои задачи,
+ * без чужих данных), отфильтрованный по `pointPath`. Только активные и закреплённые задачи точки,
+ * без расписаний; approvals — только по задачам этой точки.
+ */
+export function filterPointTaskFeed(feed, pointPath, meta = {}) {
+    const target = String(pointPath || '').trim().replace(/\/+$/, '') || '/';
+    const groups = Array.isArray(feed?.groups) ? feed.groups : [];
+    const src = groups.find(g => String(g?.pointPath || '').trim().replace(/\/+$/, '') === target);
+    const tasks = Array.isArray(src?.tasks) ? src.tasks : [];
+    const point = String(src?.pointPath || meta.pointPath || target).trim() || target;
+    const label = String(src?.label || meta.label || '').trim() || point.split('/').filter(Boolean).pop() || 'Точка';
+    const group = tasks.length
+        ? [{
+            pointPath: point,
+            label,
+            kind: src?.kind || '',
+            icon: src?.icon || '',
+            hasNeedsReview: tasks.some(t => t.status === 'needs_review'),
+            updatedAt: Number(src?.updatedAt) || 0,
+            count: tasks.length,
+            tasks,
+        }]
+        : [];
+    const paths = new Set(tasks.map(t => t?.path).filter(Boolean));
+    const approvals = (Array.isArray(feed?.approvals) ? feed.approvals : []).filter(a => paths.has(a?.path));
+    return {
+        groups: group,
+        pinned: [],
+        schedules: [],
+        approvals,
+    };
+}
 
 function pad2(n) {
     return String(Math.max(0, Number(n) || 0)).padStart(2, '0');
@@ -44,29 +82,38 @@ if (typeof ODA === 'function' && typeof customElements !== 'undefined' && !custo
                     background: var(--content-background);
                     box-sizing: border-box;
                 }
-                :host([compact]) {
-                    min-width: 280px;
-                    max-width: min(440px, calc(100vw - 24px));
-                    max-height: min(60vh, 440px);
-                }
                 .feed {
                     @apply --vertical;
                     gap: 6px;
                     min-height: 0;
                     overflow: auto;
-                    padding: 4px;
+                    padding: 8px 4px 24px;
                     box-sizing: border-box;
-                }
-                :host(:not([compact])) .feed {
                     width: 100%;
                     max-width: 920px;
                     margin: 0 auto;
-                    padding: 8px 4px 24px;
                 }
                 .empty {
                     padding: 14px 8px;
                     color: var(--muted-color);
                     text-align: center;
+                }
+                .error-box {
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                    padding: 8px 10px;
+                    margin: 4px;
+                    border: 1px solid color-mix(in oklch, var(--error-color) 40%, transparent);
+                    border-radius: 8px;
+                    background: color-mix(in oklch, var(--error-background) 70%, transparent);
+                    color: var(--error-color);
+                    font-size: 12px;
+                }
+                .error-text {
+                    flex: 1 1 auto;
+                    min-width: 0;
+                    overflow-wrap: anywhere;
                 }
                 .group-head,
                 .section-head {
@@ -167,7 +214,12 @@ if (typeof ODA === 'function' && typeof customElements !== 'undefined' && !custo
                 }
             </style>
             <div class="feed">
-                <div class="empty" ~if="!rows.length && !approvalGroups.length">{{loading ? 'Загрузка…' : 'Нет активных задач'}}</div>
+                <div class="error-box" ~if="error" role="alert">
+                    <oda-icon icon="carbon:warning" :icon-size="16"></oda-icon>
+                    <span class="error-text" :title="error">Не удалось загрузить задачи: {{error}}</span>
+                    <oda-button hide-icon label="Повторить" @tap="refresh"></oda-button>
+                </div>
+                <div class="empty" ~if="!rows.length && !approvalGroups.length && !error">{{loading ? 'Загрузка…' : 'Нет активных задач'}}</div>
                 <div class="batch" ~for="approvalGroups">
                     <div class="batch-title">Однотипные подтверждения: {{$for.item.label}} × {{$for.item.items.length}}</div>
                     <div class="batch-actions">
@@ -211,10 +263,31 @@ if (typeof ODA === 'function' && typeof customElements !== 'undefined' && !custo
             </div>
         `,
         data: null,
-        compact: false,
+        pointPath: {
+            $def: '',
+            get() {
+                return this._pointPathValue ?? '';
+            },
+            set(v) {
+                const next = String(v ?? '').trim();
+                if (this._pointPathValue === next)
+                    return;
+                this._pointPathValue = next;
+                // Смена точки (в т.ч. через привязку :point-path): старая лента неактуальна — перечитываем.
+                if (this.isConnected) {
+                    this.data = null;
+                    this.error = '';
+                    this.refresh();
+                }
+            },
+        },
+        _pointPathValue: '',
+        pointLabel: '',
+        error: '',
         loading: false,
         batchBusy: false,
         _reqSeq: 0,
+        _fetchKey: '',
         _liveBound: false,
         _debounceTimer: 0,
         _onLiveEvent: null,
@@ -304,15 +377,11 @@ if (typeof ODA === 'function' && typeof customElements !== 'undefined' && !custo
         get hasData() {
             return Boolean(this.data && typeof this.data === 'object');
         },
+        get isPointMode() {
+            return Boolean(String(this.pointPath || '').trim());
+        },
         groupIcon(group) {
-            const kind = String(group?.kind || '').toLowerCase();
-            if (kind === 'project')
-                return group?.icon || 'carbon:rocket';
-            if (kind === 'role' || kind === 'structure')
-                return group?.icon || 'odant:structure';
-            if (kind === 'user')
-                return group?.icon || 'carbon:user-avatar';
-            return group?.icon || 'icons:dashboard';
+            return group?.icon || 'carbon:task';
         },
         statusLabel(status) {
             if (status === 'running') return 'Выполняется';
@@ -353,9 +422,6 @@ if (typeof ODA === 'function' && typeof customElements !== 'undefined' && !custo
                 parts.push('след. ' + next);
             return parts.join(' · ');
         },
-        _closeHost() {
-            try { this.parentElement?.close?.('pick'); } catch { /* ignore */ }
-        },
         async _resolveItem(path) {
             const clean = String(path || '').trim();
             if (!clean || typeof globalThis.WORK?.get_item !== 'function')
@@ -379,7 +445,6 @@ if (typeof ODA === 'function' && typeof customElements !== 'undefined' && !custo
                 globalThis.ODA?.showMessage?.('Задача не найдена: ' + path);
                 return;
             }
-            this._closeHost();
             await openInExplorerTab(item);
         },
         async openSchedule(sched, e) {
@@ -388,7 +453,6 @@ if (typeof ODA === 'function' && typeof customElements !== 'undefined' && !custo
             if (sched?.task) {
                 const item = await this._resolveItem(sched.task);
                 if (item) {
-                    this._closeHost();
                     await openInExplorerTab(item);
                     return;
                 }
@@ -403,26 +467,35 @@ if (typeof ODA === 'function' && typeof customElements !== 'undefined' && !custo
                 : (typeof window !== 'undefined' && typeof window.execute === 'function' ? window.execute : null);
             if (typeof exec !== 'function')
                 return;
-            this._closeHost();
             await exec(node, { view: 'system/agent/rules' });
         },
         async refresh() {
-            if (this._fetching)
+            const fetchKey = this.isPointMode ? `point:${String(this.pointPath || '').trim()}` : 'all';
+            if (this._fetching && this._fetchKey === fetchKey)
                 return;
+            this._fetchKey = fetchKey;
             const seq = ++this._reqSeq;
             this._fetching = true;
             if (!this.hasData)
                 this.loading = true;
+            this.error = '';
             try {
-                const res = await fetchUserTaskFeed();
+                const feed = await fetchUserTaskFeed();
+                if (!feed || typeof feed !== 'object')
+                    throw new Error('сервер не вернул ленту задач');
+                const res = this.isPointMode
+                    ? filterPointTaskFeed(feed, this.pointPath, { pointPath: this.pointPath, label: this.pointLabel })
+                    : feed;
                 if (seq !== this._reqSeq)
                     return;
-                if (res && typeof res === 'object') {
-                    this.data = res;
-                    this.dispatchEvent?.(new CustomEvent('task-feed-updated', { detail: res }));
-                }
+                this.data = res;
+                this.error = '';
             }
-            catch { /* лента обновляется по следующему событию */ }
+            catch (e) {
+                if (seq !== this._reqSeq)
+                    return;
+                this.error = String(e?.message || e || 'ошибка сети');
+            }
             finally {
                 if (seq === this._reqSeq) {
                     this.loading = false;

@@ -5,6 +5,21 @@
 <script type="module">
 await import('/sources/client.js');
 await import('/oda/components/icon/icon.js');
+await import('/oda/components/tree/tree.js');
+const iconProto = (await import('/$server/$folder/lib/icon/icon.js')).default;
+const nodeProto = (await import('/$server/$folder/lib/node/node.js')).default;
+const treeProto = (await import('/$server/$folder/lib/tree/tree.js')).default;
+for (const [is, proto] of [['item-icon', iconProto], ['item-node', nodeProto], ['item-tree', treeProto]]) {
+    if (!customElements.get(is)) {
+        try {
+            const desc = Object.getOwnPropertyDescriptors(proto);
+            desc.is = { value: is, enumerable: true, configurable: true, writable: true };
+            desc.imports = { value: '', enumerable: true, configurable: true, writable: true };
+            await ODA(Object.defineProperties({}, desc));
+            await ODA.waitReg(is);
+        } catch { /* ignore */ }
+    }
+}
 await import('/$server/$folder/handlers/pages/form/$handler/class.js');
 await ODA.waitReg('work-subview-container');
 await ODA.waitReg('oda-icon');
@@ -91,13 +106,20 @@ await test('my-servers: лицензия открывается вторым с�
                 return {
                     ok: true,
                     servers: [{
-                        licenseId: 'LIC-1', serverName: 'Офис Москва', sku: 'PAK', baseSeats: 10, addonSeats: 2,
+                        licenseId: 'LIC-1', serverName: 'Офис Москва', hostname: 'OFFICE-PC', os: 'win32', sku: 'PAK', baseSeats: 10, addonSeats: 2,
                         totalSeats: 12, unlimited: false, baseActivated: true, issuedAt: 1700000000000,
                         supportActive: true, supportTier: 'Бизнес', supportUntil: 1800000000000, supportRemaining: 5,
-                        customerName: 'ООО Клиент', hwidBound: true, hwid: 'HW-1',
+                        customerName: 'ООО Клиент', hwidBound: true, hwid: 'HW-1', serverId: 'SRV-1',
+                        publicUrl: 'https://moskva-ofis-a1b2.work.odant.org', tunnelSlug: 'moskva-ofis-a1b2', tunnelStatus: 'active',
                         hubToken: 'owk1.test-token', hubUrl: 'https://work.odant.org',
+                        files: [
+                            { fileName: 'license-base-LIC-1.lic.json', kind: 'base', seats: 10, tier: 'enterprise', expiresAt: 0, perpetual: true, supportTier: 'Бизнес', supportUntil: 1800000000000, supportRemaining: 5, status: 'active' },
+                            { fileName: 'license-plugin-tunnel.lic.json', kind: 'module', moduleId: 'tunnel', unitsText: 'сервер', expiresAt: 0, perpetual: true, status: 'active' },
+                        ],
                     }],
                 };
+            if (method === 'client_server_reserve_url')
+                return { ok: true, slug: 'moskva-ofis-a1b2', publicUrl: 'https://moskva-ofis-a1b2.work.odant.org', status: 'active', active: true };
             return { ok: true };
         },
     };
@@ -109,30 +131,78 @@ await test('my-servers: лицензия открывается вторым с�
     el.style.cssText = 'width:900px;height:600px;';
     document.body.appendChild(el);
     const text = () => String(el.__shadowRoot__?.textContent || '');
+    const deepText = (root) => {
+        if (!root) return '';
+        let out = '';
+        const walk = (n) => {
+            if (!n) return;
+            if (n.nodeType === 3) { out += n.nodeValue || ''; return; }
+            if (n.shadowRoot) walk(n.shadowRoot);
+            for (const ch of (n.childNodes || [])) walk(ch);
+        };
+        walk(root);
+        return out;
+    };
     try {
         await tick(300);
         assert(calls.includes('client_profile') && calls.includes('client_my_servers'), 'данные загружаются через методы плагина licensing');
-        assert(text().includes('Офис Москва'), 'первый слой показывает список серверов');
-        assert(!text().includes('Аккаунт:'), 'блок «Аккаунт» убран из «Моих серверов»');
+        eq(mod.label, 'Серверы', 'раздел профиля называется «Серверы»');
+        assert(text().includes('Раздел только для просмотра'), 'кабинет read-only: плашка о просмотре');
+        assert(!text().includes('Аккаунт:'), 'блок «Аккаунт» убран из «Серверов»');
         assert(!text().includes('Добавить сервер'), 'ручное добавление сервера убрано (автопривязка по HWID)');
-        const tile = el.__shadowRoot__.querySelector('div.srv-tile');
-        assert(tile, 'плитка сервера отображается в flex-сетке');
+        const tile = el.__shadowRoot__.querySelector('div.srv-row');
+        assert(tile, 'строка сервера отображается');
+        const nodeEl = el.__shadowRoot__.querySelector('item-node');
+        assert(nodeEl, 'сервер отрисован стандартным item-node');
+        assert(nodeEl.label === 'Офис Москва', 'item-node получает название сервера');
+        eq(el.serverNode(el.servers[0]).icon, 'unicon:windows', 'иконка сервера по ОС устройства (Windows)');
+        assert(text().includes('https://moskva-ofis-a1b2.work.odant.org'), 'в списке показан публичный URL сервера ссылкой');
         tile.click();
-        await tick(200);
-        assert(el.selected?.licenseId === 'LIC-1', 'клик по плитке открывает карточку сервера');
-        assert(text().includes('← Мои серверы'), 'второй слой имеет возврат к списку серверов');
+        await tick(300);
+        assert(el.selected?.licenseId === 'LIC-1', 'клик по строке открывает карточку сервера');
+        const treeEl = el.__shadowRoot__.querySelector('item-tree');
+        assert(treeEl, 'файлы лицензий показаны стандартным деревом item-tree');
+        eq(el.licenseColumns.map(c => c.id).join(','), 'Места,Срок,Поддержка,Статус', 'колонки дерева-таблицы файлов лицензий');
+        const filesRoot = el.selectedFilesRoot;
+        assert(filesRoot && Array.isArray(filesRoot.items) && filesRoot.items.some(f => f.label === 'license-base-LIC-1.lic.json'), 'в дереве лицензий есть файл базовой лицензии');
+        const baseNode = filesRoot.items.find(f => f.label === 'license-base-LIC-1.lic.json');
+        eq(baseNode['Места'], '10', 'колонка «Места» у базового файла');
+        eq(baseNode['Срок'], 'бессрочно', 'колонка «Срок» у базового файла');
+        assert(String(baseNode['Поддержка']).includes('Бизнес'), 'колонка «Поддержка» у базового файла');
+        eq(baseNode['Статус'], 'активна', 'колонка «Статус» у базового файла');
+        const modNode = filesRoot.items.find(f => f.label === 'license-plugin-tunnel.lic.json');
+        assert(modNode, 'в дереве лицензий есть файл plugin-лицензии');
+        eq(modNode['Места'], 'сервер', 'колонка «Места» у plugin-файла');
+        eq(modNode['Статус'], 'активна', 'колонка «Статус» у plugin-файла');
+        assert(text().includes('← Серверы'), 'второй слой имеет возврат к списку серверов');
         assert(text().includes('PAK'), 'второй слой показывает тариф лицензии');
-        assert(text().includes('Бизнес'), 'второй слой показывает поддержку лицензии');
+        assert(text().includes('выдана') && text().includes('владелец'), 'строка над таблицей: номер · тариф · выдана · владелец');
         assert(text().includes('HW-1'), 'второй слой показывает HWID сервера');
-        assert(text().includes('owk1.test-token'), 'второй слой показывает токен привязки');
-        assert(text().includes('Сообщить о проблеме'), 'второй слой содержит обращение в поддержку');
+        assert(text().includes('https://moskva-ofis-a1b2.work.odant.org'), 'карточка сервера показывает его публичный URL');
+        assert([...el.__shadowRoot__.querySelectorAll('button')].some(b => String(b.textContent || '').includes('Копировать')), 'у URL в карточке есть кнопка «Копировать»');
+        assert(text().includes('owk1.tes…oken'), 'второй слой показывает токен привязки замаскированным');
+        assert(!text().includes('owk1.test-token'), 'полный токен не показан без явного действия');
+        assert(!text().includes('Переименовать') && !text().includes('Удалить сервер') && !text().includes('Сообщить о проблеме'), 'действия пользователя из кабинета убраны (read-only)');
+        const revealBtn = [...el.__shadowRoot__.querySelectorAll('button')].find(b => String(b.textContent || '').includes('Показать'));
+        revealBtn.click();
+        await tick(100);
+        assert(text().includes('owk1.test-token'), 'кнопка «Показать» раскрывает токен');
+        // Без URL у выбранного сервера на тайтле появляется «Получить URL» (владелец) и вызывает client_server_reserve_url.
+        el.selected = { ...el.selected, publicUrl: '' };
+        await tick(60);
+        const reserveAct = el.headerActions.find(a => a.id === 'reserve_url');
+        assert(reserveAct, 'действие «Получить URL» — в headerActions на тайтле карточки');
+        eq(reserveAct.label, 'Получить URL', 'подпись действия «Получить URL»');
+        reserveAct.onClick();
+        await tick(250);
+        assert(calls.includes('client_server_reserve_url'), 'действие вызывает client_server_reserve_url');
     }
     finally {
         el.remove();
     }
 });
 
-await test('my-wallet: кошелёк и обращение в поддержку через pluginSource (billing)', async () => {
+await test('my-wallet: «Финансы» только для чтения через pluginSource (billing)', async () => {
     const mod = (await import('/PLUGINS/billing/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-wallet/$handler/class.js')).default;
     const comp = mod.component;
     const proto = Object.defineProperties(Object.create(Object.getPrototypeOf(comp)), Object.getOwnPropertyDescriptors(comp));
@@ -159,13 +229,14 @@ await test('my-wallet: кошелёк и обращение в поддержк�
     const text = () => String(el.__shadowRoot__?.textContent || '');
     try {
         await tick(250);
+        eq(mod.label, 'Финансы', 'вкладка кабинета называется «Финансы»');
         assert(calls.includes('client_wallet'), 'кошелёк загружается через метод плагина billing');
         assert(text().includes('500'), 'баланс кошелька отображается');
-        const btn = [...el.__shadowRoot__.querySelectorAll('button')].find(b => b.textContent.includes('Сообщить о проблеме'));
-        assert(btn, 'кнопка обращения в поддержку существует');
-        btn.click();
-        await tick(80);
-        eq(el.ticketOpen, true, 'кнопка открывает форму обращения');
+        assert(text().includes('Раздел только для просмотра'), 'финансы read-only: плашка о просмотре');
+        const actionBtns = [...el.__shadowRoot__.querySelectorAll('button')].filter(b => /Сообщить|Пополнить|вывод|Создать заказ/i.test(String(b.textContent || '')));
+        eq(actionBtns.length, 0, 'кнопок действий (пополнение, вывод, обращение) в кабинете нет');
+        eq(typeof el.topup, 'undefined', 'метод пополнения из кабинета убран');
+        eq(typeof el.withdraw, 'undefined', 'метод вывода из кабинета убран');
     }
     finally {
         el.remove();

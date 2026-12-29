@@ -39,7 +39,6 @@ export default {
                 <button class="btn" :disabled="busy" @tap="runRenewals"><oda-icon icon="carbon:renew" :size="16"></oda-icon><span>Обработать продления подписок</span></button>
                 <button class="btn" :disabled="busy" @tap="activateRoutes"><oda-icon icon="carbon:api" :size="16"></oda-icon><span>Маршруты /api/billing и /api/wallet</span></button>
             </div>
-            <button class="btn" :disabled="loading" @tap="loadDashboard"><oda-icon icon="icons:refresh" :size="16"></oda-icon><span>Обновить</span></button>
         </div>
 
         <div ~if="noticeText" class="notice" :error="noticeError">{{noticeText}}</div>

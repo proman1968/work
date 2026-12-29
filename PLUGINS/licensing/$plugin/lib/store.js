@@ -11,6 +11,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { isSubscriptionActive } from './tunnel-url.js';
 import {
     PAK_PRODUCT,
     BASE_LICENSE_PRODUCT,
@@ -283,6 +284,21 @@ export function findCandidateRecoveryDirs({
     return dirs;
 }
 
+/** Единое имя сервера по умолчанию, если бокс не передал имя устройства: «Сервер <HWID4>». */
+function defaultServerNameFromHwid(hwid = '', licenseId = '') {
+    const short = String(hwid || licenseId || '').split('-').pop().slice(-4);
+    return short ? `Сервер ${short}` : 'Сервер';
+}
+
+/** Авто-имя по умолчанию (пустое, «Сервер WORK[ #N]» или «Сервер <HWID4>») — не пользовательское имя. */
+function isDefaultAutoServerName(name = '') {
+    const s = String(name || '').trim();
+    if (!s) return true;
+    if (s === 'Сервер WORK') return true;
+    if (/^Сервер WORK #\d+$/.test(s)) return true;
+    return /^Сервер(?:\s+[0-9A-Fa-f]{4})?$/.test(s);
+}
+
 function isAutoPlaceholderLicense(lic, allOrders = {}) {
     if (!lic || typeof lic !== 'object') return false;
     if (lic.revoked) return false;
@@ -290,8 +306,7 @@ function isAutoPlaceholderLicense(lic, allOrders = {}) {
     if (lic.hardware?.hwidBound || lic.hardware?.nodeFingerprint) return false;
     if (Array.isArray(lic.addonSubscriptions) && lic.addonSubscriptions.length > 0) return false;
     if (Array.isArray(lic.paidOrderIds) && lic.paidOrderIds.length > 0) return false;
-    const name = String(lic.serverName || '').trim();
-    if (name && name !== 'Сервер WORK #1' && name !== 'Сервер WORK') return false;
+    if (!isDefaultAutoServerName(lic.serverName)) return false;
     const hasOrders = Object.values(allOrders || {}).some(o => o && o.licenseId === lic.licenseId && o.status !== 'canceled');
     return !hasOrders;
 }
@@ -471,9 +486,9 @@ export function mergeStoreStates(baseState = {}, incomingState = {}) {
             ? { ...(older.hardware || {}), ...(newer.hardware || {}) }
             : { ...(newer.hardware || {}), ...(older.hardware || {}) };
 
-        const pickServerName = (newer.serverName && newer.serverName !== 'Сервер WORK #1' && newer.serverName !== 'Сервер WORK')
+        const pickServerName = !isDefaultAutoServerName(newer.serverName)
             ? newer.serverName
-            : (older.serverName || newer.serverName || 'Сервер WORK #1');
+            : (older.serverName || newer.serverName || 'Сервер');
 
         out.licenses[licId] = {
             ...older,
@@ -672,8 +687,11 @@ export class LicenseStore {
         autoRecover = undefined,
         extraSearchRoots = [],
         moduleLicenseProvider = null,
+        serverSyncProvider = null,
     } = {}) {
         this.moduleLicenseProvider = typeof moduleLicenseProvider === 'function' ? moduleLicenseProvider : null;
+        // Хук синхронизации сервера с внешним контуром (публичный URL через шлюз туннелей).
+        this.serverSyncProvider = typeof serverSyncProvider === 'function' ? serverSyncProvider : null;
         this.publicOrigin = String(publicOrigin || '').trim().replace(/\/+$/, '');
         const isExplicitDir = Boolean(
             dataDir && dataDir !== './data' && (autoRecover === false || !isEphemeralPackagePath(dataDir))
@@ -737,6 +755,7 @@ export class LicenseStore {
         };
         this._load();
         this._loadOrSyncMailFile();
+        this._installSharedStateRefresh();
     }
 
     /** Закрыть соединение с единой work.db (graceful shutdown и тесты). */
@@ -1468,12 +1487,13 @@ export class LicenseStore {
         let loadedFromDb = false;
         if (this.db) {
             try {
-                const row = this.db.prepare(`SELECT state_json FROM ${this.dbTable} WHERE id = 1`).get();
+                const row = this.db.prepare(`SELECT state_json, updated_at FROM ${this.dbTable} WHERE id = 1`).get();
                 if (row?.state_json) {
                     const parsed = JSON.parse(row.state_json);
                     if (parsed && typeof parsed === 'object') {
                         loaded = parsed;
                         loadedFromDb = true;
+                        this._stateStamp = Number(row.updated_at) || 0;
                     }
                 }
             }
@@ -1779,6 +1799,54 @@ export class LicenseStore {
         }
     }
 
+    /**
+     * Подтянуть актуальное состояние из единой work.db, если его изменил другой процесс
+     * (HTTP-сервер хаба и MCP-сервер держат отдельные экземпляры хранилища над одной БД).
+     */
+    _refreshFromDb() {
+        if (!this.db)
+            return false;
+        try {
+            const row = this.db.prepare(`SELECT state_json, updated_at FROM ${this.dbTable} WHERE id = 1`).get();
+            if (!row?.state_json)
+                return false;
+            const stamp = Number(row.updated_at) || 0;
+            if (this._stateStamp !== null && this._stateStamp !== undefined && stamp === this._stateStamp)
+                return false;
+            const parsed = JSON.parse(row.state_json);
+            if (!parsed || typeof parsed !== 'object')
+                return false;
+            const empty = {
+                licenses: {}, orders: {}, tickets: {}, botBindings: {}, partners: {},
+                reservations: {}, certificates: {}, users: {}, settings: createDefaultPortalSettings(),
+            };
+            this.state = mergeStoreStates(empty, parsed);
+            this._stateStamp = stamp;
+            return true;
+        }
+        catch { return false; }
+    }
+
+    /** Каждый публичный метод хранилища начинается с проверки свежести состояния из БД (межпроцессная согласованность). */
+    _installSharedStateRefresh() {
+        if (!this.db || this._sharedRefreshInstalled)
+            return;
+        this._sharedRefreshInstalled = true;
+        const proto = Object.getPrototypeOf(this);
+        for (const name of Object.getOwnPropertyNames(proto)) {
+            if (name === 'constructor' || name.startsWith('_'))
+                continue;
+            const orig = proto[name];
+            if (typeof orig !== 'function')
+                continue;
+            const self = this;
+            this[name] = function (...args) {
+                self._refreshFromDb();
+                return orig.apply(self, args);
+            };
+        }
+    }
+
     _save() {
         const counts = this.getStoreCounts(this.state);
         const totalEntities = counts.users + counts.licenses + counts.orders + counts.reservations + counts.partners + counts.tickets;
@@ -1790,8 +1858,11 @@ export class LicenseStore {
 
         if (this.db) {
             try {
+                // Монотонная метка: даже два сохранения в одну миллисекунду различимы для других процессов.
+                const ts = Math.max(Date.now(), Number(this._stateStamp || 0) + 1);
                 this.db.prepare(`INSERT INTO ${this.dbTable} (id, state_json, updated_at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at`)
-                    .run(JSON.stringify(this.state), Date.now());
+                    .run(JSON.stringify(this.state), ts);
+                this._stateStamp = ts;
             }
             catch (err) {
                 console.error('[work.odant.org] Не удалось сохранить состояние в work.db:', String(err?.message || err));
@@ -1874,6 +1945,8 @@ export class LicenseStore {
         serverId = '',
         discoverable = undefined,
         issuedManually = undefined,
+        hostname = '',
+        os = '',
     } = {}) {
         const now = Date.now();
         // Единый источник истины о существовании записи: тот же поиск, что и у вызывающих
@@ -1923,7 +1996,11 @@ export class LicenseStore {
             ? (this.state.users?.[resolvedOwnerEmail] || Object.values(this.state.users || {}).find(u => String(u.email || '').toLowerCase() === resolvedOwnerEmail))
             : null;
         const resolvedOwnerAccountId = String(ownerAccountId || existing?.ownerAccountId || matchedUser?.userId || '');
-        const resolvedServerName = String(serverName || existing?.serverName || 'Сервер WORK #1').trim();
+        const resolvedHostname = String(hostname || existing?.hostname || '').trim();
+        const resolvedOs = String(os || existing?.os || '').trim();
+        // Хаб не выдумывает одинаковые имена «Сервер WORK #N»: имя даёт бокс (hostname устройства),
+        // запасной вариант — «Сервер <короткий HWID>».
+        const resolvedServerName = String(serverName || existing?.serverName || resolvedHostname || defaultServerNameFromHwid(hwid || existing?.hardware?.hwid, id)).trim();
         const resolvedHubUrl = String(hubUrl ? hubUrl : this._resolveTargetHubUrl(existing?.hubUrl)).replace(/\/+$/, '');
 
         let hubToken = existing?.hubToken || '';
@@ -1953,6 +2030,8 @@ export class LicenseStore {
         const record = {
             licenseId: id,
             serverName: resolvedServerName,
+            hostname: resolvedHostname,
+            os: resolvedOs,
             issuedAt,
             updatedAt: now,
             issuer: 'work.odant.org',
@@ -2023,6 +2102,9 @@ export class LicenseStore {
                 lastSeenAt: (publicOrigin || nodeFingerprint || serverId)
                     ? now
                     : Number(existing?.network?.lastSeenAt || 0),
+                // Публичный URL (шлюз туннелей): slug и последний применённый статус ведёт licensing.
+                tunnelSlug: String(existing?.network?.tunnelSlug || ''),
+                tunnelStatus: String(existing?.network?.tunnelStatus || ''),
             },
         };
 
@@ -2304,7 +2386,9 @@ export class LicenseStore {
 
         return {
             licenseId: lic.licenseId,
-            serverName: lic.serverName || 'Сервер WORK #1',
+            serverName: lic.serverName || lic.hostname || defaultServerNameFromHwid(lic.hardware?.hwid, lic.licenseId),
+            hostname: String(lic.hostname || ''),
+            os: String(lic.os || ''),
             issuedAt: lic.issuedAt,
             updatedAt: lic.updatedAt,
             ownerAccountId: lic.ownerAccountId || '',
@@ -2314,6 +2398,8 @@ export class LicenseStore {
             hubUrl: this._resolveTargetHubUrl(lic.hubUrl),
             hwidBound: Boolean(lic.hardware?.hwidBound),
             serverId: String(lic.network?.serverId || ''),
+            tunnelSlug: String(lic.network?.tunnelSlug || ''),
+            tunnelStatus: String(lic.network?.tunnelStatus || ''),
             baseActivated: baseActive,
             revoked: isRevoked,
             revokedAt: lic.revokedAt || null,
@@ -3688,7 +3774,7 @@ export class LicenseStore {
                     accountId: lic.ownerAccountId || user.userId || ('USR-' + lic.licenseId),
                     email: lic.ownerEmail || user.email || '',
                     licenseId: lic.licenseId,
-                    serverName: lic.serverName || `Сервер WORK #${idx + 1}`,
+                    serverName: lic.serverName || lic.hostname || defaultServerNameFromHwid(lic.hardware?.hwid, lic.licenseId),
                     tokenId: lic.hubTokenId || '',
                     secret: lic.hubTokenSecret || '',
                     issuedAt: lic.issuedAt || Date.now(),
@@ -3709,7 +3795,7 @@ export class LicenseStore {
                 .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
             return {
                 ...summary,
-                serverName: lic.serverName || `Сервер WORK #${idx + 1}`,
+                serverName: lic.serverName || lic.hostname || defaultServerNameFromHwid(lic.hardware?.hwid, lic.licenseId),
                 hubUrl: lic.hubUrl || targetHubUrl,
                 hubToken: lic.revoked === true ? '' : (lic.hubToken || user.hubToken || ''),
                 hubTokenId: lic.revoked === true ? '' : (lic.hubTokenId || user.hubTokenId || ''),
@@ -3731,14 +3817,18 @@ export class LicenseStore {
         hubUrl = '',
         nodeFingerprint = '',
         nodePublicKey = '',
+        hostname = '',
+        os = '',
     } = {}) {
         const user = this._findUser(sessionKeyOrEmail);
         if (!user)
             throw new Error('Войдите в Личный кабинет, чтобы добавить сервер');
-        const existingServers = this.listUserServers(user);
-        const cleanName = String(serverName || '').trim() || `Сервер WORK #${existingServers.length + 1}`;
+        const shortHwid = String(hwid || '').split('-').pop().slice(-4);
+        const cleanName = String(serverName || '').trim() || String(hostname || '').trim() || (shortHwid ? `Сервер ${shortHwid}` : 'Сервер');
         const summary = this.issueOrUpdateLicense({
             serverName: cleanName,
+            hostname: String(hostname || '').trim(),
+            os: String(os || '').trim(),
             hwid: hwid || '',
             nodeFingerprint: nodeFingerprint || undefined,
             nodePublicKey: nodePublicKey || undefined,
@@ -3776,6 +3866,8 @@ export class LicenseStore {
         hubUrl = '',
         nodeFingerprint = '',
         nodePublicKey = '',
+        hostname = '',
+        os = '',
     } = {}) {
         const user = this._findUser(sessionKeyOrEmail);
         if (!user)
@@ -3793,10 +3885,28 @@ export class LicenseStore {
                 err.statusCode = 409;
                 throw err;
             }
+            let changed = false;
             if (lic && lic.hardware && !lic.hardware.hwidBound) {
                 lic.hardware.hwidBound = true;
-                this._save();
+                changed = true;
             }
+            // Имя устройства и ОС обновляются при повторной регистрации/привязке (старые «Сервер WORK» получают понятное имя).
+            if (lic && (String(serverName || '').trim() || String(hostname || '').trim() || String(os || '').trim())) {
+                if (String(serverName || '').trim() && lic.serverName !== String(serverName).trim()) {
+                    lic.serverName = String(serverName).trim();
+                    changed = true;
+                }
+                if (String(hostname || '').trim() && lic.hostname !== String(hostname).trim()) {
+                    lic.hostname = String(hostname).trim();
+                    changed = true;
+                }
+                if (String(os || '').trim() && lic.os !== String(os).trim()) {
+                    lic.os = String(os).trim();
+                    changed = true;
+                }
+            }
+            if (changed)
+                this._save();
             return {
                 ok: true,
                 created: false,
@@ -3810,6 +3920,8 @@ export class LicenseStore {
             hubUrl: hubUrl || this._resolveTargetHubUrl(user.hubUrl),
             nodeFingerprint,
             nodePublicKey,
+            hostname,
+            os,
         });
         return { ...res, created: true };
     }
@@ -4416,7 +4528,7 @@ export class LicenseStore {
      * Код живёт в памяти хаба 5 минут; привязку к аккаунту делает claim после входа в ЛК,
      * токен owk1 забирает сама инсталляция при exchange (с подписью ключа узла).
      */
-    createBindingLink({ hwid = '', serverName = '', nodeFingerprint = '', nodePublicKey = '', serverId = '', publicOrigin = '' } = {}) {
+    createBindingLink({ hwid = '', serverName = '', hostname = '', os = '', nodeFingerprint = '', nodePublicKey = '', serverId = '', publicOrigin = '' } = {}) {
         const cleanHwid = String(hwid || '').trim();
         const cleanKey = String(nodePublicKey || '').trim();
         if (!cleanHwid || !cleanKey)
@@ -4428,6 +4540,8 @@ export class LicenseStore {
             code,
             hwid: cleanHwid,
             serverName: String(serverName || '').trim(),
+            hostname: String(hostname || '').trim(),
+            os: String(os || '').trim(),
             nodeFingerprint: String(nodeFingerprint || '').trim().toUpperCase(),
             nodePublicKey: cleanKey,
             serverId: String(serverId || '').trim(),
@@ -4497,6 +4611,8 @@ export class LicenseStore {
         const ensured = this.ensureUserServerByHwid(user.email, {
             hwid: record.hwid,
             serverName: record.serverName,
+            hostname: record.hostname || '',
+            os: record.os || '',
             hubUrl: this.getEffectiveHubUrl(),
             nodeFingerprint: record.nodeFingerprint,
             nodePublicKey: record.nodePublicKey,
@@ -4636,6 +4752,8 @@ export class LicenseStore {
         serverId = '',
         publicOrigin = '',
         serverName = '',
+        hostname = '',
+        os = '',
         discoverable = undefined,
         canonicalHubUrl = '',
     } = {}) {
@@ -4681,23 +4799,30 @@ export class LicenseStore {
         // единый контур синхронизации; провайдер инжектируется из sibling-плагина marketplace.
         // moduleSync=true только при УСПЕШНОМ получении авторитетного списка: при ошибке
         // провайдера покупки не доставляются, но и не снимаются с клиента (консервативно).
-        let moduleFiles = [];
+        let rawMods = [];
         let moduleSyncOk = false;
         if (this.moduleLicenseProvider) {
             try {
                 const mods = await this.moduleLicenseProvider(user.userId);
                 moduleSyncOk = true;
-                for (const m of (Array.isArray(mods) ? mods : [])) {
-                    if (!m || !m.moduleId || !m.signature)
-                        continue;
-                    const safeId = String(m.moduleId).trim().replace(/[^a-zA-Z0-9._-]/g, '_') || 'unknown';
-                    moduleFiles.push({ fileName: `license-plugin-${safeId}.lic.json`, kind: 'module', licenseFile: m });
-                }
+                rawMods = Array.isArray(mods) ? mods : [];
             }
             catch { /* сбой маркетплейса не блокирует базовую синхронизацию и не снимает покупки */ }
         }
+        // Лицензия плагина tunnel — благо подписки сервера: без активной подписки (активированная база или
+        // активный addon) серверу не доставляется — транспортный агент туннеля не получит лицензию.
+        const buildModuleFiles = (subscriptionActive) => rawMods.reduce((acc, m) => {
+            if (!m || !m.moduleId || !m.signature)
+                return acc;
+            if (String(m.moduleId) === 'tunnel' && !subscriptionActive)
+                return acc;
+            const safeId = String(m.moduleId).trim().replace(/[^a-zA-Z0-9._-]/g, '_') || 'unknown';
+            acc.push({ fileName: `license-plugin-${safeId}.lic.json`, kind: 'module', licenseFile: m });
+            return acc;
+        }, []);
 
         if (targetLic?.revoked === true) {
+            const revokedModuleFiles = buildModuleFiles(false);
             // Отзыв доводится до клиента: подписанный сертификат с флагом revoked и пустой
             // список базовых файлов — клиент снимает базовые/addon файлы и переходит в «Солопренер».
             // Покупки плагинов сохраняются и доставляются.
@@ -4717,7 +4842,7 @@ export class LicenseStore {
                 totalSeats: 1,
                 aiAgentsEnabled: true,
                 certificate: summary.certificate,
-                licenseFiles: [...summary.licenseFiles, ...moduleFiles],
+                licenseFiles: [...summary.licenseFiles, ...revokedModuleFiles],
                 license: summary,
             };
         }
@@ -4731,7 +4856,9 @@ export class LicenseStore {
         // Обновляем привязку оборудования именно к этому серверу из реестра
         const summary = this.issueOrUpdateLicense({
             licenseId: targetLicenseId,
-            serverName: serverName || targetLic?.serverName || 'Сервер WORK #1',
+            serverName: serverName || targetLic?.serverName || hostname || '',
+            hostname,
+            os,
             hwid: hwid || undefined,
             nodeFingerprint: nodeFingerprint || undefined,
             nodePublicKey: nodePublicKey || undefined,
@@ -4766,6 +4893,14 @@ export class LicenseStore {
             });
         }
         this._save();
+
+        const moduleFiles = buildModuleFiles(isSubscriptionActive(summary));
+        if (this.serverSyncProvider) {
+            try {
+                await this.serverSyncProvider({ store: this, user, license: this.state.licenses[summary.licenseId], summary });
+            }
+            catch { /* публичный URL обновится при следующей синхронизации */ }
+        }
 
         const resolvedHubUrl = String(canonicalHubUrl || this._resolveTargetHubUrl(user.hubUrl || hubUrl)).replace(/\/+$/, '');
         return {

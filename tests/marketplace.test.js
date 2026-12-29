@@ -438,3 +438,74 @@ test('5. Сквозной цикл Маркетплейса WORK: seed ODANT, pu
         fs.rmSync(tmp, { recursive: true, force: true });
     }
 });
+
+test('6. Товар-модель с весами: публикация + потоковая загрузка >8 МБ, бесплатная установка одним кликом, докачка весов с SHA-256 и пропуск неизменённых', async () => {
+    const tmp = mkTempDir('work-mp-model-');
+    const hubDir = path.join(tmp, 'hub-data');
+    const authorRoot = path.join(tmp, 'author-server');
+    const buyerRoot = path.join(tmp, 'buyer-server');
+    fs.mkdirSync(path.join(authorRoot, '#system'), { recursive: true });
+    fs.mkdirSync(path.join(buyerRoot, '#system'), { recursive: true });
+
+    const hub = createMarketplaceHub({ dataDir: hubDir, allowAutoGenerateKey: true, requireModeration: false });
+    const hubKeys = hub.getKeys();
+    const server = http.createServer((req, res) => {
+        hub.handleHttpRequest(req, res).catch(err => {
+            res.writeHead(500);
+            res.end(String(err?.message || err));
+        });
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const hubUrl = `http://127.0.0.1:${server.address().port}`;
+
+    try {
+        const authorToken = makeSignedOwnerToken({ hubUrl, accountId: 'ACC-AUTHOR', email: 'author@example.org', tokenId: 'TOK-A' }, hubKeys.privateKey);
+        saveOwnerTokenBinding(authorToken, { systemDir: path.join(authorRoot, '#system'), trustedPublicKey: hubKeys.publicKey });
+
+        // Автор собирает готовую локальную модель: $ai + веса > 8 МБ (потоковая загрузка).
+        const modelDir = path.join(authorRoot, 'MODELS', 'Local', 'TestTTS');
+        fs.mkdirSync(path.join(modelDir, '$ai', '#weights'), { recursive: true });
+        fs.writeFileSync(path.join(modelDir, '$ai', 'class.js'), `export default ${JSON.stringify({
+            label: 'Test TTS (MIT)',
+            modality: 'audio',
+            capabilities: ['tts', 'voice'],
+            protocol: 'local',
+            primaryFile: 'model.pt',
+            voice: 'ru_zhadyra',
+            marketplace: { kind: 'model', provider: 'Local', forSale: true, version: '1.0.0', pricing: { model: 'free' } },
+        }, null, 4)};\n`, 'utf-8');
+        fs.writeFileSync(path.join(modelDir, '$ai', 'readme.md'), '# Test TTS\n', 'utf-8');
+        const weightBytes = crypto.randomBytes(9 * 1024 * 1024); // > 8 МБ → не inline
+        fs.writeFileSync(path.join(modelDir, '$ai', '#weights', 'model.pt'), weightBytes);
+        const weightSha = crypto.createHash('sha256').update(weightBytes).digest('hex');
+
+        const push = await pushModuleToMarketplace({ moduleDir: modelDir, relPath: 'MODELS/Local/TestTTS', hubUrl, rootDir: authorRoot });
+        assert.equal(push.ok, true);
+        assert.equal(push.module.kind, 'model');
+        assert.equal(push.module.price, 0, 'MIT-товар бесплатный');
+
+        // Веса реально загружены на хаб (потоковый приёмник), а не только объявлены.
+        const wf = hub.resolveWeightFile({ moduleId: push.module.moduleId, requesterAccountId: 'ACC-AUTHOR', filePath: '$ai/#weights/model.pt', version: '1.0.0' });
+        assert.equal(wf.size, weightBytes.length);
+        assert.equal(crypto.createHash('sha256').update(fs.readFileSync(wf.filePath)).digest('hex'), weightSha);
+
+        // Покупатель ставит одним кликом (бесплатно): распаковка + докачка весов.
+        const installed = await buyAndInstallModule({ moduleId: push.module.moduleId, hubUrl, rootDir: buyerRoot, trustedPublicKey: hubKeys.publicKey });
+        assert.equal(installed.ok, true);
+        assert.equal(installed.kind, 'model');
+        const installedWeight = path.join(buyerRoot, 'MODELS', 'Local', 'TestTTS', '$ai', '#weights', 'model.pt');
+        assert.ok(fs.existsSync(installedWeight), 'веса встали в $ai/#weights');
+        assert.equal(crypto.createHash('sha256').update(fs.readFileSync(installedWeight)).digest('hex'), weightSha);
+        assert.equal(installed.weights.downloaded, 1);
+
+        // Повторная установка: неизменённые веса не перекачиваются.
+        const again = await buyAndInstallModule({ moduleId: push.module.moduleId, hubUrl, rootDir: buyerRoot, trustedPublicKey: hubKeys.publicKey });
+        assert.equal(again.weights.skipped, 1, 'SHA-256 совпал — файл пропущен');
+        assert.equal(again.weights.downloaded, 0);
+    }
+    finally {
+        await new Promise(resolve => server.close(resolve));
+        hub.close();
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});

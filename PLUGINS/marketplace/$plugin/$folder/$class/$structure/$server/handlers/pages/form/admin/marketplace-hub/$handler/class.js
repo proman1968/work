@@ -107,10 +107,6 @@ export default {
             <span>Активировать HTTP-маршрут /api/marketplace</span>
           </button>
         </div>
-        <button class="hub-btn" :disabled="loading" @tap="loadDashboard">
-          <oda-icon icon="icons:refresh" :size="16"></oda-icon>
-          <span>Обновить</span>
-        </button>
       </div>
 
       <div ~if="noticeText" class="hub-notice" :error="noticeError">{{noticeText}}</div>

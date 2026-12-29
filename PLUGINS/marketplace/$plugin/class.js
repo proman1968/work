@@ -235,6 +235,25 @@ function resolveHubDbPath(modItem, rootDir, path) {
     return path.join(rootDir, '.data', 'work.db');
 }
 
+/** Единый расчётный центр: ledger соседнего плагина billing (если активен) — кошельки/проводки/холды идут через него. */
+async function resolveBillingLedger(modItem) {
+    const container = modItem?.$parent || null;
+    if (!container)
+        return null;
+    try {
+        const kids = (await Promise.resolve(container.children || container.items || []).catch(() => [])) || [];
+        for (const k of kids) {
+            if (!k || k === modItem)
+                continue;
+            await k.init?.catch?.(() => null);
+            if (k.DATA?.billingHub === true && k.DATA?.disabled !== true && typeof k._billing_ledger === 'function')
+                return await k._billing_ledger();
+        }
+    }
+    catch { /* нет billing — автономный ledger маркетплейса */ }
+    return null;
+}
+
 async function getHubInstance(modItem) {
     const path = await import('node:path');
     const rootDir = globalThis.WORK?.real_dir || process.cwd();
@@ -242,7 +261,8 @@ async function getHubInstance(modItem) {
     const dataDir = path.join(metaDir, '#system', 'marketplace');
     const dbPath = resolveHubDbPath(modItem, rootDir, path);
     const auth = await resolveLicensingAuthorityKey(modItem);
-    const key = `${dataDir}|${dbPath}|${auth.publicKey}|${modItem?.DATA?.requireModeration !== false}|${modItem?.DATA?.autoApproveModeration === true}`;
+    const billingLedger = await resolveBillingLedger(modItem);
+    const key = `${dataDir}|${dbPath}|${auth.publicKey}|${modItem?.DATA?.requireModeration !== false}|${modItem?.DATA?.autoApproveModeration === true}|bill:${billingLedger ? '1' : '0'}`;
     if (_hubInstances.has(key))
         return _hubInstances.get(key);
     const { pathToFileURL } = await import('node:url');
@@ -271,6 +291,7 @@ async function getHubInstance(modItem) {
         // Ключ ЦС получен от licensing — выпускаем модульные лицензии по протоколу v2 (kind в подписи).
         moduleLicenseProtocol: auth.privateKey ? (await import('../../../sources/modules/license/index.js')).MODULE_LICENSE_PROTOCOL_V2 : undefined,
         moduleLicenseIssuer: auth.issuer || null,
+        billingLedger,
     });
     _hubInstances.set(key, inst);
     return inst;

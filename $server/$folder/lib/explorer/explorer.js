@@ -1,6 +1,9 @@
-import { fetchUserTaskFeed } from '/$server/$folder/lib/task-feed/task-feed.js';
+import { fetchUserTaskFeed, TASK_FEED_EVENTS } from '/$server/$folder/lib/task-feed/task-feed.js';
 
 const DEFAULT_WORKSPACE_GROUP = { key: 'other', label: 'Прочее', color: '#64748b', icon: 'icons:dashboard', order: 90 };
+/** Группа задач в нижней рейке: первая среди групп, вкладки — точки с активными/закреплёнными задачами. */
+const TASKS_GROUP = { key: 'tasks', label: 'Задачи', color: 'var(--accent-color)', icon: 'carbon:task', order: 5 };
+const TASKS_ACCENT_COLOR = 'var(--warning-color)';
 
 if (typeof ODA === 'function' && typeof customElements !== 'undefined' && !customElements.get('work-tabs-popover')) {
     ODA({
@@ -189,39 +192,6 @@ export default {
             #bottomBar oda-button#bottomHomeBtn[light] {
                 box-shadow: 0 2px 6px var(--shadow-color);
             }
-            #bottomBar .task-chip {
-                @apply --horizontal;
-                align-items: center;
-                gap: 6px;
-                margin-left: auto;
-                margin-right: 6px;
-                padding: 5px 10px;
-                border-radius: 999px;
-                border: 1px solid var(--subtle-border);
-                background: var(--subtle-background);
-                color: var(--content-color);
-                font: inherit;
-                font-size: 12px;
-                font-weight: 600;
-                line-height: 1;
-                cursor: pointer;
-                flex-shrink: 0;
-                box-sizing: border-box;
-                transition: background-color var(--duration-fast) var(--easing), border-color var(--duration-fast) var(--easing), opacity var(--duration-fast) var(--easing);
-            }
-            #bottomBar .task-chip:hover {
-                background: var(--accent-soft);
-                border-color: var(--accent-color);
-            }
-            #bottomBar .task-chip.is-muted {
-                color: var(--muted-color);
-                opacity: .65;
-            }
-            #bottomBar .task-chip-count {
-                min-width: 16px;
-                text-align: center;
-                font-variant-numeric: tabular-nums;
-            }
             .plugin-overlays {
                 position: absolute;
                 inset: 0;
@@ -251,7 +221,7 @@ export default {
             <oda-button id="bottomHomeBtn" no-flex icon="icons:home" :icon-size="36" title="Главная"
                 :light="showHexagon" @tap="goHome($event)"
                 style="border-radius: 9px; min-width: 42px; min-height: 42px;"></oda-button>
-            <oda-tabs id="bookmarksBar" flex variant="rail" allow-close
+            <oda-tabs id="bookmarksBar" flex variant="rail" allow-close :allow-list="false"
                 close-all-label="Закрыть все незакреплённые"
                 :hidden="!hasBookmarks" ~show="hasBookmarks"
                 :items="bookmarkTabItems" :focused-index="bookmarkFocusedIndex"
@@ -268,11 +238,6 @@ export default {
                 @group-close="onGroupClose($event)"
                 style="min-width: 0; padding-left: 0; padding-right: 4px;">
             </oda-tabs>
-            <button type="button" id="taskChip" class="task-chip" ~class="{ 'is-muted': taskFeedTotal === 0 }"
-                :title="taskFeedTitle" :aria-label="taskFeedTitle" @tap="openTaskFeed($event)">
-                <oda-icon icon="carbon:task" :icon-size="16"></oda-icon>
-                <span class="task-chip-count">{{taskFeedTotal}}</span>
-            </button>
         </div>
     `,
     visibleMode: 'main',
@@ -299,7 +264,10 @@ export default {
     get hasBookmarks() {
         if (typeof window !== 'undefined' && window !== window.top)
             return false;
-        return !this.mobile && Array.isArray(this.bookmarks) && this.bookmarks.length > 0 && this.visibleMode === 'main' && !this.pluginOverlayActive;
+        if (this.mobile || this.visibleMode !== 'main' || this.pluginOverlayActive)
+            return false;
+        const hasBookmarks = Array.isArray(this.bookmarks) && this.bookmarks.length > 0;
+        return hasBookmarks || this._taskTabItems(this.focusedPage || '').length > 0;
     },
     get bookmarkTabItems() {
         const list = Array.isArray(this.bookmarks) ? this.bookmarks : [];
@@ -364,7 +332,153 @@ export default {
                 dirty: group.items.some(it => it.dirty),
             });
         }
-        return out;
+        const all = [...out, ...this._taskTabItems(activeUrl)];
+        const orderOf = (it) => it?.pinned ? -1000 : (Number.isFinite(Number(it?.groupOrder)) ? Number(it.groupOrder) : DEFAULT_WORKSPACE_GROUP.order);
+        all.sort((a, b) => orderOf(a) - orderOf(b));
+        return all;
+    },
+    /** URL вкладки задач точки: штатная форма со скрытым представлением tasks и параметром точки. */
+    _taskTabUrl(pointPath) {
+        const clean = String(pointPath || '').trim().replace(/\/+$/, '');
+        const origin = (typeof window !== 'undefined' && window.location?.origin) || '';
+        const point = clean || '/';
+        return encodeURI(origin + clean + '/~/handlers/pages/form/index.html') + '?view=tasks&point=' + encodeURIComponent(point);
+    },
+    _isTaskTabUrl(url) {
+        const s = String(url || '');
+        return /[?&]view=tasks(?:&|$)/.test(s) && /[?&]point=/.test(s);
+    },
+    _taskPointFromUrl(url) {
+        const m = /[?&]point=([^&#]*)/.exec(String(url || ''));
+        if (!m)
+            return '';
+        try { return decodeURIComponent(m[1]); }
+        catch { return ''; }
+    },
+    _taskTabItem(group, count, activeUrl) {
+        const pointPath = String(group?.pointPath || '').trim();
+        const label = String(group?.label || pointPath || 'Точка');
+        const url = this._taskTabUrl(pointPath);
+        const n = Number(count) || 0;
+        return {
+            kind: 'tab',
+            taskPoint: pointPath,
+            url,
+            short: pointPath,
+            label,
+            title: `${label} — задачи (${n})`,
+            icon: group?.icon || 'carbon:task',
+            closable: false,
+            pinned: false,
+            dirty: false,
+            error: Boolean(this._taskFeedError),
+            errorTitle: 'Ошибка обновления задач — нажмите, чтобы повторить',
+            active: Boolean(activeUrl && url === activeUrl),
+            group: TASKS_GROUP.key,
+            groupLabel: TASKS_GROUP.label,
+            groupColor: TASKS_GROUP.color,
+            groupIcon: TASKS_GROUP.icon,
+            groupOrder: TASKS_GROUP.order,
+            stackKey: `tasks:${pointPath}`,
+            stackLabel: TASKS_GROUP.label,
+            stackIcon: TASKS_GROUP.icon,
+            parentPath: pointPath,
+            tabColor: group?.hasNeedsReview ? TASKS_ACCENT_COLOR : '',
+            count: n > 0 ? n : undefined,
+            minWidth: '88px',
+        };
+    },
+    /** Динамические вкладки группы «Задачи»: по вкладке на точку с активными/закреплёнными задачами. */
+    _taskTabItems(activeUrl = '') {
+        const items = [];
+        const seen = new Set();
+        const groups = Array.isArray(this._taskFeedData?.groups) ? this._taskFeedData.groups : [];
+        for (const g of groups) {
+            const pointPath = String(g?.pointPath || '').trim();
+            if (!pointPath || seen.has(pointPath))
+                continue;
+            const count = Array.isArray(g.tasks) ? g.tasks.length : (Number(g.count) || 0);
+            if (count <= 0)
+                continue;
+            seen.add(pointPath);
+            items.push(this._taskTabItem({ ...g, pointPath }, count, activeUrl));
+        }
+        if (this._taskFeedError && !items.length) {
+            items.push({
+                kind: 'tab',
+                taskError: true,
+                url: '',
+                label: 'Задачи',
+                title: 'Ошибка загрузки задач — нажмите, чтобы повторить',
+                errorTitle: 'Ошибка загрузки задач — нажмите, чтобы повторить',
+                icon: 'carbon:warning',
+                closable: false,
+                pinned: false,
+                active: false,
+                error: true,
+                count: '!',
+                group: TASKS_GROUP.key,
+                groupLabel: TASKS_GROUP.label,
+                groupColor: TASKS_GROUP.color,
+                groupIcon: TASKS_GROUP.icon,
+                groupOrder: TASKS_GROUP.order,
+                stackKey: 'tasks:__error__',
+                stackLabel: TASKS_GROUP.label,
+                stackIcon: TASKS_GROUP.icon,
+                minWidth: '88px',
+            });
+            return items;
+        }
+        return items;
+    },
+    /** Вкладка задачи живёт по данным: исчезнувшие вкладки точек убираются, активная уступает фокус соседней. */
+    _pruneFocusedTaskTab() {
+        const validUrls = new Set(this._taskTabItems(this.focusedPage || '').map(it => it.url).filter(Boolean));
+        try {
+            for (const u of [...(this.pages || [])]) {
+                if (this._isTaskTabUrl(u) && !validUrls.has(u))
+                    this.pages.remove(u);
+            }
+        }
+        catch { /* ignore */ }
+        const url = this.focusedPage || '';
+        if (!url || !this._isTaskTabUrl(url) || validUrls.has(url))
+            return;
+        this._activateNextTab(url);
+    },
+    /** Перейти на первую доступную вкладку (задачу точки, обычную закладку или вкладку стека) либо на главную. */
+    _activateNextTab(excludeUrl = '') {
+        const list = this.bookmarkTabItems || [];
+        const next = list.find(it => it?.url && it.url !== excludeUrl && (it.taskPoint || it.kind === 'tab')) || null;
+        if (next?.taskPoint) {
+            this.activateTaskTab(next);
+            return true;
+        }
+        let bm = next?.url ? this._findBookmark(next.url) : null;
+        if (!bm) {
+            const stack = list.find(it => it?.kind === 'stack' && (it.items || []).some(x => x?.url && x.url !== excludeUrl));
+            const first = stack ? (stack.items || []).find(x => x?.url && x.url !== excludeUrl) : null;
+            bm = first?.url ? this._findBookmark(first.url) : null;
+        }
+        if (bm) {
+            this.activateBookmark?.(bm);
+            return true;
+        }
+        this.focusedPage = '';
+        try { history.replaceState(null, '', window.location.pathname); } catch { /* ignore */ }
+        this._saveBookmarksState?.();
+        return false;
+    },
+    async _retryTaskFeed() {
+        return this._loadTaskFeed();
+    },
+    activateTaskTab(item) {
+        if (!item?.url)
+            return;
+        this.visibleMode = 'main';
+        this.load_page(item.url, { bookmark: false });
+        if (this._taskFeedError)
+            this._retryTaskFeed();
     },
     get bookmarkFocusedIndex() {
         if (this.visibleMode !== 'main' || !this.focusedPage)
@@ -809,6 +923,7 @@ export default {
         catch { /* ignore */ }
     },
     _taskFeedData: null,
+    _taskFeedError: false,
     _taskFeedWsTimer: 0,
     _taskFeedWsBound: false,
     _onTaskFeedWs: null,
@@ -821,29 +936,38 @@ export default {
             total: Number(c?.total) || 0,
         };
     },
-    get taskFeedTotal() {
-        return this.taskFeedCounts.total;
-    },
-    get taskFeedTitle() {
-        const c = this.taskFeedCounts;
-        return `Мои задачи · активных: ${c.active} · закреплённых: ${c.pinned}`;
+    _setTaskFeedError(flag) {
+        const next = Boolean(flag);
+        if (this._taskFeedError === next)
+            return;
+        this._taskFeedError = next;
+        this.invalidate?.('taskFeedCounts', 'bookmarkTabItems', 'hasBookmarks', 'bookmarkFocusedIndex');
+        this._pruneFocusedTaskTab?.();
     },
     _applyTaskFeedData(data) {
         this._taskFeedData = data && typeof data === 'object' ? data : null;
-        this.invalidate?.('taskFeedCounts', 'taskFeedTotal', 'taskFeedTitle');
+        this.invalidate?.('taskFeedCounts', 'bookmarkTabItems', 'hasBookmarks', 'bookmarkFocusedIndex');
         this._refreshLeftButtons?.();
+        this._pruneFocusedTaskTab?.();
     },
     async _loadTaskFeed() {
         if (!WORK?.uid || typeof WORK?.fetch !== 'function') {
+            this._setTaskFeedError(false);
             this._applyTaskFeedData(null);
             return null;
         }
         try {
             const res = await fetchUserTaskFeed();
+            if (!res || typeof res !== 'object') {
+                this._setTaskFeedError(true);
+                return null;
+            }
+            this._setTaskFeedError(false);
             this._applyTaskFeedData(res);
             return res;
         }
         catch {
+            this._setTaskFeedError(true);
             return null;
         }
     },
@@ -863,7 +987,7 @@ export default {
         this._taskFeedWsBound = true;
         WORK.chatEvents ??= new EventTarget();
         this._onTaskFeedWs = () => this._scheduleTaskFeedRefresh();
-        for (const name of ['chat:task_pins', 'chat:schedules', 'task.state', 'task.title', 'task.delta', 'node.deleted'])
+        for (const name of TASK_FEED_EVENTS)
             WORK.chatEvents.addEventListener(name, this._onTaskFeedWs);
         WORK.wsEvents ??= new EventTarget();
         this._onTaskFeedWsConnect = () => {
@@ -877,7 +1001,7 @@ export default {
             return;
         this._taskFeedWsBound = false;
         if (this._onTaskFeedWs && WORK?.chatEvents) {
-            for (const name of ['chat:task_pins', 'chat:schedules', 'task.state', 'task.title', 'task.delta', 'node.deleted'])
+            for (const name of TASK_FEED_EVENTS)
                 WORK.chatEvents.removeEventListener(name, this._onTaskFeedWs);
         }
         if (this._onTaskFeedWsConnect && WORK?.wsEvents)
@@ -888,29 +1012,6 @@ export default {
             clearTimeout(this._taskFeedWsTimer);
             this._taskFeedWsTimer = 0;
         }
-    },
-    async openTaskFeed(e) {
-        e?.stopPropagation?.();
-        e?.preventDefault?.();
-        if (typeof ODA === 'undefined')
-            return;
-        const anchor = e?.currentTarget || this.$('#taskChip');
-        const comp = ODA.createComponent('work-task-feed', { compact: true, data: this._taskFeedData || null });
-        comp?.addEventListener?.('task-feed-updated', (ev) => {
-            if (ev?.detail)
-                this._applyTaskFeedData(ev.detail);
-        });
-        this._loadTaskFeed();
-        try {
-            if (typeof WORK?.showDropdown === 'function') {
-                await WORK.showDropdown(comp, {
-                    placement: 'top',
-                    allowClose: true,
-                    TITLE: { label: 'Мои задачи', icon: 'carbon:task' },
-                }, anchor);
-            }
-        }
-        catch { /* закрытие поповера */ }
     },
     async openTasksForm() {
         const topWin = typeof window !== 'undefined' ? (window.top || window) : null;
@@ -1083,7 +1184,10 @@ export default {
         const sourceUrl = this.focusedPage || '';
         if (!targetUrl || !sourceUrl || sourceUrl === targetUrl)
             return;
-        const src = (this.bookmarks || []).find(b => b?.url === sourceUrl);
+        const src = (this.bookmarks || []).find(b => b?.url === sourceUrl)
+            || (this._isTaskTabUrl(sourceUrl)
+                ? { url: sourceUrl, short: this._taskPointFromUrl(sourceUrl), stateKey: '' }
+                : null);
         if (!src)
             return;
         let view = '';
@@ -1136,8 +1240,8 @@ export default {
             return;
         try {
             const data = {
-                activeUrl: this.focusedPage || '',
-                items: (this.bookmarks || []).map(b => {
+                activeUrl: this._isTaskTabUrl(this.focusedPage) ? '' : (this.focusedPage || ''),
+                items: (this.bookmarks || []).filter(b => b && !this._isTaskTabUrl(b.url)).map(b => {
                     const meta = this._bookmarkGroupMeta(b);
                     return {
                         url: b.url,
@@ -1176,7 +1280,7 @@ export default {
             const parsed = JSON.parse(raw);
             if (!Array.isArray(parsed?.items) || !parsed.items.length)
                 return null;
-            const validItems = parsed.items.filter(b => b && typeof b.url === 'string' && b.url.startsWith(window.location.origin));
+            const validItems = parsed.items.filter(b => b && typeof b.url === 'string' && b.url.startsWith(window.location.origin) && !this._isTaskTabUrl(b.url));
             if (!validItems.length)
                 return null;
             for (const b of validItems) {
@@ -1218,7 +1322,9 @@ export default {
             this.navBack = (Array.isArray(parsed.navBack) ? parsed.navBack : [])
                 .filter(e => e?.target && e?.source?.url && aliveUrls.has(e.target) && aliveUrls.has(e.source.url))
                 .slice(-50);
-            const activeUrl = parsed.activeUrl || validItems.at(-1)?.url || '';
+            const activeUrl = parsed.activeUrl && !this._isTaskTabUrl(parsed.activeUrl)
+                ? parsed.activeUrl
+                : (validItems.at(-1)?.url || '');
             setTimeout(() => {
                 this._verifyBookmarksAlive();
             }, 600);
@@ -1342,7 +1448,7 @@ export default {
         catch { /* ignore */ }
     },
     _upsertBookmarkForUrl(pageUrl, $item = null) {
-        if (!pageUrl)
+        if (!pageUrl || this._isTaskTabUrl(pageUrl))
             return null;
         const short = $item?.short || $item?.path || this._extractShortFromUrl(pageUrl);
         const hash = this._extractHashFromUrl(pageUrl);
@@ -1492,6 +1598,14 @@ export default {
     onBookmarkSelect(e) {
         const idx = e?.detail?.index;
         const item = e?.detail?.item;
+        if (item?.taskError) {
+            this._retryTaskFeed();
+            return;
+        }
+        if (item?.taskPoint) {
+            this.activateTaskTab(item);
+            return;
+        }
         const bm = item?.url ? this._findBookmark(item) : (Number.isInteger(idx) ? this.bookmarks?.[idx] : null);
         if (bm)
             this.activateBookmark(bm);
@@ -1678,7 +1792,41 @@ export default {
         const targets = this._stackBookmarksOf(stack);
         if (!targets.length)
             return false;
+        const label = this._bookmarkStackMeta(stack).label || stack?.stackLabel || '';
+        if (!(await this._confirmCloseMany(label, targets.length)))
+            return false;
         return this._closeBookmarksSubset(targets);
+    },
+    /** Подтверждение закрытия сразу нескольких вкладок (группы/стека) — при N > 1. */
+    async _confirmCloseMany(label, count) {
+        const n = Number(count) || 0;
+        if (n <= 1)
+            return true;
+        const name = String(label || '').trim();
+        const msg = `Закрыть ${n} вкладок${name ? ` группы «${name}»` : ''}?`;
+        try {
+            if (globalThis.ODA?.createElement && typeof WORK?.showDialog === 'function') {
+                const el = ODA.createElement('p', {
+                    textContent: msg,
+                    style: 'margin: var(--space-l); max-width: min(440px, 90vw); white-space: pre-wrap; line-height: 1.45;',
+                });
+                const res = await WORK.showDialog(el, {
+                    TITLE: { label: 'Закрытие вкладок', icon: 'icons:close' },
+                    allowClose: true,
+                    OK: { label: 'Закрыть', icon: 'icons:close', result: 'close' },
+                    CANCEL: { label: 'Отмена', icon: 'icons:close' },
+                });
+                return res === 'close';
+            }
+            if (typeof window !== 'undefined' && typeof window.confirm === 'function')
+                return window.confirm(msg);
+        }
+        catch (err) {
+            const CancelError = globalThis.WORK?.CancelError;
+            if (CancelError && err instanceof CancelError)
+                return false;
+        }
+        return false;
     },
     async openStackContextMenu(stack, e, anchor = null) {
         e?.preventDefault?.();
@@ -1774,6 +1922,11 @@ export default {
         e?.preventDefault?.();
         const key = String(groupKey || '');
         const targets = (this.bookmarks || []).filter(b => b && this._bookmarkGroupMeta(b).key === key && !b.pinned);
+        if (!targets.length)
+            return false;
+        const label = this._bookmarkGroupMeta(targets[0]).label || key;
+        if (!(await this._confirmCloseMany(label, targets.length)))
+            return false;
         return this._closeBookmarksSubset(targets);
     },
     async closeOtherBookmarks(bm, e) {
@@ -1957,6 +2110,14 @@ export default {
             this._pruneNavBack(urls);
             const after = this._orderedBookmarks();
             const backBm = backSource ? after.find(b => b?.url === backSource.url) : null;
+            const backTask = !backBm && backSource && this._isTaskTabUrl(backSource.url)
+                ? this._taskTabItems(backSource.url).find(it => it.url === backSource.url)
+                : null;
+            if (backTask) {
+                this.activateTaskTab(backTask);
+                this._saveBookmarksState();
+                return true;
+            }
             const next = backBm
                 || (activeIdx >= 0 ? before.slice(activeIdx + 1).find(b => b && !urls.has(b.url)) : null)
                 || (activeIdx >= 0 ? before.slice(0, activeIdx).reverse().find(b => b && !urls.has(b.url)) : null)
@@ -2033,6 +2194,26 @@ export default {
         const delPath = String(detail?.path || '').replace(/\/+$/, '');
         if (!delPath)
             return;
+        // Удалённая точка: её вкладки задач (активная и остальные) больше не существуют.
+        const taskPageOfDeleted = (url) => {
+            if (!this._isTaskTabUrl(url))
+                return false;
+            const p = this._taskPointFromUrl(url).replace(/\/+$/, '');
+            return Boolean(p && p !== '/' && (p === delPath || p.startsWith(delPath + '/')));
+        };
+        try {
+            for (const u of [...(this.pages || [])]) {
+                if (taskPageOfDeleted(u))
+                    this.pages.remove(u);
+            }
+        }
+        catch { /* ignore */ }
+        let taskFocusDeleted = false;
+        if (this.focusedPage && taskPageOfDeleted(this.focusedPage)) {
+            taskFocusDeleted = true;
+            this.focusedPage = '';
+            try { history.replaceState(null, '', window.location.pathname); } catch { /* ignore */ }
+        }
         const matchesDeleted = (bm) => {
             const s = String(bm?.short || '').replace(/\/+$/, '');
             if (s && (s === delPath || s.startsWith(delPath + '/')))
@@ -2071,6 +2252,19 @@ export default {
             }
             ODA.showMessage?.('Узел удалён');
         }
+        if (taskFocusDeleted && !this.focusedPage) {
+            const nextTask = (this._taskTabItems?.('') || []).find(it => it?.taskPoint && !taskPageOfDeleted(it.url));
+            if (nextTask) {
+                this.activateTaskTab?.(nextTask);
+            }
+            else {
+                const bms = this._orderedBookmarks?.() || [];
+                const next = bms.find(b => b && !b.pinned) || bms[0] || null;
+                if (next)
+                    this.activateBookmark?.(next);
+            }
+            this._saveBookmarksState?.();
+        }
         // Точечно обновляем только узлы, в чьём кэше ещё есть удалённый элемент:
         // без reset() всего дерева (он очищал и заново перестраивал весь explorer).
         for (const t of this.$$?.('item-tree') || [])
@@ -2085,7 +2279,8 @@ export default {
         if (typeof window !== 'undefined' && typeof window.execute === 'function' && window.explorer === this)
             return window.execute($item, nav);
     },
-    load_page(explicitUrl = '') {
+    load_page(explicitUrl = '', options = null) {
+        const bookmark = options?.bookmark !== false;
         let url = explicitUrl;
         if (!url) {
             let hash = decodeURI(window.location.hash);
@@ -2100,7 +2295,8 @@ export default {
             this.focusedPage = url;
             if (this.mobile && this.left_drawer && !this.left_drawer.closed)
                 this.left_drawer.closed = true;
-            this._upsertBookmarkForUrl(url);
+            if (bookmark)
+                this._upsertBookmarkForUrl(url);
             this.async(() => {
                 for (const sel of ['#formsWrap', '#bookmarksBar']) {
                     const node = this.$?.(sel);

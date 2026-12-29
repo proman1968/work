@@ -551,6 +551,38 @@ export function loadModuleLicenses({ systemDir = defaultSystemDir(), trustedPubl
     return out;
 }
 
+/**
+ * Все файлы лицензий плагинов из `#system` (включая файлы с невалидной подписью) — для таблицы лицензий
+ * на странице «Лицензии». Проверка доступа (checkModuleLicenseSync) по-прежнему использует только валидные
+ * файлы (loadModuleLicenses) и эти записи не принимает.
+ */
+export function loadModuleLicenseFilesFromSystem({ systemDir = defaultSystemDir(), trustedPublicKey = '' } = {}) {
+    const out = [];
+    try {
+        if (!fs.existsSync(systemDir))
+            return out;
+        const names = fs.readdirSync(systemDir)
+            .filter(name => isModuleLicenseFileName(name))
+            .sort((a, b) => a.localeCompare(b));
+        for (const name of names) {
+            try {
+                const parsed = JSON.parse(fs.readFileSync(path.join(systemDir, name), 'utf8'));
+                if (!parsed?.moduleId)
+                    continue;
+                out.push({
+                    fileName: name,
+                    path: path.join(systemDir, name),
+                    license: parsed,
+                    signatureValid: verifyModuleLicense(parsed, trustedPublicKey),
+                });
+            }
+            catch { /* битый файл пропускаем */ }
+        }
+    }
+    catch { /* ignore */ }
+    return out;
+}
+
 /** Быстрая синхронная проверка наличия валидной лицензии плагина для текущего сервера/владельца. */
 export function checkModuleLicenseSync(moduleId = '', { systemDir = '', rootDir = '', trustedPublicKey = '', now = Date.now() } = {}) {
     const cleanId = String(moduleId || '').trim();
@@ -1290,23 +1322,39 @@ export function getFullLicenseStatus(options = {}) {
     const activeUsers = getActiveWorkplaces(options.sessions);
     const models = inspectPreinstalledModels(options.rootDir || '.');
     const licenseFiles = loadLicenseFilesFromSystem(sysDir, { trustedPublicKey });
-    // Лицензии плагинов (kind: module) из #system — для списка лицензий на странице «Лицензии» инсталляции.
+    // Лицензии плагинов (kind: module) из #system — для таблицы лицензий на странице «Лицензии» инсталляции:
+    // показываем все файлы, включая невалидные по подписи (status invalid_signature; доступ они не дают).
     const nowTs = Date.now();
-    const moduleLicenses = [...loadModuleLicenses({ systemDir: sysDir, trustedPublicKey }).values()].map(m => {
+    const moduleLicenses = loadModuleLicenseFilesFromSystem({ systemDir: sysDir, trustedPublicKey }).map(({ fileName, path: filePath, license: m, signatureValid }) => {
         const expiresAt = Number(m.expiresAt || 0);
         const trialUntil = Number(m.trialUntil || 0);
+        const graceUntil = Number(m.graceUntil || 0) || (expiresAt ? expiresAt + MODULE_GRACE_MS : 0);
         const trialExpired = Boolean(trialUntil && trialUntil <= nowTs);
         const expired = Boolean(expiresAt && expiresAt <= nowTs);
-        const status = trialExpired ? 'trial_expired' : (trialUntil && !expiresAt && !expired ? 'trial' : (expired ? 'expired' : 'active'));
+        const inGrace = Boolean(expired && graceUntil && nowTs <= graceUntil);
+        let status = 'active';
+        if (!signatureValid)
+            status = 'invalid_signature';
+        else if (trialExpired)
+            status = 'trial_expired';
+        else if (trialUntil && !expiresAt && !expired)
+            status = 'trial';
+        else if (expired)
+            status = inGrace ? 'grace' : 'expired';
         return {
             moduleId: String(m.moduleId || ''),
+            fileName,
+            path: filePath,
+            signatureValid: Boolean(signatureValid),
             licenseType: String(m.licenseType || ''),
             unit: String(m.unit || ''),
+            maxProjects: Number(m.maxProjects || 0),
             perpetual: m.perpetual === true || !expiresAt,
             issuedAt: Number(m.issuedAt || 0),
             expiresAt,
             trialUntil,
-            active: status === 'active' || status === 'trial',
+            graceUntil: graceUntil || null,
+            active: Boolean(signatureValid) && (status === 'active' || status === 'trial' || status === 'grace'),
             status,
         };
     });
@@ -1457,9 +1505,39 @@ function resolvePublishOrigin(explicit = '') {
     }
 }
 
+/** Сведения об устройстве (имя хоста и ОС) для регистрации сервера на хабе. */
+function resolveSelfOsInfo() {
+    try {
+        return {
+            hostname: String(os.hostname?.() || '').trim(),
+            os: String(process.platform || '').trim(),
+        };
+    }
+    catch {
+        return { hostname: '', os: '' };
+    }
+}
+
+/**
+ * Понятное имя сервера для кабинета: имя устройства (hostname) → метка WORK → «Сервер <короткий HWID>».
+ * Дефолт «Сервер WORK» больше не подставляется — одинаковые имена неразличимы в списке серверов.
+ */
 function resolveSelfServerName() {
+    const info = resolveSelfOsInfo();
+    const host = info.hostname;
+    if (host && host.toLowerCase() !== 'localhost')
+        return host;
     const lbl = String(globalThis.WORK?.label || globalThis.WORK?.DATA?.label || '').trim();
-    return lbl && lbl !== 'WORK' ? lbl : 'Сервер WORK';
+    if (lbl && lbl !== 'WORK')
+        return lbl;
+    try {
+        const hwid = String(getHardwareIdentity()?.hwid || '');
+        const tail = hwid.split('-').pop() || hwid.slice(-4);
+        if (tail)
+            return `Сервер ${tail}`;
+    }
+    catch { /* ignore */ }
+    return 'Сервер';
 }
 
 /**
@@ -1583,6 +1661,52 @@ export async function publishNetworkServer({
     return parseSupportHubJson(res, baseUrl, 'публикация сервера');
 }
 
+const _moduleAutoInstallAt = new Map();
+
+/**
+ * Дистрибутив WORK всегда без плагинов: доставленная синком валидная модульная лицензия означает право
+ * владельца на плагин — если каталога плагина ещё нет, ставим его штатным buyAndInstallModule из
+ * маркетплейса хаба (без прикладных имён плагинов; общий механизм для любого модуля).
+ * Сбой установки не ломает синхронизацию лицензий.
+ */
+async function ensureModulePluginsInstalled({ systemDir = '', hubUrl = '', moduleIds = [] } = {}) {
+    try {
+        if (process.env.WORK_PLUGIN_AUTOINSTALL === '0')
+            return;
+        const rootDir = path.resolve(systemDir, '..', '..');
+        // Только реальное дерево WORK (`<root>/<meta>/#system` + `sources/`), не временные каталоги тестов.
+        if (path.basename(systemDir) !== '#system' || !fs.existsSync(path.join(rootDir, 'sources')))
+            return;
+        const pluginsDir = path.join(rootDir, 'PLUGINS');
+        for (const rawId of (Array.isArray(moduleIds) ? moduleIds : [])) {
+            const moduleId = String(rawId || '').trim();
+            if (!moduleId)
+                continue;
+            if (fs.existsSync(path.join(pluginsDir, moduleId)))
+                continue;
+            const lastAt = Number(_moduleAutoInstallAt.get(moduleId) || 0);
+            if (lastAt && Date.now() - lastAt < 10 * 60_000)
+                continue;
+            _moduleAutoInstallAt.set(moduleId, Date.now());
+            try {
+                const mp = await import('../marketplace/index.js');
+                if (typeof mp?.buyAndInstallModule !== 'function')
+                    return;
+                await mp.buyAndInstallModule({
+                    moduleId,
+                    hubUrl: String(hubUrl || '').replace(/\/+$/, ''),
+                    rootDir,
+                    modulesRootDir: pluginsDir,
+                });
+            }
+            catch (err) {
+                console.warn(`[license] Автоустановка плагина ${moduleId} не выполнена:`, err?.message || err);
+            }
+        }
+    }
+    catch { /* ignore */ }
+}
+
 /**
  * Привязать токен владельца (owk1...) к локальному WORK и сразу скачать файлы лицензий из личного кабинета в #system.
  */
@@ -1655,6 +1779,7 @@ export async function bindOwnerTokenAndSync({
     let baseUrl = String(cleanOverride || savedHubUrl || parsed.payload.hubUrl || DEFAULT_LICENSE_HUB_URL).replace(/\/+$/, '');
     if (!baseUrl)
         throw new Error('Не указан адрес сервера поддержки (hubUrl)');
+    const osInfo = resolveSelfOsInfo();
     const reqBody = JSON.stringify({
         token: parsed.token,
         hwid: hw.hwid,
@@ -1663,6 +1788,8 @@ export async function bindOwnerTokenAndSync({
         serverId: hw.serverId,
         publicOrigin: resolvePublishOrigin(),
         serverName: resolveSelfServerName(),
+        hostname: osInfo.hostname,
+        os: osInfo.os,
     });
 
     const postSync = async (targetUrl) => {
@@ -1758,6 +1885,7 @@ export async function bindOwnerTokenAndSync({
             }
             catch { /* ignore */ }
         }
+        await ensureModulePluginsInstalled({ systemDir, hubUrl: effectiveHubUrl, moduleIds: [...deliveredModuleIds] });
     }
 
     const targetLicPath = licensePath || path.join(systemDir, 'license.json');
@@ -1836,6 +1964,8 @@ export async function syncWithLicenseHub({ hubUrl, licensePath, systemDir, token
             serverId: hw.serverId,
             publicOrigin: resolvePublishOrigin(),
             serverName: resolveSelfServerName(),
+            hostname: resolveSelfOsInfo().hostname,
+            os: resolveSelfOsInfo().os,
             customer: lic.customer,
         }),
     });
@@ -1908,6 +2038,8 @@ export async function bindWithEmailCode({ email = '', code = '', hubUrl = '', sy
             code: cleanCode,
             hwid: hw.hwid,
             serverName: resolveSelfServerName(),
+            hostname: resolveSelfOsInfo().hostname,
+            os: resolveSelfOsInfo().os,
             nodeFingerprint: hw.nodeFingerprint,
             nodePublicKey: hw.nodePublicKey,
             serverId: hw.serverId,
@@ -1948,6 +2080,8 @@ export async function requestBindingLink({ hubUrl = '', systemDir = defaultSyste
         body: JSON.stringify({
             hwid: hw.hwid,
             serverName: resolveSelfServerName(),
+            hostname: resolveSelfOsInfo().hostname,
+            os: resolveSelfOsInfo().os,
             nodePublicKey: hw.nodePublicKey,
             nodeFingerprint: hw.nodeFingerprint,
             serverId: hw.serverId,

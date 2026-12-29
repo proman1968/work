@@ -65,12 +65,13 @@ await test('oda-tabs: капсульная геометрия без рамок 
     await tick(60);
     assert(moreEvent?.detail?.count >= 1, 'клик по «Ещё N» шлёт more-tap с числом скрытых вкладок');
 
-    // Крестик absolute поверх вкладки и не резервирует ширину в .tab-tail
+    // Крестик absolute поверх вкладки, но место под него всегда зарезервировано в .tab-tail
     const closeBtn = tabEls[1].$('.close-btn');
     assert(closeBtn, 'у закрываемой вкладки есть крестик');
     eq(getComputedStyle(closeBtn).position, 'absolute', '.close-btn позиционирован абсолютно');
-    assert(parseFloat(getComputedStyle(tabEls[1].$('.tab-tail')).width) <= 1, 'место под крестик не резервируется');
-    assert(Math.abs(getComputedStyle(closeBtn).opacity - 0) < 0.05, 'крестик неактивной вкладки скрыт прозрачностью (opacity: 0), не display:none');
+    assert(parseFloat(getComputedStyle(tabEls[1].$('.tab-tail')).width) >= 18, 'место под крестик резервируется в хвосте вкладки');
+    assert(parseFloat(getComputedStyle(closeBtn).opacity) > 0.8, 'крестик неактивной вкладки виден сразу, а не только при наведении/выборе');
+    eq(getComputedStyle(closeBtn).pointerEvents, 'auto', 'крестик всегда кликабелен');
 
     // При отсутствии переполнения остаётся кнопка списка вкладок ▾
     const compactWrap = document.createElement('div');
@@ -282,7 +283,7 @@ await test('oda-tabs: группы по иконкам на цветной пл�
     });
     await tick(150);
     const kinds = () => tabs.$$('oda-tabs-tab').map(t => t.getAttribute('kind')).join(',');
-    eq(kinds(), 'group,tab,group,tab,tab,group-close,group', 'fixed-группа первая; активная Структура раскрыта, Файлы свёрнута аккордеоном');
+    eq(kinds(), 'group,tab,divider,group,tab,tab,group-close,divider,group', 'fixed-группа первая; группы разделены divider; активная Структура раскрыта, Файлы свёрнута аккордеоном');
     let chips = tabs.$$('oda-tabs-tab').filter(t => t.getAttribute('kind') === 'group');
     eq(chips.length, 3, 'три плашки: fixed-группа, Структура, Файлы');
     assert(chips[0].hasAttribute('fixed-group'), 'fixed-группа помечена fixed-group');
@@ -332,7 +333,7 @@ await test('oda-tabs: группы по иконкам на цветной пл�
     // Открытие свёрнутой группы Файлы сворачивает Структуру
     chips[2].$('.group-pill').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
     await tick(120);
-    eq(kinds(), 'group,tab,group,group,tab,stack,group-close', 'Файлы открылись, Структура свернулась (аккордеон)');
+    eq(kinds(), 'group,tab,divider,group,divider,group,tab,stack,group-close', 'Файлы открылись, Структура свернулась (аккордеон)');
     chips = tabs.$$('oda-tabs-tab').filter(t => t.getAttribute('kind') === 'group');
     eq(chips[1].entry?.collapsed, true, 'Структура свёрнута');
     eq(chips[2].entry?.collapsed, false, 'Файлы развёрнуты');

@@ -29,6 +29,10 @@ import { verify as verifyNodeSig } from '../../../../sources/modules/nodes/ident
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ACCOUNT_COMMISSION = 'platform:commission';
 const ACCOUNT_PARTNER = 'platform:partner';
+// Учёт подаренных лицензий (бесплатная выдача админом): Дт «подарки» → Кт «выручка по подаркам».
+// Баланс дебетового счёта = сумма номиналов подаренного за период (отчёт «сколько подарили»).
+const ACCOUNT_GIFTS = 'platform:gifts';
+const ACCOUNT_GIFT_REVENUE = 'platform:gift_revenue';
 const ACCOUNT_TOPUPS = 'topups:external';
 const ACCOUNT_PAYOUTS_PENDING = 'payouts:pending';
 const ACCOUNT_PAYOUTS_PAID = 'payouts:paid';
@@ -621,6 +625,171 @@ export function createBillingHub({
         return { ok: true, chargeId, status: 'refunded', reason: String(reason || ''), balance: getWalletBalance(row.account_id) };
     }
 
+    /**
+     * Провести подаренную лицензию (финансовый след бесплатной выдачи админом):
+     * двойная запись Дт platform:gifts → Кт platform:gift_revenue на номинал; refId — номер заказа-подарка.
+     */
+    function postGiftEntry({ nominalAmountRub = 0, refId = '', title = '' } = {}) {
+        const sum = Math.round(Number(nominalAmountRub));
+        if (!Number.isFinite(sum) || sum <= 0)
+            throw new Error('Номинал подарка должен быть положительным целым числом');
+        // Идемпотентность по номеру заказа-подарка: повторная проводка того же refId не дублируется.
+        if (refId) {
+            const existing = db.prepare("SELECT * FROM ledger_entries WHERE kind = 'gift' AND ref_id = ?").get(String(refId));
+            if (existing) {
+                return {
+                    ok: true,
+                    alreadyPosted: true,
+                    entry: {
+                        entryId: existing.entry_id,
+                        debitAccount: existing.debit_account,
+                        creditAccount: existing.credit_account,
+                        amount: Number(existing.amount),
+                        kind: existing.kind,
+                        refId: existing.ref_id,
+                        title: existing.title,
+                        createdAt: existing.created_at,
+                    },
+                    giftedTotalRub: getGiftedTotal(),
+                };
+            }
+        }
+        const entry = postLedger({
+            debitAccount: ACCOUNT_GIFTS,
+            creditAccount: ACCOUNT_GIFT_REVENUE,
+            amount: sum,
+            kind: 'gift',
+            refId: String(refId || ''),
+            title: String(title || 'Подаренная лицензия'),
+        });
+        return { ok: true, entry, giftedTotalRub: getGiftedTotal() };
+    }
+
+    /** Сколько денег подарили (сумма номиналов подаренных лицензий) за период [from, to]. */
+    function getGiftedTotal({ from = 0, to = 0 } = {}) {
+        const fromTs = Number(from) || 0;
+        const toTs = Number(to) || 0;
+        const rows = db.prepare("SELECT amount, created_at FROM ledger_entries WHERE kind = 'gift'").all();
+        let total = 0;
+        for (const r of rows) {
+            const ts = Number(r.created_at) || 0;
+            if (fromTs && ts < fromTs) continue;
+            if (toTs && ts > toTs) continue;
+            total += Number(r.amount) || 0;
+        }
+        return total;
+    }
+
+    /** Реестр подарков (проводки kind='gift') для отчёта — новые сверху. */
+    function listGiftEntries({ limit = 200 } = {}) {
+        const n = Math.max(1, Math.min(1000, Math.round(Number(limit) || 200)));
+        return db.prepare("SELECT * FROM ledger_entries WHERE kind = 'gift' ORDER BY created_at DESC LIMIT ?").all(n).map(r => ({
+            entryId: r.entry_id,
+            amountRub: Number(r.amount),
+            refId: r.ref_id,
+            title: r.title,
+            createdAt: r.created_at,
+        }));
+    }
+
+    /**
+     * Импорт прежнего ledger маркетплейса в единый ledger billing (идемпотентно: INSERT OR IGNORE по PK).
+     * Переносит проводки, топоны, выводы и холды роялти, чтобы балансы и возвраты старых покупок работали.
+     */
+    function importLegacyLedger({ entries = [], topups = [], withdrawals = [], holds = [] } = {}) {
+        let importedEntries = 0;
+        db.exec('BEGIN IMMEDIATE');
+        try {
+            const insEntry = db.prepare('INSERT OR IGNORE INTO ledger_entries (entry_id, debit_account, credit_account, amount, kind, ref_id, title, storno_of, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            for (const e of entries || []) {
+                if (!e || !e.entry_id)
+                    continue;
+                const r = insEntry.run(e.entry_id, e.debit_account, e.credit_account, Number(e.amount) || 0, e.kind || 'legacy', e.ref_id || '', e.title || '', e.storno_of || '', Number(e.created_at) || 0);
+                if (Number(r?.changes || 0) > 0)
+                    importedEntries += 1;
+            }
+            const insTopup = db.prepare('INSERT OR IGNORE INTO topups (topup_id, account_id, amount, payment_method, status, created_at, paid_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+            for (const t of topups || []) {
+                if (!t?.topup_id)
+                    continue;
+                insTopup.run(t.topup_id, t.account_id, Number(t.amount) || 0, t.payment_method || 'yookassa', t.status || 'pending', Number(t.created_at) || 0, t.paid_at ?? null);
+            }
+            const insWdr = db.prepare('INSERT OR IGNORE INTO withdrawals (withdrawal_id, account_id, amount, requisites_json, status, admin_note, created_at, resolved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+            for (const w of withdrawals || []) {
+                if (!w?.withdrawal_id)
+                    continue;
+                const rj = typeof w.requisites_json === 'string' ? w.requisites_json : JSON.stringify(w.requisites || {});
+                insWdr.run(w.withdrawal_id, w.account_id, Number(w.amount) || 0, rj, w.status || 'pending', w.admin_note || '', Number(w.created_at) || 0, w.resolved_at ?? null);
+            }
+            const insHold = db.prepare('INSERT OR IGNORE INTO royalty_holds (hold_id, account_id, charge_id, amount, status, created_at, release_at, released_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+            for (const h of holds || []) {
+                if (!h?.hold_id)
+                    continue;
+                insHold.run(h.hold_id, h.account_id || h.author_account_id || '', h.charge_id || h.purchase_id || '', Number(h.amount) || 0, h.status || 'held', Number(h.created_at) || 0, Number(h.release_at) || 0, h.released_at ?? null);
+            }
+            db.exec('COMMIT');
+        }
+        catch (err) {
+            db.exec('ROLLBACK');
+            throw err;
+        }
+        return { ok: true, importedEntries };
+    }
+
+    /**
+     * Возврат покупки из прежнего ledger маркетплейса (строки charges нет): сторно холда роялти
+     * (если ещё на холде, charge_id = purchaseId) либо доли автора, и сторно комиссии.
+     */
+    function refundLegacyPurchase({ refId = '', buyerAccountId = '', authorAccountId = '', authorAmount = 0, commissionAmount = 0, reason = '' } = {}) {
+        if (!refId || !buyerAccountId)
+            throw new Error('Не указаны refId или покупатель');
+        const now = Date.now();
+        const hold = db.prepare("SELECT * FROM royalty_holds WHERE charge_id = ? AND status = 'held'").get(refId);
+        db.exec('BEGIN IMMEDIATE');
+        try {
+            if (hold) {
+                postLedger({
+                    debitAccount: holdAccount(hold.account_id || authorAccountId),
+                    creditAccount: walletAccount(buyerAccountId),
+                    amount: Number(hold.amount),
+                    kind: 'purchase_refund_hold_storno',
+                    refId,
+                    title: `Возврат покупки ${refId} (сторно роялти с холда)`,
+                    stornoOf: refId,
+                });
+                db.prepare("UPDATE royalty_holds SET status = 'refunded', released_at = ? WHERE hold_id = ?").run(now, hold.hold_id);
+            }
+            else if (Number(authorAmount) > 0 && authorAccountId) {
+                postLedger({
+                    debitAccount: walletAccount(authorAccountId),
+                    creditAccount: walletAccount(buyerAccountId),
+                    amount: Number(authorAmount),
+                    kind: 'purchase_refund_author_storno',
+                    refId,
+                    title: `Возврат покупки ${refId} (сторно доли автора)`,
+                    stornoOf: refId,
+                });
+            }
+            if (Number(commissionAmount) > 0) {
+                postLedger({
+                    debitAccount: ACCOUNT_COMMISSION,
+                    creditAccount: walletAccount(buyerAccountId),
+                    amount: Number(commissionAmount),
+                    kind: 'purchase_refund_commission_storno',
+                    refId,
+                    title: `Возврат покупки ${refId} (сторно комиссии)`,
+                    stornoOf: refId,
+                });
+            }
+            db.exec('COMMIT');
+        }
+        catch (err) {
+            db.exec('ROLLBACK');
+            throw err;
+        }
+        return { ok: true, refId, status: 'refunded', reason: String(reason || ''), balance: getWalletBalance(buyerAccountId) };
+    }
+
     /** Создать/обновить подписку на плагин и списать первый период (с grace при нехватке средств). */
     async function subscribe({ accountId, moduleId, authorAccountId = '', pricing = {}, projects = 1, title = '', partnerAccountId = '' } = {}) {
         if (!accountId || !moduleId)
@@ -992,6 +1161,7 @@ export function createBillingHub({
 
     return {
         dbPath: absDbPath,
+        postLedger,
         getWalletBalance,
         getHeldBalance,
         getPlatformCommissionTotal,
@@ -1004,6 +1174,11 @@ export function createBillingHub({
         charge,
         releaseRoyaltyHolds,
         refundCharge,
+        refundLegacyPurchase,
+        importLegacyLedger,
+        postGiftEntry,
+        getGiftedTotal,
+        listGiftEntries,
         subscribe,
         runRenewals,
         getWalletSummary,

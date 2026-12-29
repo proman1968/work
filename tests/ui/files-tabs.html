@@ -130,6 +130,41 @@ await test('нижние вкладки: закрепление, закрыти�
     eq(exp.bookmarks[0].short, '/b', 'осталась закреплённая');
 });
 
+await test('нижние вкладки: закрытие группы из 2+ вкладок спрашивает подтверждение (отмена/закрыть)', async () => {
+    const exp = Object.create(explorerProto);
+    const u = s => location.origin + s;
+    exp.bookmarks = [
+        { url: u('/g/a'), short: '/g/a', label: 'A', group: 'grp', groupLabel: 'Группа', groupColor: '#7c3aed', groupOrder: 10, pinned: false },
+        { url: u('/g/b'), short: '/g/b', label: 'B', group: 'grp', groupLabel: 'Группа', groupColor: '#7c3aed', groupOrder: 10, pinned: false },
+    ];
+    exp.focusedPage = '';
+    exp.visibleMode = 'main';
+    const removed = [];
+    exp.pages = { remove(url) { removed.push(url); } };
+    exp._saveBookmarksState = () => {};
+    exp._orderedBookmarks = explorerProto._orderedBookmarks;
+    exp.activateBookmark = function (b) { this.focusedPage = b.url; };
+    const prevDialog = WORK.showDialog;
+    let calls = 0;
+    let result = '';
+    WORK.showDialog = async () => { calls++; return result; };
+    try {
+        const cancelled = await exp.closeGroup('grp');
+        eq(cancelled, false, 'отмена подтверждения не закрывает группу');
+        eq(exp.bookmarks.length, 2, 'вкладки на месте после отмены');
+        eq(calls, 1, 'диалог подтверждения показан для 2 вкладок');
+        result = 'close';
+        const closed = await exp.closeGroup('grp');
+        eq(closed, true, 'подтверждение закрывает группу');
+        eq(exp.bookmarks.length, 0, 'вкладки группы закрыты');
+        eq(removed.length, 2, 'страницы закрытых вкладок убраны');
+        eq(calls, 2, 'подтверждение запрошено повторно');
+    }
+    finally {
+        WORK.showDialog = prevDialog;
+    }
+});
+
 await test('нижние вкладки: back-стек drilldown — закрытие возвращает к источнику, а не к соседней вкладке', async () => {
     const exp = Object.create(explorerProto);
     const u = s => location.origin + s;
@@ -274,7 +309,7 @@ await test('нижние вкладки: восстановление groupIcon 
     }
 });
 
-await test('нижние вкладки: группы Chrome-стиля, стеки по расширению/корню, поповер с заголовком и крестиком, живое обновление и «Ещё N»', async () => {
+await test('нижние вкладки: группы Chrome-стиля, стеки по расширению/корню, поповер с заголовком и крестиком, живое обновление и горизонтальная прокрутка', async () => {
     const expComp = (await import('/$server/$folder/$class/$structure/handlers/pages/explorer/$handler/class.js')).default.component;
     const tag = 'test-files-explorer';
     if (!customElements.get(tag)) {
@@ -322,11 +357,16 @@ await test('нижние вкладки: группы Chrome-стиля, сте�
         { url: u('/PROJECTS/Org/img.png'), short: '/PROJECTS/Org/img.png', label: 'Фото PNG', title: 'Фото PNG', icon: 'files-color:s-png', typeKey: '$image', ...st('file:png', 'Файлы .png', 'files-color:s-png'), ...files, pinned: false },
         { url: u('/PROJECTS/Org/img.jpg'), short: '/PROJECTS/Org/img.jpg', label: 'Фото JPG', title: 'Фото JPG', icon: 'files-color:s-jpg', typeKey: '$image', ...st('file:jpg', 'Файлы .jpg', 'files-color:s-jpg'), ...files, pinned: false },
     ];
+    // Лента задач в этом сценарии не нужна (детерминированный состав вкладок без группы «Задачи»).
+    ex._loadTaskFeed = async () => null;
     document.body.appendChild(ex);
     ex.visibleMode = 'main';
     ex.focusedPage = u('/PROJECTS/Org/p1');
     const prevShowDropdown = WORK.showDropdown;
     const prevShowMenu = WORK.showMenu;
+    const prevShowDialog = WORK.showDialog;
+    const confirmCalls = [];
+    WORK.showDialog = async (el, params) => { confirmCalls.push(params); return 'close'; };
     const opened = [];
     const menus = [];
     WORK.showDropdown = async (comp, params, anchor) => {
@@ -378,8 +418,8 @@ await test('нижние вкладки: группы Chrome-стиля, сте�
         assert(!bar.$('.tab-action-btn'), 'отдельной кнопки «Закрыть все» нет');
 
         let tabs = bar.$$('oda-tabs-tab');
-        eq(tabs.map(t => t.getAttribute('kind')).join(','), 'group,tab,group,stack,tab,group-close,group,group', 'fixed-группа первая, активная Структура открыта, Данные и Файлы свёрнуты аккордеоном');
-        eq(tabs[3].getAttribute('aria-selected'), 'true', 'активен стек Проекты с выбранным Проектом 1');
+        eq(tabs.map(t => t.getAttribute('kind')).join(','), 'group,tab,divider,group,stack,tab,group-close,divider,group,divider,group', 'fixed-группа первая, группы разделены divider, активная Структура открыта, Данные и Файлы свёрнуты аккордеоном');
+        eq(tabs[4].getAttribute('aria-selected'), 'true', 'активен стек Проекты с выбранным Проектом 1');
         const pinnedTab = tabs[1];
         eq(pinnedTab.getAttribute('kind'), 'tab', 'закреплённая вкладка отрисована');
         assert(pinnedTab.hasAttribute('in-group'), 'закреплённая вкладка внутри fixed-группы');
@@ -387,7 +427,8 @@ await test('нижние вкладки: группы Chrome-стиля, сте�
         assert(!!pinnedTab.$('.pin-mark'), 'у закреплённой вкладки есть иголка');
         eq(!!pinnedTab.$('.close-btn'), false, 'у закреплённой вкладки нет крестика');
         assert(String(pinnedTab.style.getPropertyValue('--tab-tint')).toLowerCase().includes('f59e0b'), 'цвет fixed-группы передан закреплённой вкладке');
-        eq(!!tabs[1].$('.divider'), false, 'отдельного разделителя между fixed-группой и остальными нет');
+        eq(tabs[2].getAttribute('kind'), 'divider', 'между fixed-группой и остальными группами есть разделитель');
+        assert(!!tabs[2].$('.divider'), 'разделитель групп отрисован');
 
         // Плашки групп: fixed-группа всегда первая, затем workspaceGroup по order; вместо названия — иконка
         let chips = groupTabs(bar, 'group');
@@ -568,10 +609,11 @@ await test('нижние вкладки: группы Chrome-стиля, сте�
         assert(closeStackTool && !closeStackTool.disabled, '«Закрыть стек» доступна');
         menus.length = 0;
         await closeStackTool.execute();
+        assert(confirmCalls.length >= 1, 'закрытие стека из 2 вкладок запросило подтверждение');
         await waitFor(() => !ex.bookmarks.some(b => b.short.includes('img.png') || b.short.includes('img2.png')), '«Закрыть стек» закрыла только .png-вкладки');
         assert(ex.bookmarks.some(b => b.short.includes('img.jpg')), 'вкладка .jpg в том же файловом стеке-группе выжила');
 
-        // Переполнение: узкая лента показывает «Ещё N», поповер всех вкладок с секциями по группам, заголовком и крестиком
+        // Переполнение: кнопок списка/«Ещё N» в рейке explorer нет — лента прокручивается горизонтально
         ex.bookmarks = [
             ...ex.bookmarks,
             ...Array.from({ length: 8 }, (_, i) => ({
@@ -588,31 +630,17 @@ await test('нижние вкладки: группы Chrome-стиля, сте�
         ];
         ex.style.width = '360px';
         await ensureGroupOpen(bar, 'files');
-        const moreBtn = await waitFor(() => bar.$('.more-btn'), 'при переполнении появилась кнопка «Ещё N»');
-        assert(/^Ещё \d+$/.test(moreBtn.textContent.trim()), 'подпись переполнения: ' + moreBtn.textContent.trim());
-        moreBtn.click();
-        await waitFor(() => opened.length === 1, 'кнопка «Ещё N» открыла тот же поповер');
-        const allPop = opened[0];
-        eq(allPop.params.placement, 'top', 'поповер переполнения тоже раскрывается вверх');
-        eq(allPop.params.allowClose, true, 'в поповере переполнения есть крестик закрытия');
-        assert(/^Все открытые вкладки \(\d+\)$/.test(String(allPop.params.TITLE?.label || '')), 'заголовок поповера переполнения: ' + allPop.params.TITLE?.label);
-        await waitFor(() => popoverRows(allPop.comp).length >= 10, 'в поповере переполнения все вкладки');
-        const totalOpen = ex.bookmarks.length;
-        eq(allPop.params.TITLE?.label, `Все открытые вкладки (${totalOpen})`, 'число в заголовке равно всем открытым вкладкам');
-        const headings = [...(allPop.comp.$$('.tab-popover-heading') || [])].map(h => h.textContent.trim());
-        assert(headings.includes('Закреплённые'), 'секция «Закреплённые» в поповере переполнения');
-        assert(headings.includes('Структура') && headings.includes('Данные') && headings.includes('Файлы'), 'секции по workspaceGroup: ' + headings.join(', '));
-        const allClose = allPop.comp.$('.tab-popover-close-all');
-        assert(allClose && !allClose.disabled, '«Закрыть все» доступна для незакреплённых вкладок');
-        allClose.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
-        await waitFor(() => ex.bookmarks.every(b => b.pinned), '«Закрыть все» закрыла незакреплённые, оставив закреплённые');
-        assert(ex.bookmarks.some(b => b.short === '/pin.png'), 'закреплённая вкладка выжила после «Закрыть все»');
-        cleanupPopovers();
+        await tick(150);
+        assert(!bar.$('.list-btn'), 'кнопки списка вкладок справа нет');
+        assert(!bar.$('.more-btn'), 'кнопки «Ещё N» нет — переполнение решается горизонтальной прокруткой');
+        const scroller = bar.$('#scroller');
+        assert(scroller && scroller.scrollWidth > scroller.clientWidth, 'лента переполнена и прокручивается по горизонтали');
     }
     finally {
         cleanupPopovers();
         WORK.showDropdown = prevShowDropdown;
         WORK.showMenu = prevShowMenu;
+        WORK.showDialog = prevShowDialog;
         ex.remove();
         WORK.uid = prevUid;
     }

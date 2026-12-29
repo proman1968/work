@@ -367,6 +367,46 @@
             },
             async openLicenseView() {
                 const root = this.$item || await WORK.get_item('/');
+                this.$item = root;
+                // «Получить лицензию» ведёт сразу в профиль хаба (раздел «Серверы»).
+                // Если сервер ещё не привязан — запрашиваем одноразовый код ссылки привязки:
+                // после входа хаб сам привяжет сервер к аккаунту и вернёт браузер на инсталляцию.
+                let st = null;
+                try { st = await root?.fetch?.('license_status'); } catch { /* ignore */ }
+                const rootHub = String(root?.DATA?.supportHubUrl || '').trim().replace(/\/+$/, '');
+                const hubUrl = String(st?.tokenBinding?.hubUrl || rootHub || '').trim().replace(/\/+$/, '');
+                if (hubUrl) {
+                    let win = null;
+                    try {
+                        win = window.open('about:blank', '_blank');
+                        if (win) { try { win.opener = null; } catch { /* ignore */ } }
+                    } catch { /* ignore */ }
+                    let bindCode = '';
+                    if (!st?.tokenBinding?.bound) {
+                        try {
+                            const link = await root?.fetch?.('license_create_binding_link', { hubUrl });
+                            bindCode = String(link?.code || '');
+                        } catch { /* откроем кабинет без автопривязки */ }
+                    }
+                    const qs = new URLSearchParams();
+                    qs.set('view', 'support/my-servers');
+                    const hwid = String(st?.localHwid || st?.hardware?.hwid || '').trim();
+                    const serverName = String(st?.serverName || '').trim();
+                    if (hwid) qs.set('hwid', hwid);
+                    if (serverName) qs.set('serverName', serverName);
+                    if (bindCode) qs.set('bind', bindCode);
+                    try {
+                        const topLoc = window.top?.location || window.location;
+                        if (topLoc?.origin && /^https?:\/\//i.test(topLoc.origin))
+                            qs.set('returnUrl', `${topLoc.origin}${topLoc.pathname || '/'}#/~/handlers/pages/form`);
+                    } catch { /* ignore */ }
+                    const url = `${hubUrl}/~/handlers/pages/landing/?${qs.toString()}`;
+                    try {
+                        if (win) win.location.href = url;
+                        else window.top.location.href = url;
+                    } catch { /* ignore */ }
+                    return;
+                }
                 const nav = { view: 'system', tab: 'license' };
                 if (typeof window.top?.execute === 'function') {
                     await window.top.execute(root, nav);

@@ -399,11 +399,32 @@ function isSileroTtsDirSync(weightsDir) {
         return false;
     try {
         const files = fs.readdirSync(weightsDir);
-        return files.some(f => /^(v\d+(?:_\d+)?_ru|ru_v\d+|silero.*)\.pt$/i.test(f) && !f.endsWith('.part'));
+        return files.some(f => /^(v\d+(?:_\d+)?_ru|ru_v\d+|v\d+_cis_base(?:_nostress)?|silero.*)\.pt$/i.test(f) && !f.endsWith('.part'));
     }
     catch {
         return false;
     }
+}
+
+/** Единая логика «capabilities модели → модальность для подготовки среды Python». */
+export function pythonModalityForCapabilities(capabilities = [], modality = '', repoId = '') {
+    const capsLow = (Array.isArray(capabilities) ? capabilities : []).map(c => String(c).toLowerCase());
+    const mod = String(modality || '').toLowerCase();
+    if (capsLow.includes('rerank') || /rerank/i.test(String(repoId || '')))
+        return 'rerank';
+    if (capsLow.includes('music'))
+        return 'music';
+    if (capsLow.includes('tts'))
+        return 'tts';
+    if (capsLow.includes('stt') || capsLow.includes('asr'))
+        return 'stt';
+    if (capsLow.includes('video') || mod === 'video')
+        return 'video';
+    if (capsLow.includes('image'))
+        return 'image';
+    if (capsLow.includes('embeddings') || mod === 'embed')
+        return 'embed';
+    return 'llm';
 }
 
 export function packagesForModality(modality = 'llm', weightsDir = '') {
@@ -1151,6 +1172,7 @@ export async function localSpeak(ai, params = {}) {
         language: String(params.language || ai?.language || 'Russian'),
         instructions: String(params.instructions || ai?.instructions || '').trim(),
         voice: String(params.voice || ai?.voice || 'serena'),
+        primaryFile: String(ai?.primaryFile || ai?.DATA?.primaryFile || ''),
         ...(params.seed != null ? { seed: Number(params.seed) } : {}),
         ...(params.refAudioBase64 ? { refAudioBase64: String(params.refAudioBase64) } : {}),
         ...(params.refText ? { refText: String(params.refText) } : {}),

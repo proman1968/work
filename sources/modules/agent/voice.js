@@ -104,6 +104,34 @@ const SILERO_VOICES = Object.freeze([
     { id: 'eugene', label: 'Евгений (мужской)', voice: 'eugene' },
 ]);
 
+// MIT-линейка Silero v5_cis_base (LICENSE_CIS): русские дикторы ru_*, без автоударений.
+const SILERO_CIS_VOICES = Object.freeze([
+    { id: 'ru_zhadyra', label: 'Жадыра (женский, по умолчанию)', voice: 'ru_zhadyra' },
+    { id: 'ru_ekaterina', label: 'Екатерина (женский)', voice: 'ru_ekaterina' },
+    { id: 'ru_albina', label: 'Альбина (женский)', voice: 'ru_albina' },
+    { id: 'ru_dmitriy', label: 'Дмитрий (мужской)', voice: 'ru_dmitriy' },
+    { id: 'ru_alexandr', label: 'Александр (мужской)', voice: 'ru_alexandr' },
+    { id: 'ru_igor', label: 'Игорь (мужской)', voice: 'ru_igor' },
+]);
+
+/** Определить линейку Silero по основному файлу весов (v5_cis_base* — MIT, иначе v5_ru). */
+function sileroVoiceSet(item) {
+    const pf = String(item?.primaryFile || item?.DATA?.primaryFile || '').toLowerCase();
+    if (pf.includes('cis_base'))
+        return { voices: SILERO_CIS_VOICES, defaultVoice: 'ru_zhadyra' };
+    if (!pf) {
+        // Карточка без primaryFile: смотрим, какие веса реально лежат в #weights.
+        try {
+            const wd = String(item?.weightsDir || item?.DATA?.weightsDir || '');
+            const abs = nodePath.isAbsolute(wd) ? wd : nodePath.join(process.cwd(), wd);
+            if (wd && fs.existsSync(abs) && fs.readdirSync(abs).some(f => /^v\d+_cis_base/i.test(f)))
+                return { voices: SILERO_CIS_VOICES, defaultVoice: 'ru_zhadyra' };
+        }
+        catch { /* ignore */ }
+    }
+    return { voices: SILERO_VOICES, defaultVoice: 'xenia' };
+}
+
 const PIPER_VOICES = Object.freeze([
     { id: 'dmitri', label: 'Дмитрий (мужской)', voice: 'dmitri' },
     { id: 'irina', label: 'Ирина (женский)', voice: 'irina' },
@@ -142,13 +170,14 @@ export function describeTtsModel(item) {
     const savedDefaultVoice = String(item.voice || item.DATA?.voice || '').trim();
 
     if (hay.includes('silero')) {
+        const set = sileroVoiceSet(item);
         return {
             path: itemPath,
             label,
             kind: 'silero',
             lang: 'ru',
-            defaultVoice: SILERO_VOICES.some(v => v.voice === savedDefaultVoice) ? savedDefaultVoice : 'xenia',
-            voices: SILERO_VOICES,
+            defaultVoice: set.voices.some(v => v.voice === savedDefaultVoice) ? savedDefaultVoice : set.defaultVoice,
+            voices: set.voices,
         };
     }
     if (hay.includes('piper')) {

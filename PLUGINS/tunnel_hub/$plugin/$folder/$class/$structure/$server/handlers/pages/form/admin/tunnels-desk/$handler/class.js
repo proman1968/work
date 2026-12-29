@@ -156,7 +156,6 @@ export default {
         get headerActions() {
             return [
                 { id: 'routes', icon: 'carbon:api', label: 'Активировать маршруты', disabled: Boolean(this.busy), onClick: () => this.activateRoutes() },
-                { id: 'refresh', icon: 'icons:refresh', label: 'Обновить', disabled: Boolean(this.busy), onClick: () => this.loadAll() },
             ];
         },
         api() {

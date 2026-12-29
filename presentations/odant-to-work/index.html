@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>От ODANT к WORK — платформа, которая внедряет сама себя</title>
+  <style>
+    @page { size: 297mm 167mm; margin: 0; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg-dark: #06101e;
+      --bg-card: #0d1d35;
+      --bg-card-2: #102544;
+      --primary: #1d63dc;
+      --primary-dark: #0a326e;
+      --accent: #00b4d8;
+      --accent-sky: #38bdf8;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --text: #eaf2fc;
+      --muted: #9db4d0;
+      --line: rgba(148, 190, 233, 0.22);
+    }
+    body {
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
+      background: #040b17;
+      color: var(--text);
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    @media screen {
+      body { padding: 18px 0 36px; display: flex; flex-direction: column; align-items: center; gap: 22px; }
+      .slide { box-shadow: 0 18px 50px rgba(0,0,0,.5); border-radius: 6px; }
+      body.single { padding: 0; height: 100vh; width: 100vw; overflow: hidden; justify-content: center; gap: 0; }
+      body.single .slide { display: none; border-radius: 0; }
+      body.single .slide.active { display: flex; }
+    }
+    @media print { body { background: #fff; padding: 0; display: block; } }
+
+    .slide {
+      width: 297mm; height: 167mm; position: relative; overflow: hidden;
+      page-break-after: always; display: flex; flex-direction: column;
+      padding: 10mm 14mm 8mm; flex-shrink: 0;
+      background: radial-gradient(circle at 85% 12%, #13356b 0%, #08182f 52%, #040b17 100%);
+      color: var(--text);
+    }
+    .slide:last-of-type { page-break-after: auto; }
+    .slide::before {
+      content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3mm;
+      background: linear-gradient(90deg, var(--primary-dark) 0%, var(--primary) 55%, var(--accent) 100%);
+    }
+
+    .head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1px solid var(--line); padding-bottom: 3mm; margin-bottom: 4.5mm; }
+    .kicker { font-size: 8.5pt; font-weight: 700; text-transform: uppercase; letter-spacing: .12em; color: var(--accent-sky); margin-bottom: 1.2mm; }
+    h2 { font-size: 19pt; font-weight: 800; line-height: 1.15; }
+    h2 em { font-style: normal; color: var(--accent-sky); }
+    .head-logo { display: flex; align-items: center; gap: 2.5mm; color: var(--muted); font-size: 9pt; font-weight: 700; letter-spacing: .06em; white-space: nowrap; }
+    .head-logo img { width: 9mm; height: 9mm; }
+
+    .body { flex: 1; display: flex; flex-direction: column; justify-content: center; min-height: 0; }
+    .lead { font-size: 12.5pt; line-height: 1.45; color: var(--text); max-width: 250mm; }
+    .lead b { color: var(--accent-sky); }
+    .sub { font-size: 10.5pt; color: var(--muted); line-height: 1.45; margin-top: 3mm; max-width: 250mm; }
+
+    .cols { display: flex; gap: 6mm; align-items: stretch; }
+    .col { flex: 1; min-width: 0; }
+    .card {
+      background: linear-gradient(160deg, var(--bg-card-2), var(--bg-card));
+      border: 1px solid var(--line); border-radius: 3mm; padding: 5mm 5.5mm;
+    }
+    .card h3 { font-size: 11.5pt; font-weight: 800; margin-bottom: 2mm; color: #fff; }
+    .card h3 .ico { color: var(--accent-sky); margin-right: 1.5mm; }
+    .card p, .card li { font-size: 9.8pt; line-height: 1.42; color: var(--muted); }
+    .card li { margin-left: 4.5mm; margin-bottom: 1.2mm; }
+    .card b { color: var(--text); }
+    .card .big { font-size: 20pt; font-weight: 800; color: var(--accent-sky); line-height: 1.1; }
+    .card .big small { font-size: 9.5pt; font-weight: 600; color: var(--muted); }
+
+    .foot { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--line); padding-top: 2.6mm; margin-top: 4mm; font-size: 8pt; color: var(--muted); }
+    .foot .brand { display: flex; align-items: center; gap: 2mm; font-weight: 700; letter-spacing: .05em; }
+    .foot .brand img { width: 5.5mm; height: 5.5mm; }
+    .foot .num { font-variant-numeric: tabular-nums; }
+
+    ul.ticks { list-style: none; }
+    ul.ticks li { position: relative; padding-left: 6mm; margin-bottom: 2.6mm; font-size: 11pt; line-height: 1.4; }
+    ul.ticks li::before { content: '✓'; position: absolute; left: 0; top: 0; color: var(--green); font-weight: 800; }
+    ul.ticks li b { color: #fff; }
+    ul.ticks li span { color: var(--muted); }
+
+    .tag { display: inline-block; font-size: 8pt; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--accent-sky); border: 1px solid var(--line); border-radius: 2mm; padding: 1mm 2.5mm; margin: 0 1.5mm 1.5mm 0; background: rgba(0,180,216,.08); }
+
+    /* Обложка */
+    .cover { justify-content: center; align-items: flex-start; }
+    .cover .logo-row { display: flex; align-items: center; gap: 5mm; margin-bottom: 8mm; }
+    .cover .logo-row img { width: 22mm; height: 22mm; }
+    .cover .wordmark { font-size: 15pt; font-weight: 800; letter-spacing: .1em; color: #fff; }
+    .cover .wordmark span { color: var(--accent-sky); }
+    .cover h1 { font-size: 34pt; font-weight: 800; line-height: 1.08; margin-bottom: 5mm; }
+    .cover h1 em { font-style: normal; color: var(--accent-sky); }
+    .cover .promise { font-size: 14pt; color: var(--text); line-height: 1.4; max-width: 230mm; }
+    .cover .meta { margin-top: 9mm; display: flex; gap: 3mm; flex-wrap: wrap; }
+
+    /* Финал */
+    .final .cta { font-size: 17pt; font-weight: 800; line-height: 1.3; margin-bottom: 5mm; }
+    .final .cta em { font-style: normal; color: var(--accent-sky); }
+    .contacts { display: flex; gap: 4mm; flex-wrap: wrap; margin-top: 4mm; }
+    .contact { background: var(--bg-card); border: 1px solid var(--line); border-radius: 3mm; padding: 4mm 6mm; font-size: 12pt; font-weight: 700; color: #fff; }
+    .contact small { display: block; font-size: 8pt; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; margin-bottom: 1mm; }
+
+    svg text { font-family: 'Segoe UI', Arial, sans-serif; }
+
+    @media screen {
+      .nav { position: fixed; right: 18px; bottom: 18px; display: none; gap: 8px; z-index: 50; }
+      body.single .nav { display: flex; }
+      .nav button { width: 42px; height: 42px; border-radius: 50%; border: 1px solid var(--line); background: var(--bg-card); color: var(--text); font-size: 18px; cursor: pointer; }
+      .nav button:hover { background: var(--primary); }
+      .counter { position: fixed; left: 18px; bottom: 26px; display: none; color: var(--muted); font-size: 13px; z-index: 50; }
+      body.single .counter { display: block; }
+    }
+    @media print { .nav, .counter { display: none !important; } }
+  </style>
+</head>
+<body>
+
+  <!-- 1. Обложка -->
+  <section class="slide cover">
+    <div class="logo-row">
+      <img src="assets/logo.png" alt="ODANT·WORK">
+      <div class="wordmark">ODANT<span>·</span>WORK</div>
+    </div>
+    <h1>От ODANT <em>к WORK</em></h1>
+    <div class="promise">Платформа, которая моделирует вашу деятельность —<br>и <b style="color:var(--accent-sky)">внедряет сама себя</b>.</div>
+    <div class="meta">
+      <span class="tag">30+ лет объектной архитектуры</span>
+      <span class="tag">200+ внедрений</span>
+      <span class="tag">Агентский ИИ вместо команды внедренцев</span>
+    </div>
+    <div class="foot" style="position:absolute;left:14mm;right:14mm;bottom:8mm;">
+      <div class="brand"><img src="assets/logo.png" alt="">ODANT · WORK</div>
+      <div>odant.org · infostandart.com</div>
+    </div>
+  </section>
+
+  <!-- 2. Боль -->
+  <section class="slide">
+    <div class="head">
+      <div>
+        <div class="kicker">Проблема</div>
+        <h2>Автоматизация начинается с <em>моделирования</em> — и это дорого</h2>
+      </div>
+      <div class="head-logo"><img src="assets/logo.png" alt="">ODANT·WORK</div>
+    </div>
+    <div class="body">
+      <div class="lead">Любая организация — это <b>справочники, документы, процессы и учёт</b>, переплетённые сотнями нюансов. Чтобы система работала, эту модель нужно сначала построить и постоянно поддерживать.</div>
+      <div class="cols" style="margin-top:6mm;">
+        <div class="col card">
+          <h3><span class="ico">◧</span>Данные разрозненны</h3>
+          <p>CRM, ERP, Excel, почта и чаты не знают друг о друге. Один и тот же клиент живёт в пяти копиях, и ни одна не полная.</p>
+        </div>
+        <div class="col card">
+          <h3><span class="ico">◍</span>Процессы — в головах</h3>
+          <p>Регламенты устаревают быстрее, чем пишутся. Реальная работа идёт «как договорились», а система фиксирует лишь следы.</p>
+        </div>
+        <div class="col card">
+          <h3><span class="ico">⚒</span>Каждое внедрение — стройка</h3>
+          <p>Классическая автоматизация требует команды квалифицированных специалистов и сроков от года. Массовому бизнесу это не по карману.</p>
+        </div>
+      </div>
+      <div class="sub">Нужна архитектура, которая описывает деятельность полностью — и способ строить её без армии интеграторов.</div>
+    </div>
+    <div class="foot"><div class="brand"><img src="assets/logo.png" alt="">От ODANT к WORK</div><div class="num">02 / 11</div></div>
+  </section>
+
+  <!-- 3. ODANT: классы -->
+  <section class="slide">
+    <div class="head">
+      <div>
+        <div class="kicker">Фундамент · ODANT</div>
+        <h2>Объектная модель: каждый класс <em>описывает свою сущность</em></h2>
+      </div>
+      <div class="head-logo"><img src="assets/logo.png" alt="">ODANT·WORK</div>
+    </div>
+    <div class="body">
+      <div class="cols">
+        <div class="col" style="flex:1.05;">
+          <ul class="ticks">
+            <li><b>Справочник, документ, отчёт, процесс</b> — каждый описан своим классом: поля, правила, поведение.</li>
+            <li><b>Классы собираются как лего</b> в единую информационную систему — без швов и интеграций «через файл».</li>
+            <li><b>Наследование и типизация</b>: элементы врождённо совместимы и служат сервисами друг для друга.</li>
+            <li><b>Конструирование вместо программирования</b> — система собирается из готовых описаний сущностей.</li>
+          </ul>
+        </div>
+        <div class="col" style="flex:1;">
+          <svg viewBox="0 0 460 300" width="100%" height="100%">
+            <defs>
+              <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#1d63dc"/><stop offset="1" stop-color="#0a326e"/>
+              </linearGradient>
+              <linearGradient id="g2" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#00b4d8"/><stop offset="1" stop-color="#0e7490"/>
+              </linearGradient>
+            </defs>
+            <rect x="10" y="10" width="440" height="280" rx="14" fill="none" stroke="#38bdf8" stroke-opacity=".45" stroke-width="1.5"/>
+            <text x="30" y="38" fill="#9db4d0" font-size="13" font-weight="700">ИНФОРМАЦИОННАЯ СИСТЕМА ОРГАНИЗАЦИИ</text>
+            <g>
+              <rect x="30" y="60" width="185" height="64" rx="10" fill="url(#g1)"/>
+              <circle cx="60" cy="60" r="7" fill="#1d63dc"/><circle cx="105" cy="60" r="7" fill="#1d63dc"/><circle cx="150" cy="60" r="7" fill="#1d63dc"/>
+              <text x="48" y="98" fill="#fff" font-size="15" font-weight="700">Справочник</text>
+              <rect x="245" y="60" width="185" height="64" rx="10" fill="url(#g2)"/>
+              <circle cx="275" cy="60" r="7" fill="#00b4d8"/><circle cx="320" cy="60" r="7" fill="#00b4d8"/><circle cx="365" cy="60" r="7" fill="#00b4d8"/>
+              <text x="263" y="98" fill="#fff" font-size="15" font-weight="700">Документ</text>
+              <rect x="30" y="150" width="185" height="64" rx="10" fill="url(#g2)"/>
+              <circle cx="60" cy="150" r="7" fill="#00b4d8"/><circle cx="105" cy="150" r="7" fill="#00b4d8"/><circle cx="150" cy="150" r="7" fill="#00b4d8"/>
+              <text x="48" y="188" fill="#fff" font-size="15" font-weight="700">Операция</text>
+              <rect x="245" y="150" width="185" height="64" rx="10" fill="url(#g1)"/>
+              <circle cx="275" cy="150" r="7" fill="#1d63dc"/><circle cx="320" cy="150" r="7" fill="#1d63dc"/><circle cx="365" cy="150" r="7" fill="#1d63dc"/>
+              <text x="263" y="188" fill="#fff" font-size="15" font-weight="700">Отчёт и учёт</text>
+            </g>
+            <text x="30" y="252" fill="#9db4d0" font-size="12.5">Каждый блок знает свои поля, правила и связи —</text>
+            <text x="30" y="270" fill="#9db4d0" font-size="12.5">система собирается из описаний, а не из кода.</text>
+          </svg>
+        </div>
+      </div>
+    </div>
+    <div class="foot"><div class="brand"><img src="assets/logo.png" alt="">От ODANT к WORK</div><div class="num">03 / 11</div></div>
+  </section>
+
+  <!-- 4. Фрактальность -->
+  <section class="slide">
+    <div class="head">
+      <div>
+        <div class="kicker">Фундамент · принцип</div>
+        <h2>Фрактальность: один принцип описания — <em>на всех уровнях</em></h2>
+      </div>
+      <div class="head-logo"><img src="assets/logo.png" alt="">ODANT·WORK</div>
+    </div>
+    <div class="body">
+      <div class="cols">
+        <div class="col" style="flex:1.05;">
+          <ul class="ticks">
+            <li><b>Поле → объект → класс → подразделение → организация</b> — каждый уровень устроен одинаково и описывает себя сам.</li>
+            <li><b>Структура каталогов = база данных = API = интерфейс.</b> Отдельные БД, контроллеры и роутинг не проектируются вручную — они вырастают из дерева.</li>
+            <li><b>Любой нюанс деятельности</b> — от единицы измерения до холдинга и отраслевой сети — находит своё место в модели.</li>
+            <li><b>Модель живёт вместе с организацией</b>: изменения вносятся в описание, а не переписываются в коде.</li>
+          </ul>
+        </div>
+        <div class="col" style="flex:1;">
+          <svg viewBox="0 0 460 300" width="100%" height="100%">
+            <rect x="8" y="8" width="444" height="284" rx="16" fill="none" stroke="#38bdf8" stroke-width="2"/>
+            <text x="26" y="36" fill="#eaf2fc" font-size="15" font-weight="800">Организация</text>
+            <rect x="26" y="50" width="408" height="224" rx="13" fill="none" stroke="#1d63dc" stroke-width="1.8"/>
+            <text x="42" y="74" fill="#9db4d0" font-size="13" font-weight="700">Подразделение</text>
+            <rect x="42" y="86" width="376" height="172" rx="11" fill="none" stroke="#00b4d8" stroke-width="1.6"/>
+            <text x="58" y="108" fill="#9db4d0" font-size="12.5" font-weight="700">Класс (справочник / документ)</text>
+            <rect x="58" y="120" width="344" height="122" rx="9" fill="none" stroke="#10b981" stroke-width="1.5"/>
+            <text x="74" y="141" fill="#9db4d0" font-size="12" font-weight="700">Объект</text>
+            <rect x="74" y="152" width="312" height="74" rx="8" fill="rgba(29,99,220,.18)" stroke="#38bdf8" stroke-width="1.2"/>
+            <text x="90" y="176" fill="#eaf2fc" font-size="12" font-weight="700">Поле</text>
+            <text x="90" y="196" fill="#9db4d0" font-size="11">тип · правило · связь · история</text>
+            <text x="90" y="212" fill="#9db4d0" font-size="11">тот же паттерн описания, что и у целой организации</text>
+          </svg>
+        </div>
+      </div>
+    </div>
+    <div class="foot"><div class="brand"><img src="assets/logo.png" alt="">От ODANT к WORK</div><div class="num">04 / 11</div></div>
+  </section>
+
+  <!-- 5. Доказательство -->
+  <section class="slide">
+    <div class="head">
+      <div>
+        <div class="kicker">Проверено практикой</div>
+        <h2>ODANT — <em>30+ лет</em> и сотни внедрений в реальном секторе</h2>
+      </div>
+      <div class="head-logo"><img src="assets/logo.png" alt="">ODANT·WORK</div>
+    </div>
+    <div class="body">
+      <div class="cols">
+        <div class="col card" style="text-align:center;">
+          <div class="big">200+<br><small>проектов внедрения</small></div>
+          <p style="margin-top:2.5mm;">Отраслевые системы для бизнеса и государства — на единой объектной платформе.</p>
+        </div>
+        <div class="col card" style="text-align:center;">
+          <div class="big">30+<br><small>лет развития платформы</small></div>
+          <p style="margin-top:2.5mm;">Реестр отечественного ПО, запись № 3505 от 03.05.2017. Полностью российская технология.</p>
+        </div>
+        <div class="col card" style="text-align:center;">
+          <div class="big" style="font-size:15pt;line-height:1.25;">ПАО «Россети»<br><small>импортозамещение SAP</small></div>
+          <p style="margin-top:2.5mm;">Опыт замещения SAP в масштабе одного из крупнейших энергохолдингов России.</p>
+        </div>
+      </div>
+      <div class="cols" style="margin-top:5mm;">
+        <div class="col card">
+          <h3>Отрасли</h3>
+          <p>Энергетика · ЖКХ · госсектор · медицина · образование и спорт · управляющие компании.</p>
+        </div>
+        <div class="col card">
+          <h3>Задачи</h3>
+          <p>Отчётность и НСИ, управление дебиторкой, диспетчеризация, цифровые платформы ЖКХ, мониторинг жилфонда.</p>
+        </div>
+        <div class="col card">
+          <h3>Партнёр-интегратор</h3>
+          <p>«Инфостандарт» — разработка, внедрение и сопровождение систем на ODANT. <b>infostandart.com</b></p>
+        </div>
+      </div>
+    </div>
+    <div class="foot"><div class="brand"><img src="assets/logo.png" alt="">От ODANT к WORK</div><div class="num">05 / 11</div></div>
+  </section>
+
+  <!-- 6. Барьер -->
+  <section class="slide">
+    <div class="head">
+      <div>
+        <div class="kicker">Барьер массового рынка</div>
+        <h2>Идеальная архитектура требовала <em>команды и года</em></h2>
+      </div>
+      <div class="head-logo"><img src="assets/logo.png" alt="">ODANT·WORK</div>
+    </div>
+    <div class="body">
+      <div class="cols">
+        <div class="col card">
+          <h3><span class="ico">👥</span>Команда специалистов</h3>
+          <p>Архитектор, аналитик, разработчик, внедренец, сопровождение. Конструирование вместо программирования — но конструктор всё равно требовал инженера.</p>
+        </div>
+        <div class="col card">
+          <h3><span class="ico">📅</span>Сроки от года</h3>
+          <p>Обследование, моделирование, настройка, обучение, опытная эксплуатация. Для крупного предприятия — оправданно. Для малого и среднего бизнеса — неподъёмно.</p>
+        </div>
+        <div class="col card">
+          <h3><span class="ico">🚪</span>Массовый рынок закрыт</h3>
+          <p>Сотни тысяч компаний нуждались в учёте и процессах, но не могли позволить себе проект внедрения. Технология была готова — экономика внедрения нет.</p>
+        </div>
+      </div>
+      <div class="lead" style="margin-top:6mm;">Вопрос был не в архитектуре. Вопрос был в том, <b>кто строит модель</b> и сколько это стоит.</div>
+    </div>
+    <div class="foot"><div class="brand"><img src="assets/logo.png" alt="">От ODANT к WORK</div><div class="num">06 / 11</div></div>
+  </section>
+
+  <!-- 7. Поворот -->
+  <section class="slide">
+    <div class="head">
+      <div>
+        <div class="kicker">WORK · преемник</div>
+        <h2>Те же принципы. Но вместо команды внедренцев — <em>агентская система</em></h2>
+      </div>
+      <div class="head-logo"><img src="assets/logo.png" alt="">ODANT·WORK</div>
+    </div>
+    <div class="body">
+      <div class="lead">WORK наследует объектную модель и фрактальный принцип ODANT — и добавляет внутрь платформы <b>оригинальный агентский харнес</b>: ИИ-консультант, ролевые агенты, эксперты, навыки и память.</div>
+      <div class="cols" style="margin-top:6mm;">
+        <div class="col card">
+          <h3><span class="ico">🧭</span>Консультант</h3>
+          <p>Понимает вашу деятельность в диалоге и сам строит модель: классы, роли, учёт, документы. То, что делала команда аналитиков.</p>
+        </div>
+        <div class="col card">
+          <h3><span class="ico">🤖</span>Агенты-роли</h3>
+          <p>Продажи, склад, финансы, кадры — у каждой роли свой агент с правами, задачами и экспертизой. То, что делали исполнители и операторы.</p>
+        </div>
+        <div class="col card">
+          <h3><span class="ico">🛠</span>Эксперты и навыки</h3>
+          <p>Учёт, отчётность, интеграции — подключаемые эксперты и переиспользуемые навыки. То, что писали разработчики под заказ.</p>
+        </div>
+      </div>
+      <div class="sub" style="font-size:12pt;color:var(--text);margin-top:6mm;"><b style="color:var(--accent-sky)">ODANT моделировал деятельность. WORK — моделирует и ведёт её сам.</b></div>
+    </div>
+    <div class="foot"><div class="brand"><img src="assets/logo.png" alt="">От ODANT к WORK</div><div class="num">07 / 11</div></div>
+  </section>
+
+  <!-- 8. Как работает -->
+  <section class="slide">
+    <div class="head">
+      <div>
+        <div class="kicker">Как это работает</div>
+        <h2>Обследует → моделирует → ведёт → <em>улучшает себя</em></h2>
+      </div>
+      <div class="head-logo"><img src="assets/logo.png" alt="">ODANT·WORK</div>
+    </div>
+    <div class="body">
+      <div class="cols">
+        <div class="col" style="flex:1.1;">
+          <svg viewBox="0 0 460 300" width="100%" height="100%">
+            <defs>
+              <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="#38bdf8"/>
+              </marker>
+            </defs>
+            <circle cx="230" cy="150" r="105" fill="none" stroke="#1d63dc" stroke-opacity=".5" stroke-width="1.5" stroke-dasharray="4 5"/>
+            <g font-size="13.5" font-weight="700">
+              <rect x="150" y="18" width="160" height="46" rx="10" fill="#0d1d35" stroke="#38bdf8"/>
+              <text x="230" y="46" fill="#eaf2fc" text-anchor="middle">1 · Обследует</text>
+              <rect x="312" y="128" width="146" height="46" rx="10" fill="#0d1d35" stroke="#38bdf8"/>
+              <text x="385" y="156" fill="#eaf2fc" text-anchor="middle">2 · Моделирует</text>
+              <rect x="150" y="238" width="160" height="46" rx="10" fill="#0d1d35" stroke="#38bdf8"/>
+              <text x="230" y="266" fill="#eaf2fc" text-anchor="middle">3 · Ведёт</text>
+              <rect x="2" y="128" width="146" height="46" rx="10" fill="#0d1d35" stroke="#10b981"/>
+              <text x="75" y="156" fill="#eaf2fc" text-anchor="middle">4 · Улучшает</text>
+            </g>
+            <g stroke="#38bdf8" stroke-width="2" fill="none" marker-end="url(#arr)">
+              <path d="M 310 52 Q 380 70 385 122"/>
+              <path d="M 385 174 Q 380 235 316 254"/>
+              <path d="M 150 262 Q 80 245 75 180"/>
+              <path d="M 75 128 Q 80 68 144 48"/>
+            </g>
+            <text x="230" y="143" fill="#9db4d0" font-size="12" text-anchor="middle">агентский харнес</text>
+            <text x="230" y="161" fill="#9db4d0" font-size="12" text-anchor="middle">внутри модели</text>
+          </svg>
+        </div>
+        <div class="col" style="flex:1;">
+          <ul class="ticks">
+            <li><b>Диалог вместо ТЗ.</b> Консультант задаёт вопросы о вашем бизнесе и собирает дерево организации.</li>
+            <li><b>Модель сразу работает.</b> Классы, роли и учёт создаются в платформе, а не в документе.</li>
+            <li><b>Агенты ведут деятельность.</b> Операции, документы, задачи — с правами ролей и полной историей.</li>
+            <li><b>Ночной аудит и самоисправление.</b> Система находит аномалии, чинит безопасное сама, сложное — эскалирует человеку.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <div class="foot"><div class="brand"><img src="assets/logo.png" alt="">От ODANT к WORK</div><div class="num">08 / 11</div></div>
+  </section>
+
+  <!-- 9. Под капотом -->
+  <section class="slide">
+    <div class="head">
+      <div>
+        <div class="kicker">Под капотом · доверие</div>
+        <h2>Инженерная база, на которой <em>можно положиться</em></h2>
+      </div>
+      <div class="head-logo"><img src="assets/logo.png" alt="">ODANT·WORK</div>
+    </div>
+    <div class="body">
+      <div class="cols">
+        <div class="col card">
+          <h3>«Всё есть файл»</h3>
+          <p>Единое дерево: данные, код, интерфейс и история — в одной модели. Каждая операция — артефакт и неопровержимый лог-факт.</p>
+        </div>
+        <div class="col card">
+          <h3>Канон и наследование</h3>
+          <p>Единый свод правил архитектуры; настройки наследуются сверху вниз и переопределяются ближе к месту. Без костылей.</p>
+        </div>
+        <div class="col card">
+          <h3>Права и роли</h3>
+          <p>Руководители и исполнители, замещения, доступ к объектам. Агенты работают с теми же правами, что и люди.</p>
+        </div>
+      </div>
+      <div class="cols" style="margin-top:5mm;">
+        <div class="col card">
+          <h3>Настоящий учёт</h3>
+          <p>Двойная запись, регистры, обороты и отчётность — по модели, отработанной на внедрениях ODANT. Исправления — сторно, не правка задним числом.</p>
+        </div>
+        <div class="col card">
+          <h3>Маркетплейс</h3>
+          <p>Плагины, конфигурации и эксперты подключаются как готовые модули — покупкой, а не разработкой под заказ.</p>
+        </div>
+        <div class="col card">
+          <h3>ИИ в вашем контуре</h3>
+          <p>Локальные модели на вашем оборудовании: данные не покидают периметр. Приватность по умолчанию.</p>
+        </div>
+      </div>
+    </div>
+    <div class="foot"><div class="brand"><img src="assets/logo.png" alt="">От ODANT к WORK</div><div class="num">09 / 11</div></div>
+  </section>
+
+  <!-- 10. Модель распространения -->
+  <section class="slide">
+    <div class="head">
+      <div>
+        <div class="kicker">Новая модель распространения</div>
+        <h2>ПАК, подписка и маркетплейс — <em>вместо проекта внедрения</em></h2>
+      </div>
+      <div class="head-logo"><img src="assets/logo.png" alt="">ODANT·WORK</div>
+    </div>
+    <div class="body">
+      <div class="cols">
+        <div class="col card">
+          <h3><span class="ico">🖥</span>ПАК ODANT-WORK</h3>
+          <div class="big" style="font-size:16pt;">5 млн ₽</div>
+          <p style="margin-top:2mm;">Сервер с локальным ИИ в вашем контуре: 10 рабочих мест, <b>вечная лицензия</b>, год поддержки Enterprise. Запуск — дни, не годы.</p>
+        </div>
+        <div class="col card">
+          <h3><span class="ico">📦</span>Лицензия на свою инфраструктуру</h3>
+          <div class="big" style="font-size:16pt;">4 млн ₽</div>
+          <p style="margin-top:2mm;">Вечная базовая лицензия, 10 мест, ИИ-агенты включены. Размещаете на собственных серверах.</p>
+        </div>
+        <div class="col card">
+          <h3><span class="ico">🔁</span>Подписка SLA</h3>
+          <div class="big" style="font-size:16pt;">от 10 тыс. ₽<br><small>за место в год</small></div>
+          <p style="margin-top:2mm;">Start · Business · Enterprise: обновления, поддержка и время реакции — по выбранному уровню.</p>
+        </div>
+        <div class="col card">
+          <h3><span class="ico">🧩</span>Маркетплейс</h3>
+          <div class="big" style="font-size:16pt;">плагины<br><small>и конфигурации</small></div>
+          <p style="margin-top:2mm;">Учёт, офис, процессы, отраслевые решения — готовые расширения покупаются и подключаются в один клик.</p>
+        </div>
+      </div>
+      <div class="sub" style="font-size:11.5pt;color:var(--text);margin-top:5mm;">Экономика перевернулась: <b style="color:var(--accent-sky)">вместо «команда + год» — «вы + агент, дни»</b>. Платформа окупается скоростью запуска, а не бюджетом проекта.</div>
+    </div>
+    <div class="foot"><div class="brand"><img src="assets/logo.png" alt="">От ODANT к WORK</div><div class="num">10 / 11</div></div>
+  </section>
+
+  <!-- 11. Финал -->
+  <section class="slide cover final">
+    <div class="logo-row">
+      <img src="assets/logo.png" alt="ODANT·WORK">
+      <div class="wordmark">ODANT<span>·</span>WORK</div>
+    </div>
+    <div class="cta">Начните сами —<br>или <em>поручите обследование агенту</em>.</div>
+    <div class="lead" style="font-size:12pt;">Разверните WORK, расскажите консультанту о своей деятельности — и получите работающую модель организации вместо технического задания.</div>
+    <div class="contacts">
+      <div class="contact"><small>Телефон</small>+7 (910) 642-39-14</div>
+      <div class="contact"><small>Телефон</small>+7 (4912) 77-70-21</div>
+      <div class="contact"><small>Почта</small>proman@artbis.ru</div>
+    </div>
+    <div class="foot" style="position:absolute;left:14mm;right:14mm;bottom:8mm;">
+      <div class="brand"><img src="assets/logo.png" alt="">От ODANT к WORK</div>
+      <div>odant.org · infostandart.com</div>
+    </div>
+  </section>
+
+  <div class="nav">
+    <button id="prev" title="Назад (←)">‹</button>
+    <button id="next" title="Вперёд (→)">›</button>
+  </div>
+  <div class="counter" id="counter"></div>
+
+  <script>
+    const slides = [...document.querySelectorAll('.slide')];
+    const single = new URLSearchParams(location.search).has('single');
+    let idx = Math.min(Math.max(parseInt(location.hash.replace('#', ''), 10) - 1 || 0, 0), slides.length - 1);
+    function show(i) {
+      idx = Math.min(Math.max(i, 0), slides.length - 1);
+      if (single) {
+        slides.forEach((s, k) => s.classList.toggle('active', k === idx));
+        document.getElementById('counter').textContent = (idx + 1) + ' / ' + slides.length;
+        history.replaceState(null, '', '#' + (idx + 1));
+      } else {
+        slides[idx].scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
+    if (single) {
+      document.body.classList.add('single');
+      show(idx);
+      document.getElementById('prev').onclick = () => show(idx - 1);
+      document.getElementById('next').onclick = () => show(idx + 1);
+      addEventListener('keydown', e => {
+        if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); show(idx + 1); }
+        if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) { e.preventDefault(); show(idx - 1); }
+        if (e.key === 'Home') show(0);
+        if (e.key === 'End') show(slides.length - 1);
+      });
+    }
+  </script>
+</body>
+</html>

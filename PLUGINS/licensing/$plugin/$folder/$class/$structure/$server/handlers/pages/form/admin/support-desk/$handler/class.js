@@ -183,7 +183,6 @@ export default {
           <option value="closed">Закрыт</option>
         </select>
         <input type="search" class="inp" style="flex:1 1 200px" placeholder="Поиск по номеру, клиенту, тексту…" ::value="query" @input="refresh()">
-        <button type="button" class="btn" @tap="refresh()">↻ Обновить</button>
         <button type="button" class="btn" :disabled="busy" @tap="activateRoutes()">Активировать маршруты</button>
         <button type="button" class="btn" @tap="toggleSettings()">⚙ Настройки ИИ и эскалации</button>
       </div>
@@ -331,10 +330,14 @@ export default {
     },
     attached() {
       this.refresh();
-      this._timer = setInterval(() => this.refresh(), 10_000);
+      // Обновление — по push-событиям поддержки (без поллинга, канон §7).
+      this._onSupportUpdate = () => this.refresh();
+      try { WORK?.chatEvents?.addEventListener('support:update', this._onSupportUpdate); } catch { /* ignore */ }
+      window.addEventListener('support:update', this._onSupportUpdate);
     },
     detached() {
-      if (this._timer) clearInterval(this._timer);
+      try { WORK?.chatEvents?.removeEventListener('support:update', this._onSupportUpdate); } catch { /* ignore */ }
+      window.removeEventListener('support:update', this._onSupportUpdate);
       this.closeRemote();
     },
     statusLabel(st) {

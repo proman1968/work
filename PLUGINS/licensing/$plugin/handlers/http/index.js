@@ -5,6 +5,7 @@
  */
 import path from 'node:path';
 import { createWorkSupportHub } from '../../lib/http-router.js';
+import { ensureServerTunnelUrl } from '../../lib/tunnel-url.js';
 import { resolveSupportPublicOrigin } from '../../lib/crypto.js';
 
 let cachedHub = null;
@@ -113,7 +114,16 @@ export async function getWorkSupportHub(targetItem) {
             return Array.isArray(r?.licenses) ? r.licenses : [];
         }
         : null;
-    const key = `${dataDir}|${dbPath}|${publicOrigin}|${moduleLicenseProvider ? 'mod' : ''}`;
+    // Публичный URL сервера через шлюз туннелей (tunnel_hub): только его публичные методы, без правок кода шлюза.
+    const tunnelItem = await findSiblingHub(container, 'tunnel_hub', 'tunnelHub').catch(() => null);
+    const tunnelActive = Boolean(tunnelItem && tunnelItem.DATA?.disabled !== true && typeof tunnelItem._getTunnelHubInstance === 'function');
+    const serverSyncProvider = tunnelActive
+        ? async ({ store, license, summary }) => {
+            const tunnelHub = await tunnelItem._getTunnelHubInstance();
+            return ensureServerTunnelUrl({ tunnelHub, store, license, summary });
+        }
+        : null;
+    const key = `${dataDir}|${dbPath}|${publicOrigin}|${moduleLicenseProvider ? 'mod' : ''}|${tunnelActive ? 'tun' : ''}`;
     if (cachedHub && cachedKey === key) {
         applyPluginSettings(cachedHub, targetItem);
         return cachedHub;
@@ -129,6 +139,7 @@ export async function getWorkSupportHub(targetItem) {
         supportOrigin: publicOrigin,
         onWalletTopupPaid: (payload) => creditWorkMarketWallet(targetItem, payload),
         moduleLicenseProvider,
+        serverSyncProvider,
     });
     cachedKey = key;
     applyPluginSettings(cachedHub, targetItem);

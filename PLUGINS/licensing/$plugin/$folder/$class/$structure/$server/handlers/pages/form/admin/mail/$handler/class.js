@@ -92,7 +92,6 @@ export default {
 
             <div class="bar">
                 <div class="h"><oda-icon icon="carbon:email" :size="18"></oda-icon><span>Почта и SMS хаба поддержки</span></div>
-                <button type="button" class="btn" :disabled="loading" @tap="load()">↻ Обновить</button>
             </div>
 
             <div ~if="error" class="msg-error">{{error}}</div>

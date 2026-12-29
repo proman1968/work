@@ -4,8 +4,8 @@
  * Общая витрина Маркетплейса — публичная страница `pages/marketplace` корня `$server`.
  */
 export default {
-    label: 'Мои товары',
-    description: 'Мои публикации в Маркетплейсе и мои покупки/подписки',
+    label: 'Покупки и публикации',
+    description: 'Мои покупки/подписки и публикации в Маркетплейсе (только чтение)',
     icon: 'carbon:store',
     order: 40,
     async allowUse($context, params) {
@@ -42,12 +42,14 @@ export default {
 
         <div ~if="noticeText" class="notice" :error="noticeError">{{noticeText}}</div>
 
+        <div class="muted">Раздел только для просмотра. Покупки и публикация модулей инициируются со своей инсталляции WORK.</div>
+
         <div class="card" ~if="summary">
             <div class="muted">Мои продажи: <b>{{summary.totalSales || 0}}</b> · Доход автора: <b>{{summary.totalAuthorRevenue || 0}} ₽</b> · Баланс кошелька: <b>{{summary.walletBalance || 0}} ₽</b></div>
         </div>
 
         <div class="card">
-            <div class="h"><oda-icon icon="carbon:catalog" :size="18"></oda-icon><span>Мои публикации ({{authored.length}})</span></div>
+            <div class="h"><oda-icon icon="carbon:catalog" :size="18"></oda-icon><span>Публикации ({{authored.length}})</span></div>
             <div ~if="!authored.length" class="muted">Публикаций пока нет.</div>
             <div class="items" ~if="authored.length">
                 <div class="item" ~for="authored">
@@ -66,7 +68,7 @@ export default {
         </div>
 
         <div class="card">
-            <div class="h"><oda-icon icon="carbon:shopping-cart" :size="18"></oda-icon><span>Мои покупки и подписки ({{purchases.length}})</span></div>
+            <div class="h"><oda-icon icon="carbon:shopping-cart" :size="18"></oda-icon><span>Покупки и подписки ({{purchases.length}})</span></div>
             <div ~if="!purchases.length" class="muted">Покупок пока нет.</div>
             <div class="items" ~if="purchases.length">
                 <div class="item" ~for="purchases">
@@ -94,7 +96,7 @@ export default {
         noticeText: '',
         noticeError: false,
         get headerActions() {
-            return [{ id: 'refresh', icon: 'icons:refresh', label: 'Обновить', disabled: Boolean(this.loading), onClick: () => this.load() }];
+            return [];
         },
         async attached() {
             if (!this.loaded)

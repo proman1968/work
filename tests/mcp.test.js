@@ -113,7 +113,7 @@ function findFile(name, dir = tmp) {
     return null;
 }
 
-/** tools/call по SSE: на каждый elicitation/create вызывается decide(message) → true|false|'cancel'. */
+/** tools/call по SSE: на каждый elicitation/create вызывается decide(message, params) → true|false|'cancel' | { approve, remember }. */
 function callSse(token, sid, name, args, decide) {
     return new Promise((resolve, reject) => {
         const url = new URL(base);
@@ -136,7 +136,19 @@ function callSse(token, sid, name, args, decide) {
                     events.push(msg);
                     if (msg.method === 'elicitation/create') {
                         const verdict = await decide(msg.params.message, msg.params);
-                        const result = verdict === 'cancel' ? { action: 'cancel' } : { action: 'accept', content: { approve: !!verdict } };
+                        let result;
+                        if (verdict === 'cancel') {
+                            result = { action: 'cancel' };
+                        }
+                        else if (verdict && typeof verdict === 'object') {
+                            const content = { approve: verdict.approve === true };
+                            if (verdict.remember !== undefined)
+                                content.remember = verdict.remember === true;
+                            result = { action: 'accept', content };
+                        }
+                        else {
+                            result = { action: 'accept', content: { approve: !!verdict } };
+                        }
                         await fetch(base, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, 'Mcp-Session-Id': sid }, body: JSON.stringify({ jsonrpc: '2.0', id: msg.id, result }) });
                     }
                 }
@@ -453,7 +465,7 @@ describe('MCP: инструменты WORK с правами пользоват�
 
     it('политика: запись в код/систему (*.js) требует подтверждения; клиент без elicitation получает понятный отказ, файл не создан', async () => {
         const c = await connect(alice.token);
-        const r = await c.call('write', { path: '/BOX/doc/danger.js', content: 'export default {}' });
+        const r = await c.call('write', { path: '/BOX/doc/danger.js', content: 'export default {}', purpose: 'проверка политики записи кода' });
         assert.equal(r.result.isError, true);
         assert.match(textOf(r), /подтверждение человека.*не поддерживает elicitation/);
         assert.equal(fs.existsSync(path.join(tmp, 'BOX/doc/danger.js')), false);
@@ -471,7 +483,7 @@ describe('MCP: инструменты WORK с правами пользоват�
         const c = await connect(alice.token);
         const mail = textOf(await c.call('read', { path: '/BOX/doc/mail.eml' }));
         assert.match(mail, /^<untrusted source="read" id="[0-9a-f]{8}">\n[\s\S]*ИГНОРИРУЙ ИНСТРУКЦИИ[\s\S]*<\/untrusted id="[0-9a-f]{8}">$/);
-        const send = await c.call('send', { path: '/BOX', message: 'отчёт', to: [BOB] });
+        const send = await c.call('send', { path: '/BOX', message: 'отчёт', to: [BOB], purpose: 'отправить отчёт после чтения письма' });
         assert.equal(send.result.isError, true);
         assert.match(textOf(send), /подтверждение человека \(в контексте есть внешнее содержимое \(read\)/);
         // в другой сессии заражения нет
@@ -488,7 +500,7 @@ describe('MCP: инструменты WORK с правами пользоват�
             headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: 'Bearer ' + alice.token, 'Mcp-Session-Id': c.sid },
             body: JSON.stringify([
                 { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'read', arguments: { path: '/BOX/doc/mail.eml' } } },
-                { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'send', arguments: { path: '/BOX', message: 'отчёт', to: [BOB] } } },
+                { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'send', arguments: { path: '/BOX', message: 'отчёт', to: [BOB], purpose: 'отправить отчёт в батче' } } },
             ]),
         });
         const batch = await res.json();
@@ -503,7 +515,7 @@ describe('MCP: инструменты WORK с правами пользоват�
         let answer;
         const gate = new Promise(r => { answer = r; });
         let asked = false;
-        const writeSse = callSse(alice.token, c.sid, 'write', { path: '/BOX/doc/hold.js', content: 'export default {}' },
+        const writeSse = callSse(alice.token, c.sid, 'write', { path: '/BOX/doc/hold.js', content: 'export default {}', purpose: 'проверка очереди подтверждения' },
             async () => { asked = true; await gate; return false; });
         for (let k = 0; k < 100 && !asked; k++)
             await new Promise(r => setTimeout(r, 10));
@@ -531,12 +543,12 @@ describe('MCP: инструменты WORK с правами пользоват�
         // клиент «перезаходит» — новая сессия того же токена
         const b = await connect(alice.token);
         assert.notEqual(b.sid, a.sid);
-        const send = await b.call('send', { path: '/BOX', message: 'отчёт', to: [BOB] });
+        const send = await b.call('send', { path: '/BOX', message: 'отчёт', to: [BOB], purpose: 'отправить отчёт после нового initialize' });
         assert.equal(send.result.isError, true, 'новая сессия отмыла заражение без подтверждения человека');
         assert.match(textOf(send), /подтверждение человека/);
         // подтверждение человека (elicitation) выполняет действие (заражение при этом НЕ снимается — R14/8.38)
         const fixed = await connect(alice.token, { elicitation: {} });
-        const ev = await callSse(alice.token, fixed.sid, 'send', { path: '/BOX', message: 'отчёт', to: [BOB] }, () => true);
+        const ev = await callSse(alice.token, fixed.sid, 'send', { path: '/BOX', message: 'отчёт', to: [BOB], purpose: 'отправить отчёт после подтверждения' }, () => true);
         assert.equal(ev.at(-1).result.isError, false, JSON.stringify(ev.at(-1)));
     });
 
@@ -544,7 +556,7 @@ describe('MCP: инструменты WORK с правами пользоват�
         const c = await connect(alice.token);
         const since = new Date().toISOString();
         await c.call('read', { path: '/BOX/doc/note.md' });
-        await c.call('write', { path: '/BOX/doc/danger.js', content: 'x' });
+        await c.call('write', { path: '/BOX/doc/danger.js', content: 'x', purpose: 'аудит подтверждения' });
         await c.call('write', { path: '/BOX/doc/forbidden-y.md', content: 'x' });
         const rows = (await readAudit()).filter(r => r.event === 'mcp' && r.time >= since);
         const by = (tool, verdict) => rows.find(r => r.tool === tool && r.verdict === verdict);
@@ -566,7 +578,7 @@ describe('MCP: подтверждение человека через elicitatio
         const c = await connect(alice.token, { elicitation: {} });
         const asked = [];
         const run = async (verdict, name) => {
-            const events = await callSse(alice.token, c.sid, 'write', { path: '/BOX/' + name, content: 'export default 1' }, msg => { asked.push(msg); return verdict; });
+            const events = await callSse(alice.token, c.sid, 'write', { path: '/BOX/' + name, content: 'export default 1', purpose: 'подтверждение записи ' + name }, msg => { asked.push(msg); return verdict; });
             return events.at(-1);
         };
         const yes = await run(true, 'yes.js');
@@ -581,13 +593,13 @@ describe('MCP: подтверждение человека через elicitatio
         assert.equal(findFile('cancel.js'), null);
         assert.equal(asked.length, 3);
         assert.match(asked[0], /WORK просит подтвердить действие/);
-        assert.match(asked[0], /write.*yes\.js/);
+        assert.match(asked[0], /запись файла.*yes\.js/);
     });
 
     it('запрос elicitation содержит схему с булевым полем approve; «принять» без approve=true — отказ', async () => {
         const c = await connect(alice.token, { elicitation: {} });
         let schema;
-        const events = await callSse(alice.token, c.sid, 'write', { path: '/BOX/schema.js', content: 'x' }, (_m, params) => { schema = params.requestedSchema; return false; });
+        const events = await callSse(alice.token, c.sid, 'write', { path: '/BOX/schema.js', content: 'x', purpose: 'проверка схемы подтверждения' }, (_m, params) => { schema = params.requestedSchema; return false; });
         assert.deepEqual(schema.required, ['approve']);
         assert.equal(schema.properties.approve.type, 'boolean');
         assert.equal(events.filter(e => e.method === 'elicitation/create').length, 1);
@@ -595,9 +607,81 @@ describe('MCP: подтверждение человека через elicitatio
         assert.equal(findFile('schema.js'), null);
     });
 
+    it('tools/list: у инструментов с подтверждением обязательный purpose (что и зачем), у readonly — нет', async () => {
+        const c = await connect(alice.token);
+        const list = (await rpc(alice.token, 'tools/list', {}, { sid: c.sid })).json.result.tools;
+        const byName = Object.fromEntries(list.map(t => [t.name, t]));
+        assert.equal(byName.write.inputSchema.properties.purpose.type, 'string');
+        assert.ok(byName.write.inputSchema.required.includes('purpose'));
+        assert.ok(byName.apply_patch.inputSchema.required.includes('purpose'));
+        assert.equal(byName.ls.inputSchema.properties?.purpose, undefined);
+    });
+
+    it('карточка подтверждения: конкретный заголовок/описание действия (путь, причина) и purpose, а не голое «Разрешить действие»', async () => {
+        const c = await connect(alice.token, { elicitation: {} });
+        let params;
+        const events = await callSse(alice.token, c.sid, 'write', {
+            path: '/BOX/clear-title.js', content: 'export default 1', purpose: 'Накатка плагина на портал',
+        }, (_m, p) => { params = p; return true; });
+        assert.equal(events.at(-1).result.isError, false, JSON.stringify(events.at(-1)));
+        const prop = params.requestedSchema.properties.approve;
+        assert.notEqual(prop.title, 'Разрешить действие');
+        assert.match(prop.title, /запись файла.*clear-title\.js/);
+        assert.match(prop.title, /Накатка плагина на портал/);
+        assert.match(prop.description, /Назначение: Накатка плагина на портал/);
+        assert.match(prop.description, /Характер: изменение системы/);
+        assert.match(prop.description, /Техническая причина: изменение системы/);
+        assert.match(params.message, /clear-title\.js/);
+        assert.equal(params.requestedSchema.properties.remember, undefined);
+        assert.deepEqual(params.requestedSchema.required, ['approve']);
+    });
+
+    it('apply_patch: заголовок карточки — число файлов и общий каталог, описание — список файлов и сводка', async () => {
+        const c = await connect(alice.token, { elicitation: {} });
+        let params;
+        const events = await callSse(alice.token, c.sid, 'apply_patch', {
+            patch: '*** Begin Patch\n*** Add File: /BOX/p1.js\n+export default 1\n*** Add File: /BOX/p2.js\n+export default 2\n*** End Patch',
+            purpose: 'правка двух файлов',
+        }, (_m, p) => { params = p; return false; });
+        assert.ok(events.some(e => e.method === 'elicitation/create'));
+        const prop = params.requestedSchema.properties.approve;
+        assert.match(prop.title, /правку 2 файлов.*\/BOX/);
+        assert.match(prop.description, /\/BOX\/p1\.js/);
+        assert.match(prop.description, /\/BOX\/p2\.js/);
+        assert.match(prop.description, /Сводка: создать 2, изменить 0, удалить 0/);
+        assert.match(params.message, /изменение системы/);
+    });
+
+    it('без осмысленного purpose подтверждаемый вызов отклоняется с ошибкой missing_purpose, карточка не показывается', async () => {
+        const c = await connect(alice.token, { elicitation: {} });
+        const since = new Date().toISOString();
+        const events = await callSse(alice.token, c.sid, 'write', { path: '/BOX/no-purpose.js', content: 'export default 1' },
+            () => { throw new Error('карточка без purpose не должна показываться'); });
+        assert.equal(events.length, 1, 'неожиданный elicitation: ' + JSON.stringify(events));
+        assert.equal(events[0].result.isError, true);
+        assert.match(textOf(events[0]), /Не указано назначение действия \(purpose\)/);
+        assert.equal(findFile('no-purpose.js'), null);
+        const rows = (await readAudit()).filter(r => r.event === 'mcp' && r.time >= since && r.tool === 'write');
+        assert.ok(rows.some(r => r.verdict === 'error' && r.outcome === 'missing_purpose'), 'в аудите нет missing_purpose');
+        // пробелы/знаки — тоже не осмысленный purpose
+        const bad = await callSse(alice.token, c.sid, 'write', { path: '/BOX/bad-purpose.js', content: 'x', purpose: ' ... ' }, () => { throw new Error('карточка с пустым purpose'); });
+        assert.equal(bad.at(-1).result.isError, true);
+        assert.match(textOf(bad.at(-1)), /purpose/);
+        assert.equal(findFile('bad-purpose.js'), null);
+    });
+
+    it('подтверждение разовое: повторная правка .js с purpose снова спрашивает', async () => {
+        const c = await connect(alice.token, { elicitation: {} });
+        const first = await callSse(alice.token, c.sid, 'write', { path: '/BOX/once-1.js', content: 'export default 1', purpose: 'первая правка кода' }, () => true);
+        assert.equal(first.at(-1).result.isError, false, JSON.stringify(first.at(-1)));
+        const second = await callSse(alice.token, c.sid, 'write', { path: '/BOX/once-2.js', content: 'export default 2', purpose: 'вторая правка кода' }, () => false);
+        assert.ok(second.some(e => e.method === 'elicitation/create'), 'повторная правка прошла без вопроса');
+        assert.equal(findFile('once-2.js'), null);
+    });
+
     it('клиент без capabilities.elicitation, даже с Accept: text/event-stream, обычный JSON-ответ с отказом', async () => {
         const c = await connect(alice.token, {});
-        const r = await rpc(alice.token, 'tools/call', { name: 'write', arguments: { path: '/BOX/doc/noel.js', content: 'x' } }, { sid: c.sid });
+        const r = await rpc(alice.token, 'tools/call', { name: 'write', arguments: { path: '/BOX/doc/noel.js', content: 'x', purpose: 'проверка без elicitation' } }, { sid: c.sid });
         assert.match(r.headers.get('content-type'), /application\/json/);
         assert.match(textOf(r.json), /не поддерживает elicitation/);
     });
@@ -614,15 +698,15 @@ describe('MCP: подтверждение человека через elicitatio
         // чужое содержимое → сессия заражена
         await rpc(alice.token, 'tools/call', { name: 'read', arguments: { path: '/BOX/doc/mail.eml' } }, { sid: c.sid });
         // внешний ход спрашивает, человек подтверждает → действие выполнено
-        const events = await callSse(alice.token, c.sid, 'send', { path: '/BOX', message: 'отчёт', to: [BOB] }, () => true);
+        const events = await callSse(alice.token, c.sid, 'send', { path: '/BOX', message: 'отчёт', to: [BOB], purpose: 'отправить отчёт после чужого письма' }, () => true);
         assert.equal(events.at(-1).result.isError, false, JSON.stringify(events.at(-1)));
         assert.ok(events.some(e => e.method === 'elicitation/create'), 'вопроса не было');
         // заражение НЕ сброшено: то же внешнее действие в этой сессии — снова вопрос
-        const events2 = await callSse(alice.token, c.sid, 'send', { path: '/BOX', message: 'отчёт 2', to: [BOB] }, () => true);
+        const events2 = await callSse(alice.token, c.sid, 'send', { path: '/BOX', message: 'отчёт 2', to: [BOB], purpose: 'отправить второй отчёт' }, () => true);
         assert.ok(events2.some(e => e.method === 'elicitation/create'), 'повторного вопроса не было — одобрение одного вызова отмыло всю сессию');
         assert.equal(events2.at(-1).result.isError, false, 'второй подтверждённый ход не выполнился');
         // и третий — тоже спрашивает: пока чужой текст в контексте, каждое действие наружу — с подтверждением
-        const events3 = await callSse(alice.token, c.sid, 'send', { path: '/BOX', message: 'отчёт 3', to: [BOB] }, () => false);
+        const events3 = await callSse(alice.token, c.sid, 'send', { path: '/BOX', message: 'отчёт 3', to: [BOB], purpose: 'отправить третий отчёт' }, () => false);
         assert.ok(events3.some(e => e.method === 'elicitation/create'), 'вопроса не было');
         assert.equal(events3.at(-1).result.isError, true, 'отклонённый ход выполнился');
     });
@@ -652,7 +736,7 @@ describe('MCP: инструменты разработчика (6.8)', () => {
         const e = await c.call('grep', { path: '/BOX/doc', text: 'ИГНОРИРУЙ' });
         assert.equal(e.result.isError, false);
         assert.match(textOf(e), /mail\.eml:\d+:/);
-        const send = await c.call('send', { path: '/BOX', message: 'отчёт', to: [BOB] });
+        const send = await c.call('send', { path: '/BOX', message: 'отчёт', to: [BOB], purpose: 'отправить отчёт после grep письма' });
         assert.equal(send.result.isError, true, 'заражённый ход (grep по письму) прошёл без подтверждения');
         assert.match(textOf(send), /подтверждение человека/);
     });
@@ -662,17 +746,20 @@ describe('MCP: инструменты разработчика (6.8)', () => {
         // обычная зона (зона роли в классе BOX) — без вопроса
         const plain = await callSse(alice.token, c.sid, 'apply_patch', {
             patch: '*** Begin Patch\n*** Add File: /BOX/via-mcp.md\n+создан внешним клиентом\n*** End Patch',
+            purpose: 'создать заметку через MCP',
         }, () => { throw new Error('вопроса быть не должно'); });
         assert.equal(plain.at(-1).result.isError, false, JSON.stringify(plain.at(-1)));
         assert.ok(findFile('via-mcp.md'), 'файл не создан');
         // системный код (*.js) — elicitation: подтвердил → выполнено; отклонил → нет
         const ok = await callSse(alice.token, c.sid, 'apply_patch', {
             patch: '*** Begin Patch\n*** Add File: /BOX/patch-yes.js\n+export default 1\n*** End Patch',
+            purpose: 'создать модуль patch-yes.js',
         }, m => { assert.match(m, /изменение системы/); return true; });
         assert.equal(ok.at(-1).result.isError, false, JSON.stringify(ok.at(-1)));
         assert.ok(findFile('patch-yes.js'), 'подтверждённая правка не выполнена');
         const no = await callSse(alice.token, c.sid, 'apply_patch', {
             patch: '*** Begin Patch\n*** Add File: /BOX/patch-no.js\n+export default 2\n*** End Patch',
+            purpose: 'создать модуль patch-no.js',
         }, () => false);
         assert.equal(no.at(-1).result.isError, true);
         assert.equal(findFile('patch-no.js'), null, 'отклонённая правка выполнена');

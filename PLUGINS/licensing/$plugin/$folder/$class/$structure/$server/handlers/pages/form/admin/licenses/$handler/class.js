@@ -64,12 +64,11 @@ export default {
             <div class="kpi"><div class="kpi-v">{{counts.orders || 0}}</div><div class="kpi-l">Заказы</div></div>
             <div class="kpi"><div class="kpi-v">{{counts.partners || 0}}</div><div class="kpi-l">Партнёры</div></div>
             <div class="kpi"><div class="kpi-v">{{counts.tickets || 0}}</div><div class="kpi-l">Обращения</div></div>
+            <div class="kpi"><div class="kpi-v">{{fmtRub(overview?.giftedTotalRub || 0)}}</div><div class="kpi-l">Подарено ({{overview?.giftedCount || 0}})</div></div>
         </div>
 
         <div class="bar">
             <input type="search" class="inp" style="flex:1 1 220px" placeholder="Поиск по e-mail, имени сервера, клиенту, HWID…" ::value="query">
-            <button type="button" class="btn" :disabled="busy" @tap="refresh()">↻ Обновить</button>
-            <button type="button" class="btn primary" :disabled="busy" @tap="openIssueForm()">＋ Выпустить лицензию</button>
             <span class="muted" ~if="overview?.publicOrigin">Хаб: {{overview.publicOrigin}}</span>
         </div>
 
@@ -141,12 +140,18 @@ export default {
                         <option value="enterprise">Enterprise</option>
                     </select>
                 </label>
+                <label class="field"><span class="muted">Обоснование подарка (обязательно)</span>
+                    <input type="text" class="inp" ::value="issueForm.reason" placeholder="Партнёрская выдача, компенсация…">
+                </label>
+                <label class="field"><span class="muted">Номинал, ₽ (учёт подарка{{issueForm.kind === 'module' ? ', 0 = из прайса' : ''}})</span>
+                    <input type="number" class="inp" min="0" step="1" ::value="issueForm.nominalAmountRub">
+                </label>
             </div>
             <div class="row" ~if="issueForm.kind !== 'module'">
                 <label class="row" style="gap:6px"><input type="checkbox" ::checked="issueForm.unlimited"> Безлимит мест</label>
                 <label class="row" style="gap:6px"><input type="checkbox" ::checked="issueForm.baseActivated"> Активировать базу сразу</label>
             </div>
-            <div class="muted">Ручной выпуск BOSS без заказа и оплаты; решение фиксируется в записи. Для плагинов — запись покупки с нулевой суммой в Маркетплейсе.</div>
+            <div class="muted">Ручной выпуск BOSS = подарок: фиксируется заказом-подарком (номинал, скидка 100%, причина) и проводкой «подарки → выручка по подаркам» в Биллинге. Для плагинов — запись покупки с нулевой суммой в Маркетплейсе.</div>
             <div class="row">
                 <button type="button" class="btn primary" :disabled="busy" @tap="submitIssue()">Выпустить</button>
                 <button type="button" class="btn" @tap="closeIssueForm()">Отмена</button>
@@ -222,15 +227,17 @@ export default {
                 <div class="order-main">
                     <div class="row">
                         <b>{{$for.item.orderId}}</b>
-                        <span class="tag" ~class="$for.item.status === 'paid' ? 'ok' : ($for.item.status === 'canceled' ? '' : 'warn')">{{orderStatusLabel($for.item.status)}}</span>
+                        <span class="tag" ~class="$for.item.status === 'paid' ? 'ok' : ($for.item.status === 'canceled' ? '' : 'warn')">{{$for.item.kind === 'gift' ? 'Подарок' : orderStatusLabel($for.item.status)}}</span>
                         <span class="tag info" ~if="$for.item.paymentMethod === 'invoice'">счёт</span>
+                        <span class="tag info" ~if="$for.item.kind === 'gift'">номинал {{fmtRub($for.item.nominalAmountRub)}}</span>
                     </div>
-                    <div class="muted">{{$for.item.customer?.name || $for.item.customer?.email || '—'}} · {{$for.item.licenseId || 'новый сервер'}} · {{fmtDate($for.item.createdAt)}}</div>
+                    <div class="muted">{{$for.item.customer?.name || $for.item.customer?.email || $for.item.ownerEmail || '—'}} · {{$for.item.title || $for.item.licenseId || 'новый сервер'}} · {{fmtDate($for.item.createdAt)}}</div>
                     <div class="muted" ~if="$for.item.invoiceNumber">Счёт: {{$for.item.invoiceNumber}}</div>
+                    <div class="muted" ~if="$for.item.kind === 'gift'">Причина: {{$for.item.reason}}{{ $for.item.ledgerPosted === false && $for.item.nominalAmountRub > 0 ? ' · проводка не выполнена' : '' }}</div>
                 </div>
-                <b style="white-space:nowrap">{{fmtRub($for.item.amountRub)}}</b>
+                <b style="white-space:nowrap">{{fmtRub($for.item.kind === 'gift' ? 0 : $for.item.amountRub)}}</b>
                 <button type="button" class="btn ok" ~if="isAwaitingInvoice($for.item)" :disabled="busy" @tap="confirmInvoice($for.item)">Подтвердить оплату счёта</button>
-                <button type="button" class="btn warn" ~if="$for.item.status === 'paid'" :disabled="busy" @tap="reverseOrder($for.item)">Сторно</button>
+                <button type="button" class="btn warn" ~if="$for.item.status === 'paid' && $for.item.kind !== 'gift'" :disabled="busy" @tap="reverseOrder($for.item)">Сторно</button>
             </div>
         </div>
         `,
@@ -243,6 +250,10 @@ export default {
         addonForm: null,
         issueForm: null,
         issuedToken: null,
+        get headerActions() {
+            // Действия формы — только на тайтле (канон §7). Обновление — по событиям, кнопки «Обновить» нет.
+            return [{ id: 'issue', icon: 'carbon:add-alt', label: 'Выпустить лицензию', disabled: Boolean(this.busy), onClick: () => this.openIssueForm() }];
+        },
         get counts() {
             return this.overview?.counts || {};
         },
@@ -263,6 +274,12 @@ export default {
         },
         attached() {
             this.refresh();
+            this._onLicChanged = () => { this.refresh(); };
+            window.addEventListener('work:license-changed', this._onLicChanged);
+        },
+        detached() {
+            if (this._onLicChanged)
+                window.removeEventListener('work:license-changed', this._onLicChanged);
         },
         fmtDate(ms) {
             if (!ms) return '—';
@@ -307,6 +324,7 @@ export default {
                 customerName: '', customerInn: '', baseSeats: 10, tier: 'enterprise',
                 unlimited: false, baseActivated: true,
                 moduleId: '', unit: 'per_project', maxProjects: 1, years: 1, nodeFingerprint: '',
+                reason: '', nominalAmountRub: 0,
             };
         },
         closeIssueForm() {
@@ -318,6 +336,16 @@ export default {
             const ownerEmail = String(f.ownerEmail || '').trim().toLowerCase();
             if (!ownerEmail || !ownerEmail.includes('@')) {
                 this.error = 'Укажите корректный e-mail владельца.';
+                return;
+            }
+            const reason = String(f.reason || '').trim();
+            if (!reason) {
+                this.error = 'Укажите обоснование подарка — бесплатная выдача учитывается финансово.';
+                return;
+            }
+            const nominalAmountRub = Math.max(0, Math.round(Number(f.nominalAmountRub) || 0));
+            if (f.kind !== 'module' && nominalAmountRub <= 0) {
+                this.error = 'Укажите номинал подаренной лицензии в рублях.';
                 return;
             }
             let payload;
@@ -334,6 +362,8 @@ export default {
                     maxProjects: Math.max(1, Math.round(Number(f.maxProjects) || 1)),
                     years: Math.max(0, Math.min(5, Math.round(Number(f.years) || 0))),
                     nodeFingerprint: String(f.nodeFingerprint || '').trim() || undefined,
+                    reason,
+                    nominalAmountRub,
                 };
             }
             else {
@@ -347,6 +377,8 @@ export default {
                     unlimited: Boolean(f.unlimited),
                     includedSupportTier: ['start', 'business', 'enterprise'].includes(f.tier) ? f.tier : 'enterprise',
                     baseActivated: Boolean(f.baseActivated),
+                    reason,
+                    nominalAmountRub,
                 };
             }
             this.busy = true;
@@ -354,9 +386,12 @@ export default {
             this.notice = '';
             try {
                 const res = await (this.pluginSource || this.$item).fetch('support_issue_license', {}, JSON.stringify(payload));
-                this.notice = payload.kind === 'module'
+                const giftInfo = res?.giftOrderId
+                    ? ` Подарок учтён: ${res.giftOrderId} на ${this.fmtRub(res.nominalAmountRub)}${res.ledgerPosted ? '' : (res.ledgerError ? ' (без проводки: ' + res.ledgerError + ')' : ' (без проводки)')}.`
+                    : '';
+                this.notice = (payload.kind === 'module'
                     ? `Лицензия плагина ${payload.moduleId} выпущена вручную.`
-                    : `Лицензия ${res?.licenseId || payload.licenseId || '(новая)'} выпущена вручную${payload.baseActivated ? ', база активирована' : ' (база не активирована)'}.`;
+                    : `Лицензия ${res?.licenseId || payload.licenseId || '(новая)'} выпущена вручную${payload.baseActivated ? ', база активирована' : ' (база не активирована)'}.`) + giftInfo;
                 this.issueForm = null;
                 this.busy = false;
                 await this.refresh();

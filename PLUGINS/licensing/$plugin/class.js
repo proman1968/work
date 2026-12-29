@@ -106,6 +106,8 @@ export default {
         client_my_tickets: 'user',
         client_ticket_create: 'user',
         client_ticket_reply: 'user',
+        client_binding_link_claim: 'user',
+        client_server_reserve_url: 'user',
     },
 
     /** Публичный ключ Ed25519 Хаба для проверки owk1-токенов и подписанных аттестаций соседними плагинами сервера поддержки. */
@@ -136,9 +138,14 @@ export default {
         const { getWorkSupportHub } = await loadWorkSupportModule(this, 'handlers/http/index.js');
         const hub = await getWorkSupportHub(this);
         const st = hub.store.state || {};
+        const gifts = typeof hub.store.getGiftOrdersSummary === 'function'
+            ? hub.store.getGiftOrdersSummary()
+            : { count: 0, nominalTotalRub: 0 };
         return {
             ok: true,
             publicOrigin: hub.store.getEffectiveHubUrl(),
+            giftedCount: gifts.count,
+            giftedTotalRub: gifts.nominalTotalRub,
             counts: {
                 accounts: Object.keys(st.accounts || st.users || {}).length,
                 servers: Math.max(Object.keys(st.networkServers || st.servers || {}).length, Object.keys(st.licenses || {}).length),
@@ -169,16 +176,108 @@ export default {
         return hub.completeOrderPayment(String(payload.orderId), payload);
     },
 
-    /** Выпустить или обновить лицензию напрямую боссом сервера поддержки (ручной выпуск без заказа).
-     *  kind:module — лицензия плагина: выпуск через маркетплейс (запись покупки с нулевой суммой). */
+    /** Найти активный соседний плагин шлюза туннелей (tunnel_hub) — только его публичные методы. */
+    async _findTunnelSibling() {
+        const container = this.$parent || null;
+        const kids = (await Promise.resolve(container?.children || container?.items || []).catch(() => [])) || [];
+        for (const k of kids) {
+            if (!k || k === this)
+                continue;
+            await k.init?.catch?.(() => null);
+            if (k.DATA?.tunnelHub === true && k.DATA?.disabled !== true && typeof k._getTunnelHubInstance === 'function')
+                return k;
+        }
+        return null;
+    },
+
+    async _getTunnelHubLite() {
+        try {
+            const sibling = await this._findTunnelSibling();
+            if (!sibling)
+                return null;
+            return await sibling._getTunnelHubInstance();
+        }
+        catch {
+            return null;
+        }
+    },
+
+    /** Найти активный соседний плагин billing (для финансовой проводки подарка). */
+    async _findBillingSibling() {
+        const container = this.$parent || null;
+        const kids = (await Promise.resolve(container?.children || container?.items || []).catch(() => [])) || [];
+        for (const k of kids) {
+            if (!k || k === this)
+                continue;
+            await k.init?.catch?.(() => null);
+            if (k.DATA?.billingHub === true && k.DATA?.disabled !== true && typeof k._billing_post_gift === 'function')
+                return k;
+        }
+        return null;
+    },
+
+    /**
+     * Зафиксировать бесплатную выдачу лицензии финансово: заказ-подарок (номинал, скидка 100% «подарок»,
+     * обязательная причина) + проводка Дт подарки → Кт выручка-подарки в billing (если активен).
+     */
+    async _recordGiftIssue({ hub, payload = {}, nominalAmountRub = 0, title = '', licenseId = '', moduleId = '', ownerAccountId = '', ownerEmail = '', reason = '' }) {
+        const cleanReason = String(reason || payload.reason || payload.giftReason || '').trim();
+        if (!cleanReason)
+            throw new Error('Для бесплатной выдачи лицензии укажите причину (обоснование подарка)');
+        const nominal = Math.max(0, Math.round(Number(nominalAmountRub) || 0));
+        const order = hub.store.createGiftOrder({
+            title,
+            nominalAmountRub: nominal,
+            reason: cleanReason,
+            ownerAccountId,
+            ownerEmail,
+            licenseId,
+            moduleId,
+            issuedBy: String(payload.session?.uid || payload.uid || ''),
+            items: [{ title, nominalAmountRub: nominal }],
+            kind: moduleId ? 'module' : 'license',
+        });
+        let ledger = null;
+        let ledgerError = '';
+        if (nominal > 0) {
+            try {
+                const billing = await this._findBillingSibling();
+                if (billing) {
+                    const res = await billing._billing_post_gift({
+                        nominalAmountRub: nominal,
+                        refId: order.orderId,
+                        title: `${title} (подарок: ${cleanReason})`,
+                    });
+                    ledger = res?.entry || null;
+                    if (ledger)
+                        hub.store.markGiftOrderPosted(order.orderId, ledger);
+                }
+                else {
+                    ledgerError = 'Плагин billing не активен — проводка подарка не выполнена';
+                }
+            }
+            catch (err) {
+                ledgerError = String(err?.message || err);
+            }
+        }
+        return { order, ledger, ledgerError };
+    },
+
+    /** Выпустить или обновить лицензию напрямую боссом сервера поддержки (бесплатный ручной выпуск = подарок).
+     *  kind:module — лицензия плагина: выпуск через маркетплейс (запись покупки с нулевой суммой).
+     *  Обязательно фиксируется заказом-подарком с номиналом и причиной (учёт «сколько подарили»). */
     async support_issue_license(params = {}) {
         await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
         const payload = parsePostPayload(params);
+        if (!String(payload.reason || payload.giftReason || '').trim())
+            throw new Error('Для бесплатной выдачи лицензии укажите причину (обоснование подарка)');
+        if (String(payload.kind || '').toLowerCase() !== 'module' && !(Number(payload.nominalAmountRub) > 0))
+            throw new Error('Укажите номинал подаренной лицензии в рублях (nominalAmountRub)');
+        const { getWorkSupportHub } = await loadWorkSupportModule(this, 'handlers/http/index.js');
+        const hub = await getWorkSupportHub(this);
         if (String(payload.kind || '').toLowerCase() === 'module') {
             let buyerAccountId = String(payload.ownerAccountId || payload.buyerAccountId || '').trim();
             if (!buyerAccountId && payload.ownerEmail) {
-                const { getWorkSupportHub } = await loadWorkSupportModule(this, 'handlers/http/index.js');
-                const hub = await getWorkSupportHub(this);
                 const email = String(payload.ownerEmail).trim().toLowerCase();
                 const u = hub.store.state.users?.[email] || Object.values(hub.store.state.users || {}).find(x => String(x.email || '').toLowerCase() === email);
                 buyerAccountId = String(u?.userId || '');
@@ -199,7 +298,7 @@ export default {
             }
             if (!marketItem)
                 throw new Error('Плагин Маркетплейс не активен — выпуск лицензий плагинов недоступен');
-            return marketItem._issueManualModuleLicense({
+            const res = await marketItem._issueManualModuleLicense({
                 moduleId: payload.moduleId,
                 buyerAccountId,
                 buyerNodeFingerprint: payload.nodeFingerprint || '',
@@ -207,10 +306,33 @@ export default {
                 unit: payload.unit,
                 maxProjects: payload.maxProjects,
             });
+            // Номинал: явно указанный админом (> 0) или расчёт по прайсу модуля (UI шлёт 0 = «из прайса»).
+            const requestedNominal = Math.max(0, Math.round(Number(payload.nominalAmountRub ?? 0) || 0));
+            const nominal = requestedNominal > 0 ? requestedNominal : Math.max(0, Math.round(Number(res?.nominalAmountRub ?? 0) || 0));
+            const gift = await this._recordGiftIssue({
+                hub,
+                payload,
+                nominalAmountRub: nominal,
+                title: `Лицензия плагина ${payload.moduleId}`,
+                moduleId: String(payload.moduleId || ''),
+                ownerAccountId: buyerAccountId,
+                ownerEmail: payload.ownerEmail || '',
+                licenseId: String(res?.purchaseId || ''),
+            });
+            return { ...res, giftOrderId: gift.order.orderId, nominalAmountRub: nominal, ledgerPosted: Boolean(gift.ledger), ledgerError: gift.ledgerError || '' };
         }
-        const { getWorkSupportHub } = await loadWorkSupportModule(this, 'handlers/http/index.js');
-        const hub = await getWorkSupportHub(this);
-        return hub.store.issueOrUpdateLicense({ ...payload, issuedManually: true });
+        const summary = hub.store.issueOrUpdateLicense({ ...payload, issuedManually: true });
+        const nominal = Math.max(0, Math.round(Number(payload.nominalAmountRub ?? 0) || 0));
+        const gift = await this._recordGiftIssue({
+            hub,
+            payload,
+            nominalAmountRub: nominal,
+            title: `Лицензия ${summary?.licenseId || payload.licenseId || '(новая)'}`,
+            licenseId: String(summary?.licenseId || payload.licenseId || ''),
+            ownerAccountId: String(payload.ownerAccountId || summary?.ownerAccountId || ''),
+            ownerEmail: payload.ownerEmail || summary?.ownerEmail || '',
+        });
+        return { ...(summary || {}), ok: true, giftOrderId: gift.order.orderId, nominalAmountRub: nominal, ledgerPosted: Boolean(gift.ledger), ledgerError: gift.ledgerError || '' };
     },
 
     /** Административное управление сервером/лицензией: активация базы, доп. подписка, сброс HWID. */
@@ -617,33 +739,172 @@ export default {
         return { ok: true, email: ctx.email, accountId: ctx.accountId, licenses };
     },
 
-    /** Свои серверы (устройства) и их лицензии — единый источник для «Моих серверов» и второго слоя лицензии. */
+    /** Свои серверы (устройства) и их лицензии — единый источник для «Серверов» кабинета (только чтение). */
     async client_my_servers(params = {}) {
         const ctx = await this._clientContext(params);
+        const { isSubscriptionActive } = await loadWorkSupportModule(this, 'lib/tunnel-url.js');
         const list = ctx.user ? ctx.store.listUserServers(ctx.user) : [];
-        const servers = list.map(s => ({
-            licenseId: s.licenseId,
-            serverName: s.serverName || '',
-            sku: s.baseSku || s.sku || '',
-            baseSeats: Number(s.baseSeats || 0),
-            addonSeats: Number(s.addonSeats || 0),
-            totalSeats: Number(s.totalSeats || 0),
-            unlimited: s.revoked !== true && (s.certificate?.unlimited === true || s.unlimited === true),
-            baseActivated: s.baseActivated !== false,
-            revoked: s.revoked === true,
-            issuedAt: s.issuedAt || 0,
-            hwid: s.hardware?.hwid || s.hwid || '',
-            hwidBound: Boolean(s.hwidBound),
-            baseSupportUntil: s.baseSupportUntil || 0,
-            supportActive: Boolean(s.support?.active ?? s.supportActive),
-            supportTier: s.support?.tierName || s.supportTier || '',
-            supportUntil: s.support?.until || s.baseSupportUntil || s.supportUntil || 0,
-            supportRemaining: Number(s.support?.ticketsRemaining ?? s.supportRemaining ?? 0),
-            customerName: s.customer?.name || s.customerName || '',
-            hubUrl: s.hubUrl || '',
-            hubToken: s.revoked === true ? '' : (s.hubToken || ''),
-        }));
+        const now = Date.now();
+        // Модульные лицензии владельца (маркетплейс) — один запрос на список серверов.
+        let mods = [];
+        if (ctx.user && typeof ctx.store.moduleLicenseProvider === 'function') {
+            try {
+                const r = await ctx.store.moduleLicenseProvider(ctx.user.userId);
+                mods = Array.isArray(r) ? r : [];
+            }
+            catch { mods = []; }
+        }
+        // Внешний доступ (шлюз туннелей) — только чтение, если плагин активен.
+        const tunnelHub = await this._getTunnelHubLite();
+        let tunnels = [];
+        let tunnelBaseDomain = '';
+        if (tunnelHub) {
+            try { tunnels = tunnelHub.listTunnels({ ownerAccountId: ctx.accountId || '' }) || []; }
+            catch { tunnels = []; }
+            try { tunnelBaseDomain = String(tunnelHub.getPublicConfig?.()?.tunnelBaseDomain || ''); }
+            catch { tunnelBaseDomain = ''; }
+        }
+        const unitLabel = (unit = '', max = 0) => {
+            const u = String(unit || '').toLowerCase();
+            if (u === 'per_project' || u === 'project' || u === 'projects')
+                return max > 0 ? `${max} проектов` : 'проекты';
+            if (u === 'per_user' || u === 'user' || u === 'users')
+                return max > 0 ? `${max} пользователей` : 'пользователи';
+            if (u === 'per_server' || u === 'server' || u === 'servers')
+                return 'сервер';
+            return u ? String(unit) : '—';
+        };
+        const describeModule = (m) => {
+            const exp = Number(m.expiresAt || 0);
+            const trial = Number(m.trialUntil || 0);
+            const graceUntil = Number(m.graceUntil || 0) || (exp ? exp + 7 * 86400_000 : 0);
+            let status = 'active';
+            if (trial && trial <= now)
+                status = 'trial_expired';
+            else if (trial && !exp)
+                status = 'trial';
+            else if (exp && exp <= now)
+                status = (graceUntil && now <= graceUntil) ? 'grace' : 'expired';
+            const maxProjects = Number(m.maxProjects || 0);
+            return {
+                fileName: `license-plugin-${String(m.moduleId || '').replace(/[^a-zA-Z0-9._-]/g, '_')}.lic.json`,
+                kind: 'module',
+                moduleId: String(m.moduleId || ''),
+                seats: 0,
+                unitsText: unitLabel(m.unit, maxProjects),
+                tier: '',
+                expiresAt: exp,
+                perpetual: m.perpetual === true || !exp,
+                trialUntil: trial,
+                graceUntil: graceUntil || 0,
+                unlimited: false,
+                supportTier: '',
+                supportUntil: 0,
+                supportRemaining: 0,
+                status,
+            };
+        };
+        const servers = list.map(s => {
+            const subActive = isSubscriptionActive({ revoked: s.revoked, baseActivated: s.baseActivated, addonSeats: s.addonSeats });
+            const rawFiles = typeof ctx.store.buildLicenseFiles === 'function' ? ctx.store.buildLicenseFiles(s.licenseId) : [];
+            const files = rawFiles.map(f => {
+                const lf = f.licenseFile || {};
+                const isBase = f.kind === 'base';
+                const exp = Number(lf.expiresAt || 0);
+                const status = s.revoked === true ? 'revoked'
+                    : isBase ? (s.baseActivated === true ? 'active' : 'pending')
+                        : (exp > now ? 'active' : 'expired');
+                return {
+                    fileName: String(f.fileName || ''),
+                    kind: String(f.kind || ''),
+                    seats: Number(lf.seats || 0),
+                    tier: String(lf.tier || ''),
+                    expiresAt: exp,
+                    perpetual: lf.perpetual === true || !exp,
+                    unlimited: isBase && s.certificate?.unlimited === true,
+                    supportTier: isBase ? String(s.support?.tierName || '') : '',
+                    supportUntil: isBase ? Number(s.baseSupportUntil || 0) : 0,
+                    supportRemaining: isBase ? Number(s.support?.ticketsRemaining || 0) : 0,
+                    status,
+                };
+            });
+            const srvFp = String(s.certificate?.network?.nodeFingerprint || s.hardware?.nodeFingerprint || '').toUpperCase();
+            for (const m of mods) {
+                if (!m || !m.moduleId)
+                    continue;
+                const mid = String(m.moduleId);
+                // Лицензия плагина tunnel — благо подписки: без неё в дереве сервера не показывается.
+                if (mid === 'tunnel' && !subActive)
+                    continue;
+                const mFp = String(m.nodeFingerprint || '').toUpperCase();
+                if (mFp && srvFp && mFp !== srvFp)
+                    continue;
+                if (mFp && !srvFp)
+                    continue;
+                files.push(describeModule(m));
+            }
+            const serverId = String(s.serverId || s.network?.serverId || '').toUpperCase();
+            const row = (tunnels || []).find(t => t && ((serverId && String(t.serverId || '').toUpperCase() === serverId) || (s.tunnelSlug && t.slug === s.tunnelSlug))) || null;
+            const slug = String(row?.slug || s.tunnelSlug || '');
+            const publicUrl = String(row?.publicUrl || (slug && tunnelBaseDomain ? `https://${slug}.${tunnelBaseDomain}` : '') || '');
+            const tunnelStatus = String(row?.status || (slug ? (s.tunnelStatus || 'suspended') : ''));
+            return {
+                licenseId: s.licenseId,
+                serverName: s.serverName || '',
+                hostname: String(s.hostname || ''),
+                os: String(s.os || ''),
+                sku: s.baseSku || s.sku || '',
+                baseSeats: Number(s.baseSeats || 0),
+                addonSeats: Number(s.addonSeats || 0),
+                totalSeats: Number(s.totalSeats || 0),
+                unlimited: s.revoked !== true && (s.certificate?.unlimited === true || s.unlimited === true),
+                baseActivated: s.baseActivated !== false,
+                revoked: s.revoked === true,
+                issuedAt: s.issuedAt || 0,
+                hwid: s.hardware?.hwid || s.hwid || '',
+                hwidBound: Boolean(s.hwidBound),
+                serverId: s.serverId || s.network?.serverId || '',
+                publicUrl,
+                tunnelSlug: slug,
+                tunnelStatus,
+                files,
+                baseSupportUntil: s.baseSupportUntil || 0,
+                supportActive: Boolean(s.support?.active ?? s.supportActive),
+                supportTier: s.support?.tierName || s.supportTier || '',
+                supportUntil: s.support?.until || s.baseSupportUntil || s.supportUntil || 0,
+                supportRemaining: Number(s.support?.ticketsRemaining ?? s.supportRemaining ?? 0),
+                customerName: s.customer?.name || s.customerName || '',
+                hubUrl: s.hubUrl || '',
+                hubToken: s.revoked === true ? '' : (s.hubToken || ''),
+            };
+        });
         return { ok: true, email: ctx.email, accountId: ctx.accountId, servers };
+    },
+
+    /** Получить (зарезервировать) публичный URL сервера через шлюз туннелей; владелец сервера или BOSS. */
+    async client_server_reserve_url(params = {}, post = {}) {
+        const ctx = await this._clientContext(params);
+        if (!ctx.user)
+            throw new Error('Аккаунт клиента не найден в лицензионном хранилище Хаба');
+        const body = { ...parsePostPayload(params), ...(post && typeof post === 'object' ? post : {}) };
+        const licenseId = String(body.licenseId || '').trim();
+        const owned = ctx.store.listUserServers(ctx.user).find(s => s.licenseId === licenseId);
+        if (!owned)
+            throw new Error('Сервер не найден среди ваших серверов');
+        const tunnelHub = await this._getTunnelHubLite();
+        if (!tunnelHub)
+            throw new Error('Шлюз туннелей WORK не активен на сервере поддержки');
+        const { ensureServerTunnelUrl } = await loadWorkSupportModule(this, 'lib/tunnel-url.js');
+        const res = await ensureServerTunnelUrl({
+            tunnelHub,
+            store: ctx.store,
+            license: ctx.store.state.licenses?.[licenseId],
+            summary: owned,
+            requestedSlug: body.slug || '',
+        });
+        if (!res)
+            throw new Error('Не удалось получить публичный URL сервера');
+        return res;
     },
 
     async client_server_create(params = {}, post = {}) {
@@ -686,6 +947,15 @@ export default {
         if (!owned)
             throw new Error('Сервер не найден среди ваших серверов');
         return ctx.store.deleteUserServer(ctx.user.email, { licenseId: body.licenseId || '' });
+    },
+
+    /** Автопривязка сервера по одноразовому коду ссылки (переход из инсталляции в ЛК: сервер привязывается к вошедшему аккаунту). */
+    async client_binding_link_claim(params = {}, post = {}) {
+        const ctx = await this._clientContext(params);
+        if (!ctx.user)
+            throw new Error('Войдите в личный кабинет, чтобы привязать сервер');
+        const body = { ...parsePostPayload(params), ...(post && typeof post === 'object' ? post : {}) };
+        return ctx.store.claimBindingLink(String(body.code || ''), ctx.user.email);
     },
 
     /** Свои обращения в поддержку. API для внешних клиентов: в UI вкладки «Поддержка» нет, обращения создаются контекстно. */

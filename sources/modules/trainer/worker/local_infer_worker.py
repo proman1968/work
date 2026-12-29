@@ -1709,17 +1709,25 @@ def _handle_tts_kokoro(req, cache, kokoro_files):
     }
 
 
-def _find_silero_tts_file(weights_dir):
+def _find_silero_tts_file(weights_dir, primary_file=""):
     if not weights_dir or not os.path.isdir(weights_dir):
         return None
+    # v5_ru/v5_6_ru (NC) и v5_cis_base/v5_cis_base_nostress (MIT) — обе линейки Silero TTS.
+    pat = re.compile(r"^(v\d+(?:_\d+)?_ru|ru_v\d+|v\d+_cis_base(?:_nostress)?|silero.*)\.pt$")
     try:
-        for fn in sorted(os.listdir(weights_dir)):
-            low = fn.lower()
-            if re.match(r"^(v\d+(?:_\d+)?_ru|ru_v\d+|silero.*)\.pt$", low) and not low.endswith(".part"):
-                return os.path.join(weights_dir, fn)
+        names = [fn for fn in sorted(os.listdir(weights_dir))
+                 if pat.match(fn.lower()) and not fn.lower().endswith(".part")]
+        if not names:
+            return None
+        # Основной файл карточки модели ($ai primaryFile) важнее алфавитного порядка.
+        primary = os.path.basename(str(primary_file or "")).lower()
+        if primary:
+            for fn in names:
+                if fn.lower() == primary:
+                    return os.path.join(weights_dir, fn)
+        return os.path.join(weights_dir, names[0])
     except Exception:
         return None
-    return None
 
 
 def _clean_silero_text(text):
@@ -1764,9 +1772,6 @@ def _split_silero_chunks(text, limit=650):
 
 def _handle_tts_silero(req, cache, pt_path):
     text = _clean_silero_text(req.get("text") or "Привет! Локальный синтез речи платформы Ворк работает.")
-    allowed_speakers = ("xenia", "baya", "kseniya", "aidar", "eugene")
-    want = str(req.get("voice") or "xenia").strip().lower()
-    speaker = want if want in allowed_speakers else "xenia"
     sr = 48000
 
     key = ("tts_silero", pt_path)
@@ -1783,6 +1788,33 @@ def _handle_tts_silero(req, cache, pt_path):
         cache[key] = mdl
     load_ms = 0 if was_cached else int((time.time() - t_load0) * 1000)
     mdl = cache[key]
+
+    # Список дикторов берём у самой модели: v5_6_ru (xenia/baya/…) и MIT v5_cis_base
+    # (ru_aigul/ru_zhadyra/…) имеют разные наборы, хардкод одного набора ломает второй.
+    model_speakers = []
+    try:
+        sp = getattr(mdl, "speakers", None)
+        if isinstance(sp, (list, tuple)):
+            model_speakers = [str(s) for s in sp]
+        elif isinstance(sp, dict):
+            model_speakers = [str(s) for s in sp.keys()]
+    except Exception:
+        model_speakers = []
+    if not model_speakers:
+        model_speakers = ["xenia", "baya", "kseniya", "aidar", "eugene"]
+    # Дефолт — собственный дефолт модели (сигнатура apply_tts), иначе первый диктор.
+    default_speaker = model_speakers[0]
+    try:
+        import inspect
+        sp_param = inspect.signature(mdl.apply_tts).parameters.get("speaker")
+        if sp_param is not None and sp_param.default is not inspect.Parameter.empty:
+            cand = str(sp_param.default)
+            if cand in model_speakers:
+                default_speaker = cand
+    except Exception:
+        pass
+    want = str(req.get("voice") or "").strip().lower()
+    speaker = next((s for s in model_speakers if str(s).lower() == want), default_speaker)
 
     t_gen0 = time.time()
     audio_parts = []
@@ -1837,7 +1869,7 @@ def handle_tts(req, cache):
     kokoro_files = _find_kokoro_files(weights_dir)
     if kokoro_files:
         return _handle_tts_kokoro(req, cache, kokoro_files)
-    silero_pt = _find_silero_tts_file(weights_dir)
+    silero_pt = _find_silero_tts_file(weights_dir, req.get("primaryFile"))
     if silero_pt:
         return _handle_tts_silero(req, cache, silero_pt)
     text = str(req.get("text", "")).strip()

@@ -165,6 +165,8 @@ export default {
         billing_run_renewals: 'admin',
         billing_confirm_topup: 'admin',
         billing_resolve_withdrawal: 'admin',
+        billing_gift_entry: 'admin',
+        billing_gifts_report: 'admin',
         billing_activate_routes: 'admin',
         client_wallet: 'user',
         client_wallet_topup: 'user',
@@ -233,6 +235,41 @@ export default {
             approve: payload.approve !== false,
             adminNote: payload.adminNote || '',
         });
+    },
+
+    /** Провести подаренную лицензию (финансовый след бесплатной выдачи админом): Дт подарки → Кт выручка-подарки. */
+    async billing_gift_entry(params = {}) {
+        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
+        const payload = parsePostPayload(params);
+        const hub = await getHubInstance(this);
+        return hub.postGiftEntry({
+            nominalAmountRub: payload.nominalAmountRub,
+            refId: String(payload.refId || payload.orderId || ''),
+            title: String(payload.title || 'Подаренная лицензия'),
+        });
+    },
+
+    /** Отчёт «сколько подарили»: сумма номиналов подарков за период [from, to] и реестр проводок. */
+    async billing_gifts_report(params = {}) {
+        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
+        const payload = parsePostPayload(params);
+        const hub = await getHubInstance(this);
+        return {
+            ok: true,
+            giftedTotalRub: hub.getGiftedTotal({ from: payload.from, to: payload.to }),
+            entries: hub.listGiftEntries({ limit: payload.limit }),
+        };
+    },
+
+    /** Внутренний вызов для sibling-плагина licensing (уже проверил BOSS): провести подарок. Не публикуется в RPC. */
+    async _billing_post_gift({ nominalAmountRub, refId = '', title = '' } = {}) {
+        const hub = await getHubInstance(this);
+        return hub.postGiftEntry({ nominalAmountRub, refId, title });
+    },
+
+    /** Внутренний: единый ledger billing для sibling-плагина marketplace. Не публикуется в RPC. */
+    async _billing_ledger() {
+        return await getHubInstance(this);
     },
 
     /** Активировать универсальные HTTP-маршруты `/api/billing/*` и `/api/wallet/*` на основном домене (`host: '*'`). */

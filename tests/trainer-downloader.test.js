@@ -940,4 +940,41 @@ describe('trainer-downloader: многопоточная загрузка, пр�
             fs.rmSync(tmp, { recursive: true, force: true });
         }
     });
+
+    it('сбой подготовки Python после скачивания весов: задание failed с понятной ошибкой, веса сохранены для докачки', async () => {
+        const { _setAutoProvisionForTest } = await import('../sources/modules/trainer/local-engine.js');
+        const tmp = makeTempDir();
+        const payload = crypto.randomBytes(2 * 1024 * 1024);
+        const srv = await startRangeServer(payload);
+        const prevFetch = globalThis.fetch;
+        const prevDisable = process.env.WORK_DISABLE_AUTO_PYTHON;
+        delete process.env.WORK_DISABLE_AUTO_PYTHON;
+        // Подменяем глобальный fetch на мок-сервер, чтобы сработала ветка автоподготовки Python.
+        globalThis.fetch = (url, opts) => prevFetch(String(url).replace(/^https?:\/\/[^/]+/, srv.url), opts);
+        _setAutoProvisionForTest(async () => ({ ok: false, error: 'нет доступа к PyPI (fetch failed)' }));
+        try {
+            const job = await startHuggingFaceDownload({
+                repoId: 'Test/SileroLike',
+                customFiles: [{ name: 'model.pt', url: 'https://models.example/model.pt', size: payload.length }],
+                rootDir: tmp,
+                registerInWork: false,
+                waitForCompletion: true,
+                nodeMeta: { modality: 'audio', capabilities: ['tts'] },
+            });
+            assert.equal(job.status, 'failed', 'сбой рантайма не должен маскироваться под completed');
+            assert.match(job.error, /Python/);
+            assert.equal(job.weightsReady, true);
+            assert.equal(job.pythonMissing, true);
+            const weightFile = path.join(job.weightsDir, 'model.pt');
+            assert.ok(fs.existsSync(weightFile), 'веса сохранены на диске');
+            assert.equal(sha256(fs.readFileSync(weightFile)), sha256(payload));
+        }
+        finally {
+            globalThis.fetch = prevFetch;
+            _setAutoProvisionForTest(null);
+            if (prevDisable !== undefined) process.env.WORK_DISABLE_AUTO_PYTHON = prevDisable;
+            await srv.close();
+            fs.rmSync(tmp, { recursive: true, force: true });
+        }
+    });
 });

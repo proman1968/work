@@ -180,7 +180,7 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
         <button
             type="button"
             class="more-btn"
-            ~if="overflowCount > 0"
+            ~if="overflowCount > 0 && allowList"
             title="Показать скрытые вкладки"
             @tap.stop="openMore($event)">Ещё {{overflowCount}}</button>
         <oda-button
@@ -240,7 +240,7 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
         const src = Array.isArray(this.items) ? this.items : [];
         const hasSpecial = src.some(item => item && (item.pinned || item.kind === 'stack' || item.group || item.groupLabel || item.groupColor || item.groupIcon || item.groupOrder !== undefined));
         if (!hasSpecial)
-            return src.map((item, index) => ({ kind: 'tab', tab: item, index, color: item?.groupColor || '' }));
+            return src.map((item, index) => ({ kind: 'tab', tab: item, index, color: item?.tabColor || item?.groupColor || '' }));
 
         const pinned = [];
         const rest = [];
@@ -264,7 +264,7 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
             kind: x.item?.kind === 'stack' ? 'stack' : 'tab',
             tab: x.item,
             index: x.index,
-            color: x.meta?.color || x.item?.groupColor || '',
+            color: x.item?.tabColor || x.meta?.color || x.item?.groupColor || '',
             active: isActiveEntry(x),
             ...extra,
         });
@@ -338,15 +338,24 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
             g.items.push(x);
         }
         const groupList = [...groups.values()].sort((a, b) => (Number(a.order) - Number(b.order)) || String(a.label).localeCompare(String(b.label), 'ru'));
+        // Группы разделяются зазором и лёгким вертикальным разделителем (divider),
+        // чтобы соседние группы не слипались в одну плашку.
+        const pushGroupDivider = () => {
+            if (groupCount > 0)
+                out.push({ kind: 'divider' });
+        };
         for (const g of groupList) {
             const members = g.items;
             const total = members.reduce((sum, x) => sum + weightOf(x.item), 0);
             // Одиночная группа (ровно одна вкладка, не стек) не сворачивается в плашку-пилюлю
             // при потере фокуса: рисуем её как обычную одиночную вкладку с названием.
             if (total === 1 && members.length === 1 && members[0].item?.kind !== 'stack') {
+                pushGroupDivider();
                 out.push(rowOf(members[0]));
+                groupCount++;
                 continue;
             }
+            pushGroupDivider();
             const fallbackIcon = members.find(x => x.item?.icon)?.item?.icon || 'icons:dashboard';
             const hidden = collapsed.has(g.key);
             const hasActive = members.some(isActiveEntry);
@@ -369,7 +378,7 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
                 continue;
             members.forEach((x, ti) => {
                 out.push(rowOf(x, {
-                    color: g.color || x.meta?.color || x.item?.groupColor || '',
+                    color: x.item?.tabColor || g.color || x.meta?.color || x.item?.groupColor || '',
                     group: g.key,
                     inGroup: true,
                     groupPos: posOf(members.length, ti),
@@ -1169,9 +1178,6 @@ ODA({
             :host([variant="rail"][in-group][group-end][fixed-group]) {
                 border-radius: 0 9px 9px 0;
             }
-            :host([variant="rail"][kind="group"]:not([first-group])) {
-                margin-left: 10px;
-            }
             :host([kind="group"]) {
                 flex: 0 0 auto;
                 min-width: 28px;
@@ -1398,11 +1404,18 @@ ODA({
                 overflow: visible;
             }
             .tab-tail.is-dirty,
-            .tab-tail.is-pinned {
+            .tab-tail.is-pinned,
+            .tab-tail.is-error {
                 width: 18px;
                 margin-left: 4px;
             }
-            .tab-tail.is-dirty.is-pinned {
+            .tab-tail.can-close {
+                width: 20px;
+                margin-left: 4px;
+            }
+            .tab-tail.is-dirty.is-pinned,
+            .tab-tail.can-close.is-dirty,
+            .tab-tail.can-close.is-error {
                 width: 28px;
                 gap: 2px;
             }
@@ -1416,8 +1429,14 @@ ODA({
             :host([variant="rail"]:not([aria-selected="true"])) .dirty-dot {
                 background: var(--accent-back);
             }
-            :host(:hover) .tab-tail.can-close .dirty-dot {
-                display: none;
+            .error-mark {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: 16px;
+                height: 16px;
+                flex-shrink: 0;
+                color: inherit;
             }
             .close-btn {
                 position: absolute;
@@ -1431,8 +1450,8 @@ ODA({
                 height: 18px;
                 border-radius: 50%;
                 cursor: pointer;
-                opacity: 0;
-                pointer-events: none;
+                opacity: 0.92;
+                pointer-events: auto;
                 background: color-mix(in oklch, var(--content-background) 86%, transparent);
                 color: inherit;
                 box-shadow: 0 1px 3px var(--shadow-color);
@@ -1444,8 +1463,7 @@ ODA({
             }
             :host([aria-selected="true"]) .close-btn,
             :host(:hover) .close-btn {
-                opacity: 0.92;
-                pointer-events: auto;
+                opacity: 1;
             }
             :host(:hover) .close-btn:hover,
             .close-btn:hover {
@@ -1485,9 +1503,12 @@ ODA({
             <span class="tab-label" ~if="label">{{label}}</span>
             <span class="tab-badge" ~if="showBadge">{{badgeText}}</span>
             <span class="tab-tail"
-                ~class="{ 'has-tail': canClose || isDirty || isPinned, 'can-close': canClose, 'is-dirty': isDirty, 'is-pinned': isPinned }"
-                ~if="canClose || isDirty || isPinned">
+                ~class="{ 'has-tail': canClose || isDirty || isPinned || isError, 'can-close': canClose, 'is-dirty': isDirty, 'is-pinned': isPinned, 'is-error': isError }"
+                ~if="canClose || isDirty || isPinned || isError">
                 <span class="dirty-dot" ~if="isDirty" title="Есть несохранённые изменения"></span>
+                <span class="error-mark" ~if="isError" :title="errorTitle">
+                    <oda-icon icon="carbon:warning" :icon-size="14"></oda-icon>
+                </span>
                 <span class="pin-mark" ~if="showPin" title="Вкладка закреплена">
                     <oda-icon icon="carbon:pin-filled" :icon-size="12"></oda-icon>
                 </span>
@@ -1626,6 +1647,12 @@ ODA({
     },
     get isDirty() {
         return !this.isGroup && !this.isGroupClose && !this.isDivider && Boolean(this.item?.dirty);
+    },
+    get isError() {
+        return !this.isGroup && !this.isGroupClose && !this.isDivider && Boolean(this.item?.error);
+    },
+    get errorTitle() {
+        return String(this.item?.errorTitle || this.item?.title || 'Ошибка загрузки');
     },
     get label() {
         if (this.isGroup)

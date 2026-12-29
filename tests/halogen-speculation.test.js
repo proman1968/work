@@ -1555,4 +1555,87 @@ print(json.dumps({
             await fsp.rm(tmpImg, { recursive: true, force: true });
         }
     });
+
+    it('26. Silero MIT v5_cis_base_nostress: детект файла, дикторы ru_*, дефолт из сигнатуры и приоритет primaryFile', async () => {
+        const { spawnSync } = await import('node:child_process');
+        const { packagesForModality } = await import('../sources/modules/trainer/local-engine.js');
+
+        const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-silero-mit-'));
+        try {
+            // Только MIT-веса: пакеты для TTS — [torch]
+            await fsp.writeFile(path.join(tmp, 'v5_cis_base_nostress.pt'), Buffer.from('stub-mit-package'));
+            assert.deepEqual(packagesForModality('tts', tmp), ['torch']);
+
+            // Оба файла в папке: primaryFile карточки выбирает MIT, а не алфавитный v5_6_ru
+            await fsp.writeFile(path.join(tmp, 'v5_6_ru.pt'), Buffer.from('stub-nc-package'));
+            const workerPath = path.resolve(process.cwd(), 'sources/modules/trainer/worker/local_infer_worker.py');
+            const py = `
+import base64, json, runpy, types
+ns = runpy.run_path(${JSON.stringify(workerPath)}, run_name='worker_under_test')
+
+calls = []
+class FakeTensor:
+    def __init__(self, vals): self._vals = list(vals)
+    def detach(self): return self
+    def cpu(self): return self
+    def float(self): return self
+    def flatten(self): return self
+    def tolist(self): return self._vals
+
+class FakeModel:
+    speakers = ['bak_aigul', 'ru_aigul', 'ru_zhadyra', 'ru_dmitriy']
+    def to(self, dev): return self
+    def apply_tts(self, text='', speaker='ru_zhadyra', sample_rate=48000, put_accent=False, put_yo=False):
+        calls.append(('apply_tts', speaker, sample_rate))
+        return FakeTensor([0.0, 0.2, -0.2, 0.1])
+
+class FakeImporter:
+    def __init__(self, p): calls.append(('PackageImporter', p))
+    def load_pickle(self, pkg, name): return FakeModel()
+
+class NoGrad:
+    def __enter__(self): return None
+    def __exit__(self, *a): return False
+
+fake_torch = types.SimpleNamespace(
+    device=lambda s: s,
+    set_num_threads=lambda n: None,
+    package=types.SimpleNamespace(PackageImporter=FakeImporter),
+    inference_mode=lambda: NoGrad(),
+    cat=lambda parts: FakeTensor([x for p in parts for x in p._vals]),
+    cuda=types.SimpleNamespace(is_available=lambda: False),
+)
+ns['handle_tts'].__globals__['torch'] = fake_torch
+ns['_handle_tts_silero'].__globals__['torch'] = fake_torch
+
+# приоритет primaryFile
+find = ns['_find_silero_tts_file']
+picked = find(${JSON.stringify(tmp)}, 'v5_cis_base_nostress.pt')
+picked_default = find(${JSON.stringify(tmp)}, '')
+
+cache = {}
+res_req = ns['handle_tts']({'weightsDir': ${JSON.stringify(tmp)}, 'text': 'Привет', 'voice': 'ru_dmitriy', 'primaryFile': 'v5_cis_base_nostress.pt'}, cache)
+cache2 = {}
+res_def = ns['handle_tts']({'weightsDir': ${JSON.stringify(tmp)}, 'text': 'Привет', 'voice': '', 'primaryFile': 'v5_cis_base_nostress.pt'}, cache2)
+print(json.dumps({
+    'picked': picked.replace('\\\\', '/').split('/')[-1],
+    'picked_default': picked_default.replace('\\\\', '/').split('/')[-1],
+    'reqVoice': res_req['voiceUsed'],
+    'defVoice': res_def['voiceUsed'],
+    'ttsKind': res_req['ttsKind'],
+}))
+`;
+            const res = spawnSync('python', ['-c', py], { encoding: 'utf8', timeout: 15000 });
+            assert.equal(res.status, 0, res.stderr || '');
+            const out = JSON.parse(String(res.stdout || '').trim());
+            assert.equal(out.picked, 'v5_cis_base_nostress.pt', 'primaryFile выбирает MIT-веса');
+            assert.equal(out.picked_default, 'v5_6_ru.pt', 'без primaryFile — алфавитный порядок (v5_6 раньше v5_cis)');
+            assert.equal(out.reqVoice, 'ru_dmitriy', 'запрошенный ru-диктор используется');
+            assert.equal(out.defVoice, 'ru_zhadyra', 'дефолт берётся из сигнатуры apply_tts модели');
+            assert.equal(out.ttsKind, 'silero');
+        }
+        finally {
+            await fsp.rm(tmp, { recursive: true, force: true });
+        }
+    });
 });

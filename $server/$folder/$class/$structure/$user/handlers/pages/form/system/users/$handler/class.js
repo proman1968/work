@@ -181,6 +181,10 @@ export default {
             continue;
           try { await u.init; } catch {}
           const d = u.DATA || {};
+          // Реестр пользователей — только учётные записи людей (метаданные isUser, как в главном дереве
+          // под /USERS): классы и плагины контейнера /USERS управляются в «Системе → Структура».
+          if (d.usersContainer === true || d.isUser !== true)
+            continue;
           list.push({
             id: u.id,
             label: u.label || d.label || d.email || u.id,

@@ -263,23 +263,25 @@ test('3. Публичная витрина pages/marketplace на $server и API
     assert.equal(JSON.parse(api.text()).ok, true);
 });
 
-test('4. Личный кабинет $user: единая «Поддержка» (analytics, my-servers, my-tunnels, my-wallet, my-products) и вкладки Office; «Админка» — только на $server для BOSS', async () => {
+test('4. Профиль $user: разделы «Серверы» (my-servers), «Финансы» (my-wallet), «Покупки и публикации» (my-products) и вкладки Office; «Админка» — только на $server для BOSS', async () => {
     const clientSess = { session: { uid: CLIENT, principal: { kind: 'user', id: CLIENT } } };
     const bossSess = { session: { uid: BOSS, principal: { kind: 'user', id: BOSS } } };
     const userNode = await WORK.get_item(`/USERS/${CLIENT}`);
     assert.ok(userNode, 'узел пользователя существует');
     const formTree = await userNode.handlers({ path: '//form', session: clientSess.session });
     const support = findNode(formTree, 'support');
-    assert.ok(support, 'в ЛК $user есть единая вкладка «Поддержка»');
-    assert.equal(support.layout, 'sidebar', '«Поддержка» — контейнер с боковым меню');
-    assert.notEqual(support.hidden, true, '«Поддержка» видна в шапке формы $user');
-    assert.equal(support.pluginPath || '', '', 'контейнер «Поддержка» — штатный слой $user');
+    assert.ok(support, 'в профиле $user есть контейнер «Поддержка»');
+    assert.equal(support.layout, 'sidebar', 'контейнер с боковым меню');
+    assert.notEqual(support.hidden, true, 'виден в шапке формы $user');
+    assert.equal(support.pluginPath || '', '', 'контейнер — штатный слой $user');
     const supportTabs = (support.items || []).map(i => i.id);
-    assert.deepEqual(supportTabs, ['analytics', 'my-servers', 'my-tunnels', 'my-wallet', 'my-products'], 'порядок субформ «Поддержки»: analytics → плагины');
-    for (const tab of ['analytics', 'my-servers', 'my-tunnels', 'my-wallet', 'my-products'])
-        assert.ok(findNode(support, tab), `в «Поддержке» есть субформа ${tab}`);
+    assert.deepEqual(supportTabs, ['my-servers', 'my-wallet', 'my-products'], 'разделы профиля: Серверы → Финансы → Покупки и публикации (поддержка и туннели убраны)');
+    for (const tab of ['my-servers', 'my-wallet', 'my-products'])
+        assert.ok(findNode(support, tab), `в профиле есть раздел ${tab}`);
+    assert.equal(findNode(support, 'analytics'), null, '«Обращения в поддержку» убраны из профиля');
+    assert.equal(findNode(support, 'my-tunnels'), null, 'отдельной вкладки туннелей нет (туннели — в карточке сервера)');
     assert.equal(findNode(formTree, 'admin'), null, 'Админка не показывается в ЛК пользователя');
-    for (const [viewId, id] of [['my-servers', 'licensing'], ['my-tunnels', 'tunnel_hub'], ['my-wallet', 'billing'], ['my-products', 'marketplace']]) {
+    for (const [viewId, id] of [['my-servers', 'licensing'], ['my-wallet', 'billing'], ['my-products', 'marketplace']]) {
         const path = findNode(support, viewId)?.pluginPath || '';
         assert.ok(path === `/PLUGINS/${id}` || path === `/USERS/${id}`, `${viewId} приходит из плагина ${id} (${path})`);
     }
@@ -290,8 +292,7 @@ test('4. Личный кабинет $user: единая «Поддержка» 
     }
     const bossView = await userNode.handlers({ path: '//form', session: bossSess.session });
     const bossSupport = findNode(bossView, 'support');
-    assert.ok(bossSupport, 'BOSS корня видит «Поддержку» на чужом $user');
-    assert.deepEqual((bossSupport.items || []).map(i => i.id), ['analytics'], 'на чужом $user BOSS видит только аналитику обращений');
+    assert.deepEqual((bossSupport?.items || []).map(i => i.id), [], 'на чужом $user BOSS не видит личных разделов (поддержка из профиля убрана)');
 
     const rootTree = await WORK.handlers({ path: '//form', role: 'BOSS', session: bossSess.session });
     const admin = findNode(rootTree, 'admin');

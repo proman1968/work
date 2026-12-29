@@ -289,18 +289,17 @@ describe('Полная система поддержки: франшиза (10 �
         assert.ok(chatRes.messages.some(m => m.content.includes('В работе')));
     });
 
-    it('5. Каноническая поддержка: фильтр channel в logs.js, allowUse form/support и analytics, исключение из trainer/dataset.js', async () => {
+    it('5. Каноническая поддержка: фильтр channel в logs.js, allowUse контейнера form/support $user, исключение из trainer/dataset.js', async () => {
         const { matchesFilter } = await import('../sources/server/logs.js');
         const { collectTaskExamples } = await import('../sources/modules/trainer/dataset.js');
         const supportContainer = (await import('../$server/$folder/$class/$structure/$user/handlers/pages/form/support/$handler/class.js')).default;
-        const supportAnalytics = (await import('../$server/$folder/$class/$structure/$user/handlers/pages/form/support/analytics/$handler/class.js')).default;
 
         assert.equal(matchesFilter({ content: 'Личное сообщение' }, { feedMode: 'dialog', channel: '' }), true);
         assert.equal(matchesFilter({ content: 'Тикет', channel: 'support' }, { feedMode: 'dialog', channel: '' }), false, 'обычный чат скрывает канальные задачи');
         assert.equal(matchesFilter({ content: 'Тикет', channel: 'support' }, { feedMode: 'dialog', channel: 'support' }), true, 'вид канала показывает свои задачи');
         assert.equal(matchesFilter({ content: 'Личное сообщение' }, { feedMode: 'dialog', channel: 'support' }), false, 'вид канала не показывает обычные задачи');
 
-        for (const [name, view] of [['support', supportContainer], ['analytics', supportAnalytics]]) {
+        for (const [name, view] of [['support', supportContainer]]) {
             assert.equal(await view.allowUse({ id: 'U1', DATA: {} }, { session: { uid: 'U1' } }), true, `владелец кабинета имеет доступ к ${name}`);
             assert.equal(await view.allowUse({ id: 'U2', DATA: {} }, { session: { uid: 'U1' } }), false, `на чужом $user ${name} запрещён для не-BOSS`);
             assert.equal(await view.allowUse({ id: 'U1', DATA: { usersContainer: true } }, { session: { uid: 'U1' } }), false, `на контейнере /USERS ${name} запрещён`);
@@ -309,8 +308,6 @@ describe('Полная система поддержки: франшиза (10 �
         try {
             globalThis.WORK = { _isWorkBoss: async (p) => p?.session?.uid === 'BOSS' };
             assert.equal(await supportContainer.allowUse({ id: 'U1', DATA: {} }, { session: { uid: 'BOSS' } }), true, 'BOSS корня открывает контейнер «Поддержка WORK» на чужом $user');
-            assert.equal(await supportAnalytics.allowUse({ id: 'U1', DATA: {} }, { session: { uid: 'BOSS' } }), true, 'analytics доступна BOSS корня на чужом $user');
-            assert.equal(await supportAnalytics.allowUse({ id: 'U1', DATA: {} }, { session: { uid: 'U2' } }), false, 'analytics скрыта от чужого не-BOSS');
         }
         finally {
             globalThis.WORK = prevWork;

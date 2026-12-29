@@ -10,6 +10,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { pipeline } from 'node:stream/promises';
+import { Readable } from 'node:stream';
 import AdmZip from 'adm-zip';
 import {
     DEFAULT_LICENSE_HUB_URL,
@@ -513,6 +514,7 @@ export function normalizeMarketplaceMeta(raw = {}, fallback = {}) {
         author: src.author && typeof src.author === 'object' ? src.author : (fallback.author && typeof fallback.author === 'object' ? fallback.author : null),
         authorSignatureVerified: src.author && typeof src.author === 'object' ? verifyPluginAuthorship(src.author) : false,
         kind: normalizeItemKind(src.kind || fallback.kind || 'plugin'),
+        provider: String(src.provider || fallback.provider || '').trim(),
     };
 }
 
@@ -1438,6 +1440,7 @@ export async function pushModuleToMarketplace({
         authorAccountId: ownerAccountId || mp.authorAccountId,
         authorName: mp.authorName,
         official: mp.official,
+        provider: mp.provider,
         folderName: path.basename(moduleDir),
     });
 
@@ -1456,7 +1459,7 @@ export async function pushModuleToMarketplace({
             weightsPayload.push(entry);
         }
     }
-    return hubJsonRequest(base, '/api/marketplace/publish', {
+    const published = await hubJsonRequest(base, '/api/marketplace/publish', {
         method: 'POST',
         rootDir,
         body: {
@@ -1481,6 +1484,27 @@ export async function pushModuleToMarketplace({
             ...(weightsPayload.length ? { weights: weightsPayload } : {}),
         },
     });
+
+    // Веса > 8 МБ не помещаются inline в publish — загружаем их потоково после публикации.
+    if (kind === 'model') {
+        const ver = String(published?.version || mp.version || '1.0.0');
+        for (const w of weightsPayload) {
+            if (w.base64)
+                continue; // уже передан inline
+            const abs = path.join(moduleDir, ...String(w.path).split('/'));
+            await uploadModelWeightFile({
+                hubUrl: base,
+                moduleId: mp.moduleId,
+                version: ver,
+                rel: w.path,
+                absPath: abs,
+                sha256: w.sha256,
+                size: w.size,
+                rootDir,
+            });
+        }
+    }
+    return published;
 }
 
 /** Снять модуль с витрины Маркетплейса WORK. */
@@ -1774,6 +1798,47 @@ export async function downloadModelWeights({
         results.push({ path: rel, skipped: false, ...res });
     }
     return { ok: true, files: results, downloaded: results.filter(r => !r.skipped).length, skipped: results.filter(r => r.skipped).length };
+}
+
+/**
+ * Потоково загрузить файл весов (> 8 МБ) на хаб после публикации товара `model`.
+ * Тело — сырой octet-stream (без base64), авторизация подписью узла по пустому payload.
+ */
+export async function uploadModelWeightFile({
+    hubUrl = '',
+    moduleId,
+    version = '1.0.0',
+    rel = '',
+    absPath,
+    sha256 = '',
+    size = 0,
+    rootDir = process.cwd(),
+    fetchImpl = globalThis.fetch,
+} = {}) {
+    if (!moduleId || !rel || !absPath)
+        throw new Error('uploadModelWeightFile: не указан товар/путь/файл весов');
+    const hub = resolveMarketplaceHubUrl({ rootDir, overrideUrl: hubUrl });
+    const headers = buildMarketplaceAuthHeaders({ rootDir, payload: '' });
+    headers['Content-Type'] = 'application/octet-stream';
+    if (sha256) headers['x-work-weight-sha256'] = String(sha256).toLowerCase();
+    if (size) headers['x-work-weight-size'] = String(size);
+    const qs = new URLSearchParams({ moduleId, version: String(version), path: rel });
+    const url = `${String(hub).replace(/\/+$/, '')}/api/marketplace/publish-weight?${qs.toString()}`;
+    const res = await fetchImpl(url, {
+        method: 'POST',
+        headers,
+        body: Readable.toWeb(fs.createReadStream(absPath)),
+        duplex: 'half',
+    });
+    const text = await res.text().catch(() => '');
+    let data = null;
+    try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
+    if (!res.ok) {
+        const err = new Error(data?.error || `Не удалось загрузить файл весов «${rel}» (HTTP ${res.status})`);
+        err.status = res.status;
+        throw err;
+    }
+    return data;
 }
 
 /** Бесплатно обновить уже купленный/установленный модуль с сохранением `#secret` и проектных копий. */

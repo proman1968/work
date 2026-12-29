@@ -37,7 +37,6 @@ export default {
         <div class="bar">
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <button class="btn" primary :disabled="busy" @tap="activateRoutes"><oda-icon icon="carbon:api" :size="16"></oda-icon><span>Маршруты /api/network</span></button>
-                <button class="btn" :disabled="busy" @tap="loadAll"><oda-icon icon="icons:refresh" :size="16"></oda-icon><span>Обновить</span></button>
             </div>
         </div>
 

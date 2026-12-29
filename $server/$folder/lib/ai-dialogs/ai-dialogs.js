@@ -253,12 +253,20 @@ ODA({
         { label: 'Мужской (Дмитрий)', speaker: 'dmitri' },
         { label: 'Женский (Ирина)', speaker: 'irina' },
     ],
-    sileroVoicePresets: [
+    sileroV5VoicePresets: [
         { label: 'Женский (Ксения · xenia)', speaker: 'xenia' },
         { label: 'Женский мягкий (Бая · baya)', speaker: 'baya' },
         { label: 'Женский чёткий (kseniya)', speaker: 'kseniya' },
         { label: 'Мужской (Айдар · aidar)', speaker: 'aidar' },
         { label: 'Мужской (Евгений · eugene)', speaker: 'eugene' },
+    ],
+    sileroCisVoicePresets: [
+        { label: 'Женский (Жадыра · ru_zhadyra)', speaker: 'ru_zhadyra' },
+        { label: 'Женский (Екатерина · ru_ekaterina)', speaker: 'ru_ekaterina' },
+        { label: 'Женский (Альбина · ru_albina)', speaker: 'ru_albina' },
+        { label: 'Мужской (Дмитрий · ru_dmitriy)', speaker: 'ru_dmitriy' },
+        { label: 'Мужской (Александр · ru_alexandr)', speaker: 'ru_alexandr' },
+        { label: 'Мужской (Игорь · ru_igor)', speaker: 'ru_igor' },
     ],
     kokoroVoicePresets: [
         { label: 'EN Женский (Heart)', speaker: 'af_heart' },
@@ -332,6 +340,10 @@ ODA({
     },
     get ttsKind() {
         return String(this.info?.ttsKind || '').toLowerCase() || 'voice_design';
+    },
+    get sileroVoicePresets() {
+        const pf = String(this.info?.primaryFile || this.$item?.DATA?.primaryFile || '').toLowerCase();
+        return pf.includes('cis_base') ? this.sileroCisVoicePresets : this.sileroV5VoicePresets;
     },
     get isCustomVoice06B() {
         return this.ttsKind === 'custom_voice' && String(this.info?.id || '').toLowerCase().includes('0.6b');
@@ -421,7 +433,7 @@ ODA({
             else if (m === 'tts') {
                 body.text = this.testTtsText.trim();
                 if (this.ttsKind === 'piper') body.voice = this.testPiperVoice || 'dmitri';
-                else if (this.ttsKind === 'silero') body.voice = this.testSileroVoice || 'xenia';
+                else if (this.ttsKind === 'silero') body.voice = this.testSileroVoice || this.sileroVoicePresets[0]?.speaker || 'xenia';
                 else if (this.ttsKind === 'kokoro') body.voice = this.testKokoroVoice || 'af_heart';
                 else {
                     if (!this.isCustomVoice06B && this.testTtsInstructions.trim()) body.instructions = this.testTtsInstructions.trim();
@@ -551,8 +563,12 @@ ODA({
     get presets() {
         if (this.ttsKind === 'piper')
             return [{ label: 'Мужской (Дмитрий)', speaker: 'dmitri' }, { label: 'Женский (Ирина)', speaker: 'irina' }];
-        if (this.ttsKind === 'silero')
+        if (this.ttsKind === 'silero') {
+            const pf = String(this.info?.primaryFile || this.$item?.DATA?.primaryFile || '').toLowerCase();
+            if (pf.includes('cis_base'))
+                return [{ label: 'Жадыра (ru_zhadyra)', speaker: 'ru_zhadyra' }, { label: 'Екатерина (ru_ekaterina)', speaker: 'ru_ekaterina' }, { label: 'Дмитрий (ru_dmitriy)', speaker: 'ru_dmitriy' }, { label: 'Александр (ru_alexandr)', speaker: 'ru_alexandr' }];
             return [{ label: 'Ксения (xenia)', speaker: 'xenia' }, { label: 'Бая (baya)', speaker: 'baya' }, { label: 'Айдар (aidar)', speaker: 'aidar' }, { label: 'Евгений (eugene)', speaker: 'eugene' }];
+        }
         if (this.ttsKind === 'kokoro')
             return [{ label: 'Heart (af_heart)', speaker: 'af_heart' }, { label: 'Bella (af_bella)', speaker: 'af_bella' }, { label: 'Adam (am_adam)', speaker: 'am_adam' }];
         return [

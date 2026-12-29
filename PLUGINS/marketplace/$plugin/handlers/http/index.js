@@ -40,13 +40,33 @@ function resolveHubDbPath(targetItem, rootDir) {
     return path.join(rootDir, '.data', 'work.db');
 }
 
+/** Ledger billing (единый расчётный центр) из соседнего активного плагина billing; null — автономный ledger. */
+async function resolveBillingLedger(targetItem) {
+    const container = targetItem?.$parent || null;
+    if (!container)
+        return null;
+    try {
+        const kids = (await Promise.resolve(container.children || container.items || []).catch(() => [])) || [];
+        for (const k of kids) {
+            if (!k || k === targetItem)
+                continue;
+            await k.init?.catch?.(() => null);
+            if (k.DATA?.billingHub === true && k.DATA?.disabled !== true && typeof k._billing_ledger === 'function')
+                return await k._billing_ledger();
+        }
+    }
+    catch { /* нет billing — автономный ledger маркетплейса */ }
+    return null;
+}
+
 async function getHub(targetItem) {
     const rootDir = globalThis.WORK?.real_dir || process.cwd();
     const metaDir = targetItem?.meta_folder?.real_dir || path.join(rootDir, 'PLUGINS', 'marketplace', '$plugin');
     const dataDir = path.join(metaDir, '#system', 'marketplace');
     const dbPath = resolveHubDbPath(targetItem, rootDir);
     const auth = await resolveLicensingAuthorityKey(targetItem);
-    const key = `${dataDir}|${dbPath}|${auth.publicKey}|${targetItem?.DATA?.requireModeration !== false}|${targetItem?.DATA?.autoApproveModeration === true}`;
+    const billingLedger = await resolveBillingLedger(targetItem);
+    const key = `${dataDir}|${dbPath}|${auth.publicKey}|${targetItem?.DATA?.requireModeration !== false}|${targetItem?.DATA?.autoApproveModeration === true}|bill:${billingLedger ? '1' : '0'}`;
     if (cachedHub && cachedKey === key)
         return cachedHub;
     cachedHub = createMarketplaceHub({
@@ -63,6 +83,7 @@ async function getHub(targetItem) {
         royaltyHoldDays: Number(targetItem?.DATA?.royaltyHoldDays ?? 14),
         graceDays: Number(targetItem?.DATA?.graceDays ?? 7),
         allowAutoGenerateKey: process.env.NODE_ENV !== 'production',
+        billingLedger,
     });
     cachedKey = key;
     return cachedHub;

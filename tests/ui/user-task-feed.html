@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ru">
-<head><meta charset="UTF-8"><title>Глобальная лента активных задач пользователя</title></head>
+<head><meta charset="UTF-8"><title>Задачи в нижней рейке: группа «Задачи», вкладка-точка, ошибки и повтор</title></head>
 <body>
 <script type="module">
 await import('/sources/client.js');
@@ -28,15 +28,24 @@ const findEl = (host, sel) => host?.$?.(sel) || host?.querySelector?.(sel) || sr
 const textOf = el => String(el?.textContent || '').replace(/\s+/g, ' ').trim();
 
 const explorerProto = (await import('/$server/$folder/lib/explorer/explorer.js')).default;
+const taskFeedMod = await import('/$server/$folder/lib/task-feed/task-feed.js');
 const tasksForm = (await import('/$server/$folder/handlers/pages/form/tasks/$handler/class.js')).default;
 
 let currentFeed = { groups: [], pinned: [], schedules: [], counts: { active: 0, pinned: 0, total: 0 } };
 let feedFetches = 0;
+let failFeed = false;
+let pointPanelCalls = 0;
 const prevFetch = WORK.fetch;
 WORK.fetch = async (url, method) => {
     if (method === 'user_active_tasks') {
         feedFetches++;
+        if (failFeed) throw new Error('сеть недоступна');
         return JSON.parse(JSON.stringify(currentFeed));
+    }
+    // Режим точки обязан брать пользовательский срез user_active_tasks, а не узловой chat_tasks_panel.
+    if (method === 'chat_tasks_panel') {
+        pointPanelCalls++;
+        throw new Error('chat_tasks_panel не должен вызываться');
     }
     if (method === 'my_scope') return { isUnassigned: false };
     if (method === 'support_list') return { unreadTotal: 0, remoteRequests: 0 };
@@ -45,164 +54,415 @@ WORK.fetch = async (url, method) => {
 const prevUid = WORK.uid;
 WORK.uid = prevUid || 'U_FEED_TEST';
 
-async function mountExplorer(tag) {
-    const expComp = (await import('/$server/$folder/$class/$structure/handlers/pages/explorer/$handler/class.js')).default.component;
+let ex = null;
+async function mountExplorer() {
+    const tag = 'test-task-feed-explorer';
     if (!customElements.get(tag)) {
+        const expComp = (await import('/$server/$folder/$class/$structure/handlers/pages/explorer/$handler/class.js')).default.component;
         ODA({ is: tag, imports: expComp.imports, extends: expComp.extends, template: expComp.template });
+        await ODA.waitReg(tag);
     }
-    await ODA.waitReg(tag);
-    const ex = document.createElement(tag);
-    ex.style.cssText = 'position:fixed;inset:0;width:1000px;height:600px;';
-    ex.$item = {
+    const el = document.createElement(tag);
+    el.style.cssText = 'position:fixed;inset:0;width:1000px;height:600px;';
+    el.$item = {
         id: 'WORK', type: '$server', path: '/', short: '/', label: 'WORK', icon: '/logo.png',
         DATA: { label: 'WORK', icon: '/logo.png' },
         isBoss: Promise.resolve(true),
         items: Promise.resolve([]),
         listen() {}, unlisten() {},
     };
-    ex._restoreInitialRoute = async () => {};
-    ex._syncExplorerTreeScope = async () => {};
-    ex.bookmarks = [];
-    ex.visibleMode = 'main';
-    ex._saveBookmarksState = () => {};
-    document.body.appendChild(ex);
-    return ex;
+    el._restoreInitialRoute = async () => {};
+    el._syncExplorerTreeScope = async () => {};
+    el.bookmarks = [];
+    el.visibleMode = 'main';
+    el._saveBookmarksState = () => {};
+    document.body.appendChild(el);
+    return el;
 }
 
-let ex = null;
+const taskItemOf = (ex, pointPath) => (ex.bookmarkTabItems || []).find(it => it.group === 'tasks' && it.taskPoint === pointPath);
 
-await test('чип на нижней рейке: всегда виден на десктопе, приглушён при 0, счётчик и push-обновление', async () => {
-    currentFeed = { groups: [], pinned: [], schedules: [], counts: { active: 0, pinned: 0, total: 0 } };
-    feedFetches = 0;
-    ex = await mountExplorer('test-task-feed-explorer');
-    let chip = null;
-    for (let i = 0; i < 40 && !chip; i++) {
-        await tick(60);
-        chip = findEl(ex, '#taskChip');
-    }
-    if (!chip) {
-        const root = srOf(ex);
-        throw new Error('no chip; html=' + String(root.innerHTML || '').slice(0, 2500) + '; shadow=' + Boolean(ex.__shadowRoot__ || ex.shadowRoot));
-    }
-    await waitFor(() => feedFetches >= 1 && ex.taskFeedTotal === 0, 'стартовая загрузка ленты');
-    assert(ex.hasBottomBar === true, 'нижняя рейка видна на десктопе даже без вкладок');
-    const bottomBar = findEl(ex, '#bottomBar');
-    assert(bottomBar && !bottomBar.hidden, 'нижняя рейка отрисована как видимая');
-    eq(chip.querySelector('.task-chip-count')?.textContent.trim(), '0', 'счётчик 0');
-    assert(chip.classList.contains('is-muted'), 'при 0 чип приглушён');
-    assert(String(chip.getAttribute('title') || '').includes('Мои задачи'), 'подсказка чипа');
-
-    currentFeed = { groups: [], pinned: [], schedules: [], counts: { active: 2, pinned: 1, total: 2 } };
-    const before = feedFetches;
-    WORK.chatEvents.dispatchEvent(new CustomEvent('task.state', { detail: { type: 'task.state', path: '/PROJECTS/Org/task/1.U1.task', status: 'running' } }));
-    await waitFor(() => ex.taskFeedTotal === 2, 'счётчик обновился по task.state', 100);
-    assert(feedFetches > before, 'debounce re-fetch по task.state');
-    await waitFor(() => !chip.classList.contains('is-muted'), 'при ненулевом счётчике чип активен');
-    eq(chip.querySelector('.task-chip-count')?.textContent.trim(), '2', 'счётчик 2');
-
-    const beforeDelta = feedFetches;
-    WORK.chatEvents.dispatchEvent(new CustomEvent('task.delta', { detail: { type: 'task.delta', path: '/PROJECTS/Org/task/1.U1.task' } }));
-    await waitFor(() => feedFetches > beforeDelta, 'debounce re-fetch по task.delta', 100);
-    const beforeSched = feedFetches;
-    WORK.chatEvents.dispatchEvent(new CustomEvent('chat:schedules', { detail: { type: 'chat:schedules', nodePath: '/PROJECTS/Org', uid: WORK.uid } }));
-    await waitFor(() => feedFetches > beforeSched, 'debounce re-fetch по chat:schedules', 100);
-});
-
-await test('поповер: дерево по точкам, порядок строк, секция «Регулярные», клик по задаче открывает форму', async () => {
+await test('группа «Задачи» в нижней рейке: вкладка на точку, бейдж количества, без крестика, первая среди групп', async () => {
     currentFeed = {
         groups: [
             {
-                pointPath: '/USERS/U1', label: 'Личный кабинет', kind: 'user', count: 2,
+                pointPath: '/USERS/U1', label: 'Личный кабинет', kind: 'user', icon: 'carbon:user-avatar', hasNeedsReview: true, count: 2,
                 tasks: [
                     { path: '/USERS/U1/task/1.U1.task', title: 'Проверка в ЛК', status: 'needs_review', updatedAt: 3000, pinned: false },
                     { path: '/USERS/U1/task/2.U1.task', title: 'Выполняется в ЛК', status: 'running', updatedAt: 2000, pinned: true },
                 ],
             },
             {
-                pointPath: '/PROJECTS/Org/roleA', label: 'Роль A', kind: 'role', count: 1,
+                pointPath: '/PROJECTS/Org/roleA', label: 'Роль A', kind: 'role', icon: 'odant:structure', hasNeedsReview: false, count: 1,
                 tasks: [
                     { path: '/PROJECTS/Org/task/3.U1.task', title: 'Закреплённая', status: 'waiting', updatedAt: 1000, pinned: true },
                 ],
             },
         ],
-        pinned: [
-            { path: '/USERS/U1/task/2.U1.task', title: 'Выполняется в ЛК', status: 'running', updatedAt: 2000, pinned: true },
-            { path: '/PROJECTS/Org/task/3.U1.task', title: 'Закреплённая', status: 'waiting', updatedAt: 1000, pinned: true },
-        ],
-        schedules: [
-            { id: 's1', label: 'Ежедневная', enabled: true, when: 'ежедневно в 09:00', next: Date.now() + 3600000, last_error: '', nodePath: '/PROJECTS/Org/roleA', nodeLabel: 'Роль A', task: '' },
-            { id: 's2', label: 'Выключенная', enabled: false, when: 'каждые 60 мин', next: 0, last_error: '', nodePath: '/PROJECTS/Org', nodeLabel: 'Org', task: '' },
-        ],
+        pinned: [],
+        schedules: [{ id: 's1', label: 'Ежедневная', enabled: true }],
         counts: { active: 3, pinned: 2, total: 3 },
     };
-    await ex._loadTaskFeed();
-
-    const prevDropdown = WORK.showDropdown;
-    const opened = [];
-    let shown = null;
-    WORK.showDropdown = async (comp, params, anchor) => {
-        const host = document.createElement('div');
-        host.className = 'test-task-popover';
-        host.closed = '';
-        host.close = kind => { host.closed = kind || 'closed'; };
-        host.TITLE = params?.TITLE;
-        host.appendChild(comp);
-        document.body.appendChild(host);
-        shown = { comp, params, anchor, host };
-        opened.push(shown);
-        return new Promise(() => {});
-    };
-    const prevGetItem = WORK.get_item;
-    const openedTasks = [];
-    const prevOpenItem = ex.openItem;
-    WORK.get_item = async (p) => ({ id: String(p).split('/').pop(), path: p, short: p, type: '$file', DATA: {} });
-    ex.openItem = async (item, nav) => { openedTasks.push({ path: item?.path, nav }); return item; };
-    window.explorer = ex;
+    failFeed = false;
+    feedFetches = 0;
+    ex = await mountExplorer();
+    // Обычная закладка в группе «Структура» (order 10) — чтобы проверить порядок групп.
+    ex.bookmarks = [
+        { url: location.origin + '/PROJECTS/Org/p1', short: '/PROJECTS/Org/p1', label: 'Проект 1', title: 'Проект 1', icon: 'carbon:rocket',
+          group: 'structure', groupLabel: 'Структура', groupColor: '#2563eb', groupIcon: 'odant:structure', groupOrder: 10, pinned: false },
+        { url: location.origin + '/PROJECTS/Org/p2', short: '/PROJECTS/Org/p2', label: 'Проект 2', title: 'Проект 2', icon: 'carbon:rocket',
+          group: 'structure', groupLabel: 'Структура', groupColor: '#2563eb', groupIcon: 'odant:structure', groupOrder: 10, pinned: false },
+    ];
     try {
-        const chip = findEl(ex, '#taskChip');
-        chip.click();
-        await waitFor(() => shown?.comp, 'поповер создан');
-        eq(shown.comp.localName, 'work-task-feed', 'единый компонент ленты');
-        eq(shown.params?.TITLE?.label, 'Мои задачи', 'заголовок поповера');
-        assert(shown.anchor === chip, 'якорь поповера — чип');
+        await waitFor(() => feedFetches >= 1 && ex._taskFeedData?.groups?.length === 2, 'стартовая загрузка ленты задач');
+        assert(!findEl(ex, '#taskChip'), 'чипа-счётчика задач больше нет');
+        assert(ex.hasBottomBar === true, 'нижняя рейка видна');
+        assert(ex.hasBookmarks === true, 'полоса вкладок видна');
+        const items = ex.bookmarkTabItems;
+        const tasksItems = items.filter(it => it.group === 'tasks');
+        eq(tasksItems.length, 2, 'по вкладке на каждую точку с задачами');
+        eq(tasksItems.map(it => it.label).join(','), 'Личный кабинет,Роль A', 'подпись вкладки — имя точки');
+        eq(tasksItems.map(it => it.count).join(','), '2,1', 'бейдж — количество активных и закреплённых задач точки');
+        assert(tasksItems.every(it => it.closable === false && it.kind === 'tab'), 'вкладки задач без крестика и управляются данными');
+        eq(tasksItems[0].tabColor, 'var(--warning-color)', 'акцент при needs_review');
+        eq(tasksItems[1].tabColor, '', 'без needs_review акцента нет');
+        eq(tasksItems[0].groupOrder, 5, 'группа «Задачи» первая среди групп (order 5 < 10)');
+        eq(tasksItems[0].icon, 'carbon:user-avatar', 'иконка вкладки — серверная иконка точки');
+        eq(items[0].group, 'tasks', 'вкладки задач идут первыми в списке вкладок (после закреплённых)');
+        const taskUrl = tasksItems[0].url;
+        assert(taskUrl.includes('/USERS/U1/~/handlers/pages/form/index.html?view=tasks&point=' + encodeURIComponent('/USERS/U1')), 'URL вкладки — форма tasks с точкой: ' + taskUrl);
 
-        const compRoot = srOf(shown.comp);
-        await waitFor(() => compRoot.querySelectorAll('.group-head').length === 2, 'группы точек отрисованы');
-        const groupLabels = [...compRoot.querySelectorAll('.group-label')].map(textOf);
-        eq(groupLabels, ['Личный кабинет', 'Роль A'], 'порядок групп по точкам');
+        // Полоса вкладок: плашка группы «Задачи» первая, divider перед «Структурой»
+        const bar = await waitFor(() => {
+            const b = ex.$?.('#bookmarksBar') || ex.querySelector?.('#bookmarksBar');
+            return b && b.$$?.('oda-tabs-tab')?.length ? b : null;
+        }, 'полоса вкладок отрисована');
+        const tabEls = bar.$$('oda-tabs-tab');
+        const groupChips = tabEls.filter(t => t.getAttribute('kind') === 'group');
+        assert(groupChips.length >= 2, 'плашки групп: Задачи и Структура');
+        eq(groupChips[0].entry?.group, 'tasks', 'группа «Задачи» первая');
+        assert(groupChips[0].hasAttribute('first-group'), 'первая группа без разделителя перед ней');
+        const kinds = tabEls.map(t => t.getAttribute('kind')).join(',');
+        assert(kinds.includes('group,tab,tab,divider,group'), 'вкладки задач внутри группы, затем divider: ' + kinds);
 
-        const taskTitles = [...compRoot.querySelectorAll('.task-row')]
-            .filter(r => r.querySelector('.task-title') && !r.classList.contains('off') && !/включено|выключено/.test(textOf(r)))
-            .map(r => textOf(r.querySelector('.task-title')));
-        eq(taskTitles, ['Проверка в ЛК', 'Выполняется в ЛК', 'Закреплённая'], 'порядок задач внутри точек');
-        assert(compRoot.querySelectorAll('.pin-mark').length === 2, 'метки закрепления у закреплённых задач');
+        // Клик по вкладке задачи открывает её URL, не создавая обычную закладку
+        let loaded = null;
+        const prevLoad = ex.load_page;
+        ex.load_page = function (url, opts) { loaded = { url, opts }; this.focusedPage = url; };
+        const bookmarksBefore = ex.bookmarks.length;
+        try {
+            ex.onBookmarkSelect({ detail: { item: tasksItems[1] } });
+            await tick(60);
+            assert(loaded && loaded.url === tasksItems[1].url, 'клик открыл вкладку точки');
+            eq(loaded.opts?.bookmark, false, 'вкладка задач не создаёт обычную закладку');
+            eq(ex.bookmarks.length, bookmarksBefore, 'список закладок не изменился');
+        }
+        finally {
+            ex.load_page = prevLoad;
+        }
+        // load_page с bookmark:false не вызывает _upsertBookmarkForUrl
+        const exp = Object.create(explorerProto);
+        exp.bookmarks = [];
+        exp.pages = { add() {} };
+        exp.focusedPage = '';
+        exp.visibleMode = 'main';
+        exp.async = () => {};
+        exp._saveBookmarksState = () => {};
+        exp._upsertBookmarkForUrl = () => { throw new Error('закладка не должна создаваться'); };
+        exp.load_page(tasksItems[0].url, { bookmark: false });
+        eq(exp.focusedPage, tasksItems[0].url, 'load_page без закладки выставляет focusedPage');
+        exp.bookmarks = [tasksItems[0]];
+        exp.focusedPage = tasksItems[0].url;
+        eq(exp.bookmarkFocusedIndex >= 0, true, 'активная вкладка задач находится в списке вкладок');
 
-        const heads = [...compRoot.querySelectorAll('.section-head')].map(textOf);
-        assert(heads.some(t => t.includes('Регулярные')), 'секция «Регулярные»');
-        const rowsText = [...compRoot.querySelectorAll('.task-row')].map(textOf);
-        assert(rowsText.some(t => t.includes('Ежедневная') && t.includes('включено')), 'включённое расписание');
-        assert(rowsText.some(t => t.includes('Выключенная') && t.includes('выключено')), 'выключенное расписание с пометкой');
-
-        const targetRow = [...compRoot.querySelectorAll('.task-row')].find(r => textOf(r.querySelector('.task-title')) === 'Проверка в ЛК');
-        assert(targetRow, 'строка задачи найдена');
-        targetRow.click();
-        await waitFor(() => openedTasks.length === 1, 'клик по задаче открыл форму');
-        eq(openedTasks[0].path, '/USERS/U1/task/1.U1.task', 'открыта нужная задача');
-        eq(shown.host.closed, 'pick', 'поповер закрыт после выбора');
-
-        // push-обновление открытой ленты: новое событие расписаний перечитывает данные
+        // Push-обновление: точка без задач исчезает из группы; активная вкладка этой точки уступает фокус
+        let activatedTaskNext = null;
+        const fakePages = [tasksItems[0].url];
+        ex.pages = fakePages;
+        ex.activateTaskTab = function (item) { activatedTaskNext = item; this.focusedPage = item.url; };
+        ex.focusedPage = tasksItems[0].url;
+        eq(ex.bookmarkFocusedIndex, items.indexOf(tasksItems[0]), 'активная вкладка точки находится в списке вкладок');
+        currentFeed = {
+            groups: [currentFeed.groups[1]],
+            pinned: [], schedules: [], counts: { active: 1, pinned: 1, total: 1 },
+        };
         const before = feedFetches;
-        currentFeed = { ...currentFeed, schedules: [{ id: 's3', label: 'Новая', enabled: true, when: 'в 10:00', next: 0, last_error: '', nodePath: '', task: '' }] };
-        WORK.chatEvents.dispatchEvent(new CustomEvent('chat:schedules', { detail: { type: 'chat:schedules', nodePath: '/PROJECTS/Org', uid: WORK.uid } }));
-        await waitFor(() => feedFetches > before, 'лента перечиталась по chat:schedules', 100);
-        await waitFor(() => [...compRoot.querySelectorAll('.task-row')].some(r => textOf(r).includes('Новая')), 'новая секция обновилась в открытой ленте');
+        WORK.chatEvents.dispatchEvent(new CustomEvent('task.state', { detail: { type: 'task.state', path: '/USERS/U1/task/1.U1.task', status: 'done' } }));
+        await waitFor(() => feedFetches > before, 'debounce re-fetch по task.state', 100);
+        await waitFor(() => ex.bookmarkTabItems.filter(it => it.group === 'tasks').length === 1, 'выполненная точка ушла из группы задач');
+        eq(taskItemOf(ex, '/PROJECTS/Org/roleA')?.count, 1, 'оставшаяся точка на месте');
+        eq(taskItemOf(ex, '/USERS/U1'), undefined, 'вкладка точки без задач исчезла');
+        assert(!fakePages.includes(tasksItems[0].url), 'страница исчезнувшей вкладки точки убрана из pages');
+        assert(activatedTaskNext && activatedTaskNext.taskPoint === '/PROJECTS/Org/roleA', 'фокус ушёл на соседнюю доступную вкладку (другую точку)');
+        assert(ex.focusedPage !== tasksItems[0].url, 'исчезнувшая вкладка точки не остаётся активной');
+        // Центральный guard: синтетический URL задач не сохраняется как закладка
+        eq(ex._upsertBookmarkForUrl(tasksItems[0].url), null, '_upsertBookmarkForUrl отсекает task-URL');
+
+        // Состояние закладок: task-URL отсекается и при сохранении, и при восстановлении
+        const key = 'work.explorer.bookmarks:/TESTS/taskfilter';
+        localStorage.removeItem(key);
+        const expSave = Object.create(explorerProto);
+        expSave.$item = { short: '/TESTS/taskfilter' };
+        expSave.bookmarks = [
+            { url: location.origin + '/a', short: '/a', label: 'A', title: 'A', icon: 'icons:dashboard', pinned: false },
+            { url: tasksItems[0].url, short: '/USERS/U1', label: 'T', title: 'T', icon: 'icons:dashboard', pinned: false },
+        ];
+        expSave.focusedPage = tasksItems[0].url;
+        expSave._saveBookmarksState();
+        const saved = JSON.parse(localStorage.getItem(key));
+        eq(saved.items.length, 1, 'task-URL не сохраняется в закладки');
+        eq(saved.activeUrl, '', 'task-URL не сохраняется как активная');
+        const expRestore = Object.create(explorerProto);
+        expRestore.$item = { short: '/TESTS/taskfilter' };
+        expRestore._verifyBookmarksAlive = async () => {};
+        localStorage.setItem(key, JSON.stringify({
+            activeUrl: tasksItems[0].url,
+            items: [...saved.items, { url: tasksItems[0].url, short: '/USERS/U1', label: 'T', title: 'T', icon: 'icons:dashboard' }],
+        }));
+        const restored = expRestore._restoreBookmarksState();
+        assert(restored, 'состояние восстановлено');
+        eq(expRestore.bookmarks.length, 1, 'task-URL отфильтрован при восстановлении');
+        eq(restored.activeUrl, location.origin + '/a', 'task-URL не восстанавливается как активная');
+        localStorage.removeItem(key);
+
+        // Удаление точки: её task-страницы (активная и остальные) убираются, фокус — на доступную закладку
+        const nodePages = [tasksItems[0].url, tasksItems[1].url];
+        const expDel = Object.create(explorerProto);
+        expDel.$item = { short: '/TESTS/delete' };
+        expDel.bookmarks = [{ url: location.origin + '/PROJECTS/Org/p1', short: '/PROJECTS/Org/p1', label: 'P1', title: 'P1', pinned: false }];
+        expDel.pages = nodePages;
+        expDel.focusedPage = tasksItems[0].url;
+        expDel._saveBookmarksState = () => {};
+        expDel._orderedBookmarks = explorerProto._orderedBookmarks;
+        let activatedAfterDelete = null;
+        expDel.activateBookmark = function (b) { activatedAfterDelete = b; this.focusedPage = b.url; };
+        expDel._handleNodeDeleted({ path: '/USERS/U1' });
+        eq(nodePages.includes(tasksItems[0].url), false, 'task-страница удалённой точки убрана');
+        eq(nodePages.includes(tasksItems[1].url), true, 'task-страница другой точки осталась');
+        assert(activatedAfterDelete && activatedAfterDelete.short === '/PROJECTS/Org/p1', 'фокус ушёл на доступную закладку');
+
+        // Удаление активной task-вкладки без обычных закладок: фокус уходит на другую живую task-вкладку
+        const expDelTask = Object.create(explorerProto);
+        expDelTask.$item = { short: '/TESTS/deltask' };
+        expDelTask.bookmarks = [];
+        expDelTask.pages = [tasksItems[0].url];
+        expDelTask.focusedPage = tasksItems[0].url;
+        expDelTask._taskFeedData = { groups: [currentFeed.groups[0]] };
+        expDelTask._saveBookmarksState = () => {};
+        expDelTask._orderedBookmarks = explorerProto._orderedBookmarks;
+        let pickedTaskAfterDelete = null;
+        expDelTask.activateTaskTab = function (item) { pickedTaskAfterDelete = item; this.focusedPage = item.url; };
+        expDelTask._handleNodeDeleted({ path: '/USERS/U1' });
+        assert(pickedTaskAfterDelete && pickedTaskAfterDelete.taskPoint === '/PROJECTS/Org/roleA', 'после удаления точки фокус уходит на другую task-вкладку');
+
+        // Приоритет при удалении: живая task-вкладка важнее обычной закладки
+        const expDelBoth = Object.create(explorerProto);
+        expDelBoth.$item = { short: '/TESTS/delboth' };
+        expDelBoth.bookmarks = [{ url: location.origin + '/PROJECTS/Org/p1', short: '/PROJECTS/Org/p1', label: 'P1', title: 'P1', pinned: false }];
+        expDelBoth.pages = [tasksItems[0].url];
+        expDelBoth.focusedPage = tasksItems[0].url;
+        expDelBoth._taskFeedData = { groups: [currentFeed.groups[0]] };
+        expDelBoth._saveBookmarksState = () => {};
+        expDelBoth._orderedBookmarks = explorerProto._orderedBookmarks;
+        let pickedBoth = null;
+        expDelBoth.activateTaskTab = function (item) { pickedBoth = item; this.focusedPage = item.url; };
+        expDelBoth.activateBookmark = function (b) { pickedBoth = b; this.focusedPage = b.url; };
+        expDelBoth._handleNodeDeleted({ path: '/USERS/U1' });
+        assert(pickedBoth && pickedBoth.taskPoint === '/PROJECTS/Org/roleA', 'при наличии живой task-вкладки фокус уходит на неё, а не на закладку');
+
+        // _activateNextTab: при только стеке в закладках фокус уходит на вкладку стека, а не домой
+        const expStack = Object.create(explorerProto);
+        expStack.$item = { short: '/TESTS/stacknext' };
+        expStack.bookmarks = [
+            { url: location.origin + '/s/a', short: '/s/a', label: 'A', title: 'A', icon: 'icons:dashboard', group: 'grp', groupLabel: 'Группа', groupOrder: 10, stackKey: 'st', stackLabel: 'Стек', stackIcon: 'icons:document', pinned: false },
+            { url: location.origin + '/s/b', short: '/s/b', label: 'B', title: 'B', icon: 'icons:dashboard', group: 'grp', groupLabel: 'Группа', groupOrder: 10, stackKey: 'st', stackLabel: 'Стек', stackIcon: 'icons:document', pinned: false },
+        ];
+        expStack.focusedPage = tasksItems[0].url;
+        expStack.pages = [];
+        expStack._taskFeedData = null;
+        expStack._taskFeedError = false;
+        expStack._taskTabItems = () => [];
+        expStack._saveBookmarksState = () => {};
+        let pickedStack = null;
+        expStack.activateBookmark = function (b) { pickedStack = b; this.focusedPage = b.url; };
+        expStack._pruneFocusedTaskTab();
+        assert(pickedStack && (pickedStack.short === '/s/a' || pickedStack.short === '/s/b'), 'при стеке в закладках фокус уходит на вкладку стека');
+
+        // Перенос задачи (task.moved) тоже перечитывает ленту
+        currentFeed = { groups: [], pinned: [], schedules: [], counts: { active: 0, pinned: 0, total: 0 } };
+        const beforeMoved = feedFetches;
+        WORK.chatEvents.dispatchEvent(new CustomEvent('task.moved', { detail: { type: 'task.moved', oldPath: '/USERS/U1/task/1.U1.task', path: '/PROJECTS/Org/task/1.U1.task' } }));
+        await waitFor(() => feedFetches > beforeMoved, 'debounce re-fetch по task.moved', 100);
     }
     finally {
-        WORK.showDropdown = prevDropdown;
-        WORK.get_item = prevGetItem;
-        ex.openItem = prevOpenItem;
-        for (const item of opened)
-            item.host?.remove?.();
+        ex?.remove();
+        ex = null;
+    }
+});
+
+await test('ошибка загрузки ленты: видимая вкладка «Задачи» с «!» и повтор по клику', async () => {
+    failFeed = true;
+    currentFeed = { groups: [], pinned: [], schedules: [], counts: { active: 0, pinned: 0, total: 0 } };
+    feedFetches = 0;
+    ex = await mountExplorer();
+    try {
+        await waitFor(() => feedFetches >= 1 && ex._taskFeedError === true, 'ошибка загрузки зафиксирована');
+        assert(!findEl(ex, '#taskChip'), 'чипа нет и при ошибке');
+        eq(ex.hasBookmarks, true, 'полоса вкладок показывается ради видимой ошибки задач');
+        const errItem = (ex.bookmarkTabItems || []).find(it => it.taskError);
+        assert(errItem, 'вкладка ошибки задач');
+        eq(errItem.count, '!', 'бейдж «!»');
+        eq(errItem.error, true, 'флаг error для иконки-предупреждения');
+        eq(errItem.closable, false, 'вкладку ошибки нельзя закрыть крестиком');
+        assert(String(errItem.title).includes('повторить'), 'подсказка с повтором: ' + errItem.title);
+        const errEl = await waitFor(() => {
+            const b = ex.$?.('#bookmarksBar') || ex.querySelector?.('#bookmarksBar');
+            return b?.$$?.('oda-tabs-tab')?.find(t => t.item?.taskError);
+        }, 'вкладка ошибки отрисована');
+        assert(!!errEl.$('.error-mark'), 'на вкладке виден значок ошибки');
+
+        // Повтор по клику: лента загрузилась, вкладка ошибки сменилась вкладками точек
+        failFeed = false;
+        currentFeed = {
+            groups: [{ pointPath: '/USERS/U1', label: 'Личный кабинет', kind: 'user', count: 1, tasks: [{ path: '/USERS/U1/task/1.task', title: 'Задача', status: 'running', updatedAt: 1, pinned: false }] }],
+            pinned: [], schedules: [], counts: { active: 1, pinned: 0, total: 1 },
+        };
+        const before = feedFetches;
+        ex.onBookmarkSelect({ detail: { item: errItem } });
+        await waitFor(() => feedFetches > before && ex._taskFeedError === false, 'повторный запрос по клику');
+        await waitFor(() => ex.bookmarkTabItems.some(it => it.taskPoint === '/USERS/U1'), 'вкладка точки появилась после повтора');
+        eq(ex.bookmarkTabItems.some(it => it.taskError), false, 'вкладка ошибки ушла');
+    }
+    finally {
+        ex?.remove();
+        ex = null;
+    }
+});
+
+await test('work-task-feed в режиме точки: срез user_active_tasks по точке, только активные + закреплённые, ошибка с повтором', async () => {
+    failFeed = false;
+    pointPanelCalls = 0;
+    currentFeed = {
+        groups: [
+            {
+                pointPath: '/PROJECTS/Org/roleA', label: 'Роль A', kind: 'role', icon: 'odant:structure', hasNeedsReview: false, count: 2,
+                tasks: [
+                    { path: '/PROJECTS/Org/task/1.task', title: 'Активная', status: 'running', updatedAt: 10, pinned: true },
+                    { path: '/PROJECTS/Org/task/2.task', title: 'Закреплённая', status: 'waiting', updatedAt: 5, pinned: true },
+                ],
+            },
+            {
+                pointPath: '/PROJECTS/Org/other', label: 'Другая точка', kind: 'project', icon: 'carbon:rocket', count: 1,
+                tasks: [{ path: '/PROJECTS/Org/task/9.task', title: 'Чужая точка', status: 'running', updatedAt: 7, pinned: false }],
+            },
+        ],
+        pinned: [],
+        schedules: [{ id: 's1', label: 'Регулярная', enabled: true, when: 'в 09:00', next: 0 }],
+        approvals: [{ path: '/PROJECTS/Org/task/1.task', call: 'c1', tool: 'write', label: 'w', batchable: true, batchKey: 'write', batchLabel: 'write' }],
+        counts: { active: 2, pinned: 2, total: 3 },
+    };
+    const el = document.createElement('work-task-feed');
+    el.pointPath = '/PROJECTS/Org/roleA';
+    el.pointLabel = 'Роль A';
+    document.body.appendChild(el);
+    try {
+        const beforeLoad = feedFetches;
+        await waitFor(() => feedFetches > beforeLoad && el.hasData, 'загрузка задач точки');
+        eq(pointPanelCalls, 0, 'узловой chat_tasks_panel не вызывается — только пользовательский срез');
+        const root = srOf(el);
+        const groupLabels = [...root.querySelectorAll('.group-label')].map(textOf);
+        eq(groupLabels, ['Роль A'], 'заголовок группы — имя точки');
+        const titles = [...root.querySelectorAll('.task-row')].map(r => textOf(r.querySelector('.task-title')));
+        eq(titles.length, 2, 'только задачи выбранной точки');
+        assert(titles.includes('Активная') && titles.includes('Закреплённая'), 'состав задач точки: ' + titles.join(', '));
+        assert(!titles.includes('Чужая точка'), 'задачи другой точки не попадают в срез');
+        eq(root.querySelectorAll('.pin-mark').length, 2, 'метки закрепления');
+        eq(root.querySelectorAll('.section-head').length, 0, 'расписания в режиме точки не показываются');
+        const headIcon = root.querySelector('.group-head oda-icon');
+        eq(headIcon?.icon, 'odant:structure', 'иконка точки — из серверных метаданных');
+
+        // Ошибка загрузки точки: видимое сообщение и кнопка «Повторить»
+        failFeed = true;
+        await el.refresh();
+        await waitFor(() => el.error && srOf(el).querySelector('.error-box'), 'ошибка видна в ленте');
+        const errText = textOf(srOf(el).querySelector('.error-box'));
+        assert(errText.includes('Не удалось загрузить задачи'), 'текст ошибки: ' + errText);
+        const retry = [...srOf(el).querySelectorAll('oda-button')].find(b => b.getAttribute('label') === 'Повторить');
+        assert(retry, 'кнопка «Повторить» в блоке ошибки');
+
+        failFeed = false;
+        const before = feedFetches;
+        await el.refresh();
+        await waitFor(() => feedFetches > before && !el.error, 'повторная загрузка точки');
+        await waitFor(() => !srOf(el).querySelector('.error-box'), 'блок ошибки скрыт после успешного повтора');
+        eq(srOf(el).querySelectorAll('.task-row').length, 2, 'задачи снова отрисованы');
+
+        // Утилита среза: только выбранная точка, активные + закреплённые, без расписаний, approvals по точке
+        const normalized = taskFeedMod.filterPointTaskFeed(currentFeed, '/PROJECTS/Org/roleA', { label: 'Роль A' });
+        eq(normalized.groups.length, 1, 'одна группа-точка');
+        eq(normalized.groups[0].tasks.length, 2, 'активная + закреплённая');
+        eq(normalized.groups[0].tasks.some(t => t.title === 'Чужая точка'), false, 'чужая точка отброшена');
+        eq(normalized.schedules.length, 0, 'расписания отброшены');
+        eq(normalized.approvals.length, 1, 'approvals только по задачам точки');
+        eq(taskFeedMod.filterPointTaskFeed(currentFeed, '/NOPE').groups.length, 0, 'точка без задач — пустая группа');
+
+        // Обработчик form/tasks пробрасывает точку в work-task-feed и грузит её срез
+        const pageTag = 'test-tasks-point-page';
+        if (!customElements.get(pageTag)) {
+            ODA({ is: pageTag, ...tasksForm.component });
+            await ODA.waitReg(pageTag);
+        }
+        const page = document.createElement(pageTag);
+        document.body.appendChild(page);
+        try {
+            const feed = await waitFor(() => page.$?.('work-task-feed') || srOf(page).querySelector('work-task-feed'), 'форма tasks смонтировала work-task-feed');
+            // Точка приходит через applyNav (как из URL ?view=tasks&point=…): форма передаёт её в ленту
+            const beforePage = feedFetches;
+            await page.applyNav({ view: 'tasks', point: '/PROJECTS/Org/roleA' });
+            await waitFor(() => feed.pointPath === '/PROJECTS/Org/roleA', 'applyNav передал точку в ленту');
+            eq(feed.pointLabel, '', 'подпись без $item не выдумывается');
+            await waitFor(() => feedFetches > beforePage && feed.hasData, 'лента точки загрузилась через форму');
+            await waitFor(() => srOf(feed).querySelectorAll('.task-row').length === 2, 'вкладка точки показывает активные + закреплённые');
+
+            // Клик по задаче в режиме точки открывает её форму drilldown'ом в проводнике
+            const openedTasks = [];
+            const prevGetItem = WORK.get_item;
+            const prevExplorer = window.explorer;
+            WORK.get_item = async (p) => ({ path: p, short: p, id: '1.task', DATA: {} });
+            window.explorer = { openItem: async (item) => { openedTasks.push(item?.path); return item; } };
+            try {
+                const row = srOf(feed).querySelector('.task-row');
+                assert(row, 'строка задачи есть');
+                row.click();
+                await waitFor(() => openedTasks.length === 1, 'клик по задаче открыл её форму');
+                eq(openedTasks[0], '/PROJECTS/Org/task/1.task', 'открыта нужная задача точки');
+            }
+            finally {
+                WORK.get_item = prevGetItem;
+                window.explorer = prevExplorer;
+            }
+        }
+        finally {
+            page.remove();
+        }
+
+        // Реальный URL ?view=tasks&point=…: форма читает точку из location.search
+        const prevUrl = location.pathname + location.search;
+        history.replaceState(null, '', location.pathname + '?view=tasks&point=' + encodeURIComponent('/PROJECTS/Org/roleA'));
+        const pageFromUrl = document.createElement(pageTag);
+        document.body.appendChild(pageFromUrl);
+        try {
+            const feedUrl = await waitFor(() => pageFromUrl.$?.('work-task-feed') || srOf(pageFromUrl).querySelector('work-task-feed'), 'форма tasks по URL смонтировала work-task-feed');
+            await waitFor(() => feedUrl.pointPath === '/PROJECTS/Org/roleA', 'точка прочитана из ?point= URL');
+            await waitFor(() => feedUrl.hasData && srOf(feedUrl).querySelectorAll('.task-row').length === 2, 'лента точки по URL загрузилась');
+        }
+        finally {
+            pageFromUrl.remove();
+            history.replaceState(null, '', prevUrl);
+        }
+    }
+    finally {
+        el.remove();
     }
 });
 
@@ -231,6 +491,7 @@ await test('мобильная навигация: кнопка «Мои зад�
         await waitFor(() => executed.length === 1, 'вызов маршрута формы');
         assert(executed[0].item === fake.$item, 'открыт маршрут корневой формы');
         eq(executed[0].nav?.view, 'tasks', 'представление tasks');
+        assert(!executed[0].nav?.point, 'глобальный режим без точки');
         assert(fake.left_drawer.closed === true, 'мобильная панель навигации свернулась');
     }
     finally {
@@ -240,6 +501,35 @@ await test('мобильная навигация: кнопка «Мои зад�
     eq(tasksForm.hidden, true, 'скрытый $handler формы не засоряет рейку представлений');
     eq(tasksForm.label, 'Задачи', 'метка формы');
     assert(String(tasksForm.component?.template || '').includes('<work-task-feed'), 'форма использует единый tree-компонент');
+    assert(String(tasksForm.component?.template || '').includes(':point-path="pointPath"'), 'форма передаёт точке режим одной точки');
+});
+
+await test('глобальный режим work-task-feed: все точки и секция «Регулярные»', async () => {
+    failFeed = false;
+    currentFeed = {
+        groups: [
+            { pointPath: '/USERS/U1', label: 'Личный кабинет', kind: 'user', count: 1, tasks: [{ path: '/USERS/U1/task/1.task', title: 'Задача ЛК', status: 'running', updatedAt: 2, pinned: false }] },
+            { pointPath: '/PROJECTS/Org/roleA', label: 'Роль A', kind: 'role', count: 1, tasks: [{ path: '/PROJECTS/Org/task/2.task', title: 'Задача роли', status: 'waiting', updatedAt: 1, pinned: true }] },
+        ],
+        pinned: [],
+        schedules: [{ id: 's1', label: 'Ежедневная', enabled: true, when: 'ежедневно в 09:00', next: Date.now() + 3600000, last_error: '', nodePath: '/PROJECTS/Org', nodeLabel: 'Org', task: '' }],
+        counts: { active: 2, pinned: 1, total: 2 },
+    };
+    const el = document.createElement('work-task-feed');
+    document.body.appendChild(el);
+    try {
+        const before = feedFetches;
+        await waitFor(() => feedFetches > before && el.hasData, 'глобальная лента загрузилась');
+        const root = srOf(el);
+        const labels = [...root.querySelectorAll('.group-label')].map(textOf);
+        eq(labels, ['Личный кабинет', 'Роль A'], 'группы всех точек пользователя');
+        const heads = [...root.querySelectorAll('.section-head')].map(textOf);
+        assert(heads.some(t => t.includes('Регулярные')), 'секция «Регулярные» в глобальном режиме');
+        eq(root.querySelectorAll('.group-head oda-icon')[0]?.icon, 'carbon:task', 'нейтральная иконка точки без серверной');
+    }
+    finally {
+        el.remove();
+    }
 });
 
 await test('пакетное подтверждение однотипных: баннер в ленте, «Разрешить все» шлёт agent_approvals_batch', async () => {
@@ -281,10 +571,6 @@ await test('пакетное подтверждение однотипных: б
     }
 });
 
-if (ex) {
-    ex.remove();
-    ex = null;
-}
 WORK.fetch = prevFetch;
 WORK.uid = prevUid;
 window.__done = true;

@@ -1179,6 +1179,20 @@ ODA({is: 'oda-tree-node',
             [category]>item-node{
                 padding: 0px;
             }
+            /* Колонки-ячейки дерева (item-tree): заголовки — oda-tree-header-cell (min-width 200px). */
+            .cells {
+                @apply --horizontal;
+                @apply --no-flex;
+                align-items: center;
+                height: 100%;
+            }
+            .cells oda-tree-cell {
+                flex: 0 0 200px;
+                width: 200px;
+                min-width: 200px;
+                max-width: 200px;
+                height: 100%;
+            }
         </style>
         <div draggable="true" ~if="hideTops<1" class='node' ~class="{'node-focused': isFocused, 'is-stuck': isStuck, 'is-stuck-bottom': isStuckBottom, 'module-blocked': isModuleBlocked, 'user-offline': isUserOffline, 'menu-category-divider': hasMenuCategoryDivider, 'large-icon-node': isLargeIconNode, 'medium-icon-node': isMediumIconNode, 'root-section-node': isRootSection, 'row-suffix-node': Boolean($pdp.rowSuffixTemplate), 'pinned-root-node': isPinnedRoot}" :style="nodeStickyStyle" :category="isCategory" @tap="onNodeRowTap($event)" @dblclick.stop="onNodeDblClick($event)" @dragstart>
             <oda-icon ~if="hideRoots<1 && !isPinnedRoot" ~show="showExpander" :disabled="!expanderIcon || _loadingChildren" :icon="expanderIcon" :icon-size="expanderIconSize" @tap.stop="expanded = !expanded"></oda-icon>
@@ -1193,6 +1207,9 @@ ODA({is: 'oda-tree-node',
                         <div ~if="$pdp.rowSuffixTemplate" ~is="$pdp.rowSuffixTemplate" :$item :context="$pdp.nodeContext"></div>
                     </item-node>
                 </div>
+            </div>
+            <div class="cells" ~if="$pdp.cells.length">
+                <oda-tree-cell ~for="$pdp.cells" ~is="$for?.item?.template || 'oda-tree-cell'" :part="'cell-' + $for?.index" :row="$item" :col="$for?.item"></oda-tree-cell>
             </div>
         </div>
         <div horizontal flex ~if="expanded || $pdp.filter" style="overflow: visible;">

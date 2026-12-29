@@ -129,11 +129,24 @@ describe('oda-tabs: группы, fixed-группа и аккордеон', () 
         assert.equal(entries[1].inGroup, true);
         assert.equal(entries[1].fixed, true, 'вкладка fixed-группы помечена fixed (скруглённый внешний торец группы)');
         assert.equal(entries[1].groupEnd, true);
-        assert.equal(entries[2].kind, 'group');
-        assert.equal(entries[2].group, 'structure');
-        assert.equal(entries[2].icon, 'odant:structure');
-        assert.equal(entries[2].firstGroup, false);
+        assert.equal(entries[2].kind, 'divider', 'между группами зазор и разделитель');
+        assert.equal(entries[3].kind, 'group');
+        assert.equal(entries[3].group, 'structure');
+        assert.equal(entries[3].icon, 'odant:structure');
+        assert.equal(entries[3].firstGroup, false);
         assert.equal(entries[entries.length - 1].kind, 'group-close');
+    });
+
+    it('между одиночными группами и группами-плашками ставятся разделители', () => {
+        const inst = mountGrouped([
+            { label: 'Проект', group: 'structure', groupLabel: 'Структура', groupColor: '#2563eb', groupOrder: 10 },
+            { label: 'Файл', icon: 'icons:document', group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupOrder: 50 },
+            { label: 'Счёт', icon: 'carbon:wallet', group: 'data', groupLabel: 'Данные', groupColor: '#059669', groupOrder: 20 },
+            { label: 'Счёт 2', icon: 'carbon:wallet', group: 'data', groupLabel: 'Данные', groupColor: '#059669', groupOrder: 20 },
+        ], 0);
+        inst._collapseOtherGroupsForIndex(0, { force: true });
+        const kinds = inst.displayEntries.map(e => e.kind).join(',');
+        assert.equal(kinds, 'tab,divider,group,divider,tab', 'группы разделены divider, первая группа без divider');
     });
 
     it('иконка группы при отсутствии metadata — иконка первой вкладки; свёрнутая показывает count', () => {

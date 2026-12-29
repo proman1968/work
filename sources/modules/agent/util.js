@@ -70,6 +70,26 @@ export function clip(text, max = 20000) {
     return s.slice(0, head) + '\n\n[… обрезано ' + (s.length - max) + ' символов …]\n\n' + s.slice(-tail);
 }
 
+/**
+ * Замаскировать секретные поля в аргументах вызова для карточки подтверждения (рекурсивно).
+ * Используется и встроенным агентом (session.js), и MCP-сервером (mcp/server.js).
+ */
+export function maskSensitiveArgs(value, depth = 0) {
+    if (depth > 5 || value == null || typeof value !== 'object')
+        return value;
+    if (Array.isArray(value))
+        return value.slice(0, 50).map(v => maskSensitiveArgs(v, depth + 1));
+    const out = {};
+    for (const [k, v] of Object.entries(value).slice(0, 80)) {
+        if (/(api[-_]?key|token|password|passwd|secret|authorization|cookie|credential|private[-_]?key)/i.test(String(k || ''))) {
+            out[k] = v == null || v === '' ? v : '***';
+            continue;
+        }
+        out[k] = maskSensitiveArgs(v, depth + 1);
+    }
+    return out;
+}
+
 /** Грубая оценка токенов (ASCII ~3.2 символа/токен, кириллица/Unicode ~2.0 символа/токен). */
 /** Оценка токенов текста/структуры.
  * @param {any} value

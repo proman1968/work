@@ -36,6 +36,7 @@ export default {
         client_server_rename: 'write',
         client_server_delete: 'write',
         client_ticket_create: 'write',
+        client_binding_link_claim: 'write',
     },
     EFFECTS: {
         client_profile: 'read',
@@ -45,6 +46,7 @@ export default {
         client_server_rename: 'write',
         client_server_delete: 'outbound',
         client_ticket_create: 'outbound',
+        client_binding_link_claim: 'write',
     },
 
     async client_profile(params = {}, post) {
@@ -74,5 +76,9 @@ export default {
     async client_ticket_create(params = {}, post) {
         assertOwnUserCabinet(this, params);
         return (await resolveLicensingForUser(this)).client_ticket_create(params, post);
+    },
+    async client_binding_link_claim(params = {}, post) {
+        assertOwnUserCabinet(this, params);
+        return (await resolveLicensingForUser(this)).client_binding_link_claim(params, post);
     },
 };

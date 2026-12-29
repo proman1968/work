@@ -98,33 +98,7 @@ await test('единые статусы: Принято, В работе, Гот
     eq(sp.statusLabel('queued'), 'Ожидает отправки');
 });
 
-await test('суб-форма $user/support/analytics и модуль Поддержка/support-desk регистрируются без ошибок', async () => {
-    const userSupportMod = (await import('/$server/$folder/$class/$structure/$user/handlers/pages/form/support/analytics/$handler/class.js')).default;
-    assert(userSupportMod.label === 'Обращения в поддержку', 'метаданные формы пользователя на месте');
-    if (!customElements.get('test-user-support-view')) {
-        ODA(Object.defineProperties({ is: 'test-user-support-view' }, Object.getOwnPropertyDescriptors(userSupportMod.component)));
-    }
-    await ODA.waitReg('test-user-support-view');
-    const prevFetch = WORK.fetch;
-    WORK.fetch = async (_p, method) => {
-        if (method === 'support_analytics') return { tickets: [], stats: {}, supportNode: null, isBoss: false };
-        if (method === 'support_list') return { ok: true, tickets: [], unreadTotal: 0 };
-        return { ok: true };
-    };
-    const el = document.createElement('test-user-support-view');
-    document.body.appendChild(el);
-    try {
-        await waitFor(() => el.$('.toolbar'), 'панель аналитики личного кабинета смонтирована');
-        eq(el.composerOpen, false, 'по умолчанию композер нового обращения закрыт');
-        await el.applyNav({ subView: 'new' });
-        await waitFor(() => el.composerOpen === true, 'nav новых сообщений открывает композер');
-        await waitFor(() => !!el.$('work-support-panel'), 'композер нового обращения смонтирован');
-    }
-    finally {
-        WORK.fetch = prevFetch;
-        el.remove();
-    }
-
+await test('модуль Поддержка/support-desk регистрируется без ошибок (суб-форма analytics из профиля убрана)', async () => {
     const deskMod = (await import('/PLUGINS/licensing/$plugin/$folder/$class/$structure/$server/handlers/pages/form/admin/support-desk/$handler/class.js')).default;
     assert(deskMod.label === 'Рабочее место поддержки', 'метаданные рабочего места поддержки на месте');
     if (!customElements.get('test-support-desk-view')) {
@@ -137,7 +111,7 @@ await test('суб-форма $user/support/analytics и модуль Подде
     dEl.remove();
 });
 
-await test('кнопка «Сообщить о проблеме» в explorer открывает диалог, а не форму support/analytics/new', async () => {
+await test('кнопка «Сообщить о проблеме» в explorer открывает диалог, а не отдельную форму', async () => {
     const explorerProto = (await import('/$server/$folder/lib/explorer/explorer.js')).default;
     const prevUid = WORK.uid;
     const prevUser = WORK.USER;
@@ -158,7 +132,7 @@ await test('кнопка «Сообщить о проблеме» в explorer о
         eq(report.rainbow, true, 'радужная подсветка при уведомлениях сохраняется');
         await report.click();
         eq(opened, 1, 'клик открывает диалог «Сообщить о проблеме»');
-        eq(executed, null, 'форма support/analytics/new не открывается');
+        eq(executed, null, 'отдельная форма обращения не открывается');
         eq(ctx.visibleMode, 'user', 'клик не меняет режим explorer');
         const plainCtx = { showUser: false, showCall: false, _supportUnread: 0, _supportRemotePending: 0, _unassigned: false, visibleMode: 'main' };
         const plain = explorerProto._buildLeftButtons.call(plainCtx).find(b => b.icon === 'icons:bug-report');

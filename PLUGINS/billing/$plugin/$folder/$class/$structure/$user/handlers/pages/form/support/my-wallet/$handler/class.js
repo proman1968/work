@@ -1,11 +1,11 @@
 /**
- * Вкладка «Мой кошелёк» личного кабинета пользователя `$user` (плагин billing).
- * Баланс work-wallet, пополнение, вывод, история операций и контекстная кнопка
- * «Сообщить о проблеме» (обращение в поддержку через профильный плагин licensing).
+ * Вкладка «Финансы» личного кабинета пользователя `$user` (плагин billing).
+ * Только чтение: баланс work-wallet, история операций и заявки на вывод.
+ * Все действия (пополнение, вывод, обращения) инициируются со своей инсталляции.
  */
 export default {
-    label: 'Мой кошелёк',
-    description: 'Баланс work-wallet, операции, пополнения, выводы и подписки пользователя',
+    label: 'Финансы',
+    description: 'Баланс work-wallet, операции, пополнения, выводы и подписки пользователя (только чтение)',
     icon: 'carbon:wallet',
     order: 30,
     async allowUse($context, params) {
@@ -25,47 +25,22 @@ export default {
             .kpi-l { font-size: 11.5px; opacity: 0.7; margin-top: 2px; }
             .card { border: 1px solid var(--subtle-border, var(--border-color)); border-radius: 12px; background: var(--subtle-background); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
             .h { font-size: 14.5px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
-            .btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--content-background); color: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
-            .btn[primary] { background: var(--accent-color); border-color: var(--accent-color); color: var(--accent-back); }
-            .btn:disabled { opacity: 0.55; cursor: default; }
-            .inp { padding: 6px 9px; border-radius: 7px; border: 1px solid var(--border-color); background: var(--content-background); color: inherit; font-size: 12.5px; }
-            textarea.inp { width: 100%; box-sizing: border-box; min-height: 70px; resize: vertical; font-family: inherit; }
             table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
             th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border-color); }
             th { font-size: 11.5px; opacity: 0.7; font-weight: 600; }
             .muted { opacity: 0.65; font-size: 12.5px; }
             .notice { padding: 10px 13px; border-radius: 9px; font-size: 12.5px; background: var(--success-soft); color: var(--success-color); }
             .notice[error] { background: var(--error-soft); color: var(--error-color); }
-            .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
         </style>
 
         <div ~if="noticeText" class="notice" :error="noticeError">{{noticeText}}</div>
+
+        <div class="muted">Раздел только для просмотра. Пополнение кошелька и вывод средств выполняются со своей инсталляции WORK.</div>
 
         <div class="kpis" ~if="wallet">
             <div class="kpi"><div class="kpi-v">{{wallet.balance}} ₽</div><div class="kpi-l">Доступный баланс</div></div>
             <div class="kpi"><div class="kpi-v">{{wallet.heldBalance}} ₽</div><div class="kpi-l">На холде роялти</div></div>
             <div class="kpi"><div class="kpi-v">{{transactions.length}}</div><div class="kpi-l">Операций в истории</div></div>
-        </div>
-
-        <div class="card" ~if="wallet">
-            <div class="h"><oda-icon icon="carbon:add-alt" :size="18"></oda-icon><span>Пополнить кошелёк</span></div>
-            <div class="row">
-                <input class="inp" type="number" min="100" step="100" ::value="topupAmount" style="width:120px;" />
-                <select class="inp" ::value="topupMethod">
-                    <option value="invoice">Счёт для юрлица / ИП</option>
-                    <option value="yookassa">Оплата ЮKassa</option>
-                </select>
-                <button type="button" class="btn" primary :disabled="busy" @tap="topup">Создать заказ на пополнение</button>
-            </div>
-        </div>
-
-        <div class="card" ~if="wallet">
-            <div class="h"><oda-icon icon="carbon:money" :size="18"></oda-icon><span>Вывод средств</span></div>
-            <div class="row">
-                <input class="inp" type="number" min="1000" step="100" ::value="withdrawAmount" style="width:120px;" />
-                <input class="inp" type="text" ::value="withdrawRequisites" placeholder="Реквизиты: карта / СБП / расчётный счёт" style="flex:1;min-width:220px;" />
-                <button type="button" class="btn" :disabled="busy" @tap="withdraw">Запросить вывод</button>
-            </div>
         </div>
 
         <div class="card" ~if="transactions.length">
@@ -96,41 +71,18 @@ export default {
                 </tbody>
             </table>
         </div>
-
-        <div class="card">
-            <div class="h"><oda-icon icon="carbon:headset" :size="18"></oda-icon><span>Вопрос по оплате или кошельку?</span></div>
-            <div ~if="!ticketOpen && !ticketSent" class="row">
-                <button type="button" class="btn" primary @tap="openTicket">Сообщить о проблеме</button>
-            </div>
-            <div ~if="ticketOpen" style="display:flex;flex-direction:column;gap:8px;">
-                <textarea class="inp" ::value="ticketText" placeholder="Опишите вопрос: пополнение, счёт, вывод средств или списание"></textarea>
-                <div class="row">
-                    <button type="button" class="btn" primary :disabled="busy" @tap="sendTicket">Отправить обращение</button>
-                    <button type="button" class="btn" :disabled="busy" @tap="cancelTicket">Отмена</button>
-                </div>
-            </div>
-            <div ~if="ticketSent" class="muted">{{ticketSent}}</div>
-        </div>
         `,
         $item: { $def: null, set(n) { /* загрузка в attached() */ } },
         pluginSource: { $def: null, set(n) { /* значение кэширует Reactor.set */ } },
         loading: false,
-        busy: false,
         loaded: false,
         wallet: null,
         transactions: [],
         withdrawals: [],
-        topupAmount: 1000,
-        topupMethod: 'invoice',
-        withdrawAmount: 1000,
-        withdrawRequisites: '',
-        ticketOpen: false,
-        ticketText: '',
-        ticketSent: '',
         noticeText: '',
         noticeError: false,
         get headerActions() {
-            return [{ id: 'refresh', icon: 'icons:refresh', label: 'Обновить', disabled: Boolean(this.loading || this.busy), onClick: () => this.load() }];
+            return [];
         },
         async attached() {
             if (!this.loaded)
@@ -157,57 +109,6 @@ export default {
             }
             catch (e) { this.setNotice(String(e?.message || e), true); }
             finally { this.loading = false; }
-        },
-        async topup() {
-            const api = this.api();
-            if (!api?.fetch || this.busy) return;
-            this.busy = true;
-            try {
-                const res = await api.fetch('client_wallet_topup', {}, JSON.stringify({ amount: Number(this.topupAmount), paymentMethod: String(this.topupMethod || 'invoice') }));
-                this.setNotice(res?.message || `Заказ ${res?.topupId || ''} создан.`);
-                await this.load();
-            }
-            catch (e) { this.setNotice(String(e?.message || e), true); }
-            finally { this.busy = false; }
-        },
-        async withdraw() {
-            const api = this.api();
-            if (!api?.fetch || this.busy) return;
-            this.busy = true;
-            try {
-                const res = await api.fetch('client_wallet_withdraw', {}, JSON.stringify({
-                    amount: Number(this.withdrawAmount),
-                    requisites: String(this.withdrawRequisites || '').trim(),
-                }));
-                this.setNotice(res?.message || `Заявка ${res?.withdrawalId || ''} создана.`);
-                this.withdrawRequisites = '';
-                await this.load();
-            }
-            catch (e) { this.setNotice(String(e?.message || e), true); }
-            finally { this.busy = false; }
-        },
-        openTicket() {
-            this.ticketOpen = true;
-            this.ticketSent = '';
-        },
-        cancelTicket() {
-            this.ticketOpen = false;
-            this.ticketText = '';
-        },
-        async sendTicket() {
-            const api = this.api();
-            const text = String(this.ticketText || '').trim();
-            if (!text || !api?.fetch || this.busy) return;
-            this.busy = true;
-            try {
-                const res = await api.fetch('client_ticket_create', {}, JSON.stringify({ text, subject: 'Вопрос по кошельку WORK' }));
-                this.ticketOpen = false;
-                this.ticketText = '';
-                this.ticketSent = `Обращение ${res?.ticket?.ticketId || ''} создано — служба поддержки свяжется с вами.`;
-                this.setNotice(this.ticketSent);
-            }
-            catch (e) { this.setNotice(String(e?.message || e), true); }
-            finally { this.busy = false; }
         },
     },
 };

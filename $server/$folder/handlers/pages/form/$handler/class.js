@@ -2260,6 +2260,10 @@ ODA({is: 'work-form',
                     const qView = String(new URLSearchParams(location.search).get('view') || '').trim();
                     if (qView)
                         nav = { view: qView };
+                    // Возврат с хаба по одноразовой ссылке привязки (bind=bl1.…): открываем вкладку «Лицензия»,
+                    // где срабатывает автопривязка (обмен кода на токен без кнопок).
+                    else if (/[#&?]bind=bl1\./.test(String(location.hash || '')))
+                        nav = { view: 'system', tab: 'license' };
                 }
                 if (nav?.noClassTree || (typeof location !== 'undefined' && new URLSearchParams(location.search).get('noTree') === '1'))
                     this._noClassTreeFlag = true;

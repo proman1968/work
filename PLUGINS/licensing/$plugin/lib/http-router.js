@@ -242,6 +242,7 @@ export function createWorkSupportHub({
     skipSmsSend = false,
     yookassa = {},
     moduleLicenseProvider = null,
+    serverSyncProvider = null,
 } = {}) {
     const resolvedPublicOrigin = resolveSupportPublicOrigin(publicOrigin);
     const resolvedSupportOrigin = resolveSupportPublicOrigin(supportOrigin) || resolvedPublicOrigin;
@@ -257,6 +258,7 @@ export function createWorkSupportHub({
         publicOrigin,
         autoRecover,
         moduleLicenseProvider,
+        serverSyncProvider,
     });
     const initSettings = typeof store._ensureSettingsObject === 'function' ? store._ensureSettingsObject() : {};
     const ykSettings = initSettings?.yookassa || store.state?.settings?.yookassa || {};
@@ -888,6 +890,8 @@ export function createWorkSupportHub({
                 const summary = store.issueOrUpdateLicense({
                     licenseId: body.licenseId,
                     serverName: body.serverName || '',
+                    hostname: body.hostname || '',
+                    os: body.os || '',
                     hwid: body.hwid,
                     nodeFingerprint: body.nodeFingerprint,
                     nodePublicKey: body.nodePublicKey || '',
@@ -1045,6 +1049,8 @@ export function createWorkSupportHub({
                 const ensured = store.ensureUserServerByHwid(cleanEmail, {
                     hwid,
                     serverName: body.serverName || '',
+                    hostname: body.hostname || '',
+                    os: body.os || '',
                     hubUrl: '',
                     nodeFingerprint,
                     nodePublicKey,
@@ -1090,6 +1096,8 @@ export function createWorkSupportHub({
                     const link = store.createBindingLink({
                         hwid,
                         serverName: body.serverName || '',
+                        hostname: body.hostname || '',
+                        os: body.os || '',
                         nodeFingerprint,
                         nodePublicKey,
                         serverId: body.serverId || '',

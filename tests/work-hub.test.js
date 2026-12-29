@@ -64,7 +64,6 @@ test('1. Плагины сервера поддержки — в /PLUGINS, по 
         'PLUGINS/landing/$plugin/$folder/$class/$structure/$server/handlers/pages/landing/$handler/class.js',
         'PLUGINS/marketplace/$plugin/$folder/$class/$structure/$server/handlers/pages/marketplace/$handler/class.js',
         'PLUGINS/licensing/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-servers/$handler/class.js',
-        'PLUGINS/tunnel_hub/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-tunnels/$handler/class.js',
         'PLUGINS/billing/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-wallet/$handler/class.js',
         'PLUGINS/marketplace/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-products/$handler/class.js',
     ]) {
@@ -262,14 +261,11 @@ test('6. Единая «Поддержка» $user и офисный плаги�
     assert.match(containerSrc, /layout:\s*'sidebar'/, 'form/support — контейнер с боковым меню');
     assert.doesNotMatch(containerSrc, /\bhidden\s*:\s*true\b/, 'form/support виден в шапке $user');
     assert.equal(fs.existsSync(path.join(supportBase, 'tickets')), false, 'дублирующая субформа tickets удалена');
-    const analyticsSrc = fs.readFileSync(path.join(supportBase, 'analytics/$handler/class.js'), 'utf-8');
-    assert.match(analyticsSrc, /\border:\s*10\b/, 'аналитика — единственная вкладка (order 10)');
-    assert.match(analyticsSrc, /label:\s*'Обращения в поддержку'/);
-    assert.match(analyticsSrc, /icon:\s*'odant:logo'/);
+    assert.equal(fs.existsSync(path.join(supportBase, 'analytics')), false, 'субформа analytics удалена — поддержка убрана из профиля');
+    assert.equal(fs.existsSync(path.join(ROOT, 'PLUGINS/tunnel_hub/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-tunnels')), false, 'вкладка «Мои туннели» удалена (туннели — в карточке сервера)');
     assert.equal(fs.existsSync(path.join(ROOT, '$server/$folder/$class/$structure/$user/handlers/pages/form/system/support')), false, 'старая папка system/support удалена');
     for (const [rel, order] of [
         ['PLUGINS/licensing/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-servers/$handler/class.js', 20],
-        ['PLUGINS/tunnel_hub/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-tunnels/$handler/class.js', 25],
         ['PLUGINS/billing/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-wallet/$handler/class.js', 30],
         ['PLUGINS/marketplace/$plugin/$folder/$class/$structure/$user/handlers/pages/form/support/my-products/$handler/class.js', 40],
     ]) {

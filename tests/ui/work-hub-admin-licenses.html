@@ -298,11 +298,12 @@ await test('licenses: ручной выпуск — форма передаёт 
     const calls = [];
     const el = await mountLicenses(state, calls);
     try {
-        btnByText(el.__shadowRoot__, '＋ Выпустить лицензию').click();
+        assert(el.headerActions?.some(a => a.id === 'issue'), 'кнопка «Выпустить лицензию» — в headerActions на тайтле формы');
+        el.headerActions.find(a => a.id === 'issue').onClick();
         await tick(150);
         assert(el.issueForm, 'форма выпуска открыта');
         eq(el.issueForm.baseActivated, true, 'активация по умолчанию включена (явное решение BOSS)');
-        el.issueForm = { ...el.issueForm, ownerEmail: 'new@example.ru', serverName: 'Новый сервер', customerName: 'ООО Новый', customerInn: '7701234567', baseSeats: 25, unlimited: false, tier: 'business', baseActivated: true };
+        el.issueForm = { ...el.issueForm, ownerEmail: 'new@example.ru', serverName: 'Новый сервер', customerName: 'ООО Новый', customerInn: '7701234567', baseSeats: 25, unlimited: false, tier: 'business', baseActivated: true, reason: 'Партнёрская выдача', nominalAmountRub: 500000 };
         await tick(100);
         btnByText(el.__shadowRoot__, 'Выпустить').click();
         await tick(250);
@@ -313,12 +314,15 @@ await test('licenses: ручной выпуск — форма передаёт 
         eq(issue[0].payload.baseActivated, true, 'явная активация передана');
         eq(issue[0].payload.includedSupportTier, 'business', 'тариф поддержки передан');
         eq(issue[0].payload.customer.inn, '7701234567', 'ИНН покупателя передан');
+        eq(issue[0].payload.reason, 'Партнёрская выдача', 'обоснование подарка передано');
+        eq(issue[0].payload.nominalAmountRub, 500000, 'номинал подарка передан');
         eq(el.issueForm, null, 'форма закрыта после выпуска');
         const card = cardOf(el, 'WORK-PAK-NEW0001');
         assert(card, 'новый сервер появился в реестре');
         assert(card.textContent.includes('выдано вручную'), 'отметка ручного выпуска отображается');
         // Без e-mail выпуск не вызывает RPC
-        btnByText(el.__shadowRoot__, '＋ Выпустить лицензию').click();
+        assert(el.headerActions?.some(a => a.id === 'issue'), 'кнопка «Выпустить лицензию» — в headerActions на тайтле формы');
+        el.headerActions.find(a => a.id === 'issue').onClick();
         await tick(150);
         btnByText(el.__shadowRoot__, 'Выпустить').click();
         await tick(150);
@@ -424,9 +428,10 @@ await test('licenses: ручной выпуск плагина — форма п
     const calls = [];
     const el = await mountLicenses(state, calls);
     try {
-        btnByText(el.__shadowRoot__, '＋ Выпустить лицензию').click();
+        assert(el.headerActions?.some(a => a.id === 'issue'), 'кнопка «Выпустить лицензию» — в headerActions на тайтле формы');
+        el.headerActions.find(a => a.id === 'issue').onClick();
         await tick(150);
-        el.issueForm = { ...el.issueForm, kind: 'module', ownerEmail: 'client@example.ru', moduleId: 'mod-demo', unit: 'per_project', maxProjects: 3, years: 1 };
+        el.issueForm = { ...el.issueForm, kind: 'module', ownerEmail: 'client@example.ru', moduleId: 'mod-demo', unit: 'per_project', maxProjects: 3, years: 1, reason: 'Подарок партнёру' };
         await tick(100);
         btnByText(el.__shadowRoot__, 'Выпустить').click();
         await tick(250);
@@ -437,11 +442,13 @@ await test('licenses: ручной выпуск плагина — форма п
         eq(issue[0].payload.ownerEmail, 'client@example.ru', 'email владельца передан');
         eq(issue[0].payload.maxProjects, 3, 'лимит проектов передан');
         eq(issue[0].payload.years, 1, 'срок передан');
+        eq(issue[0].payload.reason, 'Подарок партнёру', 'обоснование подарка передано');
         eq(el.issueForm, null, 'форма закрыта после выпуска');
         // Без moduleId выпуск не вызывает RPC
-        btnByText(el.__shadowRoot__, '＋ Выпустить лицензию').click();
+        assert(el.headerActions?.some(a => a.id === 'issue'), 'кнопка «Выпустить лицензию» — в headerActions на тайтле формы');
+        el.headerActions.find(a => a.id === 'issue').onClick();
         await tick(150);
-        el.issueForm = { ...el.issueForm, kind: 'module', ownerEmail: 'client@example.ru', moduleId: '' };
+        el.issueForm = { ...el.issueForm, kind: 'module', ownerEmail: 'client@example.ru', moduleId: '', reason: 'Подарок партнёру' };
         await tick(100);
         btnByText(el.__shadowRoot__, 'Выпустить').click();
         await tick(150);

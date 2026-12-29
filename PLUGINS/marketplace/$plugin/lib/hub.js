@@ -203,6 +203,9 @@ export function createMarketplaceHub({
     graceDays = 7,
     moduleLicenseProtocol = MODULE_LICENSE_PROTOCOL,
     moduleLicenseIssuer = null,
+    // Единый расчётный центр: при активном плагине billing все кошельки/проводки/холды идут через его ledger.
+    // Без него маркетплейс использует собственные таблицы (автономный режим/тесты).
+    billingLedger = null,
 } = {}) {
     if (!dataDir)
         throw new Error('Не указана директория хранения Маркетплейса (dataDir)');
@@ -220,6 +223,8 @@ export function createMarketplaceHub({
     rawDb.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
     const prefix = shared ? String(tablePrefix || 'hub_marketplace_') : '';
     const db = namespaceMarketplaceDb(rawDb, prefix);
+    // Внешний ledger billing (единый расчётный центр) — при наличии все операции кошелька делегируются ему.
+    const externalLedger = billingLedger && typeof billingLedger.postLedger === 'function' ? billingLedger : null;
 
     db.exec(`
         CREATE TABLE IF NOT EXISTS modules (
@@ -273,7 +278,8 @@ export function createMarketplaceHub({
             commission_amount INTEGER NOT NULL,
             author_amount INTEGER NOT NULL,
             license_json TEXT NOT NULL,
-            created_at INTEGER NOT NULL
+            created_at INTEGER NOT NULL,
+            charge_id TEXT NOT NULL DEFAULT ''
         );
 
         CREATE TABLE IF NOT EXISTS ledger_entries (
@@ -350,6 +356,8 @@ export function createMarketplaceHub({
         db.exec("ALTER TABLE purchases ADD COLUMN status TEXT NOT NULL DEFAULT 'active'");
     if (!purCols.has('refunded_at'))
         db.exec('ALTER TABLE purchases ADD COLUMN refunded_at INTEGER');
+    if (!purCols.has('charge_id'))
+        db.exec("ALTER TABLE purchases ADD COLUMN charge_id TEXT NOT NULL DEFAULT ''");
     // Возврат терминален для конкретной покупки, но не запрещает новую сделку:
     // «одна действующая покупка на пару модуль+покупатель» — частичный уникальный индекс,
     // возвращённые строки хранятся как история. Прежнее inline-UNIQUE пересоздаём миграцией.
@@ -369,15 +377,28 @@ export function createMarketplaceHub({
                 license_json TEXT NOT NULL,
                 created_at INTEGER NOT NULL,
                 status TEXT NOT NULL DEFAULT 'active',
-                refunded_at INTEGER
+                refunded_at INTEGER,
+                charge_id TEXT NOT NULL DEFAULT ''
             );
-            INSERT INTO purchases_migrated SELECT purchase_id, module_id, buyer_account_id, buyer_node_fingerprint, author_account_id, price, commission_amount, author_amount, license_json, created_at, status, refunded_at FROM purchases;
+            INSERT INTO purchases_migrated SELECT purchase_id, module_id, buyer_account_id, buyer_node_fingerprint, author_account_id, price, commission_amount, author_amount, license_json, created_at, status, refunded_at, charge_id FROM purchases;
             DROP TABLE purchases;
             ALTER TABLE purchases_migrated RENAME TO purchases;
             COMMIT;
         `);
     }
     db.exec("CREATE UNIQUE INDEX IF NOT EXISTS purchases_active_unique ON purchases(module_id, buyer_account_id) WHERE status != 'refunded'");
+    // Единый ledger billing: один раз (идемпотентно) переносим прежние проводки/топоны/выводы/холды маркетплейса в billing.
+    if (externalLedger && typeof externalLedger.importLegacyLedger === 'function') {
+        try {
+            const legacyEntries = db.prepare('SELECT * FROM ledger_entries').all();
+            const legacyTopups = db.prepare('SELECT * FROM topups').all();
+            const legacyWithdrawals = db.prepare('SELECT * FROM withdrawals').all();
+            const legacyHolds = db.prepare('SELECT * FROM royalty_holds').all();
+            if (legacyEntries.length || legacyTopups.length || legacyWithdrawals.length || legacyHolds.length)
+                externalLedger.importLegacyLedger({ entries: legacyEntries, topups: legacyTopups, withdrawals: legacyWithdrawals, holds: legacyHolds });
+        }
+        catch { /* импорт не должен блокировать запуск хаба */ }
+    }
     const verCols = new Set(db.prepare('PRAGMA table_info(module_versions)').all().map(c => c.name));
     if (!verCols.has('status'))
         db.exec("ALTER TABLE module_versions ADD COLUMN status TEXT NOT NULL DEFAULT 'active'");
@@ -431,6 +452,8 @@ export function createMarketplaceHub({
 
     /** Записать проводку двойной записи (Дт -> Кт). */
     function postLedger({ debitAccount, creditAccount, amount, kind, refId = '', title = '', stornoOf = '' }) {
+        if (externalLedger)
+            return externalLedger.postLedger({ debitAccount, creditAccount, amount, kind, refId, title, stornoOf });
         const sum = Math.round(Number(amount));
         if (!Number.isFinite(sum) || sum <= 0)
             throw new Error('Сумма проводки должна быть положительным целым числом');
@@ -445,6 +468,8 @@ export function createMarketplaceHub({
 
     /** Баланс счёта кошелька `work-wallet` (Кредит - Дебет). */
     function getWalletBalance(accountId) {
+        if (externalLedger)
+            return externalLedger.getWalletBalance(accountId);
         const acc = walletAccount(accountId);
         const cr = db.prepare('SELECT COALESCE(SUM(amount), 0) AS s FROM ledger_entries WHERE credit_account = ?').get(acc)?.s || 0;
         const dr = db.prepare('SELECT COALESCE(SUM(amount), 0) AS s FROM ledger_entries WHERE debit_account = ?').get(acc)?.s || 0;
@@ -453,6 +478,8 @@ export function createMarketplaceHub({
 
     /** Баланс накопленной комиссии платформы. */
     function getPlatformCommissionTotal() {
+        if (externalLedger)
+            return externalLedger.getPlatformCommissionTotal();
         const cr = db.prepare('SELECT COALESCE(SUM(amount), 0) AS s FROM ledger_entries WHERE credit_account = ?').get(ACCOUNT_COMMISSION)?.s || 0;
         const dr = db.prepare('SELECT COALESCE(SUM(amount), 0) AS s FROM ledger_entries WHERE debit_account = ?').get(ACCOUNT_COMMISSION)?.s || 0;
         return Number(cr) - Number(dr);
@@ -460,6 +487,8 @@ export function createMarketplaceHub({
 
     /** Роялти автора на 14-дневном холде (ещё недоступны к выводу, но уже начислены). */
     function getHeldBalance(accountId) {
+        if (externalLedger)
+            return externalLedger.getHeldBalance(accountId);
         const acc = holdAccount(accountId);
         const cr = db.prepare('SELECT COALESCE(SUM(amount), 0) AS s FROM ledger_entries WHERE credit_account = ?').get(acc)?.s || 0;
         const dr = db.prepare('SELECT COALESCE(SUM(amount), 0) AS s FROM ledger_entries WHERE debit_account = ?').get(acc)?.s || 0;
@@ -468,6 +497,8 @@ export function createMarketplaceHub({
 
     /** Перевести созревшие роялти с холда на доступный баланс кошелька. */
     function releaseRoyaltyHolds({ now = Date.now(), accountId = '' } = {}) {
+        if (externalLedger)
+            return externalLedger.releaseRoyaltyHolds({ now, accountId });
         const rows = accountId
             ? db.prepare("SELECT * FROM royalty_holds WHERE status = 'held' AND account_id = ? AND release_at <= ?").all(accountId, now)
             : db.prepare("SELECT * FROM royalty_holds WHERE status = 'held' AND release_at <= ?").all(now);
@@ -489,6 +520,8 @@ export function createMarketplaceHub({
 
     /** Провести пополнение кошелька `work-wallet` (Дт topups:external → Кт wallet:<accountId>). */
     function creditWallet({ accountId, amount, title = 'Пополнение work-wallet', refId = '' }) {
+        if (externalLedger)
+            return externalLedger.creditWallet({ accountId, amount, title, refId });
         if (!accountId)
             throw new Error('Не указан аккаунт для пополнения work-wallet');
         const entry = postLedger({
@@ -504,6 +537,8 @@ export function createMarketplaceHub({
 
     /** Создать заявку на пополнение кошелька (ЮKassa / счёт-договор). */
     function createTopupOrder({ accountId, amount, paymentMethod = 'yookassa' }) {
+        if (externalLedger)
+            return externalLedger.createTopupOrder({ accountId, amount, paymentMethod });
         if (!accountId)
             throw new Error('Требуется привязанный аккаунт владельца (токен owk1)');
         const sum = Math.round(Number(amount));
@@ -529,6 +564,8 @@ export function createMarketplaceHub({
 
     /** Подтвердить пополнение по заказу/счёту (администратор или вебхук оплаты). */
     function confirmTopup(topupId) {
+        if (externalLedger)
+            return externalLedger.confirmTopup(topupId);
         const row = db.prepare('SELECT * FROM topups WHERE topup_id = ?').get(topupId);
         if (!row)
             throw new Error('Заказ на пополнение не найден');
@@ -555,6 +592,8 @@ export function createMarketplaceHub({
 
     /** Создать заявку на вывод из work-wallet в фиат (минимум 1 000 ₽, резервирование двойной записью). */
     function createWithdrawal({ accountId, amount, requisites = {} }) {
+        if (externalLedger)
+            return externalLedger.createWithdrawal({ accountId, amount, requisites });
         if (!accountId)
             throw new Error('Требуется привязанный аккаунт владельца');
         const sum = Math.round(Number(amount));
@@ -601,6 +640,8 @@ export function createMarketplaceHub({
 
     /** Подтвердить или отклонить (со сторно!) заявку на вывод в фиат (администратор хаба). */
     function resolveWithdrawal({ withdrawalId, approve = true, adminNote = '' }) {
+        if (externalLedger)
+            return externalLedger.resolveWithdrawal({ withdrawalId, approve, adminNote });
         const row = db.prepare('SELECT * FROM withdrawals WHERE withdrawal_id = ?').get(withdrawalId);
         if (!row)
             throw new Error('Заявка на вывод не найдена');
@@ -651,6 +692,8 @@ export function createMarketplaceHub({
 
     /** Полная сводка кошелька `work-wallet` для аккаунта. */
     function getWalletSummary(accountId) {
+        if (externalLedger)
+            return externalLedger.getWalletSummary(accountId);
         releaseRoyaltyHolds();
         const acc = walletAccount(accountId);
         const balance = getWalletBalance(accountId);
@@ -1488,17 +1531,37 @@ export function createMarketplaceHub({
         const license = moduleLicenseIssuer
             ? await moduleLicenseIssuer(input)
             : signModuleLicense({ ...input, protocol: moduleLicenseProtocol }, keys.privateKey, keys.publicKey);
+        // Номинальная цена подарка (для финансового учёта «сколько подарили»): из прайса модуля за весь срок.
+        let nominalAmountRub = Number(mod.price || 0);
+        try {
+            const mp = mod.pricing_json ? JSON.parse(mod.pricing_json) : null;
+            if (mp && typeof mp === 'object') {
+                const quote = computePricingQuote(mp, {
+                    projects: unit === 'per_server' ? 1 : Math.max(1, Math.round(Number(maxProjects) || 1)),
+                    allowFree: Boolean(mod.official),
+                });
+                const periodsPerYear = quote?.model === 'subscription' && quote?.period !== 'year' ? 12 : 1;
+                const yearsCovered = yearsN > 0 ? yearsN : 1;
+                const periods = quote?.model === 'subscription' ? yearsCovered * periodsPerYear : (yearsN > 0 ? yearsN : 1);
+                nominalAmountRub = Number(quote?.amount || 0) * periods;
+            }
+            else {
+                nominalAmountRub = nominalAmountRub * (yearsN > 0 ? yearsN : 1);
+            }
+        }
+        catch { /* без прайса — цена модуля */ }
+        nominalAmountRub = Math.max(0, Math.round(nominalAmountRub));
         const existing = db.prepare("SELECT * FROM purchases WHERE module_id = ? AND buyer_account_id = ? AND status != 'refunded'").get(moduleId, buyerAccountId);
         if (existing) {
             if (Number(existing.price) > 0)
                 throw new Error('Действующая оплаченная покупка уже есть — ручной выпуск не перетирает её лицензию');
             db.prepare('UPDATE purchases SET license_json = ? WHERE purchase_id = ?').run(JSON.stringify(license), existing.purchase_id);
-            return { ok: true, purchaseId: existing.purchase_id, license, alreadyOwned: true };
+            return { ok: true, purchaseId: existing.purchase_id, license, alreadyOwned: true, nominalAmountRub };
         }
         const purchaseId = `PUR-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
         db.prepare(`INSERT INTO purchases (purchase_id, module_id, buyer_account_id, buyer_node_fingerprint, author_account_id, price, commission_amount, author_amount, license_json, created_at, status) VALUES (?, ?, ?, ?, ?, 0, 0, 0, ?, ?, 'active')`)
             .run(purchaseId, moduleId, buyerAccountId, buyerNodeFingerprint, mod.author_account_id, JSON.stringify(license), now);
-        return { ok: true, purchaseId, license };
+        return { ok: true, purchaseId, license, nominalAmountRub };
     }
 
     /** Подписанные лицензии плагинов владельца (действующие покупки) — для единой синхронизации через licensing.
@@ -1613,9 +1676,29 @@ export function createMarketplaceHub({
         const license = signModuleLicense({ ...licenseInput, protocol: moduleLicenseProtocol }, keys.privateKey, keys.publicKey);
         const purchaseId = `PUR-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
 
+        // Единый ledger billing: при активном billing списание, сплит и холд роялти проводит billing.charge;
+        // иначе — локальные проводки и royalty_holds маркетплейса (автономный режим/тесты).
+        let chargeId = '';
+        if (chargeAmount > 0 && externalLedger) {
+            const ch = externalLedger.charge({
+                accountId: buyerAccountId,
+                amount: chargeAmount,
+                authorAccountId: mod.author_account_id,
+                moduleId,
+                kind: 'module_purchase',
+                title: `Покупка модуля «${mod.label}»`,
+                license,
+            });
+            chargeId = String(ch?.chargeId || '');
+            if (Number.isFinite(Number(ch?.authorShare)))
+                authorAmount = Number(ch.authorShare);
+            if (Number.isFinite(Number(ch?.platformShare)))
+                commissionAmount = Number(ch.platformShare);
+        }
+
         db.exec('BEGIN IMMEDIATE');
         try {
-            if (chargeAmount > 0) {
+            if (chargeAmount > 0 && !externalLedger) {
                 const buyerBal = getWalletBalance(buyerAccountId);
                 if (buyerBal < chargeAmount) {
                     const err = new Error(`Недостаточно средств в work-wallet (баланс ${buyerBal} ₽, цена модуля ${chargeAmount} ₽). Пополните кошелёк.`);
@@ -1663,12 +1746,12 @@ export function createMarketplaceHub({
             db.prepare(`
                 INSERT INTO purchases (
                     purchase_id, module_id, buyer_account_id, buyer_node_fingerprint,
-                    author_account_id, price, commission_amount, author_amount, license_json, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    author_account_id, price, commission_amount, author_amount, license_json, created_at, charge_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `).run(
                 purchaseId, moduleId, buyerAccountId, String(buyerNodeFingerprint || ''),
                 mod.author_account_id, chargeAmount, commissionAmount, authorAmount,
-                JSON.stringify(license), now,
+                JSON.stringify(license), now, chargeId,
             );
 
             if (!isSelfAuthor) {
@@ -1685,6 +1768,10 @@ export function createMarketplaceHub({
         }
         catch (err) {
             db.exec('ROLLBACK');
+            // Списание в billing прошло, а покупка в маркетплейсе не записалась — возвращаем сторно.
+            if (chargeId && externalLedger) {
+                try { externalLedger.refundCharge({ chargeId, reason: 'Покупка не оформлена' }); } catch { /* ignore */ }
+            }
             throw err;
         }
 
@@ -1692,6 +1779,7 @@ export function createMarketplaceHub({
             ok: true,
             alreadyOwned: false,
             purchaseId,
+            chargeId,
             module: formatModuleRow(db.prepare('SELECT * FROM modules WHERE module_id = ?').get(moduleId)),
             license,
             bundleBase64,
@@ -1708,6 +1796,27 @@ export function createMarketplaceHub({
             throw new Error('Покупка не найдена');
         if (row.status === 'refunded')
             return { ok: true, alreadyRefunded: true, purchaseId };
+        // Единый ledger: возврат проводит billing (сторно холда/доли автора/комиссии).
+        if (externalLedger) {
+            if (row.charge_id) {
+                const res = externalLedger.refundCharge({ chargeId: String(row.charge_id), reason });
+                db.prepare("UPDATE purchases SET status = 'refunded', refunded_at = ? WHERE purchase_id = ?").run(Date.now(), purchaseId);
+                return { ok: true, purchaseId, status: 'refunded', reason: String(reason || ''), balance: getWalletBalance(row.buyer_account_id), chargeRefund: res };
+            }
+            // Старая покупка (до единого ledger, charge_id пуст): сторно в billing по сохранённым суммам покупки.
+            if (typeof externalLedger.refundLegacyPurchase === 'function') {
+                const res = externalLedger.refundLegacyPurchase({
+                    refId: purchaseId,
+                    buyerAccountId: row.buyer_account_id,
+                    authorAccountId: row.author_account_id,
+                    authorAmount: Number(row.author_amount) || 0,
+                    commissionAmount: Number(row.commission_amount) || 0,
+                    reason,
+                });
+                db.prepare("UPDATE purchases SET status = 'refunded', refunded_at = ? WHERE purchase_id = ?").run(Date.now(), purchaseId);
+                return { ok: true, purchaseId, status: 'refunded', reason: String(reason || ''), balance: getWalletBalance(row.buyer_account_id), chargeRefund: res };
+            }
+        }
         const hold = db.prepare("SELECT * FROM royalty_holds WHERE purchase_id = ? AND status = 'held'").get(purchaseId);
         db.exec('BEGIN IMMEDIATE');
         try {
@@ -1781,6 +1890,80 @@ export function createMarketplaceHub({
     }
 
     /** Скачать актуальный архив модуля (доступно купившему аккаунту, автору или для бесплатных модулей). */
+    /**
+     * Принять потоковый файл весов опубликованной версии (для весов > 8 МБ, которые не
+     * помещаются inline в publish). Пишет во временный файл, сверяет SHA-256 и размер с
+     * объявленными в weights_json, затем атомарно переименовывает. Только автор модуля.
+     */
+    async function receiveWeightFile({ moduleId, version = '', rel = '', req, authorAccountId = '', declaredSha256 = '', declaredSize = 0 }) {
+        const mod = db.prepare('SELECT * FROM modules WHERE module_id = ?').get(moduleId);
+        if (!mod)
+            throw new Error(`Модуль «${moduleId}» не найден`);
+        if (!authorAccountId || mod.author_account_id !== authorAccountId) {
+            const err = new Error('Загружать файлы весов может только автор модуля');
+            err.status = 403;
+            throw err;
+        }
+        const cleanRel = String(rel || '').replace(/\\/g, '/').replace(/^\/+/, '');
+        if (!cleanRel || cleanRel.includes('..') || path.isAbsolute(cleanRel))
+            throw new Error('Некорректный путь файла весов');
+        const ver = String(version || mod.version);
+        const safeVer = ver.replace(/[^a-zA-Z0-9._-]/g, '_');
+        const verRow = db.prepare('SELECT * FROM module_versions WHERE module_id = ? AND version = ?').get(moduleId, ver);
+        let declared = [];
+        try {
+            const vmeta = verRow?.meta_json ? JSON.parse(verRow.meta_json) : null;
+            if (Array.isArray(vmeta?.weights))
+                declared = vmeta.weights;
+        }
+        catch { /* ignore */ }
+        if (!declared.length) {
+            try { declared = JSON.parse(mod.weights_json || '[]'); } catch { declared = []; }
+        }
+        const entry = (Array.isArray(declared) ? declared : []).find(w => String(w?.path || '').replace(/\\/g, '/') === cleanRel);
+        if (!entry)
+            throw new Error(`Файл «${cleanRel}» не объявлен в весах версии ${ver}`);
+        const expectSha = String(declaredSha256 || entry.sha256 || '').toLowerCase();
+        const expectSize = Number(declaredSize || entry.size || 0);
+
+        const baseDir = path.resolve(bundlesDir, moduleId, `${safeVer}.weights`);
+        const dest = path.resolve(baseDir, ...cleanRel.split('/'));
+        if (!dest.startsWith(baseDir + path.sep))
+            throw new Error('Выход за пределы каталога файлов пакета');
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        const tmp = `${dest}.upload-${crypto.randomBytes(6).toString('hex')}.part`;
+        const hash = crypto.createHash('sha256');
+        let size = 0;
+        try {
+            await new Promise((resolve, reject) => {
+                const out = fs.createWriteStream(tmp);
+                req.on('data', (chunk) => {
+                    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+                    size += buf.length;
+                    hash.update(buf);
+                    if (!out.write(buf))
+                        req.pause();
+                });
+                out.on('drain', () => req.resume());
+                req.on('end', () => out.end());
+                req.on('error', reject);
+                out.on('error', reject);
+                out.on('finish', resolve);
+            });
+            const sha = hash.digest('hex');
+            if (expectSha && sha !== expectSha)
+                throw new Error(`SHA-256 загруженного файла не совпадает с объявленным (${sha} ≠ ${expectSha})`);
+            if (expectSize && size !== expectSize)
+                throw new Error(`Размер загруженного файла не совпадает с объявленным (${size} ≠ ${expectSize})`);
+            fs.renameSync(tmp, dest);
+            return { ok: true, path: cleanRel, size, sha256: sha };
+        }
+        catch (err) {
+            try { fs.rmSync(tmp, { force: true }); } catch { /* ignore */ }
+            throw err;
+        }
+    }
+
     function resolveWeightFile({ moduleId, requesterAccountId = '', filePath = '', version = '' }) {
         const mod = db.prepare('SELECT * FROM modules WHERE module_id = ?').get(moduleId);
         if (!mod)
@@ -1988,6 +2171,55 @@ export function createMarketplaceHub({
     function getAdminDashboard() {
         const modules = listCatalog({ includeHidden: true }).items;
         const pendingQueue = getPendingModerationQueue();
+        // Единый ledger billing: кошельки, выводы, пополнения и комиссия — из billing.
+        if (externalLedger && typeof externalLedger.getAdminDashboard === 'function') {
+            const billingDash = externalLedger.getAdminDashboard() || {};
+            const bStats = billingDash.stats || {};
+            return {
+                ok: true,
+                commissionRate: billingDash.commissionRate ?? rate,
+                minWithdrawal: billingDash.minWithdrawal ?? minOut,
+                authorityPublicKey: keys.publicKey,
+                singleLedger: 'billing',
+                stats: {
+                    totalModules: modules.length,
+                    activeModules: modules.filter(m => m.status === 'active').length,
+                    pendingModeration: new Set([...pendingQueue.map(v => v.moduleId), ...modules.filter(m => m.status === 'pending').map(m => m.moduleId)]).size,
+                    totalSales: modules.reduce((s, m) => s + m.salesCount, 0),
+                    grossRevenue: modules.reduce((s, m) => s + m.grossRevenue, 0),
+                    platformCommission: Number(bStats.platformCommission || 0),
+                    pendingWithdrawals: Number(bStats.pendingWithdrawals || 0),
+                },
+                pendingQueue,
+                modules,
+                wallets: billingDash.wallets || [],
+                // Строки billing (snake_case) приводим к формату админки маркетплейса (camelCase).
+                withdrawals: (billingDash.withdrawals || []).map(w => ({
+                    withdrawalId: w.withdrawalId || w.withdrawal_id || '',
+                    accountId: w.accountId || w.account_id || '',
+                    amount: Number(w.amount || 0),
+                    status: w.status || 'pending',
+                    requisites: (() => {
+                        if (w.requisites && typeof w.requisites === 'object') return w.requisites;
+                        try { return JSON.parse(w.requisites_json || '{}'); } catch { return {}; }
+                    })(),
+                    adminNote: w.adminNote ?? w.admin_note ?? '',
+                    createdAt: w.createdAt ?? w.created_at ?? 0,
+                    resolvedAt: w.resolvedAt ?? w.resolved_at ?? null,
+                })),
+                topups: (billingDash.topups || []).map(t => ({
+                    topupId: t.topupId || t.topup_id || '',
+                    accountId: t.accountId || t.account_id || '',
+                    amount: Number(t.amount || 0),
+                    paymentMethod: t.paymentMethod || t.payment_method || '',
+                    status: t.status || 'pending',
+                    createdAt: t.createdAt ?? t.created_at ?? 0,
+                    paidAt: t.paidAt ?? t.paid_at ?? null,
+                })),
+                charges: billingDash.charges || [],
+                holds: billingDash.holds || [],
+            };
+        }
         const withdrawals = db.prepare('SELECT * FROM withdrawals ORDER BY created_at DESC LIMIT 100').all().map(w => ({
             withdrawalId: w.withdrawal_id,
             accountId: w.account_id,
@@ -2107,6 +2339,26 @@ export function createMarketplaceHub({
             const url = new URL(`https://localhost${req.url || '/'}`);
             const pathname = decodeURIComponent(url.pathname).replace(/\/+$/, '');
             const method = String(req.method || 'GET').toUpperCase();
+
+            // Потоковая загрузка файла весов (> 8 МБ) — тело НЕ читаем как JSON-строку.
+            if (method === 'POST' && pathname === '/api/marketplace/publish-weight') {
+                const auth = authenticateRequest(req.headers, '', { requireOwnerToken: true, allowDevHeaderAccount });
+                const getH = (k) => {
+                    const v = req.headers[k] ?? req.headers[k.toLowerCase()];
+                    return Array.isArray(v) ? v[0] : String(v || '').trim();
+                };
+                const result = await receiveWeightFile({
+                    moduleId: url.searchParams.get('moduleId') || '',
+                    version: url.searchParams.get('version') || '',
+                    rel: url.searchParams.get('path') || '',
+                    req,
+                    authorAccountId: auth.accountId,
+                    declaredSha256: getH('x-work-weight-sha256'),
+                    declaredSize: Number(getH('x-work-weight-size')) || 0,
+                });
+                return sendJson(200, result);
+            }
+
             const rawBody = await readBody();
             const body = rawBody ? JSON.parse(rawBody) : {};
 
@@ -2271,6 +2523,7 @@ export function createMarketplaceHub({
         installFreeModule,
         downloadModule,
         resolveWeightFile,
+        receiveWeightFile,
         seedOfficialCatalog,
         getAdminDashboard,
         authenticateRequest,

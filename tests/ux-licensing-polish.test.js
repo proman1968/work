@@ -81,38 +81,46 @@ test('licensing store: legacy publicOrigin (work.odant.org) переводитс
         assert.equal(syncOk.ok, true);
         assert.equal(syncOk.licenseId, ens1.server.licenseId);
 
-        // 4. syncByOwnerToken с чужим HWID отклоняется (403)
-        await assert.rejects(store.syncByOwnerToken({
+        // 4. Токен — постоянная идентичность: смена HWID (переустановка узла) синхронизацию не блокирует,
+        //    актуальный HWID фиксируется в лицензии.
+        const syncNewHwid = await store.syncByOwnerToken({
             token: ens1.server.hubToken,
             hwid: 'PAK-9999-8888-7777',
-            serverName: 'Чужой сервер',
-        }), (err) => err?.statusCode === 403);
+            serverName: 'Переустановленный сервер',
+        });
+        assert.equal(syncNewHwid.ok, true, 'токен продолжает работать после смены HWID');
+        assert.equal(syncNewHwid.license.hardware.hwid, 'PAK-9999-8888-7777', 'HWID обновлён по синхронизации');
 
-        // 5. syncByOwnerToken с пустым HWID тоже отклоняется (403 — нет обхода проверки)
-        await assert.rejects(store.syncByOwnerToken({
+        // 5. Синхронизация без HWID не затирает сохранённый HWID
+        const syncEmptyHwid = await store.syncByOwnerToken({
             token: ens1.server.hubToken,
             hwid: '',
             serverName: 'Без HWID',
-        }), (err) => err?.statusCode === 403);
+        });
+        assert.equal(syncEmptyHwid.ok, true);
+        assert.equal(syncEmptyHwid.license.hardware.hwid, 'PAK-9999-8888-7777');
     }
     finally {
         fs.rmSync(tmpDir, { recursive: true, force: true });
     }
 });
 
-test('bindOwnerTokenAndSync: hubUrlOverride спасает старый токен с legacy hubUrl, возвращающим HTML', async () => {
+test('bindOwnerTokenAndSync: hubUrlOverride спасает старый токен с прежним hubUrl, возвращающим HTML', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'work-lic-bind-'));
+    const prevWork = globalThis.WORK;
+    // Адрес хаба из настроек корня ($server supportHubUrl) — доверенный источник для hubUrlOverride.
+    globalThis.WORK = { ...(prevWork || {}), DATA: { ...(prevWork?.DATA || {}), supportHubUrl: 'https://license.odant.org' } };
     try {
         const store = new LicenseStore({ dataDir: path.join(tmpDir, 'hub') });
         store.registerOrLoginUser({ email: 'bind@example.com', companyName: 'ООО Бинд' });
         const srv = store.createUserServer('bind@example.com', {
             serverName: 'Мой сервер',
-            hubUrl: 'https://legacy.example.test',
+            hubUrl: 'https://work.odant.org',
         });
         const calls = [];
         const fetchImpl = async (url, opts) => {
             calls.push(url);
-            if (url.startsWith('https://legacy.example.test')) {
+            if (url.startsWith('https://work.odant.org')) {
                 return {
                     ok: true,
                     status: 200,
@@ -123,7 +131,7 @@ test('bindOwnerTokenAndSync: hubUrlOverride спасает старый токе
             const body = JSON.parse(opts.body);
             const res = await store.syncByOwnerToken({
                 ...body,
-                canonicalHubUrl: 'https://canonical.example.test',
+                canonicalHubUrl: 'https://license.odant.org',
             });
             return {
                 ok: true,
@@ -134,13 +142,13 @@ test('bindOwnerTokenAndSync: hubUrlOverride спасает старый токе
         };
         const status = await bindOwnerTokenAndSync({
             token: srv.server.hubToken,
-            hubUrlOverride: 'https://canonical.example.test',
+            hubUrlOverride: 'https://license.odant.org',
             systemDir: path.join(tmpDir, 'sys'),
             trustedPublicKey: store.authorityKeys.publicKey,
             fetchImpl,
         });
-        assert.ok(calls.some(u => u.startsWith('https://canonical.example.test/api/license/sync-by-token')));
-        assert.equal(status.tokenBinding.hubUrl, 'https://canonical.example.test');
+        assert.ok(calls.some(u => u.startsWith('https://license.odant.org/api/license/sync-by-token')));
+        assert.equal(status.tokenBinding.hubUrl, 'https://license.odant.org');
 
         // Невалидный hubUrlOverride (не http/https) отклоняется и не пишет owner-token.json
         const badSysDir = path.join(tmpDir, 'sys-bad');
@@ -153,11 +161,24 @@ test('bindOwnerTokenAndSync: hubUrlOverride спасает старый токе
         }));
         assert.equal(fs.existsSync(path.join(badSysDir, 'owner-token.json')), false);
 
+        // Недоверенный хост в hubUrlOverride отклоняется до network-вызова: токен не уходит на чужой хост
+        const evilSysDir = path.join(tmpDir, 'sys-evil');
+        const evilCalls = [];
+        await assert.rejects(() => bindOwnerTokenAndSync({
+            token: srv.server.hubToken,
+            hubUrlOverride: 'https://evil.example.test',
+            systemDir: evilSysDir,
+            trustedPublicKey: store.authorityKeys.publicKey,
+            fetchImpl: async (url) => { evilCalls.push(url); throw new Error('network must not be called'); },
+        }), /доверенных/);
+        assert.equal(evilCalls.length, 0, 'запрос на недоверенный хост не выполняется');
+        assert.equal(fs.existsSync(path.join(evilSysDir, 'owner-token.json')), false);
+
         // При ошибке сети/403 owner-token.json не сохраняется на диск
         const failSysDir = path.join(tmpDir, 'sys-fail');
         await assert.rejects(() => bindOwnerTokenAndSync({
             token: srv.server.hubToken,
-            hubUrlOverride: 'https://fail.example.test',
+            hubUrlOverride: 'https://license.odant.org',
             systemDir: failSysDir,
             trustedPublicKey: store.authorityKeys.publicKey,
             fetchImpl: async () => ({ ok: false, status: 403, text: async () => 'HWID mismatch' }),
@@ -165,6 +186,8 @@ test('bindOwnerTokenAndSync: hubUrlOverride спасает старый токе
         assert.equal(fs.existsSync(path.join(failSysDir, 'owner-token.json')), false);
     }
     finally {
+        if (prevWork === undefined) delete globalThis.WORK;
+        else globalThis.WORK = prevWork;
         fs.rmSync(tmpDir, { recursive: true, force: true });
     }
 });
@@ -302,21 +325,23 @@ test('форма «Лицензия»: привязка нового токен�
 
 test('syncWithLicenseHub передаёт hubUrl в токен-синхронизацию; вылеченная привязка того же токена важнее payload', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'work-lic-sync-'));
+    const prevWork = globalThis.WORK;
+    globalThis.WORK = { ...(prevWork || {}), DATA: { ...(prevWork?.DATA || {}), supportHubUrl: 'https://license.odant.org' } };
     try {
         const store = new LicenseStore({ dataDir: path.join(tmpDir, 'hub') });
         store.registerOrLoginUser({ email: 'sync@example.com', companyName: 'ООО Синк' });
         const srv = store.createUserServer('sync@example.com', {
             serverName: 'Сервер',
-            hubUrl: 'https://previous.example.test',
+            hubUrl: 'https://work.odant.org',
         });
         const sysDir = path.join(tmpDir, 'sys');
         const calls = [];
         const fetchImpl = async (url, opts) => {
             calls.push(url);
-            if (!url.startsWith('https://current.example.test'))
+            if (!url.startsWith('https://license.odant.org'))
                 throw new Error('прежний адрес хаба недоступен: ' + url);
             const body = JSON.parse(opts.body);
-            const res = await store.syncByOwnerToken({ ...body, canonicalHubUrl: 'https://current.example.test' });
+            const res = await store.syncByOwnerToken({ ...body, canonicalHubUrl: 'https://license.odant.org' });
             return {
                 ok: true,
                 status: 200,
@@ -325,14 +350,14 @@ test('syncWithLicenseHub передаёт hubUrl в токен-синхрони�
             };
         };
         const status = await syncWithLicenseHub({
-            hubUrl: 'https://current.example.test',
+            hubUrl: 'https://license.odant.org',
             token: srv.server.hubToken,
             systemDir: sysDir,
             trustedPublicKey: store.authorityKeys.publicKey,
             fetchImpl,
         });
-        assert.ok(calls[0].startsWith('https://current.example.test/api/license/sync-by-token'), 'hubUrl доходит до токен-синхронизации');
-        assert.equal(status.tokenBinding.hubUrl, 'https://current.example.test', 'привязка вылечена каноническим адресом');
+        assert.ok(calls[0].startsWith('https://license.odant.org/api/license/sync-by-token'), 'hubUrl доходит до токен-синхронизации');
+        assert.equal(status.tokenBinding.hubUrl, 'https://license.odant.org', 'привязка вылечена каноническим адресом');
 
         // Повторная синхронизация без hubUrl (как фоновый таймер): привязка важнее прежнего адреса в токене
         calls.length = 0;
@@ -342,10 +367,12 @@ test('syncWithLicenseHub передаёт hubUrl в токен-синхрони�
             trustedPublicKey: store.authorityKeys.publicKey,
             fetchImpl,
         });
-        assert.ok(calls[0].startsWith('https://current.example.test/api/license/sync-by-token'), 'вылеченная привязка важнее payload токена');
-        assert.equal(again.tokenBinding.hubUrl, 'https://current.example.test');
+        assert.ok(calls[0].startsWith('https://license.odant.org/api/license/sync-by-token'), 'вылеченная привязка важнее payload токена');
+        assert.equal(again.tokenBinding.hubUrl, 'https://license.odant.org');
     }
     finally {
+        if (prevWork === undefined) delete globalThis.WORK;
+        else globalThis.WORK = prevWork;
         fs.rmSync(tmpDir, { recursive: true, force: true });
     }
 });

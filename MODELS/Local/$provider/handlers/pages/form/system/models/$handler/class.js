@@ -312,6 +312,40 @@ export default {
 
     <div class="msg ok" ~if="notice">{{notice}}</div>
     <div class="msg err" ~if="error">{{error}}</div>
+
+    <!-- Маркетплейс WORK: готовые локальные модели с весами и обвязкой, установка одним кликом -->
+    <div class="card" ~if="mpLoaded || mpLoading">
+        <div class="model-main" style="border-bottom:1px solid var(--border-color, #e2e8f0);padding-bottom:8px;">
+            <div class="section-title" style="border-bottom:none;padding-bottom:0;">
+                Маркетплейс WORK · готовые модели с весами
+            </div>
+            <div class="toolbar">
+                <button type="button" class="btn" :disabled="mpLoading" @tap="loadMarketplaceModels()">
+                    <oda-icon icon="carbon:renew" icon-size="15"></oda-icon>
+                    <span>{{mpLoading ? 'Загрузка…' : 'Обновить'}}</span>
+                </button>
+            </div>
+        </div>
+        <div class="model-desc" ~if="mpLoading" style="padding:6px 0;">Загрузка каталога Маркетплейса…</div>
+        <div class="msg err" ~if="mpError">{{mpError}}</div>
+        <div class="model-desc" ~if="!mpLoading && !mpError && !mpItems.length" style="padding:6px 0;">Готовых локальных моделей в Маркетплейсе пока нет.</div>
+        <div class="model-row" ~for="mpItems">
+            <div class="model-main">
+                <div>
+                    <div class="model-name">{{$for.item.label}}</div>
+                    <div class="model-desc">{{$for.item.summary || $for.item.category || 'Локальная модель ИИ'}} · {{$for.item.authorName || 'автор'}} · v{{$for.item.version}}</div>
+                </div>
+                <div class="toolbar">
+                    <span class="badge" ~class="$for.item.installed ? 'active' : 'neutral'">{{$for.item.installed ? 'Установлен' : (Number($for.item.price || 0) === 0 ? 'Бесплатно' : $for.item.price + ' ₽')}}</span>
+                    <button type="button" class="btn primary" ~if="!$for.item.installed" :disabled="mpInstalling === $for.item.moduleId" @tap="installMarketplaceModel($for.item)">
+                        <oda-icon icon="carbon:download" icon-size="15"></oda-icon>
+                        <span>{{mpInstalling === $for.item.moduleId ? 'Установка…' : 'Установить'}}</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- ВКЛАДКА 1: ЕДИНЫЙ СПИСОК МОДЕЛЕЙ (УСТАНОВЛЕННЫЕ, ЗАГРУЖАЕМЫЕ, НЕДОКАЧАННЫЕ И КАТАЛОГ) -->
     <div class="vertical" style="gap:14px;">
 
@@ -627,6 +661,12 @@ export default {
     checkingAll: false,
     installingPythonDeps: false,
     checkAllResult: null,
+    mpItems: [],
+    mpLoading: false,
+    mpLoaded: false,
+    mpOffline: false,
+    mpError: '',
+    mpInstalling: '',
     _pollTimer: null,
     get missingPythonPkgs() {
       const res = this.checkAllResult;
@@ -906,6 +946,7 @@ export default {
     async attached() {
       await this.reloadAll();
       await this.searchHf();
+      this.loadMarketplaceModels();
       this._pollTimer = setInterval(() => {
         if (this.activeDownloads.length || this.activeTransfers.length || this.halogenPrepareState?.status === 'running' || (this.jobs || []).some(j => j.status === 'running')) {
           this.reloadAll();
@@ -964,6 +1005,49 @@ export default {
         this.error = String(e?.message || e);
       } finally {
         this.installingPythonDeps = false;
+      }
+    },
+    async loadMarketplaceModels() {
+      if (!this.$item) return;
+      this.mpLoading = true;
+      this.mpError = '';
+      try {
+        const res = await this.$item.fetch('marketplace_model_catalog', {});
+        this.mpItems = Array.isArray(res?.items) ? res.items : [];
+        this.mpOffline = Boolean(res?.offline);
+        this.mpError = res?.offline ? (res?.error || 'Маркетплейс недоступен') : '';
+        this.mpLoaded = true;
+      } catch (e) {
+        this.mpError = String(e?.message || e);
+        this.mpItems = [];
+      } finally {
+        this.mpLoading = false;
+      }
+    },
+    async installMarketplaceModel(item) {
+      if (!this.$item || !item?.moduleId || this.mpInstalling) return;
+      this.mpInstalling = item.moduleId;
+      this.error = '';
+      this.notice = '';
+      try {
+        const res = await this.$item.fetch('marketplace_model_install', {}, { moduleId: item.moduleId });
+        if (res?.ok) {
+          const py = res.pythonProvision;
+          if (py && py.ok === false) {
+            this.error = `Модель «${item.label}» установлена, но среда Python не подготовлена: ${py.error}. Подключите интернет и повторите установку либо перенесите готовую папку #runtime.`;
+          } else {
+            this.notice = `Модель «${item.label}» установлена из Маркетплейса и готова к работе.`;
+          }
+          await this.reloadAll();
+          await this.loadMarketplaceModels();
+          this._invalidateClientModelsTree();
+        } else {
+          this.error = res?.error || 'Не удалось установить модель из Маркетплейса.';
+        }
+      } catch (e) {
+        this.error = String(e?.message || e);
+      } finally {
+        this.mpInstalling = '';
       }
     },
     _invalidateClientModelsTree() {

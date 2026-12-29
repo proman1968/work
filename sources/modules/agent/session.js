@@ -25,7 +25,7 @@ import { runLoop, maybeCompact, markInterrupted } from './loop.js';
 import { createEnv, shouldEnforceAgentLicense, recordAiRuntimeError, clearAiRuntimeError } from './index.js';
 import { inferInitialGroups } from './tools/tool-groups.js';
 import { assertAgentSystemLicensed } from '../license/index.js';
-import { genId, isAuthErrorMessage, isRateLimitError, isTransientEngineError } from './util.js';
+import { genId, isAuthErrorMessage, isRateLimitError, isTransientEngineError, maskSensitiveArgs } from './util.js';
 import { collectUndo, applyUndo } from './undo.js';
 import { deleteShotFiles, shotPathsOf, migrateShotsToFiles } from './shots.js';
 import { getItem, callAs, writeFile } from './tools/work.js';
@@ -1745,26 +1745,9 @@ export async function explainCall(file, params = {}) {
     if (!candidates.length)
         return { ok: false, error: 'нет доступной модели для пояснения' };
 
-    const maskSecret = (key, value) => {
-        if (!/(api[-_]?key|token|password|passwd|secret|authorization|cookie|credential|private[-_]?key)/i.test(String(key || '')))
-            return value;
-        if (value == null || value === '')
-            return value;
-        return '***';
-    };
-    const maskArgs = (value, depth = 0) => {
-        if (depth > 5 || value == null || typeof value !== 'object')
-            return value;
-        if (Array.isArray(value))
-            return value.slice(0, 50).map(v => maskArgs(v, depth + 1));
-        const out = {};
-        for (const [k, v] of Object.entries(value).slice(0, 80))
-            out[k] = maskSecret(k, maskArgs(v, depth + 1));
-        return out;
-    };
     const argsPreview = entry.hideArgs
         ? '(параметры скрыты политикой безопасности)'
-        : JSON.stringify(maskArgs(entry.args || {}), null, 2).slice(0, 2500);
+        : JSON.stringify(maskSensitiveArgs(entry.args || {}), null, 2).slice(0, 2500);
     const purpose = entry.purpose || entry.args?.purpose || '';
     const userPrompt = [
         'Инструмент: ' + entry.name,

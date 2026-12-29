@@ -290,7 +290,9 @@ describe('ПАК WORK: спецификация, лицензирование, �
         assert.equal(mail.to, 'employee@client.ru');
         assert.equal(mail.code, '654321');
         assert.equal(mail.client.licenseId, local.licenseId);
-        assert.match(mail.client.serverName, /Сервер WORK/);
+        // Имя сервера — имя устройства (hostname), а не обезличенное «Сервер WORK».
+        assert.ok(String(mail.client.serverName || '').trim(), 'имя сервера передано в письмо');
+        assert.doesNotMatch(mail.client.serverName, /^Сервер WORK$/);
 
         // Если клиент не передал код, сервер генерирует его сам и возвращает в ответе
         const generatedRes = await fetch(`${hubUrl}/api/license/send-login-code`, {

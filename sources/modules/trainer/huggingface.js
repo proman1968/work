@@ -1885,19 +1885,28 @@ export async function startHuggingFaceDownload({
             ) {
                 job.currentFile = 'Подготовка среды Python и библиотек…';
                 try {
-                    const capsLow = (Array.isArray(job.capabilities) ? job.capabilities : []).map(c => String(c).toLowerCase());
-                    const depMod = capsLow.includes('rerank') || /rerank/i.test(cleanId) ? 'rerank'
-                        : capsLow.includes('music') ? 'music'
-                        : capsLow.includes('tts') ? 'tts'
-                        : (capsLow.includes('stt') || capsLow.includes('asr')) ? 'stt'
-                        : (capsLow.includes('video') || job.modality === 'video') ? 'video'
-                        : capsLow.includes('image') ? 'image'
-                        : (capsLow.includes('embeddings') || job.modality === 'embed') ? 'embed'
-                        : 'llm';
-                    const { ensurePythonForModality } = await import('./local-engine.js');
-                    await ensurePythonForModality(depMod, { weightsDir, rootDir });
+                    const { ensurePythonForModality, pythonModalityForCapabilities } = await import('./local-engine.js');
+                    const depMod = pythonModalityForCapabilities(job.capabilities, job.modality, cleanId);
+                    const prov = await ensurePythonForModality(depMod, { weightsDir, rootDir });
+                    if (prov && prov.ok === false) {
+                        const err = new Error(`Веса модели скачаны, но не удалось подготовить среду Python: ${prov.error || 'неизвестная ошибка'}`);
+                        err.pythonMissing = true;
+                        err.weightsReady = true;
+                        throw err;
+                    }
                 }
-                catch { /* при отсутствии PyPI веса остаются готовыми и докачают пакеты при первом вызове */ }
+                catch (pyErr) {
+                    // Не глотаем сбой рантайма: веса готовы, но модель не заведётся без среды
+                    // Python. Честный статус «failed» с сохранёнными весами и докачкой при повторе.
+                    job.pythonMissing = true;
+                    job.weightsReady = true;
+                    if (pyErr?.weightsReady)
+                        throw pyErr;
+                    const err = new Error(`Веса модели скачаны, но не удалось подготовить среду Python: ${String(pyErr?.message || pyErr)}`);
+                    err.pythonMissing = true;
+                    err.weightsReady = true;
+                    throw err;
+                }
             }
 
             job.progress = 100;
