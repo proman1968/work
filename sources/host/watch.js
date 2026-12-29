@@ -27,6 +27,8 @@ const IGNORE = /(^|[\\/])(node_modules|history|logs|\.RAG|\.git|\.svn|#secret|#s
 const ZONE_DATA = /(^|[\\/])\$[^\\/]+[\\/](DATA|INDEX)([\\/]|$)/;
 const CODE = /\.(m?js|md|json|css|html)$/i;
 const DEBOUNCE_MS = 150;
+const DEBOUNCE_MAX_MS = 1000;
+const DEBOUNCE_BURST_WINDOW_MS = 3000;
 
 /** Правка кода/текста слоёв (а не данные, индексы, история, секреты) — стоит сбрасывать кэши. */
 export function isCodeChange(rel) {
@@ -36,7 +38,34 @@ export function isCodeChange(rel) {
 }
 
 const pending = new Set();
+const pendingStructural = new Set();
 let timer = null;
+let debounceMs = DEBOUNCE_MS;
+let lastFlushAt = 0;
+let watchedSrv = null;
+
+/** Поставить WORK-путь в очередь сброса; rename (создание/удаление/перемещение) — структурная правка. */
+export function enqueueCodeChange(rel, eventType = 'change') {
+    if (!isCodeChange(rel))
+        return false;
+    pending.add(rel);
+    if (eventType === 'rename')
+        pendingStructural.add(rel);
+    scheduleFlush();
+    return true;
+}
+
+function scheduleFlush() {
+    // Волна правок (SVN update, распаковка, массовый рефакторинг): предыдущий батч был только что —
+    // удваиваем паузу до потолка, чтобы не запускать flush на каждые 150 мс.
+    if (!timer) {
+        debounceMs = lastFlushAt && Date.now() - lastFlushAt < DEBOUNCE_BURST_WINDOW_MS
+            ? Math.min(DEBOUNCE_MAX_MS, debounceMs * 2)
+            : DEBOUNCE_MS;
+    }
+    clearTimeout(timer);
+    timer = setTimeout(() => flushPending(watchedSrv || globalThis.WORK), debounceMs);
+}
 
 /** Сбросить кэши слоёв и элементов дерева WORK для изменившегося/удалённого WORK-пути (работает и без DEV/watchCode). */
 export async function invalidateWorkCaches(workPath) {
@@ -93,12 +122,21 @@ export async function invalidateWorkCaches(workPath) {
     }
 }
 
-function flush(srv) {
+/** Выполнить накопленный батч правок кода (вызывается по debounce; экспортирован для тестов/интеграций). */
+export function flushPending(srv) {
     const startedAt = Date.now();
-    timer = null;
-    metricsInc('watchFlushes');
+    if (timer) {
+        clearTimeout(timer);
+        timer = null;
+    }
+    lastFlushAt = startedAt;
     const files = [...pending];
+    const structuralFiles = [...pendingStructural];
     pending.clear();
+    pendingStructural.clear();
+    if (!files.length)
+        return;
+    metricsInc('watchFlushes');
     const abs = new Set(files.map(f => path.resolve(f)));
     const classRef = typeof srv?.invalidateMergeCaches === 'function' ? srv : srv?.constructor;
     let dropped = 0;
@@ -128,6 +166,17 @@ function flush(srv) {
         Promise.resolve(globalThis.WORK_AGENT_CORE?.()).then(c => c?.voice?.resetVoiceProbes?.()).catch(() => {});
     }
     const topChanged = new Set(files.map(f => f.split(/[\\/]/)[0]).filter(Boolean));
+    // Структурные правки (rename: новый/перемещённый/удалённый файл) требуют глубокого сброса:
+    // поверхностный reset() не находит закэшированные до появления файла папки-родители.
+    // class.js меняет DATA/методы слоя для потомков (их кэши _methods/свойств) — тоже глубокий сброс.
+    // Правка содержимого прочего существующего файла (change) структуру и классы не меняет —
+    // достаточно точечного reset() самого элемента (ниже) без обхода поддерева корня.
+    const structural = new Set(structuralFiles);
+    for (const f of files) {
+        if (!fs.existsSync(f) || /(^|[\\/])class\.js$/i.test(f))
+            structural.add(f);
+    }
+    const topStructural = new Set([...structural].map(f => f.split(/[\\/]/)[0]).filter(Boolean));
     let subtreeReset = false;
     for (const topId of topChanged) {
         const topNode = globalThis.WORK?.__items__?.[topId];
@@ -139,10 +188,7 @@ function flush(srv) {
                 .catch(() => {});
             globalThis.WORK?.constructor?.broadcastAiStatusChanged?.({ reason: 'models_watch' });
         }
-        // Новые/перемещённые файлы внутри дерева: поверхностный сброс не находит
-        // закэшированные до появления файла папки-родители, поэтому сбрасываем
-        // поддерево корневого раздела целиком (данные подгрузятся лениво).
-        if (ROOTS.includes(topId) && topNode && typeof topNode.resetSubtree === 'function') {
+        if (topStructural.has(topId) && ROOTS.includes(topId) && topNode && typeof topNode.resetSubtree === 'function') {
             topNode.resetSubtree();
             subtreeReset = true;
         }
@@ -188,21 +234,17 @@ function flush(srv) {
 
 /** Запустить наблюдение (корень — cwd сервера). Возвращает функцию остановки. */
 export function watchCode($server) {
+    watchedSrv = $server;
     const watchers = [];
     for (const root of watchRootsNow()) {
         if (!fs.existsSync(root))
             continue;
         try {
-            watchers.push(fs.watch(root, { recursive: true }, (_type, name) => {
+            watchers.push(fs.watch(root, { recursive: true }, (type, name) => {
                 metricsInc('watchEvents');
                 if (!name)
                     return;
-                const rel = path.join(root, String(name));
-                if (!isCodeChange(rel))
-                    return;
-                pending.add(rel);
-                clearTimeout(timer);
-                timer = setTimeout(() => flush($server), DEBOUNCE_MS);
+                enqueueCodeChange(path.join(root, String(name)), type);
             }));
         }
         catch (e) {
