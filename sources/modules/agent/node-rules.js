@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { loadDocs, loadDocLayers, loadAgentLayers, loadMcpConfig, loadConfig } from './resources.js';
 import { parseFrontmatter, stringifyFrontmatter } from './util.js';
 import { resetTriggerCache } from './triggers.js';
@@ -28,9 +29,30 @@ CREATE TABLE IF NOT EXISTS agent_audit_state(
     last_run INTEGER NOT NULL DEFAULT 0,
     last_status TEXT NOT NULL DEFAULT '',
     last_task TEXT NOT NULL DEFAULT '',
-    last_summary TEXT NOT NULL DEFAULT ''
+    last_summary TEXT NOT NULL DEFAULT '',
+    state_hash TEXT NOT NULL DEFAULT '',
+    last_full_run INTEGER NOT NULL DEFAULT 0,
+    last_events INTEGER NOT NULL DEFAULT 0,
+    last_digest_day TEXT NOT NULL DEFAULT ''
 );
 `);
+
+let _auditColsChecked = false;
+/** Миграция существующих БД: маркеры событийного gate и дедуп тихой сводки. */
+async function ensureAuditColumns(d) {
+    if (_auditColsChecked || !d)
+        return;
+    _auditColsChecked = true;
+    try {
+        const cols = d.prepare('PRAGMA table_info(agent_audit_state)').all().map(c => c.name);
+        const add = (name, ddl) => { if (!cols.includes(name)) d.exec(`ALTER TABLE agent_audit_state ADD COLUMN ${ddl}`); };
+        add('state_hash', "state_hash TEXT NOT NULL DEFAULT ''");
+        add('last_full_run', 'last_full_run INTEGER NOT NULL DEFAULT 0');
+        add('last_events', 'last_events INTEGER NOT NULL DEFAULT 0');
+        add('last_digest_day', "last_digest_day TEXT NOT NULL DEFAULT ''");
+    }
+    catch { /* ignore */ }
+}
 
 const ACCESS_DENIED = 'Доступ запрещён';
 const SAFE_RULE_NAME_RE = /^[A-Za-z0-9\u0400-\u04FF_-]{1,64}$/;
@@ -453,10 +475,9 @@ export async function collectQuietDigest(storage) {
     return { nodePath, events };
 }
 
-const lastDigestDayByNode = new Map();
-
 /**
- * Проверить узлы $project/$project/$structure и отправить тихую сводку BOSS только при наличии реальных событий.
+ * Проверить узлы $project/$structure и личные кабинеты, отправить тихую сводку BOSS только при наличии реальных событий.
+ * Дедуп «одна сводка в день на узел» хранится в БД (agent_audit_state.last_digest_day) и переживает рестарт.
  */
 export async function runQuietDigests({ now = Date.now(), nodes = null } = {}) {
     const WORK = globalThis.WORK;
@@ -464,22 +485,38 @@ export async function runQuietDigests({ now = Date.now(), nodes = null } = {}) {
         return [];
     const dayKey = new Date(now).toISOString().slice(0, 10);
     const list = Array.isArray(nodes) ? nodes : [];
+    const seen = new Set();
+    const pushNode = (node) => {
+        if (!node || node.id?.[0] === '$')
+            return;
+        const p = String(node.path || '').replace(/\/+$/, '');
+        if (!seen.has(p)) {
+            seen.add(p);
+            list.push(node);
+        }
+    };
     if (!list.length && WORK) {
-        const collectTargets = async (containerPath) => {
-            const c = await WORK.get_item(containerPath).catch(() => null);
-            const items = (await c?.items) || [];
-            for (const base of items) {
-                if (!base || base.id?.[0] === '$') continue;
-                list.push(base);
-                const sub = (await base.items) || [];
-                for (const child of sub) {
-                    if (child && (child.type === STRUCTURE_TYPE || child.DATA?.isRole) && child.id?.[0] !== '$')
-                        list.push(child);
+        // Динамический обход контейнеров (без жёстких корневых путей в ядре):
+        // архивы проектов → проекты + структуры/роли; контейнер пользователей → личные кабинеты.
+        for (const topItem of (await Promise.resolve(WORK.items).catch(() => [])) || []) {
+            if (!topItem || topItem.id?.[0] === '$')
+                continue;
+            await topItem.init?.catch?.(() => {});
+            const children = (await Promise.resolve(topItem.items).catch(() => [])) || [];
+            if (topItem.DATA?.usersContainer === true) {
+                for (const u of children)
+                    pushNode(u);
+            }
+            else if (topItem.DATA?.archiveType) {
+                for (const base of children) {
+                    pushNode(base);
+                    const sub = (await Promise.resolve(base?.items).catch(() => [])) || [];
+                    for (const child of sub)
+                        if (child && (child.type === STRUCTURE_TYPE || child.DATA?.isRole))
+                            pushNode(child);
                 }
             }
-        };
-        await collectTargets('/PROJECTS');
-        await collectTargets('/PROJECTS');
+        }
     }
 
     const sent = [];
@@ -487,7 +524,8 @@ export async function runQuietDigests({ now = Date.now(), nodes = null } = {}) {
         if (!nodeItem || nodeItem.DATA?.proactivity?.quietDigest === false)
             continue;
         const nodePath = String(nodeItem.path || '/').replace(/\/+$/, '') || '/';
-        if (lastDigestDayByNode.get(nodePath) === dayKey)
+        const prevState = await readAuditState(nodePath);
+        if (prevState?.last_digest_day === dayKey)
             continue;
         const { events } = await collectQuietDigest(nodeItem);
         if (!events.length)
@@ -507,13 +545,13 @@ export async function runQuietDigests({ now = Date.now(), nodes = null } = {}) {
             message: msg,
             meta: { digestDay: dayKey },
         }).catch(() => {});
-        lastDigestDayByNode.set(nodePath, dayKey);
+        await writeAuditState(nodePath, { lastDigestDay: dayKey });
         sent.push({ nodePath, bossUid, eventsCount: events.length });
     }
     return sent;
 }
 
-const DEFAULT_AUDIT_PROMPT = 'Проведи регулярный аудит узла: проверь диагностику (diagnose), состояние, ошибки, регламент (readme.md), процессы, финансы и возможные улучшения. Безопасные обратимые авто-исправления (autoFix) выполни сам с отчётом; проблемы вне прав/зоны узла эскалируй вверх через escalate (defect/access/anomaly/idea); остальные аномалии, идеи и рискованные правки вынеси в конкретные предложения для владельца узла. Если новых проблем и предложений нет — ответь ровно `[OK]`.';
+const DEFAULT_AUDIT_PROMPT = 'Проведи регулярный аудит узла: проверь диагностику (diagnose), состояние, ошибки, регламент (readme.md), процессы, финансы и возможные улучшения. Безопасные обратимые авто-исправления (autoFix) выполни сам с отчётом; проблемы вне прав/зоны узла эскалируй вверх через escalate (defect/access/anomaly/idea); остальные аномалии, идеи и рискованные правки вынеси в конкретные предложения для владельца узла (прогрев: факты, польза/риск/стоимость, план проверки и отката). Sleep-time: переработай опыт дня — компактируй память (memory: убери дубли и неактуальное, разреши противоречия фактами), извлеки уроки из правок и отклонений босса и исходов задач; кандидаты в навыки оформи предложением боссу (save_skill без согласования не вызывай). Если новых проблем и предложений нет — ответь ровно `[OK]`.';
 
 function parseClockMinutes(hhmm, fallback) {
     const m = /^(\d{2}):(\d{2})$/.exec(String(hhmm || '').trim());
@@ -568,6 +606,8 @@ export async function resolveAuditConfig(storage) {
         model: String(nodeAudit.model ?? layerAudit.model ?? '').trim(),
         tz: String(nodeAudit.tz ?? layerAudit.tz ?? '').trim(),
         prompt: String(nodeAudit.prompt || layerAudit.prompt || DEFAULT_AUDIT_PROMPT).trim(),
+        eventGate: (nodeAudit.eventGate ?? layerAudit.eventGate) !== false,
+        fullReviewDays: Math.max(1, Math.min(30, Number(nodeAudit.fullReviewDays ?? layerAudit.fullReviewDays) || 7)),
     };
 }
 
@@ -604,25 +644,45 @@ async function listAvailableChatModelsForUi() {
 async function readAuditState(nodePath) {
     try {
         const d = await indexDb();
-        return d?.prepare('SELECT node_path, last_run, last_status, last_task, last_summary FROM agent_audit_state WHERE node_path = ?').get(nodePath) || null;
+        await ensureAuditColumns(d);
+        return d?.prepare('SELECT * FROM agent_audit_state WHERE node_path = ?').get(nodePath) || null;
     }
     catch {
         return null;
     }
 }
 
-async function writeAuditState(nodePath, { lastRun, lastStatus, lastTask, lastSummary }) {
+async function writeAuditState(nodePath, { lastRun, lastStatus, lastTask, lastSummary, stateHash, lastFullRun, lastEvents, lastDigestDay } = {}) {
     try {
         const d = await indexDb();
-        d?.prepare(`
-            INSERT INTO agent_audit_state(node_path, last_run, last_status, last_task, last_summary)
-            VALUES(?, ?, ?, ?, ?)
+        await ensureAuditColumns(d);
+        if (!d)
+            return;
+        const prev = d.prepare('SELECT * FROM agent_audit_state WHERE node_path = ?').get(nodePath) || {};
+        // Не переданные поля сохраняются (сводка и аудит пишут разные наборы полей)
+        const eff = {
+            last_run: lastRun === undefined ? Number(prev.last_run || 0) : (Number(lastRun) || Date.now()),
+            last_status: lastStatus === undefined ? String(prev.last_status || '') : String(lastStatus || ''),
+            last_task: lastTask === undefined ? String(prev.last_task || '') : String(lastTask || ''),
+            last_summary: (lastSummary === undefined ? String(prev.last_summary || '') : String(lastSummary || '')).slice(0, 600),
+            state_hash: stateHash === undefined ? String(prev.state_hash || '') : String(stateHash || ''),
+            last_full_run: lastFullRun === undefined ? Number(prev.last_full_run || 0) : (Number(lastFullRun) || 0),
+            last_events: lastEvents === undefined ? Number(prev.last_events || 0) : (Number(lastEvents) || 0),
+            last_digest_day: lastDigestDay === undefined ? String(prev.last_digest_day || '') : String(lastDigestDay || ''),
+        };
+        d.prepare(`
+            INSERT INTO agent_audit_state(node_path, last_run, last_status, last_task, last_summary, state_hash, last_full_run, last_events, last_digest_day)
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(node_path) DO UPDATE SET
                 last_run = excluded.last_run,
                 last_status = excluded.last_status,
                 last_task = excluded.last_task,
-                last_summary = excluded.last_summary
-        `).run(nodePath, Number(lastRun) || Date.now(), String(lastStatus || ''), String(lastTask || ''), String(lastSummary || '').slice(0, 600));
+                last_summary = excluded.last_summary,
+                state_hash = excluded.state_hash,
+                last_full_run = excluded.last_full_run,
+                last_events = excluded.last_events,
+                last_digest_day = excluded.last_digest_day
+        `).run(nodePath, eff.last_run, eff.last_status, eff.last_task, eff.last_summary, eff.state_hash, eff.last_full_run, eff.last_events, eff.last_digest_day);
     }
     catch { /* ignore */ }
 }
@@ -632,6 +692,171 @@ function isQuietAuditOk(text) {
     if (!clean)
         return true;
     return /^\[?OK\]?[.!]?$/i.test(clean);
+}
+
+/** Хэш наблюдаемого состояния поддерева узла: файлы класса/данных (mtime+size) — дешёвый diff без LLM. */
+export async function nodeStateHash(storage) {
+    if (!storage)
+        return '';
+    const parts = [];
+    const roots = [];
+    const metaDir = storage.meta_folder?.real_dir || storage.meta_folder?.dir;
+    if (metaDir)
+        roots.push(metaDir);
+    if (storage.real_dir || storage.dir)
+        roots.push(storage.real_dir || storage.dir);
+    const walk = async (dir, depth) => {
+        if (depth > 3 || !dir)
+            return;
+        const ents = await fsp.readdir(dir, { withFileTypes: true }).catch(() => []);
+        for (const ent of ents) {
+            if (!ent.name || ent.name.startsWith('.') || ent.name === '#system' || ent.name === 'logs' || ent.name === 'task' || ent.name === 'node_modules')
+                continue;
+            const full = path.join(dir, ent.name);
+            if (ent.isDirectory()) {
+                await walk(full, depth + 1);
+            }
+            else if (ent.isFile() && /\.(js|md|json|task|db|sqlite|xlsx)$/i.test(ent.name)) {
+                const st = await fsp.stat(full).catch(() => null);
+                if (st)
+                    parts.push(`${full}:${Math.round(st.mtimeMs)}:${st.size}`);
+            }
+        }
+    };
+    for (const r of roots)
+        await walk(r, 0);
+    // База данных ближайшего проекта — основной признак изменения данных
+    try {
+        const dbRoot = findNearestDbRootSync(nodePathOf(storage)) || nodePathOf(storage);
+        const dbFile = baseDbFile(process.cwd(), dbRoot === '/' ? '' : dbRoot);
+        if (dbFile) {
+            const st = await fsp.stat(dbFile).catch(() => null);
+            if (st)
+                parts.push(`db:${dbFile}:${Math.round(st.mtimeMs)}:${st.size}`);
+        }
+    }
+    catch { /* ignore */ }
+    parts.sort();
+    return crypto.createHash('sha1').update(parts.join('|')).digest('hex').slice(0, 16);
+}
+
+function nodePathOf(storage) {
+    return String(storage?.path || '/').replace(/\/+$/, '') || '/';
+}
+
+/**
+ * Собрать маркеры значимых рабочих событий узла с момента `since` (мс).
+ * Источники: сообщения чата, логи, задачи .task, ошибки расписаний, эскалации, журнал безопасности.
+ * Возвращает { count, sources } — count 0 означает «тихо». Любой сбой источника не блокирует gate (fail-open на уровне вызова).
+ */
+export async function collectNodeEventMarkers(storage, since = 0) {
+    const nodePath = String(storage?.path || '/').replace(/\/+$/, '') || '/';
+    const sources = {};
+    let count = 0;
+    const bump = (name, n) => { if (n > 0) { sources[name] = n; count += n; } };
+
+    // 1. Сообщения чата узла (twin) новее since
+    try {
+        const db = await dbForThreadStorage(storage, 'twin');
+        const row = db.prepare(`
+            SELECT COUNT(*) AS n FROM chat_messages m
+            JOIN chat_threads t ON t.id = m.thread_id
+            WHERE t.node_path = ? AND m.created > ?
+        `).get(nodePath, since);
+        bump('chat', Number(row?.n || 0));
+    }
+    catch { /* ignore */ }
+
+    // 2. Логи узла новее since (файлы журнала за последние дни)
+    try {
+        const logsDir = storage.meta_folder?.get_item?.('/logs');
+        const realLogs = logsDir?.real_dir || logsDir?.dir;
+        if (realLogs && fs.existsSync(realLogs)) {
+            const days = await fsp.readdir(realLogs).catch(() => []);
+            let n = 0;
+            for (const day of days.slice(-3)) {
+                const dayDir = path.join(realLogs, day);
+                const files = await fsp.readdir(dayDir).catch(() => []);
+                for (const f of files) {
+                    const st = await fsp.stat(path.join(dayDir, f)).catch(() => null);
+                    if (st && st.mtimeMs > since)
+                        n++;
+                }
+            }
+            bump('logs', n);
+        }
+    }
+    catch { /* ignore */ }
+
+    // 3. Задачи .task новее since, кроме собственных служебных выходов контура (rsa/autonomous-audit) —
+    //    иначе gate самовозбуждается задачей, сохранённой во время самого прогона
+    try {
+        const taskDir = storage.meta_folder?.get_item?.('/task');
+        const realTask = taskDir?.real_dir || taskDir?.dir;
+        if (realTask && fs.existsSync(realTask)) {
+            const files = await fsp.readdir(realTask).catch(() => []);
+            let n = 0;
+            for (const f of files) {
+                if (!f.endsWith('.task')) continue;
+                const full = path.join(realTask, f);
+                const st = await fsp.stat(full).catch(() => null);
+                if (!st || st.mtimeMs <= since) continue;
+                const head = await fsp.readFile(full, 'utf-8').catch(() => '');
+                if (/"source"\s*:\s*"(rsa|autonomous-audit)"/.test(head.slice(0, 4000))) continue;
+                n++;
+            }
+            bump('tasks', n);
+        }
+    }
+    catch { /* ignore */ }
+
+    // 4. Ошибки/запуски расписаний узла новее since
+    try {
+        const schedules = await listSchedules({ nodePath }).catch(() => []);
+        const active = schedules.filter(s => (s.lastError && Number(s.last || 0) > since) || Number(s.last || 0) > since);
+        bump('schedules', active.length);
+    }
+    catch { /* ignore */ }
+
+    // 5. Эскалации, обновлённые новее since
+    try {
+        const d = await indexDb();
+        if (d) {
+            const row = d.prepare('SELECT COUNT(*) AS n FROM agent_escalations WHERE target_structure = ? AND updated_at > ?').get(nodePath, since);
+            bump('escalations', Number(row?.n || 0));
+        }
+    }
+    catch { /* ignore */ }
+
+    return { count, sources };
+}
+
+/**
+ * Событийный gate автономного аудита: пропустить прогон, если с последнего обзора не было
+ * значимых событий и состояние поддерева не изменилось. Предохранитель — принудительный полный
+ * обзор не реже раза в fullReviewDays. Fail-open: при сомнении/сбое маркеров — полный прогон.
+ * Возвращает { skip, reason, hash, markers }.
+ */
+export async function auditEventGate(storage, prevState, cfg, now = Date.now()) {
+    const fullReviewMs = (cfg.fullReviewDays || 7) * 86400_000;
+    const lastFull = Number(prevState?.last_full_run || prevState?.last_run || 0);
+    if (!lastFull || (now - lastFull) >= fullReviewMs)
+        return { skip: false, reason: 'full_review_due' };
+    const since = Number(prevState?.last_run || 0);
+    let markers;
+    let hash;
+    try {
+        // Хэш состояния считаем ДО сбора маркеров (сбор открывает БД и меняет mtime служебных файлов)
+        hash = await nodeStateHash(storage);
+        markers = await collectNodeEventMarkers(storage, since);
+    }
+    catch {
+        return { skip: false, reason: 'gate_error_fail_open' };
+    }
+    const prevHash = String(prevState?.state_hash || '');
+    if (markers.count === 0 && hash && prevHash && hash === prevHash)
+        return { skip: true, reason: 'no_significant_events', hash, markers };
+    return { skip: false, reason: markers.count > 0 ? 'events_present' : 'state_changed', hash, markers };
 }
 
 /**
@@ -655,6 +880,17 @@ export async function runNodeAutonomousAudit(nodeItem, { now = Date.now(), force
     const intervalMs = cfg.intervalHours * 3600_000;
     if (!force && prevState?.last_run && (now - Number(prevState.last_run)) < intervalMs)
         return { skipped: true, reason: 'cooldown', nodePath };
+
+    // Событийный gate: нет значимых событий и состояние не изменилось — обзор не нужен (лишний LLM-прогон).
+    // fail-open: при сомнении полный прогон; принудительный полный обзор раз в fullReviewDays.
+    let gate = null;
+    if (!force && cfg.eventGate) {
+        gate = await auditEventGate(nodeItem, prevState, cfg, now);
+        if (gate.skip) {
+            log.info('audit.gate', nodePath, 'пропуск обзора:', gate.reason);
+            return { skipped: true, reason: gate.reason, nodePath };
+        }
+    }
 
     const WORK = globalThis.WORK;
     let bossUid = session?.uid || '';
@@ -766,11 +1002,20 @@ export async function runNodeAutonomousAudit(nodeItem, { now = Date.now(), force
     }
 
     const status = okQuiet ? 'ok' : (res?.status === 'error' ? 'error' : 'findings');
+    // Хэш состояния после прогона (autoFix мог изменить узел) + отметка полного обзора для предохранителя gate
+    let postHash = gate?.hash || '';
+    try {
+        postHash = await nodeStateHash(nodeItem) || postHash;
+    }
+    catch { /* ignore */ }
     await writeAuditState(nodePath, {
         lastRun: now,
         lastStatus: status,
         lastTask: taskPath,
         lastSummary: okQuiet ? 'Проблем и новых предложений не обнаружено' : answer.slice(0, 500),
+        stateHash: postHash,
+        lastFullRun: now,
+        lastEvents: gate?.markers?.count || 0,
     });
 
     if (!okQuiet && answer) {

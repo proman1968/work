@@ -66,6 +66,27 @@ async function writeMemory(folder, params, text, ctx) {
     ctx?.env?.resetMemory?.();
 }
 
+/**
+ * Системная дозапись факта в личную память пользователя (уроки отклонённых предложений,
+ * sleep-time). Идёт тем же легитимным писателем, что и инструмент memory (R2).
+ */
+export async function appendPersonalMemory(uid, text) {
+    const clean = String(text || '').trim();
+    if (!uid || !clean)
+        return false;
+    // Секреты не сохраняются в память (тот же guard, что и у инструмента memory, §4.1)
+    if (/(пароль|password|token|токен|api[-_ ]?key|secret)\s*[:=]/i.test(clean))
+        return false;
+    const cab = await cabinetOf({ uid, principal: { kind: 'user', id: uid } });
+    if (!cab?.meta_folder)
+        return false;
+    const prev = await readMemory(cab.meta_folder, {});
+    const line = `- [${new Date().toISOString().slice(0, 10)}] ${clean.slice(0, MAX_FACT)}`;
+    const lines = [...prev.split('\n').filter(l => l.trim()), line].slice(-MAX_LINES);
+    await writeMemory(cab.meta_folder, {}, lines.join('\n') + '\n', null);
+    return true;
+}
+
 /** Блок памяти для system-промпта: личная + места по ролям пользователя (что ему видно). */
 export async function memoryBlock(place, session) {
     const parts = [];

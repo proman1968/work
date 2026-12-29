@@ -149,6 +149,24 @@ export const classFeedMethods = {
             row.due = String(params.due);
         if (typeof params.reply_to === 'string' && (/^[\w.@-]{1,80}:\d{10,16}$/.test(params.reply_to) || /^\/[^\0]{1,1000}$/.test(params.reply_to)))
             row.reply_to = params.reply_to;
+        if (params.meta && typeof params.meta === 'object' && !Array.isArray(params.meta)) {
+            const meta = { ...params.meta };
+            // Витрина: карточку решения эскалации (meta.escalation) нельзя подделать для несуществующей
+            // эскалации — сверяем dedupKey с agent_escalations (права на само решение проверяет decideEscalation).
+            if (meta.escalation && meta.escalation.dedupKey) {
+                try {
+                    const { indexDb } = await import('../../host/index-db.js');
+                    const d = await indexDb();
+                    const exists = d?.prepare('SELECT 1 AS x FROM agent_escalations WHERE dedup_key = ?').get(String(meta.escalation.dedupKey));
+                    if (!exists)
+                        delete meta.escalation;
+                }
+                catch {
+                    delete meta.escalation;
+                }
+            }
+            row.meta = meta;
+        }
         await LOGS.appendRow(this, row, params);
         return { ...row, id: (row.sender || 'system') + ':' + row.time };
     },
@@ -317,6 +335,19 @@ export const classFeedMethods = {
             await this.assertAccess(params, FS.$class.ACCESS_LEVEL.BOSS);
         const { runNodeAutonomousAudit } = await import('../../modules/agent/node-rules.js');
         return runNodeAutonomousAudit(this, { force: true, session: params.session });
+    },
+
+    /** Решение босса по созревшей эскалации/предложению: Принять / Отклонить (с причиной). */
+    async agent_escalation_decide(params = {}) {
+        await this.init;
+        await this.assertAccess(params, FS.$class.ACCESS_LEVEL.WRITE);
+        const { decideEscalation } = await import('../../modules/agent/escalations.js');
+        return decideEscalation({
+            dedupKey: params.dedupKey,
+            decision: params.decision,
+            reason: params.reason,
+            session: params.session,
+        });
     },
 
     /** Сохранить/удалить правило проактивности узла (только BOSS). */

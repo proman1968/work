@@ -476,6 +476,7 @@ export async function cancelSchedule({ uid, id }) {
 let lastQuietDigestAt = 0;
 let lastMailRefreshAt = 0;
 let lastAutonomousAuditAt = 0;
+let lastRsaPulseAt = 0;
 
 /** Выполнить наступившие запуски (вызывается таймером; тесты — напрямую). */
 export async function runDue(now = Date.now(), runner = defaultRunner) {
@@ -527,6 +528,13 @@ export async function runDue(now = Date.now(), runner = defaultRunner) {
         lastAutonomousAuditAt = now;
         import('./node-rules.js')
             .then(m => m.runAutonomousAudits?.({ now }))
+            .catch(() => {});
+    }
+    // RSA-пульс корня и проектов (постоянная самоадаптация); внутренний gate/cooldown/backoff и бюджет — в rsa.js
+    if (runner === defaultRunner && !process.env.WORK_TEST && now - lastRsaPulseAt >= 15 * 60_000) {
+        lastRsaPulseAt = now;
+        import('./rsa.js')
+            .then(m => m.runRsaPulses?.({ now }))
             .catch(() => {});
     }
     return done;

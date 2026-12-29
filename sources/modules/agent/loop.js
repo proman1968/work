@@ -507,7 +507,7 @@ async function runLoopCore(opts) {
                     effort: turnEffort,
                     halogenKeep,
                     halogenFrom,
-                    priority: opts.depth > 0 ? 'subagent' : 'interactive',
+                    priority: opts.depth > 0 ? 'subagent' : (opts.ctx?.session?.scheduled ? 'batch' : 'interactive'),
                     secretUid: String(opts.ctx?.session?.uid || ''),
                 });
             }

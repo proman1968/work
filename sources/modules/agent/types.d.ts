@@ -60,10 +60,12 @@ interface ToolCtx {
     tools?: Tool[];
     /** источники внешнего содержимого в контексте (taint.js) */
     tainted?: string[] | null;
-    /** изолированный защитный контур обработки входящей эскалации */
-    escalationGuard?: { targetPath: string, kind: string } | null;
+    /** изолированный защитный контур обработки входящей эскалации (approved — принятое боссом предложение) */
+    escalationGuard?: { targetPath: string, kind: string, approved?: boolean } | null;
     /** безопасный контур ночного автономного аудита (только чтение, безопасный autoFix и escalate) */
     auditSafeOnly?: boolean;
+    /** контур RSA-самоадаптации: автономная запись памяти и мандат-чеклиста узла (nodePath) */
+    rsaSelfAdapt?: { nodePath: string } | null;
     [key: string]: any;
 }
 
@@ -196,6 +198,7 @@ interface RunOnceParams {
     signal?: AbortSignal;
     role?: string;
     taintedFrom?: string[];
-    escalationGuard?: { targetPath: string, kind: string } | null;
+    escalationGuard?: { targetPath: string, kind: string, approved?: boolean } | null;
     auditSafeOnly?: boolean;
+    rsaSelfAdapt?: { nodePath: string } | null;
 }

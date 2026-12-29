@@ -86,7 +86,7 @@ ODA({ is: 'microchat-panel',
     },
     get placeholder() {
         if (this.waiting?.kind === 'question')
-            return 'Ответьте выше или напишите свой ответ…';
+            return 'Или Ваш вариант…';
         if (this.waiting?.kind === 'move')
             return 'Подтвердите перенос выше или напишите, что сделать иначе…';
         if (this.waiting?.kind === 'approval')
@@ -104,7 +104,9 @@ ODA({ is: 'microchat-panel',
                 ? 'Нужно ваше разрешение — выше в ленте'
                 : this.waiting?.kind === 'move'
                     ? 'Нужно подтвердить перенос задачи — выше в ленте'
-                    : 'Агент ждёт ответа — выше в ленте';
+                    : this.waiting?.kind === 'question'
+                        ? 'Выберите вариант в карточке выше или напишите свой ответ здесь'
+                        : 'Агент ждёт ответа — выше в ленте';
             case 'stopped': return 'Остановлено';
             case 'error': return 'Работа прервана ошибкой';
             case 'needs_review': return 'После перезапуска результат действия неизвестен — проверьте перед продолжением';
@@ -167,6 +169,16 @@ ODA({ is: 'microchat-panel',
         if (voiceOn && shell?._voice?.speaker?.busy) {
             spokenText = shell._voice.speaker.spokenText;
             shell._voice.speaker.cancel('barge');
+        }
+        // §7 (одно поле ввода): свободный ответ на вопрос агента уходит тем же каналом,
+        // что и ответ карточки в ленте (approve), а не репликой в очередь.
+        const w = this.waiting;
+        if (w?.kind === 'question' && w.call && text && !files.length) {
+            const res = await shell?.reply(w.call, { content: text });
+            if (!res && !this.value)
+                this.value = text; // ответ не принят — текст обратно в поле
+            this.focus();
+            return;
         }
         try {
             const attachments = files.length ? await this._upload(files) : [];

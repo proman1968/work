@@ -491,7 +491,7 @@
     "2": {
       "invariant": "В коде нет корневых путей дерева.",
       "measure": "Ядро и системный типизатор: корневые пути дерева в строках и регулярных выражениях.",
-      "total": 262,
+      "total": 260,
       "files": {
         "$server/$folder/$class/$ai/class.js": {
           "/MODELS": 3
@@ -573,7 +573,7 @@
           "/MODELS": 1,
           "/NODES": 2,
           "/PLUGINS": 3,
-          "/PROJECTS": 11,
+          "/PROJECTS": 9,
           "/USERS": 5
         },
         "sources/modules/agent/permissions.js": {

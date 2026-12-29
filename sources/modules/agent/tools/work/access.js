@@ -214,7 +214,7 @@ export const assign = {
 export const escalate = {
         name: 'escalate',
         risk: 'write',
-        description: 'Автоматически эскалировать проблему, нехватку прав, бизнес-аномалию или идею ближайшему ответственному вверх по иерархии (с учётом активных замещений). Создаёт (или дедуплицирует по path+code с подпиской watchers) задачу .task в целевой структуре ответственного, запускает его агента в изолированном контуре (для defect/access/anomaly) и возвращает итог подписчикам. Используй сразу при «Доступ запрещён» или обнаружении дефекта/аномалии вне своих прав.',
+        description: 'Автоматически эскалировать проблему, нехватку прав, бизнес-аномалию или идею ближайшему ответственному вверх по иерархии (с учётом активных замещений). Создаёт (или дедуплицирует по path+code с подпиской watchers) задачу .task в целевой структуре ответственного, запускает его агента в изолированном контуре (для defect/access/anomaly) и возвращает итог подписчикам. Используй сразу при «Доступ запрещён» или обнаружении дефекта/аномалии вне своих прав. Для kind=idea (предложение) действует прогрев: босс увидит карточку Принять/Отклонить только когда созрели доказательства — передай evidence (факты с источниками), estimate (польза/риск/стоимость), verification (план проверки эффекта) и rollback (план отката); без них предложение останется черновиком и до босса не дойдёт.',
         parameters: {
             type: 'object',
             properties: {
@@ -224,6 +224,29 @@ export const escalate = {
                 code: { type: 'string', description: 'Код находки из diagnose() для точной дедупликации (необязательно)' },
                 need: { type: 'string', description: 'Что нужно: fix | read | write | role:<РОЛЬ> | decision' },
                 reason: { type: 'string', description: 'Суть проблемы/находки и контекст — по-человечески, без секретов' },
+                evidence: {
+                    type: 'array',
+                    description: 'Прогрев (для idea): факты из инструментов с источниками — доказательства, а не выдумки',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            fact: { type: 'string', description: 'Установленный факт' },
+                            source: { type: 'string', description: 'Источник факта: WORK-путь, метод, запрос, лог' },
+                        },
+                        required: ['fact', 'source'],
+                    },
+                },
+                estimate: {
+                    type: 'object',
+                    description: 'Прогрев (для idea): оценка польза/риск/стоимость',
+                    properties: {
+                        benefit: { type: 'string', description: 'Польза' },
+                        risk: { type: 'string', description: 'Риск' },
+                        cost: { type: 'string', description: 'Стоимость/трудозатраты' },
+                    },
+                },
+                verification: { type: 'string', description: 'Прогрев (для idea): план проверки эффекта — критерий «до/после»' },
+                rollback: { type: 'string', description: 'Прогрев (для idea): план отката при отрицательном эффекте' },
             },
             required: ['path', 'reason'],
         },
@@ -235,6 +258,10 @@ export const escalate = {
                 code: args.code,
                 need: args.need,
                 reason: args.reason,
+                evidence: args.evidence,
+                estimate: args.estimate,
+                verification: args.verification,
+                rollback: args.rollback,
                 ctx,
             });
             if (res.blocked)
@@ -244,7 +271,13 @@ export const escalate = {
                 const stateNote = res.status === 'resolved'
                     ? `уже решена недавно${res.summary ? ' (' + res.summary.slice(0, 200) + ')' : ''}`
                     : 'уже открыта';
-                return `эскалация ${stateNote} (${who}), вы добавлены в наблюдатели (watchers). Задача: ${res.taskPath}. Итог придёт в уведомление.`;
+                const draftNote = res.maturity === 'draft'
+                    ? ' Предложение пока черновик: дополни evidence/estimate/verification/rollback, чтобы оно дошло до босса.'
+                    : '';
+                return `эскалация ${stateNote} (${who}), вы добавлены в наблюдатели (watchers). Задача: ${res.taskPath}. Итог придёт в уведомление.${draftNote}`;
+            }
+            if (res.maturity === 'draft') {
+                return `предложение сохранено как черновик (${who}), задача: ${res.taskPath || res.targetStructure}. Босс увидит его только после созревания: передай evidence (факты с источниками), estimate (польза/риск/стоимость), verification и rollback повторным escalate с тем же path+code.`;
             }
             const autoNote = res.autoScheduled
                 ? ' Агент ответственного подключён в изолированном контуре; при закрытии итог придёт автоматически.'

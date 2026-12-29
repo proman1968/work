@@ -528,10 +528,11 @@ ODA({ is: 'microchat-tool',
                 <oda-button class="opt ghost" ~for="options" :icon="multiple ? (isPicked($for.item) ? 'carbon:checkbox-checked-filled' : 'carbon:checkbox') : ''" :hide-icon="!multiple" :icon-size="16" :label="$for.item" :selected="isPicked($for.item)" @tap="pick($for.item)"></oda-button>
             </div>
             <microchat-field ~for="fields" :field="$for.item" :value="values[$for.item.id]" @value="setValue($event.detail.value.id, $event.detail.value.value)"></microchat-field>
-            <textarea ~if="!fields.length" :placeholder="options.length ? 'Или свой ответ…' : 'Ваш ответ…'" ::value="comment" @keydown="onKey"></textarea>
-            <div class="btns">
+            <!-- §7: одно поле ввода — свободный ответ в промпт-панели; в карточке только варианты и форма -->
+            <div class="btns" ~if="fields.length || (multiple && options.length)">
                 <oda-button hide-icon accent-invert :label="answerBtnLabel" :disabled="!canAnswer" @tap="answer()"></oda-button>
             </div>
+            <div class="ask-hint" ~if="!options.length && !fields.length"><span>Свой ответ напишите в панели ввода ниже</span></div>
         </div>
 
         <div class="details" ~if="open">
@@ -683,10 +684,10 @@ ODA({ is: 'microchat-tool',
             if (hasReq)
                 return this.fields.every(f => !f.required || (this.values[f.id] != null && this.values[f.id] !== ''));
             if (this.options.length)
-                return !!(this.picked.length || Object.values(this.values).some(v => v != null && v !== '') || String(this.comment || '').trim());
+                return !!(this.picked.length || Object.values(this.values).some(v => v != null && v !== ''));
             return true;
         }
-        return !!(this.picked.length || String(this.comment || '').trim());
+        return !!this.picked.length;
     },
     get answerText() {
         if (this.data?.name !== 'ask_user' || this.isQuestion)
@@ -756,7 +757,7 @@ ODA({ is: 'microchat-tool',
     pick(o) {
         if (!this.multiple) {
             this.picked = [o];
-            if (!String(this.comment || '').trim() && !this.fields.length)
+            if (!this.fields.length)
                 this.answer();
             return;
         }
@@ -765,18 +766,12 @@ ODA({ is: 'microchat-tool',
     setValue(id, v) {
         this.values = { ...this.values, [id]: v };
     },
-    onKey(e) {
-        if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault();
-            if (this.canAnswer)
-                this.answer();
-        }
-    },
+    /** Ответ карточки: только выбранные варианты и поля; свободный текст — в промпт-панели (§7). */
     answer() {
         const shell = findShell(this);
         if (!shell)
             return;
-        const text = [this.picked.join(', '), String(this.comment || '').trim()].filter(Boolean).join('. ');
+        const text = this.picked.join(', ');
         if (this.fields.length)
             return shell.reply(this.data.id, { values: this.values, content: text || undefined });
         shell.reply(this.data.id, { content: text });

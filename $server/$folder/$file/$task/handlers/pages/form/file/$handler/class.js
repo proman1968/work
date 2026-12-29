@@ -1166,7 +1166,8 @@ export default {
       clearTimeout(this._toastT);
       this._toastT = setTimeout(() => this.toastText = '', 3500);
     },
-    /** Ответ на вызов: подтверждение ({accept, always, content}) или ответ на вопрос ({content, values}). */
+    /** Ответ на вызов: подтверждение ({accept, always, content}) или ответ на вопрос ({content, values}).
+     *  Возвращает ответ сервера, либо null при ошибке (панель возвращает текст в поле). */
     async reply(callId, payload = {}) {
       let res = null;
       try {
@@ -1177,11 +1178,12 @@ export default {
       } catch (e) {
         this.toast(String(e?.message || e || 'Не удалось отправить ответ'));
         await this._reload();
-        return;
+        return null;
       }
       if (res && res.ok === false) {
         this.toast(res.error || 'Не удалось отправить ответ');
         await this._reload();
+        return null;
       } else if (res?.moved) {
         await this._handleTaskMoved(res.moved);
       } else {
@@ -1195,6 +1197,7 @@ export default {
         }
         await this._reload();
       }
+      return res;
     },
     async _handleTaskMoved(moved) {
       if (!moved?.newPath || this._movedHandledPath === moved.newPath) return;

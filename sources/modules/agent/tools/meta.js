@@ -170,7 +170,7 @@ export const metaTools = [
     {
         name: 'ask_user',
         planSafe: true,
-        description: 'Спросить человека, когда без его решения дальше нельзя (выбор варианта, недостающие данные, подтверждение смысла). Можно дать варианты options или поля формы fields. Не спрашивай то, что можно выяснить инструментами.',
+        description: 'Спросить человека, когда без его решения дальше нельзя (выбор варианта, недостающие данные, подтверждение смысла). Можно дать варианты options или поля формы fields. Не спрашивай то, что можно выяснить инструментами. Свою рекомендацию излагай в тексте вопроса (question), а не отдельным полем или кнопкой «рекомендуемый» — варианты остаются нейтральным списком; свободный ответ человек вводит в промпт-панель.',
         parameters: {
             type: 'object',
             properties: {
@@ -631,18 +631,39 @@ export const metaTools = [
     {
         name: 'skill',
         readonly: true,
-        description: 'Загрузить навык (проверенный рецепт) по имени из списка «Навыки» и следовать ему.',
+        description: 'Загрузить навык (проверенный рецепт) по имени из списка «Навыки» и следовать ему. Если точного имени нет, подбирает ближайший по смыслу запроса к имени/описанию навыка.',
         parameters: {
             type: 'object',
-            properties: { name: { type: 'string', description: 'Имя навыка' } },
+            properties: { name: { type: 'string', description: 'Имя навыка или запрос по смыслу (например «постановка целей»)' } },
             required: ['name'],
         },
         async run(args, ctx) {
-            const s = ctx.env.skills.get(String(args.name));
+            const query = String(args.name || '').trim();
+            let s = ctx.env.skills.get(query);
+            let matchedBy = '';
+            if (!s) {
+                // Retrieval по близости (Voyager): токены запроса против имени+описания навыка
+                const norm = t => String(t || '').toLowerCase().replace(/[^a-zа-я0-9\s-]/gi, ' ').split(/[\s-]+/).filter(w => w.length > 2);
+                const qTokens = new Set(norm(query));
+                let best = null, bestScore = 0;
+                if (qTokens.size) {
+                    for (const cand of ctx.env.skills.values()) {
+                        const hay = new Set([...norm(cand.name), ...norm(cand.meta?.description)]);
+                        let hit = 0;
+                        for (const t of qTokens) if (hay.has(t)) hit++;
+                        const score = hit / qTokens.size;
+                        if (score > bestScore) { bestScore = score; best = cand; }
+                    }
+                }
+                if (best && bestScore >= 0.34) {
+                    s = best;
+                    matchedBy = ' (подобран по смыслу «' + query + '», точное имя «' + best.name + '»)';
+                }
+            }
             if (!s)
                 throw new Error('нет навыка «' + args.name + '». Есть: ' + ([...ctx.env.skills.keys()].join(', ') || '—'));
             ctx.entry.path = s.path;
-            return '# Навык ' + s.name + '\n' + (s.meta.description ? s.meta.description + '\n\n' : '') + s.body;
+            return '# Навык ' + s.name + matchedBy + '\n' + (s.meta.description ? s.meta.description + '\n\n' : '') + s.body;
         },
     },
     {

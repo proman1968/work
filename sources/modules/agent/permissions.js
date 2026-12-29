@@ -379,6 +379,27 @@ export async function decide(tool, args, ctx) {
         if (tool.name === 'escalate' || (tool.planSafe && !tool.untrusted && !outboundAction))
             return { verdict: 'allow' };
         const guardTarget = normalizeWorkPath(ctx.escalationGuard.targetPath || '');
+        // Принятое боссом предложение: подтверждение снимается ТОЛЬКО с рядовых обратимых записей
+        // в рамках согласованного плана на целевом узле. Опасное/необратимое (danger), защищённые пути
+        // (isProtectedPath), ядро, outbound и собственный ask/deny инструмента остаются под подтверждениями
+        // (канон §4.1, §4.3, инвариант 12). Решение босса не отменяет EFFECTS.
+        if (ctx.escalationGuard.approved && !outboundAction && !tool.untrusted) {
+            if (tool.name === 'memory')
+                return { verdict: 'allow' };
+            const writeTarget = normalizeWorkPath(String(args?.path || ''));
+            const ordinaryWrite = tool.name !== 'call'
+                && guardTarget && writeTarget
+                && (guardTarget === '/' || writeTarget === guardTarget || writeTarget.startsWith(guardTarget + '/'))
+                && tool.risk !== 'danger'
+                && !isProtectedPath(writeTarget);
+            if (ordinaryWrite) {
+                const own = typeof tool.permission === 'function' ? await tool.permission(args, ctx) : null;
+                if (own?.verdict === 'deny')
+                    return own;
+                if (own?.verdict !== 'ask')
+                    return { verdict: 'allow', approvedPlan: true };
+            }
+        }
         if (
             autoFixInfo.safe
             && autoFixInfo.allowed
@@ -405,6 +426,25 @@ export async function decide(tool, args, ctx) {
         }
         if (tool.name === 'escalate' || (tool.planSafe && !tool.untrusted && !outboundAction))
             return { verdict: 'allow' };
+        // Память агента — автономная зона (канон): компакция/уроки в ночном проходе и RSA без подтверждения
+        if (tool.name === 'memory' && !outboundAction && !tool.untrusted)
+            return { verdict: 'allow' };
+        // RSA-самоадаптация: агент вправе автономно править свою память и мандат-чеклист (ai/rsa-checklist.md).
+        // Собственный ai/rsa-checklist.md узла исключён из защищённых путей для этого контура (канон §4.3):
+        // иначе чеклист корня под /$server недоступен и RSA-цикл корня вырождается. Защита кода (*.js),
+        // #system/#security/#secret и ядра сохраняется (инвариант 12); цель — только ближний ai/rsa-checklist.md.
+        if (ctx.rsaSelfAdapt && !outboundAction && !tool.untrusted) {
+            if (tool.name === 'memory')
+                return { verdict: 'allow' };
+            const ownNode = normalizeWorkPath(ctx.rsaSelfAdapt.nodePath || '');
+            const writeTarget = normalizeWorkPath(String(args?.path || ''));
+            const ownChecklist = /(^|\/)ai\/rsa-checklist\.md$/i.test(writeTarget)
+                && !/(^|\/)(#system|#security|#secret)(\/|$)/i.test(writeTarget)
+                && !/\.(m?js|cjs|ts)$/i.test(writeTarget);
+            const inCone = ownNode === '/' || writeTarget === ownNode || writeTarget.startsWith(ownNode + '/');
+            if (ownNode && writeTarget && inCone && ownChecklist)
+                return { verdict: 'allow', rsaSelfAdapt: true };
+        }
         if (autoFixInfo.safe && autoFixInfo.allowed && !ctx.tainted?.length)
             return { verdict: 'allow', autoFix: true };
         return {

@@ -808,18 +808,19 @@ ODA({
                     @chat-scroll-to-message="onScrollToMessage($event)"
                     @chat-task-pin="onTaskPinChanged($event)"
                     @chat-retry-send="onRetrySend($event)"
-                    @chat-dismiss-send="onDismissSend($event)"></chat-ribbon>
+                    @chat-dismiss-send="onDismissSend($event)"
+                    @chat-escalation-reject="onEscalationReject($event)"></chat-ribbon>
                 <div class="mover" vertical hidden>
                     <oda-button :hidden="$('#ribbon').scrollTop < 0" content shadow icon="icons:chevron-right:270" @tap="$('#ribbon').scrollTop = -($('#ribbon').scrollHeight)"></oda-button>
                     <oda-button :hidden="$('#ribbon').scrollTop > 0" content shadow icon="icons:chevron-right:90"  @tap="$('#ribbon').scrollTop = 0"></oda-button>
                 </div>
                 <div vertical shadow content :hidden="hasExpandedCard" class="chat-composer">
                     <oda-button class="down" ~if="!hasExpandedCard && showScrollDown" icon="carbon:arrow-down" :icon-size="18" title="К последнему" @tap="scrollToBottom"></oda-button>
-                    <div class="composer-banner" ~if="replyTarget || editingTarget" horizontal>
-                        <oda-icon :icon="editingTarget ? 'icons:edit' : 'icons:reply'" :icon-size="16" class="banner-icon"></oda-icon>
+                    <div class="composer-banner" ~if="replyTarget || editingTarget || escalationReject" horizontal>
+                        <oda-icon :icon="escalationReject ? 'icons:warning' : (editingTarget ? 'icons:edit' : 'icons:reply')" :icon-size="16" class="banner-icon"></oda-icon>
                         <div class="banner-body" flex vertical>
-                            <div class="banner-title">{{editingTarget ? 'Редактирование сообщения' : ('Ответ для ' + (replyTarget.senderLabel || 'собеседника'))}}</div>
-                            <div class="banner-text">{{editingTarget ? editingTarget.content : replyTarget.previewText}}</div>
+                            <div class="banner-title">{{escalationReject ? 'Отклонение эскалации' : (editingTarget ? 'Редактирование сообщения' : ('Ответ для ' + (replyTarget.senderLabel || 'собеседника')))}}</div>
+                            <div class="banner-text">{{escalationReject ? (escalationReject.title || 'Укажите причину — она будет передана инициатору') : (editingTarget ? editingTarget.content : replyTarget.previewText)}}</div>
                         </div>
                         <oda-button icon="icons:close" :icon-size="16" @tap="cancelComposerMode" title="Отменить"></oda-button>
                     </div>
@@ -1088,6 +1089,8 @@ ODA({
     return Boolean(this.$pdp?.isPrivate && this.$pdp?.$item?.id && WORK?.uid && this.$pdp.$item.id !== WORK.uid);
   },
   get placeholder() {
+    if (this.escalationReject)
+      return 'Причина отклонения…';
     if (this.editingTarget)
       return 'Редактировать сообщение ...';
     if (this.isForeignPrivate) {
@@ -1157,17 +1160,43 @@ ODA({
     this.files = [];
     this.$pdp.replyTarget = null;
     this.editingTarget = null;
+    if (this.escalationReject) {
+      this.escalationReject.cancel?.();
+      this.escalationReject = null;
+    }
     this.$pdp.files = [];
     this.$('#ribbon').lastIdxHistory = -1;
     this.focusInput();
   },
   editingTarget: null,
+  /** Режим ввода причины отклонения эскалации (§6): карточка в ленте передала submit/cancel. */
+  escalationReject: null,
   cancelComposerMode() {
     const wasEdit = Boolean(this.editingTarget);
+    const esc = this.escalationReject;
+    this.editingTarget = null;
+    this.escalationReject = null;
+    this.$pdp.replyTarget = null;
+    if (wasEdit || esc)
+      this.value = '';
+    esc?.cancel?.();
+    this.focusInput();
+  },
+  /** Карточка эскалации просит причину отклонения: композер переключается в режим причины (одно поле ввода). */
+  onEscalationReject(e) {
+    const d = e?.detail;
+    if (!d?.dedupKey || typeof d.submit !== 'function')
+      return;
+    e.preventDefault(); // сигнал карточке: панель ввода приняла режим причины
     this.editingTarget = null;
     this.$pdp.replyTarget = null;
-    if (wasEdit)
-      this.value = '';
+    this.escalationReject = d;
+    this.value = '';
+    // раскрытая карточка прячет композер — сворачиваем, чтобы поле причины было видно
+    for (const c of [...(this._expandedCards || [])]) {
+      if (c?.isConnected)
+        c.expanded = false;
+    }
     this.focusInput();
   },
   onMessageReply(e) {
@@ -1850,6 +1879,26 @@ ODA({
     // Один send за раз: повторные Enter/клики игнорируются, иначе каждый клик создаст свою задачу-дубликат.
     if (this._sending) return;
     const ribbon = this.$('#ribbon');
+    // Режим причины отклонения эскалации: текст — причина, уходит решением reject, а не новой задачей.
+    if (this.escalationReject) {
+      const reason = String(this.value ?? '').trim();
+      if (!reason) return; // причина обязательна — пустая отправка не закрывает режим
+      const esc = this.escalationReject;
+      this._sending = true;
+      try {
+        const ok = await esc.submit(reason);
+        if (ok !== false) {
+          this.escalationReject = null;
+          this.value = '';
+          this.files = [];
+          this.$pdp.files = [];
+        }
+      } finally {
+        this._sending = false;
+      }
+      this.focusInput();
+      return;
+    }
     if (this.editingTarget) {
       const nextText = String(this.value ?? '').trim();
       if (!nextText) return;

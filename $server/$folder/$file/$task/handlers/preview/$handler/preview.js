@@ -231,8 +231,14 @@ export default {
         const n = this.$item;
         if (!n)
             return;
-        if (a.id === 'open')
-            return this.fire('expand-card');
+        if (a.id === 'open') {
+            this.fire('expand-card');
+            // §7: свободный ответ — в промпт-панели задачи; после раскрытия фокусируем её,
+            // чтобы человек сразу писал ответ, а не искал поле ввода.
+            if (this.pendingCall?.name === 'ask_user')
+                this._focusPromptPanel();
+            return;
+        }
         if (a.id === 'stop')
             await n.fetch('stop', {});
         else if (a.id === 'resume')
@@ -240,6 +246,40 @@ export default {
         else if (a.id === 'answer')
             await n.fetch('approve', {}, JSON.stringify({ call: a.call, content: a.label }));
         this._load();
+    },
+    /** Фокус промпт-панели раскрытой задачи: панель монтируется не сразу — ждём её появления в карточке. */
+    _focusPromptPanel() {
+        let card = this;
+        while (card && card.localName !== 'chat-item')
+            card = card.parentNode || card.getRootNode?.()?.host || null;
+        if (!card)
+            return;
+        const findPanel = (node, depth = 0) => {
+            if (!node || depth > 16)
+                return null;
+            if (node.localName === 'microchat-panel')
+                return node;
+            // ODA-компоненты держат закрытый shadow root в __shadowRoot__
+            for (const root of [node.__shadowRoot__ || node.shadowRoot, node]) {
+                for (const ch of root?.children || []) {
+                    const hit = findPanel(ch, depth + 1);
+                    if (hit)
+                        return hit;
+                }
+            }
+            return null;
+        };
+        let tries = 0;
+        const tick = () => {
+            const panel = findPanel(card);
+            if (panel) {
+                panel.focus?.();
+                return;
+            }
+            if (++tries < 25 && card.isConnected)
+                setTimeout(tick, 120);
+        };
+        setTimeout(tick, 80);
     },
     async _load() {
         try {

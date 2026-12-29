@@ -609,6 +609,13 @@ ODA({is: 'chat-item',
                     <oda-button ~if="approvalStatus === 'pending'" icon="icons:check" info-invert label="Утвердить" @down.stop @tap.stop="_resolveChatApproval('approve')" style="border-radius: 6px; padding: 3px 10px; scale: 1;"></oda-button>
                     <oda-button ~if="approvalStatus === 'pending'" icon="icons:close" label="Отклонить" @down.stop @tap.stop="_resolveChatApproval('reject')" style="border-radius: 6px; padding: 3px 10px; scale: 1;"></oda-button>
                 </div>
+                <!-- Эскалация/предложение (meta.escalation): решение босса Принять/Отклонить; черновик — без кнопок -->
+                <div class="approval-box" ~if="escalationBoxVisible" horizontal style="align-items: center; gap: 8px; padding: 4px 0 2px; flex-wrap: wrap;">
+                    <span ~if="escalationStatusLabel" :style="{ fontSize: '12px', fontWeight: 700, color: escalationStatusGood ? 'var(--success-color)' : 'var(--error-color)' }" :title="escalationOverride?.reason || ''">{{escalationStatusLabel}}</span>
+                    <span ~if="escalationRejectPending" style="font-size: 12px; color: var(--muted-color);">Причина отклонения — в панели ввода ниже</span>
+                    <oda-button ~if="escalationDecidable" icon="icons:check" info-invert label="Принять" :disabled="escalationBusy" @down.stop @tap.stop="_decideEscalation('accept')" style="border-radius: 6px; padding: 3px 10px; scale: 1;"></oda-button>
+                    <oda-button ~if="escalationDecidable" icon="icons:close" label="Отклонить" :disabled="escalationBusy" @down.stop @tap.stop="_askEscalationReject()" style="border-radius: 6px; padding: 3px 10px; scale: 1;"></oda-button>
+                </div>
                 <div class="send-err-box" ~if="sendError">
                     <span>Не отправлено</span>
                     <button type="button" class="send-err-btn" @tap.stop="_retryFailedSend($event)">Повторить</button>
@@ -674,6 +681,12 @@ ODA({is: 'chat-item',
                 <span ~if="approvalStatus === 'rejected'" style="font-size: 12px; font-weight: 700; color: var(--error-color);">✕ Отклонено</span>
                 <oda-button ~if="approvalStatus === 'pending'" icon="icons:check" info-invert label="Утвердить" @down.stop @tap.stop="_resolveChatApproval('approve')" style="border-radius: 6px; padding: 3px 10px; scale: 1;"></oda-button>
                 <oda-button ~if="approvalStatus === 'pending'" icon="icons:close" label="Отклонить" @down.stop @tap.stop="_resolveChatApproval('reject')" style="border-radius: 6px; padding: 3px 10px; scale: 1;"></oda-button>
+            </div>
+            <div class="approval-box" ~if="!compact && !expanded && escalationBoxVisible" horizontal style="align-items: center; gap: 8px; padding: 4px 12px 8px; flex-wrap: wrap;">
+                <span ~if="escalationStatusLabel" :style="{ fontSize: '12px', fontWeight: 700, color: escalationStatusGood ? 'var(--success-color)' : 'var(--error-color)' }" :title="escalationOverride?.reason || ''">{{escalationStatusLabel}}</span>
+                <span ~if="escalationRejectPending" style="font-size: 12px; color: var(--muted-color);">Причина отклонения — в панели ввода ниже</span>
+                <oda-button ~if="escalationDecidable" icon="icons:check" info-invert label="Принять" :disabled="escalationBusy" @down.stop @tap.stop="_decideEscalation('accept')" style="border-radius: 6px; padding: 3px 10px; scale: 1;"></oda-button>
+                <oda-button ~if="escalationDecidable" icon="icons:close" label="Отклонить" :disabled="escalationBusy" @down.stop @tap.stop="_askEscalationReject()" style="border-radius: 6px; padding: 3px 10px; scale: 1;"></oda-button>
             </div>
             <div header class="include-files" ~if="!expanded && !missingTargetPath && includeFiles?.length">
                 <item-node class="att-node" ~for="includeFiles" :$item="$for.item" @tap.stop="openIncludeFile($for.item, $event)" @contextmenu.prevent.stop="openIncludeFileMenu($for.item, $event)"></item-node>
@@ -1152,6 +1165,83 @@ ODA({is: 'chat-item',
     },
     get approvalStatus() {
         return this.log?.chatMessage?.meta?.status || 'pending';
+    },
+    /** Эскалация/предложение в записи ленты (logs kind 'order' → meta.escalation): решение босса (§6 прогрева). */
+    get escalation() {
+        const e = this.log?.meta?.escalation || this.log?.chatMessage?.meta?.escalation;
+        return e && typeof e === 'object' && e.dedupKey ? e : null;
+    },
+    get escalationStatus() {
+        return this.escalationOverride?.status || this.escalation?.status || 'open';
+    },
+    /** Кнопки — только созревшее (ready) и открытое предложение; черновик (draft) — обычное сообщение без кнопок. */
+    get escalationDecidable() {
+        return !!this.escalation && this.escalation.maturity === 'ready' && this.escalationStatus === 'open' && !this.escalationRejectPending;
+    },
+    get escalationStatusLabel() {
+        const s = this.escalationStatus;
+        return s === 'approved' ? '✓ Принято' : s === 'rejected' ? '✕ Отклонено' : s === 'resolved' ? '✓ Решено' : '';
+    },
+    get escalationStatusGood() {
+        return ['approved', 'resolved'].includes(this.escalationStatus);
+    },
+    get escalationBoxVisible() {
+        return !!this.escalation && (this.escalationDecidable || this.escalationRejectPending || !!this.escalationStatusLabel);
+    },
+    /** Локальное подтверждение решения (до прихода обновлённой записи по каналу). */
+    escalationOverride: null,
+    escalationRejectPending: false,
+    escalationBusy: false,
+    /** Решение босса по эскалации: тот же канал, что у действий ленты (item.fetch → agent_escalation_decide). */
+    async _decideEscalation(decision, reason = '') {
+        const e = this.escalation;
+        if (!e?.dedupKey || this.escalationBusy)
+            return false;
+        const owner = this._resolveFeedOwner();
+        if (!owner?.fetch)
+            return false;
+        this.escalationBusy = true;
+        try {
+            const res = await owner.fetch('agent_escalation_decide', {}, JSON.stringify({ dedupKey: e.dedupKey, decision, reason }));
+            if (res?.ok) {
+                this.escalationOverride = { status: res.status || (decision === 'accept' ? 'approved' : 'rejected'), reason: String(reason || '') };
+                this.escalationRejectPending = false;
+                return true;
+            }
+            ODA.showMessage?.(res?.error || 'Не удалось сохранить решение по эскалации');
+            return false;
+        }
+        catch (err) {
+            ODA.showMessage?.('Не удалось сохранить решение: ' + (err?.message || err));
+            return false;
+        }
+        finally {
+            this.escalationBusy = false;
+        }
+    },
+    /** Отклонение — причина обязательна: ввод в промпт-панели чата (принцип одного поля ввода), не в карточке. */
+    _askEscalationReject() {
+        const e = this.escalation;
+        if (!e?.dedupKey || this.escalationRejectPending)
+            return;
+        this.escalationRejectPending = true;
+        const evt = new CustomEvent('chat-escalation-reject', {
+            bubbles: true,
+            composed: true,
+            cancelable: true,
+            detail: {
+                dedupKey: e.dedupKey,
+                title: String(this.log?.content || '').split('\n')[0].slice(0, 160),
+                submit: reason => this._decideEscalation('reject', reason),
+                cancel: () => { this.escalationRejectPending = false; },
+            },
+        });
+        this.dispatchEvent(evt);
+        if (!evt.defaultPrevented) {
+            // нет панели ввода (карточка вне чата) — решение без причины невозможно
+            this.escalationRejectPending = false;
+            ODA.showMessage?.('Отклонение с причиной доступно в чате с панелью ввода');
+        }
     },
     async _resolveChatApproval(action) {
         const cm = this.log?.chatMessage;

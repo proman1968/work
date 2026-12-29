@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>Question / escalation UI tests</title></head>
+<body>
+<script type="module">
+/**
+ * §7 UX вопросов (одно поле ввода) и §6 карточка эскалации (tests/ui/run.mjs):
+ * - карточка вопроса в ленте без textarea: варианты кнопками, multiple — чекбоксы + отправка;
+ * - промпт-панель: плейсхолдер «Или Ваш вариант…», свободный ответ уходит каналом карточки (approve);
+ * - карточка эскалации в ленте логов: Принять/Отклонить только для ready+open, статусы без кнопок,
+ *   отклонение — причина через промпт-панель (событие chat-escalation-reject с submit/cancel).
+ */
+await import('/sources/client.js');
+const base = '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/';
+await import(base + 'feed.js');
+await import(base + 'panel.js');
+await import(base + 'dock.js'); // регистрирует chat-item
+await ODA.waitReg('microchat-tool');
+await ODA.waitReg('microchat-panel');
+await ODA.waitReg('chat-item');
+
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try {
+        await fn();
+        results.push({ name, ok: true });
+    }
+    catch (e) {
+        results.push({ name, ok: false, error: String(e?.stack || e) });
+    }
+}
+const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
+const eq = (a, b, msg) => { if (a !== b) throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
+async function tick(n = 4) { for (let i = 0; i < n; i++) await new Promise(r => setTimeout(r, 50)); }
+async function waitFor(fn, what, tries = 60) {
+    for (let i = 0; i < tries; i++) {
+        try { const v = fn(); if (v) return v; } catch { /* ещё не отрисовалось */ }
+        await new Promise(r => setTimeout(r, 100));
+    }
+    throw new Error('не дождались: ' + (typeof what === 'function' ? what() : what));
+}
+
+/** Шелл-заглушка: findShell идёт вверх по DOM до __microchatShell. */
+ODA({ is: 'qx-test-shell', template: '<slot></slot>', __microchatShell: true, data: null, status: 'idle' });
+await ODA.waitReg('qx-test-shell');
+function mountInShell(el, extra = {}) {
+    const shell = document.createElement('qx-test-shell');
+    shell.replies = [];
+    shell.reply = async (id, payload) => { shell.replies.push({ id, payload }); return { ok: true }; };
+    Object.assign(shell, extra);
+    shell.appendChild(el);
+    document.body.appendChild(shell);
+    return shell;
+}
+const btnLabels = el => el.$$('oda-button').map(b => b.getAttribute('label')).filter(Boolean);
+/** Текст внутри shadow DOM карточки (ODA $$ ищет вглубь; shadowRoot закрытый). */
+const hasText = (el, str) => el.$$('span, div').some(n => String(n.textContent || '').includes(str));
+
+// ── §7: карточка вопроса без своего поля ввода ──────────────────────────────
+
+const askSingle = { id: 'q1', name: 'ask_user', status: 'waiting', args: { question: 'Какой цвет?', options: ['красный', 'синий'] } };
+const askMulti = { id: 'q2', name: 'ask_user', status: 'waiting', args: { question: 'Что включить?', options: ['A', 'B', 'C'], multiple: true } };
+const askFree = { id: 'q3', name: 'ask_user', status: 'waiting', args: { question: 'Опишите проблему' } };
+
+await test('вопрос с вариантами: textarea убрана, варианты кнопками, клик отвечает каналом карточки', async () => {
+    const el = document.createElement('microchat-tool');
+    el.data = askSingle;
+    const shell = mountInShell(el);
+    try {
+        await waitFor(() => el.$$('.ask .q').some(q => q.textContent.includes('Какой цвет?')), 'карточка вопроса');
+        eq(el.$$('textarea').length, 0, 'своего поля ввода в карточке вопроса нет');
+        const labels = btnLabels(el);
+        assert(labels.includes('красный') && labels.includes('синий'), 'кнопки вариантов: ' + labels.join('|'));
+        assert(!labels.includes('Ответить'), 'одиночный выбор отвечает сразу по клику варианта');
+        el.$$('oda-button').find(b => b.getAttribute('label') === 'синий').click();
+        await waitFor(() => shell.replies.length === 1, 'ответ ушёл в reply');
+        eq(shell.replies[0].id, 'q1', 'ответ привязан к вызову');
+        eq(shell.replies[0].payload.content, 'синий', 'текст ответа — выбранный вариант');
+    }
+    finally { shell.remove(); }
+});
+
+await test('multiple: чекбоксы + кнопка отправки, «Выбрать все», ответ перечислением', async () => {
+    const el = document.createElement('microchat-tool');
+    el.data = askMulti;
+    const shell = mountInShell(el);
+    try {
+        await waitFor(() => el.$$('.ask .q').some(q => q.textContent.includes('Что включить?')), 'карточка multiple');
+        eq(el.$$('textarea').length, 0, 'своего поля ввода нет');
+        assert(btnLabels(el).includes('Выбрать все'), 'есть «Выбрать все»');
+        const sendBtn = await waitFor(() => el.$$('oda-button').find(b => String(b.getAttribute('label')).startsWith('Ответить')), 'кнопка отправки');
+        assert(sendBtn.disabled, 'без выбранных вариантов отправка недоступна');
+        el.$$('oda-button').find(b => b.getAttribute('label') === 'A').click();
+        el.$$('oda-button').find(b => b.getAttribute('label') === 'C').click();
+        await tick();
+        eq(sendBtn.getAttribute('label'), 'Ответить (2)', 'счётчик выбранных');
+        sendBtn.click();
+        await waitFor(() => shell.replies.length === 1, 'ответ ушёл');
+        eq(shell.replies[0].payload.content, 'A, C', 'варианты перечислены');
+        // повторный выбор через «Выбрать все» / «Снять все»
+        el.$$('oda-button').find(b => b.getAttribute('label') === 'Выбрать все').click();
+        await waitFor(() => btnLabels(el).includes('Снять все'), 'все выбраны');
+        eq(el.picked.length, 3, 'выбраны все варианты');
+    }
+    finally { shell.remove(); }
+});
+
+await test('свободный вопрос: без textarea и кнопки, подсказка про панель ввода', async () => {
+    const el = document.createElement('microchat-tool');
+    el.data = askFree;
+    const shell = mountInShell(el);
+    try {
+        const hint = await waitFor(() => el.$$('.ask-hint').find(h => h.textContent.includes('панели ввода')), 'подсказка');
+        assert(hint, 'подсказка про панель ввода показана');
+        eq(el.$$('textarea').length, 0, 'поля ввода нет');
+        assert(!btnLabels(el).includes('Ответить'), 'кнопки отправки нет — ответ в панели');
+    }
+    finally { shell.remove(); }
+});
+
+await test('промпт-панель: плейсхолдер «Или Ваш вариант…», ответ на вопрос каналом approve, возврат плейсхолдера', async () => {
+    const panel = document.createElement('microchat-panel');
+    const shell = mountInShell(panel);
+    shell.data = { status: 'waiting', waiting: { kind: 'question', call: 'q1' }, items: [{ type: 'user', content: 'спроси' }] };
+    panel.data = shell.data;
+    panel.$item = { path: '/PROJECTS/Тест/task/1.U.task', fetch: async () => { throw new Error('prompt не должен вызываться при ответе на вопрос'); } };
+    try {
+        await waitFor(() => panel.placeholder === 'Или Ваш вариант…', 'плейсхолдер вопроса');
+        panel.value = 'свой вариант ответа';
+        await panel.send();
+        eq(shell.replies.length, 1, 'ответ ушёл каналом карточки (reply/approve)');
+        eq(shell.replies[0].id, 'q1', 'call ожидающего вопроса');
+        eq(shell.replies[0].payload.content, 'свой вариант ответа', 'текст ответа');
+        eq(panel.value, '', 'поле очищено');
+        // вопрос отвечен — плейсхолдер обычный
+        panel.data = { status: 'idle', items: [{ type: 'user', content: 'спроси' }, { type: 'assistant', content: 'готово' }] };
+        await waitFor(() => panel.placeholder === 'Ответьте агенту…', 'плейсхолдер вернулся');
+    }
+    finally { shell.remove(); }
+});
+
+// ── §6: карточка эскалации с решением босса ─────────────────────────────────
+
+function mountEscalation(esc, content = '[Идея · normal] Запрос: decision — /PROJECTS/Тест') {
+    const el = document.createElement('chat-item');
+    el.$item = {
+        id: '1700000000000.U_INIT.logs',
+        logRow: { time: 1700000000000, sender: 'U_INIT', content, kind: 'order', meta: { escalation: esc } },
+    };
+    document.body.appendChild(el);
+    return el;
+}
+const escReady = { dedupKey: '/PROJECTS/Тест::idea::auto_1', taskPath: '/USERS/U_BOSS/task/1.task', kind: 'idea', severity: 'normal', maturity: 'ready', targetPath: '/PROJECTS/Тест', need: 'decision', status: 'open' };
+
+await test('эскалация ready+open: кнопки Принять/Отклонить; Принять шлёт agent_escalation_decide и меняет статус локально', async () => {
+    const el = mountEscalation({ ...escReady });
+    const calls = [];
+    el._resolveFeedOwner = () => ({
+        fetch: async (method, q, body) => {
+            calls.push({ method, params: JSON.parse(body) });
+            return { ok: true, status: 'approved', dedupKey: escReady.dedupKey };
+        },
+    });
+    try {
+        const accept = await waitFor(() => el.$$('oda-button').find(b => b.getAttribute('label') === 'Принять'), 'кнопка Принять');
+        assert(el.$$('oda-button').some(b => b.getAttribute('label') === 'Отклонить'), 'кнопка Отклонить есть');
+        accept.click();
+        await waitFor(() => calls.length === 1, 'действие отправлено');
+        eq(calls[0].method, 'agent_escalation_decide', 'канал действия ленты');
+        eq(calls[0].params.dedupKey, escReady.dedupKey, 'dedupKey');
+        eq(calls[0].params.decision, 'accept', 'decision accept');
+        await waitFor(() => hasText(el, 'Принято'), 'статус Принято');
+        assert(!el.$$('oda-button').some(b => b.getAttribute('label') === 'Принять'), 'кнопок после решения нет');
+    }
+    finally { el.remove(); }
+});
+
+await test('эскалация: Отклонить просит причину через панель (событие с submit/cancel), reject уходит с reason', async () => {
+    const el = mountEscalation({ ...escReady });
+    const calls = [];
+    el._resolveFeedOwner = () => ({
+        fetch: async (method, q, body) => {
+            calls.push({ method, params: JSON.parse(body) });
+            return { ok: true, status: 'rejected', dedupKey: escReady.dedupKey };
+        },
+    });
+    let req = null;
+    const onRequest = e => { e.preventDefault(); req = e.detail; };
+    document.addEventListener('chat-escalation-reject', onRequest);
+    try {
+        const reject = await waitFor(() => el.$$('oda-button').find(b => b.getAttribute('label') === 'Отклонить'), 'кнопка Отклонить');
+        reject.click();
+        await waitFor(() => req, 'запрос причины');
+        eq(req.dedupKey, escReady.dedupKey, 'dedupKey в запросе');
+        assert(typeof req.submit === 'function' && typeof req.cancel === 'function', 'submit/cancel переданы');
+        await waitFor(() => hasText(el, 'Причина отклонения'), 'подсказка про панель ввода');
+        assert(!el.$$('oda-button').some(b => b.getAttribute('label') === 'Принять'), 'кнопки скрыты на время ввода причины');
+        // отмена возвращает кнопки
+        req.cancel();
+        await waitFor(() => el.$$('oda-button').some(b => b.getAttribute('label') === 'Принять'), 'кнопки вернулись после отмены');
+        // повторный запрос и отправка причины
+        req = null;
+        el.$$('oda-button').find(b => b.getAttribute('label') === 'Отклонить').click();
+        await waitFor(() => req, 'повторный запрос причины');
+        const ok = await req.submit('слишком дорого для текущего этапа');
+        eq(ok, true, 'решение подтверждено');
+        eq(calls.length, 1, 'одно действие');
+        eq(calls[0].params.decision, 'reject', 'decision reject');
+        eq(calls[0].params.reason, 'слишком дорого для текущего этапа', 'причина передана');
+        await waitFor(() => hasText(el, 'Отклонено'), 'статус Отклонено');
+    }
+    finally {
+        document.removeEventListener('chat-escalation-reject', onRequest);
+        el.remove();
+    }
+});
+
+await test('эскалация draft и закрытые статусы: без кнопок (черновик — обычное сообщение, закрытые — подпись)', async () => {
+    const draft = mountEscalation({ ...escReady, maturity: 'draft' });
+    const approved = mountEscalation({ ...escReady, status: 'approved' });
+    const rejected = mountEscalation({ ...escReady, status: 'rejected' });
+    const resolved = mountEscalation({ ...escReady, status: 'resolved' });
+    try {
+        // рендер карточки ждёт резолва отправителя — дожидаемся текста сообщения в каждой
+        for (const el of [draft, approved, rejected, resolved])
+            await waitFor(() => el.$$('.bubble-text').length > 0, 'карточка отрендерена');
+        for (const el of [draft, approved, rejected, resolved])
+            assert(!el.$$('oda-button').some(b => ['Принять', 'Отклонить'].includes(b.getAttribute('label'))), 'кнопок решения нет');
+        assert(!hasText(draft, 'Принято') && !hasText(draft, 'Отклонено'), 'черновик — обычное сообщение');
+        assert(hasText(approved, 'Принято'), 'approved — подпись Принято');
+        assert(hasText(rejected, 'Отклонено'), 'rejected — подпись Отклонено');
+        assert(hasText(resolved, 'Решено'), 'resolved — подпись Решено');
+    }
+    finally { for (const el of [draft, approved, rejected, resolved]) el.remove(); }
+});
+
+// ── §7: превью фокусирует промпт-панель раскрытой задачи ────────────────────
+
+await test('превью: «Другой ответ…» раскрывает карточку и фокусирует промпт-панель (закрытые shadow roots)', async () => {
+    const previewMod = (await import('/$server/$folder/$file/$task/handlers/preview/$handler/preview.js')).default;
+    const card = document.createElement('chat-item');
+    document.body.appendChild(card);
+    await tick(2);
+    // панель внутри вложенного закрытого shadow (как work-form → шелл задачи → панель)
+    const inner = document.createElement('div');
+    const innerRoot = inner.attachShadow({ mode: 'closed' });
+    const panel = document.createElement('microchat-panel');
+    innerRoot.appendChild(panel);
+    card.__shadowRoot__.appendChild(inner);
+    const probe = document.createElement('div');
+    card.__shadowRoot__.appendChild(probe);
+    let focused = 0;
+    panel.focus = () => { focused++; };
+    try {
+        previewMod._focusPromptPanel.call(probe);
+        await waitFor(() => focused === 1, 'панель сфокусирована');
+    }
+    finally { card.remove(); }
+});
+
+window.__done = true;
+</script>
+</body>
+</html>

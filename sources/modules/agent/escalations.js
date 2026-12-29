@@ -36,10 +36,86 @@ CREATE TABLE IF NOT EXISTS agent_escalations(
     created_at INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL DEFAULT 0,
     resolved_at INTEGER NOT NULL DEFAULT 0,
-    summary TEXT NOT NULL DEFAULT ''
+    summary TEXT NOT NULL DEFAULT '',
+    maturity TEXT NOT NULL DEFAULT 'ready',
+    evidence_json TEXT NOT NULL DEFAULT '[]',
+    plan_json TEXT NOT NULL DEFAULT '{}',
+    decision_reason TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_agent_escalations_task ON agent_escalations(task_path);
 `);
+
+let _escColsChecked = false;
+/** Миграция существующих БД: колонки прогрева (maturity/evidence/plan/decision_reason). */
+async function ensureEscalationColumns(d) {
+    if (_escColsChecked || !d)
+        return;
+    _escColsChecked = true;
+    try {
+        const cols = d.prepare('PRAGMA table_info(agent_escalations)').all().map(c => c.name);
+        const add = (name, ddl) => { if (!cols.includes(name)) d.exec(`ALTER TABLE agent_escalations ADD COLUMN ${ddl}`); };
+        add('maturity', "maturity TEXT NOT NULL DEFAULT 'ready'");
+        add('evidence_json', "evidence_json TEXT NOT NULL DEFAULT '[]'");
+        add('plan_json', "plan_json TEXT NOT NULL DEFAULT '{}'");
+        add('decision_reason', "decision_reason TEXT NOT NULL DEFAULT ''");
+    }
+    catch { /* ignore */ }
+}
+
+/**
+ * Нормализовать «прогрев» предложения (канон: созревание доказательствами, не временем):
+ * факты с источниками, оценка польза/риск/стоимость, план проверки эффекта и план отката.
+ */
+export function normalizeWarming({ evidence, estimate, verification, rollback } = {}) {
+    const facts = (Array.isArray(evidence) ? evidence : [])
+        .map(e => ({
+            fact: String(e?.fact || (typeof e === 'string' ? e : '') || '').trim().slice(0, 500),
+            source: String(e?.source || '').trim().slice(0, 300),
+        }))
+        .filter(e => e.fact)
+        .slice(0, 20);
+    const est = estimate && typeof estimate === 'object' ? {
+        benefit: String(estimate.benefit || '').trim().slice(0, 500),
+        risk: String(estimate.risk || '').trim().slice(0, 500),
+        cost: String(estimate.cost || '').trim().slice(0, 300),
+    } : { benefit: '', risk: '', cost: '' };
+    return {
+        evidence: facts,
+        estimate: est,
+        verification: String(verification || '').trim().slice(0, 1000),
+        rollback: String(rollback || '').trim().slice(0, 1000),
+    };
+}
+
+/** Готовность предложения: чеклист доказательств выполнен → ready, иначе черновик (боссу не показывается). */
+export function warmingMaturity(kind, w) {
+    if (kind !== 'idea')
+        return 'ready';
+    const ready = w.evidence.some(e => e.fact && e.source)
+        && Boolean(w.estimate.benefit && w.estimate.risk && w.estimate.cost)
+        && Boolean(w.verification && w.rollback);
+    return ready ? 'ready' : 'draft';
+}
+
+/** Слить новый прогрев в существующий (доказательства копятся, пустые поля заполняются). */
+function mergeWarming(prev, next) {
+    const base = prev && typeof prev === 'object' ? prev : {};
+    const seen = new Set((Array.isArray(base.evidence) ? base.evidence : []).map(e => String(e?.fact || '')));
+    const evidence = [...(Array.isArray(base.evidence) ? base.evidence : [])];
+    for (const e of next.evidence) {
+        if (!seen.has(e.fact)) { evidence.push(e); seen.add(e.fact); }
+    }
+    return {
+        evidence: evidence.slice(0, 20),
+        estimate: {
+            benefit: base.estimate?.benefit || next.estimate.benefit,
+            risk: base.estimate?.risk || next.estimate.risk,
+            cost: base.estimate?.cost || next.estimate.cost,
+        },
+        verification: base.verification || next.verification,
+        rollback: base.rollback || next.rollback,
+    };
+}
 
 export const ESCALATION_KINDS = new Set(['defect', 'access', 'anomaly', 'idea']);
 export const ESCALATION_SEVERITIES = new Set(['critical', 'normal', 'low']);
@@ -122,6 +198,7 @@ async function readRecordByDedupKey(dedupKey) {
     try {
         const d = await indexDb();
         if (d) {
+            await ensureEscalationColumns(d);
             const row = d.prepare('SELECT * FROM agent_escalations WHERE dedup_key = ?').get(dedupKey);
             if (row)
                 return row;
@@ -137,6 +214,7 @@ async function readRecordByTaskPath(taskPath) {
     try {
         const d = await indexDb();
         if (d) {
+            await ensureEscalationColumns(d);
             const row = d.prepare('SELECT * FROM agent_escalations WHERE task_path = ?').get(taskPath);
             if (row)
                 return row;
@@ -165,11 +243,13 @@ async function upsertRecord(rec) {
     memStore.set(rec.dedup_key, { ...rec });
     try {
         const d = await indexDb();
+        await ensureEscalationColumns(d);
         d?.prepare(`
             INSERT INTO agent_escalations(
                 dedup_key, task_path, target_structure, target_path, kind, severity, code,
-                status, watchers_json, hop_depth, created_at, updated_at, resolved_at, summary
-            ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                status, watchers_json, hop_depth, created_at, updated_at, resolved_at, summary,
+                maturity, evidence_json, plan_json, decision_reason
+            ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(dedup_key) DO UPDATE SET
                 task_path = excluded.task_path,
                 target_structure = excluded.target_structure,
@@ -182,7 +262,11 @@ async function upsertRecord(rec) {
                 hop_depth = excluded.hop_depth,
                 updated_at = excluded.updated_at,
                 resolved_at = excluded.resolved_at,
-                summary = excluded.summary
+                summary = excluded.summary,
+                maturity = excluded.maturity,
+                evidence_json = excluded.evidence_json,
+                plan_json = excluded.plan_json,
+                decision_reason = excluded.decision_reason
         `).run(
             rec.dedup_key,
             rec.task_path,
@@ -198,6 +282,10 @@ async function upsertRecord(rec) {
             rec.updated_at,
             rec.resolved_at,
             String(rec.summary || '').slice(0, 1000),
+            String(rec.maturity || 'ready'),
+            String(rec.evidence_json || '[]'),
+            String(rec.plan_json || '{}'),
+            String(rec.decision_reason || '').slice(0, 1000),
         );
     }
     catch (e) {
@@ -416,7 +504,7 @@ async function writeTaskJson(item, body, session) {
     }
 }
 
-async function notifyRecipientInbox({ callerUid, recipients, targetPath, kind, severity, need, reason, taskPath, ctx }) {
+async function notifyRecipientInbox({ callerUid, recipients, targetPath, kind, severity, need, reason, taskPath, dedupKey = '', maturity = 'ready', ctx }) {
     const cab = await getUserCabinet(callerUid);
     if (!cab)
         return null;
@@ -431,6 +519,11 @@ async function notifyRecipientInbox({ callerUid, recipients, targetPath, kind, s
             kind: 'order',
             receivers: recipients,
             message: msg,
+            meta: {
+                escalation: {
+                    dedupKey, taskPath, kind, severity, maturity, targetPath, need, status: 'open',
+                },
+            },
         }, ctx);
     }
     catch (e) {
@@ -439,7 +532,7 @@ async function notifyRecipientInbox({ callerUid, recipients, targetPath, kind, s
     }
 }
 
-function makeEscalationPrompt({ targetPath, kind, severity, code, need, reason, callerUid, originTaskPath }) {
+function makeEscalationPrompt({ targetPath, kind, severity, code, need, reason, callerUid, originTaskPath, warming = null, approved = false }) {
     const nonce = newNonce();
     const wrappedReason = wrapUntrusted(String(reason || '').slice(0, 1500), 'escalation', nonce);
     const lines = [
@@ -455,6 +548,22 @@ function makeEscalationPrompt({ targetPath, kind, severity, code, need, reason, 
             ? 'Инструкция: перепроверь фактическое состояние целевого узла инструментами чтения (`read`/`ls`/метод `diagnose`). Если подтверждён дефект и на целевом узле объявлен безопасный `autoFix` — выполни его и проверь результат. Если авто-исправление невозможно или требуется системная/рискованная правка — не меняй ничего без подтверждения, а подготовь краткий диагноз и план действий для человека.'
             : 'Инструкция: перепроверь фактическое состояние целевого узла инструментами чтения (`read`/`ls`/метод `diagnose`). Не вноси изменений без подтверждения ответственного — подготовь краткий диагноз и конкретный план действий на утверждение человеку.',
     ];
+    if (warming && typeof warming === 'object') {
+        if (Array.isArray(warming.evidence) && warming.evidence.length) {
+            lines.push('', 'Доказательства инициатора (перепроверь чтением, не принимай на веру):');
+            for (const e of warming.evidence.slice(0, 20))
+                lines.push(`- ${e.fact}${e.source ? ` [источник: ${e.source}]` : ''}`);
+        }
+        if (warming.estimate?.benefit || warming.estimate?.risk || warming.estimate?.cost)
+            lines.push('', `Оценка: польза — ${warming.estimate.benefit || '—'}; риск — ${warming.estimate.risk || '—'}; стоимость — ${warming.estimate.cost || '—'}.`);
+        if (warming.verification)
+            lines.push('План проверки эффекта: ' + warming.verification);
+        if (warming.rollback)
+            lines.push('План отката: ' + warming.rollback);
+    }
+    if (approved) {
+        lines.push('', 'Предложение ПРИНЯТО ответственным (решение зафиксировано). Выполни согласованный план в целевом узле: изменения в рамках принятого плана разрешены без повторного подтверждения, внешние действия и необратимое — по подтверждениям. По завершении отчитайся о результате и проверке эффекта по плану; при отклонении эффекта — выполни план отката.');
+    }
     return lines.filter(l => l !== '').join('\n');
 }
 
@@ -497,10 +606,14 @@ export async function notifyEscalationWatchers(taskPath, { status = 'resolved', 
         updated_at: now,
         resolved_at: status === 'resolved' || status === 'rejected' ? now : Number(rec?.resolved_at || 0),
         summary: String(summary || esc?.summary || rec?.summary || '').slice(0, 1000),
+        maturity: String(esc?.maturity || rec?.maturity || 'ready'),
+        evidence_json: JSON.stringify(Array.isArray(esc?.evidence) ? esc.evidence : JSON.parse(rec?.evidence_json || '[]')),
+        plan_json: String(rec?.plan_json || JSON.stringify({ estimate: esc?.estimate || {}, verification: esc?.verification || '', rollback: esc?.rollback || '' })),
+        decision_reason: String(esc?.decisionReason || rec?.decision_reason || '').slice(0, 1000),
     };
     await upsertRecord(updated);
 
-    const statusLabel = status === 'resolved' ? 'Решено' : (status === 'rejected' ? 'Отклонено' : status);
+    const statusLabel = status === 'resolved' ? 'Решено' : (status === 'rejected' ? 'Отклонено' : (status === 'approved' ? 'Принято' : status));
     let notified = 0;
     for (const w of liveWatchers) {
         const uid = String(w?.uid || '').trim();
@@ -570,7 +683,7 @@ export async function extractAutoFixSuccess(items, targetPath = '') {
 }
 
 async function runEscalationJob(job) {
-    const { taskPath, targetStructure, targetPath, kind, code, primaryRecipient, hopDepth, cfg, prompt } = job;
+    const { taskPath, targetStructure, targetPath, kind, code, primaryRecipient, hopDepth, cfg, prompt, approved = false } = job;
     const recipientSession = {
         uid: primaryRecipient,
         principal: Object.freeze({ kind: 'user', id: primaryRecipient }),
@@ -593,11 +706,14 @@ async function runEscalationJob(job) {
             model: cfg.model || undefined,
             mode: 'auto',
             taintedFrom: ['escalation'],
-            escalationGuard: { targetPath, kind },
+            escalationGuard: { targetPath, kind, ...(approved ? { approved: true } : {}) },
             signal: AbortSignal.timeout(5 * 60_000),
         });
         const answer = String(res?.content || '').trim();
         let autoResolved = Boolean(res?.autoResolved);
+        // Принятое боссом предложение: успешное исполнение согласованного плана закрывает эскалацию
+        if (approved && res?.status !== 'error')
+            autoResolved = true;
         if (!autoResolved && kind === 'defect' && res?.status !== 'error' && await extractAutoFixSuccess(res?.items, targetPath)) {
             autoResolved = true;
             // Дополнительно перепроверяем diagnose(), если код находки задан
@@ -756,6 +872,10 @@ async function findExistingEscalationTaskOnDisk(targetStructure, dedupKey) {
                 updated_at: Number(body.updated || cand.mtimeMs || Date.now()),
                 resolved_at: Number(esc.resolvedAt || 0),
                 summary: String(esc.summary || '').slice(0, 1000),
+                maturity: String(esc.maturity || 'ready'),
+                evidence_json: JSON.stringify(Array.isArray(esc.evidence) ? esc.evidence : []),
+                plan_json: JSON.stringify({ estimate: esc.estimate || {}, verification: esc.verification || '', rollback: esc.rollback || '' }),
+                decision_reason: String(esc.decisionReason || '').slice(0, 1000),
             };
             await upsertRecord(rec);
             return rec;
@@ -769,7 +889,7 @@ async function findExistingEscalationTaskOnDisk(targetStructure, dedupKey) {
  * Создать новую эскалацию (`.task` в целевой структуре ответственного) или прикрепиться
  * наблюдателем (`watchers`) к существующей открытой / находящейся в cooldown задаче.
  */
-export async function createOrAttachEscalation({ path: rawPath, kind: rawKind, severity: rawSeverity, code: rawCode, need: rawNeed, reason, ctx }) {
+export async function createOrAttachEscalation({ path: rawPath, kind: rawKind, severity: rawSeverity, code: rawCode, need: rawNeed, reason, evidence, estimate, verification, rollback, ctx }) {
     const uid = ctx?.session?.uid;
     if (!uid || ctx.session.principal?.kind === 'node')
         throw new Error('escalate: только пользователь сервера');
@@ -781,6 +901,8 @@ export async function createOrAttachEscalation({ path: rawPath, kind: rawKind, s
     const cleanReason = String(reason || '').trim().slice(0, 1500);
     if (!cleanReason)
         throw new Error('escalate: укажи причину (reason)');
+    const warming = normalizeWarming({ evidence, estimate, verification, rollback });
+    const maturity = warmingMaturity(kind, warming);
 
     const { targetStructure, recipients, whom, selfOnly, point } = await resolveEscalationTarget(normPath, uid);
     if (!recipients.length) {
@@ -830,8 +952,21 @@ export async function createOrAttachEscalation({ path: rawPath, kind: rawKind, s
                     ? escBody.watchers
                     : parseWatchers(existing.watchers_json);
                 const watchers = mergeWatcher(baseWatchers, { uid, taskPath: originTaskPath, addedAt: now });
+                const prevMaturity = String(escBody.maturity || existing.maturity || 'ready');
+                const mergedWarming = mergeWarming({
+                    evidence: Array.isArray(escBody.evidence) ? escBody.evidence : JSON.parse(existing.evidence_json || '[]'),
+                    estimate: escBody.estimate || JSON.parse(existing.plan_json || '{}')?.estimate,
+                    verification: escBody.verification || JSON.parse(existing.plan_json || '{}')?.verification,
+                    rollback: escBody.rollback || JSON.parse(existing.plan_json || '{}')?.rollback,
+                }, warming);
+                const newMaturity = warmingMaturity(kind, mergedWarming);
                 if (loaded.body.escalation) {
                     loaded.body.escalation.watchers = watchers;
+                    loaded.body.escalation.maturity = newMaturity;
+                    loaded.body.escalation.evidence = mergedWarming.evidence;
+                    loaded.body.escalation.estimate = mergedWarming.estimate;
+                    loaded.body.escalation.verification = mergedWarming.verification;
+                    loaded.body.escalation.rollback = mergedWarming.rollback;
                     loaded.body.updated = now;
                     await writeTaskJson(loaded.item, loaded.body, primaryRecipSession);
                 }
@@ -842,7 +977,17 @@ export async function createOrAttachEscalation({ path: rawPath, kind: rawKind, s
                     watchers_json: JSON.stringify(watchers),
                     summary: String(escBody.summary || existing.summary || '').slice(0, 1000),
                     updated_at: now,
+                    maturity: newMaturity,
+                    evidence_json: JSON.stringify(mergedWarming.evidence),
+                    plan_json: JSON.stringify({ estimate: mergedWarming.estimate, verification: mergedWarming.verification, rollback: mergedWarming.rollback }),
                 });
+                // Черновик дозрел до готового — предложение впервые доходит до босса
+                if (prevMaturity === 'draft' && newMaturity === 'ready' && liveStatus === 'open') {
+                    await notifyRecipientInbox({
+                        callerUid: uid, recipients, targetPath: normPath, kind, severity, need,
+                        reason: cleanReason, taskPath: existing.task_path, dedupKey, maturity: 'ready', ctx,
+                    });
+                }
                 return {
                     deduplicated: true,
                     status: liveStatus,
@@ -853,6 +998,7 @@ export async function createOrAttachEscalation({ path: rawPath, kind: rawKind, s
                     dedupKey,
                     kind,
                     severity,
+                    maturity: newMaturity,
                     summary: escBody.summary || existing.summary || '',
                 };
             }
@@ -869,6 +1015,7 @@ export async function createOrAttachEscalation({ path: rawPath, kind: rawKind, s
         reason: cleanReason,
         callerUid: uid,
         originTaskPath,
+        warming,
     });
     const watchers = mergeWatcher([], { uid, taskPath: originTaskPath, addedAt: now });
     const kindTitle = { defect: 'Дефект', access: 'Доступ', anomaly: 'Аномалия', idea: 'Идея' }[kind] || kind;
@@ -894,6 +1041,11 @@ export async function createOrAttachEscalation({ path: rawPath, kind: rawKind, s
             need,
             hopDepth,
             status: 'open',
+            maturity,
+            evidence: warming.evidence,
+            estimate: warming.estimate,
+            verification: warming.verification,
+            rollback: warming.rollback,
             watchers,
             createdBy: uid,
             recipients,
@@ -923,6 +1075,7 @@ export async function createOrAttachEscalation({ path: rawPath, kind: rawKind, s
         taskPath = saved?.logFullPath || saved?.path || '';
     }
 
+    const planJson = JSON.stringify({ estimate: warming.estimate, verification: warming.verification, rollback: warming.rollback });
     await upsertRecord({
         dedup_key: dedupKey,
         task_path: taskPath || `${targetStructure.path || ''}/${now}.${primaryRecipient}.task`,
@@ -938,19 +1091,27 @@ export async function createOrAttachEscalation({ path: rawPath, kind: rawKind, s
         updated_at: now,
         resolved_at: 0,
         summary: '',
+        maturity,
+        evidence_json: JSON.stringify(warming.evidence),
+        plan_json: planJson,
     });
 
-    const inboxRow = await notifyRecipientInbox({
-        callerUid: uid,
-        recipients,
-        targetPath: normPath,
-        kind,
-        severity,
-        need,
-        reason: cleanReason,
-        taskPath,
-        ctx,
-    });
+    // Прогрев: босс видит только созревшие предложения; черновик остаётся во внутренней очереди инициатора
+    const inboxRow = maturity === 'ready'
+        ? await notifyRecipientInbox({
+            callerUid: uid,
+            recipients,
+            targetPath: normPath,
+            kind,
+            severity,
+            need,
+            reason: cleanReason,
+            taskPath,
+            dedupKey,
+            maturity,
+            ctx,
+        })
+        : null;
 
     const autoScheduled = Boolean(cfg.autoHandle && kind !== 'idea');
     if (autoScheduled && taskPath) {
@@ -978,6 +1139,7 @@ export async function createOrAttachEscalation({ path: rawPath, kind: rawKind, s
         dedupKey,
         kind,
         severity,
+        maturity,
         autoScheduled,
     };
 }
@@ -1008,4 +1170,150 @@ export async function onEscalationTaskCompleted(file, body, session) {
         resolvedBy: String(session?.uid || ''),
         body,
     });
+}
+
+/**
+ * Решение босса по созревшей эскалации/предложению (карточка ленты «Принять / Отклонить»):
+ *  - accept: статус approved, изолированный запуск агента ответственного с принятым планом
+ *    (изменения в рамках плана разрешены) + отложенная самопроверка эффекта по плану проверки;
+ *  - reject: статус rejected с обязательной причиной, урок инициатору в личную память,
+ *    уведомление watchers. Решение доступно только фактическим ответственным (recipients).
+ */
+export async function decideEscalation({ dedupKey, decision, reason = '', session }) {
+    const uid = String(session?.uid || '').trim();
+    if (!uid || session?.principal?.kind === 'node')
+        throw new Error('решение по эскалации: только пользователь сервера');
+    const key = String(dedupKey || '').trim();
+    if (!key)
+        throw new Error('решение по эскалации: нужен dedupKey');
+    const act = String(decision || '').trim().toLowerCase();
+    if (act !== 'accept' && act !== 'reject')
+        throw new Error('решение по эскалации: decision = accept | reject');
+    const cleanReason = String(reason || '').trim().slice(0, 1000);
+    if (act === 'reject' && !cleanReason)
+        throw new Error('отклонение требует причины (reason)');
+
+    const rec = await readRecordByDedupKey(key);
+    if (!rec)
+        throw new Error('эскалация не найдена: ' + key);
+    const loaded = await readTaskJson(rec.task_path, session);
+    const esc = loaded?.body?.escalation;
+    if (!loaded?.item || !esc)
+        throw new Error('задача эскалации недоступна: ' + rec.task_path);
+    const recipients = Array.isArray(esc.recipients) ? esc.recipients : [];
+    // Право решения проверяется по ТЕКУЩИМ ответственным (BOSS + активные замещения),
+    // а не по замороженному снимку recipients: отозванный заместитель права решения не сохраняет.
+    const WORK = globalThis.WORK;
+    let targetNode = await WORK?.get_item(rec.target_structure).catch(() => null);
+    if (Array.isArray(targetNode))
+        targetNode = targetNode.at(-1);
+    const currentOwners = targetNode ? await resolveStructureOwners(targetNode, null) : [];
+    if (!currentOwners.includes(uid)) {
+        const roles = await Promise.resolve(targetNode?.roles?.({ session })).catch(() => []);
+        if (!roles.includes('BOSS'))
+            throw new Error('решение по эскалации доступно только текущим ответственным (BOSS + активные замещения)');
+    }
+    const liveStatus = String(esc.status || rec.status || 'open');
+    if (liveStatus !== 'open')
+        throw new Error('эскалация уже закрыта (' + liveStatus + ')');
+    const maturity = String(esc.maturity || rec.maturity || 'ready');
+    if (maturity !== 'ready')
+        throw new Error('предложение ещё не созрело (черновик): дополните доказательства через escalate');
+
+    const now = Date.now();
+    // Исполнение принятого предложения — от имени принявшего его текущего ответственного
+    const primaryRecipient = uid;
+    if (act === 'accept') {
+        esc.status = 'approved';
+        esc.approvedBy = uid;
+        esc.approvedAt = now;
+        loaded.body.updated = now;
+        await writeTaskJson(loaded.item, loaded.body, session);
+        await upsertRecord({ ...rec, status: 'approved', updated_at: now });
+
+        const warming = {
+            evidence: Array.isArray(esc.evidence) ? esc.evidence : [],
+            estimate: esc.estimate || {},
+            verification: String(esc.verification || ''),
+            rollback: String(esc.rollback || ''),
+        };
+        const prompt = makeEscalationPrompt({
+            targetPath: String(esc.targetPath || rec.target_path || '/'),
+            kind: String(esc.kind || rec.kind || 'idea'),
+            severity: String(esc.severity || rec.severity || 'normal'),
+            code: String(esc.code || ''),
+            need: String(esc.need || 'decision'),
+            reason: String(loaded.body.items?.find?.(i => i?.type === 'user')?.content || '').slice(0, 1500),
+            callerUid: String(esc.createdBy || ''),
+            originTaskPath: '',
+            warming,
+            approved: true,
+        });
+        const WORK = globalThis.WORK;
+        let targetStructure = await WORK?.get_item(rec.target_structure).catch(() => null);
+        if (Array.isArray(targetStructure))
+            targetStructure = targetStructure.at(-1);
+        if (targetStructure) {
+            const cfg = await resolveEscalationConfig(targetStructure);
+            enqueueEscalationJob({
+                taskPath: rec.task_path,
+                targetStructure,
+                targetPath: String(esc.targetPath || rec.target_path || '/'),
+                kind: String(esc.kind || rec.kind || 'idea'),
+                code: String(esc.code || ''),
+                primaryRecipient,
+                hopDepth: Number(esc.hopDepth || 1),
+                cfg,
+                prompt,
+                approved: true,
+            });
+        }
+        // Отложенная самопроверка эффекта (self-scheduling): сравнение «до/после» по критерию предложения
+        if (warming.verification) {
+            try {
+                const { createSchedule } = await import('./scheduler.js');
+                const when = new Date(now + 24 * 3600_000).toISOString();
+                await createSchedule({
+                    uid: primaryRecipient,
+                    nodePath: rec.target_structure,
+                    label: ('Проверка эффекта: ' + (loaded.body.title || key)).slice(0, 120),
+                    prompt: `[Проверка эффекта принятого предложения · ${key}]\nКритерий проверки: ${warming.verification}\nПлан отката при отрицательном эффекте: ${warming.rollback || '—'}\nСравни состояние «до/после» инструментами чтения, отчитайся боссу форматом «проверено / предположено / не смог». При отрицательном эффекте предложи или выполни откат по плану.`,
+                    rule: { once: when },
+                });
+            }
+            catch (e) {
+                log.debug('escalations.verificationSchedule', e);
+            }
+        }
+        await notifyEscalationWatchers(rec.task_path, {
+            status: 'approved',
+            summary: 'Предложение принято ответственным (' + uid + '); исполнение и проверка эффекта запущены.',
+            resolvedBy: uid,
+            body: loaded.body,
+        });
+        return { ok: true, status: 'approved', taskPath: rec.task_path, dedupKey: key };
+    }
+
+    esc.status = 'rejected';
+    esc.decisionReason = cleanReason;
+    esc.resolvedAt = now;
+    esc.resolvedBy = uid;
+    loaded.body.updated = now;
+    await writeTaskJson(loaded.item, loaded.body, session);
+    await upsertRecord({ ...rec, status: 'rejected', resolved_at: now, updated_at: now, decision_reason: cleanReason });
+    // Урок инициатору: отклонение с причиной — в личную память (легитимный писатель memory.js)
+    try {
+        const { appendPersonalMemory } = await import('./tools/memory.js');
+        await appendPersonalMemory(String(esc.createdBy || ''), `Предложение ${key} отклонено боссом (${uid}): ${cleanReason}. Учти причину при следующих предложениях.`);
+    }
+    catch (e) {
+        log.debug('escalations.rejectLesson', e);
+    }
+    await notifyEscalationWatchers(rec.task_path, {
+        status: 'rejected',
+        summary: 'Отклонено: ' + cleanReason,
+        resolvedBy: uid,
+        body: loaded.body,
+    });
+    return { ok: true, status: 'rejected', taskPath: rec.task_path, dedupKey: key };
 }
