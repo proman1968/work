@@ -8,6 +8,7 @@ import { $server } from '../sources/server/server.js';
 import { closeBaseDb } from '../sources/data/db.js';
 import { closeIndexDb } from '../sources/host/index-db.js';
 import * as LINKS from '../sources/server/access/links.js';
+import * as WORKPLACES from '../sources/server/access/workplaces.js';
 import * as TRIG from '../sources/modules/agent/triggers.js';
 import { askAgent, MAX_AGENT_DEPTH } from '../sources/modules/agent/twin-bus.js';
 import { createEnv } from '../sources/modules/agent/index.js';
@@ -42,6 +43,7 @@ describe('Проактивность Агентов $structure, when-преди�
         write('$server/$folder/$class/$domain/class.js', `export default { label: 'Домен' }`);
         write('$server/$folder/$class/$structure/class.js', `export default { isStructure: true }`);
         write('$server/$folder/$class/$structure/$project/class.js', `export default { label: 'База' }`);
+        write('$server/$folder/$class/$structure/$role/class.js', `export default { isRole: true }`);
         write('$server/$folder/$class/$structure/$user/class.js', `export default { isSystem: true }`);
         write('$server/$folder/$class/$operation/class.js', `export default { label: 'Операция' }`);
         write('$server/$folder/$class/$plugin/class.js', `export default { label: 'Модуль' }`);
@@ -59,15 +61,27 @@ describe('Проактивность Агентов $structure, when-преди�
             label: 'Реализация',
             METADATA: { FIELDS: [{ id: 'sum', label: 'Сумма', type: 'number' }] }
         }`);
-        write('PROJECTS/OrgOne/sales/$structure/class.js', `export default {
+        write('PROJECTS/OrgOne/CLIENTS/$catalog/class.js', `export default {
+            label: 'Клиенты',
+            METADATA: { FIELDS: [{ id: 'name', label: 'Название', type: 'string' }] }
+        }`);
+        write('PROJECTS/OrgOne/sales/$role/class.js', `export default {
             label: 'Продажи',
+            isRole: true,
+            ROLES: { PARTNER_ROLE: { label: 'Доступ партнёрского сервера', principals: ['node'] } },
             '#security': {
-                ROLES: [{ id: 'mgr', label: 'Менеджер', USERS: ['${USER_UID}'], LINKS: [{ id: '/PROJECTS/OrgOne/MODULES/Reg/SALE', access: 'create' }] }]
+                USERS: ['${USER_UID}'],
+                LINKS: [
+                    { id: '/PROJECTS/OrgOne/MODULES/Reg/SALE', access: 'create' },
+                    { id: '/PROJECTS/OrgOne/CLIENTS', access: 'read' }
+                ],
+                PARTNER_ROLE: ['AABBCCDDEEFF001']
             }
         }`);
-        write('PROJECTS/OrgOne/warehouse/$structure/class.js', `export default {
+        write('PROJECTS/OrgOne/warehouse/$role/class.js', `export default {
             label: 'Склад',
-            '#security': { ROLES: [{ id: 'keeper', label: 'Кладовщик', USERS: ['${USER_UID}'] }] }
+            isRole: true,
+            '#security': { USERS: ['${USER_UID}'] }
         }`);
         write('PROJECTS/OrgTwo/$project/class.js', `export default { label: 'Чужая Орг', '#security': { BOSS: ['OTHER_BOSS'] } }`);
 
@@ -97,12 +111,14 @@ describe('Проактивность Агентов $structure, when-преди�
         fs.rmSync(tmpDir, { recursive: true, force: true });
     });
 
-    it('правила узла: BOSS сохраняет через agent_rule_save, USER получает отказ, db:register + when + template + approval + chat_action', async () => {
+    it('правила узла: BOSS сохраняет через agent_rule_save, посторонний USER получает отказ, db:register + when + template + approval + chat_action', async () => {
         const sales = await WORK.get_item('/PROJECTS/OrgOne/sales');
         const saleCls = await WORK.get_item('/PROJECTS/OrgOne/MODULES/Reg/SALE');
+        const orgOne = await WORK.get_item('/PROJECTS/OrgOne');
 
+        // Посторонний пользователь без BOSS/USER на проекте не управляет правилами (на $role USER-участник управляет своими правилами)
         await assert.rejects(
-            () => sales.agent_rule_save({ ...as(USER_UID), name: 'hack', on: 'db:register', as: USER_UID }),
+            () => orgOne.agent_rule_save({ ...as(USER_UID), name: 'hack', on: 'db:register', as: USER_UID }),
             /Доступ запрещён/
         );
 
@@ -196,14 +212,15 @@ describe('Проактивность Агентов $structure, when-преди�
         assert.match(msgs.messages[1].content, /Ответ проактивного Агента/);
     });
 
-    it('ask_agent: межагентный канал внутри организации, запрет циклов/глубины/чужой организации и вырезка Control Plane', async () => {
+    it('ask_agent: вертикальный канал внутри организации, запрет lateral/циклов/глубины/чужой организации и вырезка Control Plane', async () => {
+        // Вертикальный запрос: роль → родительский проект (прямой переход «вбок» между соседними $role запрещён)
         const res = await askAgent({
             fromPath: '/PROJECTS/OrgOne/sales',
-            targetPath: '/PROJECTS/OrgOne/warehouse',
-            question: 'Сколько литров на складе?',
+            targetPath: '/PROJECTS/OrgOne',
+            question: 'Сводка по организации?',
             session: as(USER_UID).session,
             runner: async ({ place, session, mode }) => {
-                assert.equal(place.path, '/PROJECTS/OrgOne/warehouse');
+                assert.equal(place.path, '/PROJECTS/OrgOne');
                 assert.equal(mode, 'ask');
                 assert.equal(session.twinCall.depth, 1);
                 // Проверяем, что в createEnv при twinCall инструменты Control Plane физически не монтируются
@@ -212,11 +229,23 @@ describe('Проактивность Агентов $structure, when-преди�
                 const names = new Set(tools.map(t => t.name));
                 assert.ok(!names.has('create_class') && !names.has('update_class') && !names.has('delete_class') && !names.has('assign') && !names.has('shell'),
                     'Control Plane инструменты вырезаны при межагентном вызове');
-                return { status: 'done', content: 'На складе 500 л' };
+                return { status: 'done', content: 'Сводка организации: 500 л' };
             },
         });
         assert.equal(res.ok, true);
-        assert.equal(res.answer, 'На складе 500 л');
+        assert.equal(res.answer, 'Сводка организации: 500 л');
+
+        // Прямой переход «вбок» к соседней роли запрещён (канон: через общую родительскую роль)
+        await assert.rejects(
+            () => askAgent({
+                fromPath: '/PROJECTS/OrgOne/sales',
+                targetPath: '/PROJECTS/OrgOne/warehouse',
+                question: 'Вбок',
+                session: as(USER_UID).session,
+                runner: async () => ({}),
+            }),
+            /вбок/,
+        );
 
         await assert.rejects(
             () => askAgent({
@@ -280,7 +309,7 @@ describe('Проактивность Агентов $structure, when-преди�
         const bossUser = await WORK.get_item('/USERS/' + BOSS_UID);
         const env = await createEnv({ place: sales, session: { ...as(BOSS_UID).session, $user: bossUser } });
         const sysPrompt = await env.makeSystem();
-        assert.match(sysPrompt, /цифровой двойник подразделения «Продажи»/i, 'в системном контексте указана субъектность подразделения');
+        assert.match(sysPrompt, /цифровой двойник роли «Продажи»/i, 'в системном контексте указана субъектность роли');
         assert.match(sysPrompt, /Собеседник \(кто обратился\):/i, 'собеседник отделён от идентичности узла');
 
         const bossTools = await env.makeTools();
@@ -366,9 +395,9 @@ describe('Проактивность Агентов $structure, when-преди�
         assert.equal(sysInfo.replace, false);
         assert.ok(Array.isArray(sysInfo.inherited) && sysInfo.inherited.some(l => l.text.includes('Общее правило организации')), 'видны унаследованные правила сверху');
 
-        // Обычный сотрудник не может менять инструкцию узла
+        // Посторонний сотрудник без роли не может менять инструкцию проекта (на $role USER-участник управляет своей инструкцией)
         await assert.rejects(
-            () => sales.agent_system_save({ ...as(USER_UID), post: { text: 'взлом' } }),
+            () => orgOne.agent_system_save({ ...as(USER_UID), post: { text: 'взлом' } }),
             /Доступ запрещён/
         );
 
@@ -379,44 +408,30 @@ describe('Проактивность Агентов $structure, when-преди�
         const structs = await sales.agent_structures_list(as(BOSS_UID));
         assert.ok(structs.structures.some(s => s.path === '/PROJECTS/OrgOne/warehouse'), 'список подразделений включает warehouse');
 
-        // Выдаём подразделению /PROJECTS/OrgOne/warehouse роль в sales на чтение SALE
-        await sales.security_update({
+        // security_update роли: BOSS — единственный субъект (список обрезан до 1), USERS — исполнители, LINKS — доступ к рабочим классам
+        const saleCls = await WORK.get_item('/PROJECTS/OrgOne/MODULES/Reg/SALE');
+        const clientCls = await WORK.get_item('/PROJECTS/OrgOne/CLIENTS');
+        const warehouse = await WORK.get_item('/PROJECTS/OrgOne/warehouse');
+        await warehouse.security_update({
             ...as(BOSS_UID),
             post: {
                 security: {
                     BOSS: [BOSS_UID, USER_UID], // проверка обрезки до 1 BOSS
-                    ROLES: [{
-                        id: 'for_warehouse',
-                        label: 'Доступ для Склада',
-                        USERS: ['/PROJECTS/OrgOne/warehouse'],
-                        LINKS: [{ id: '/PROJECTS/OrgOne/MODULES/Reg/SALE', access: 'read' }],
-                    }],
+                    USERS: [USER_UID],
+                    LINKS: [{ id: '/PROJECTS/OrgOne/CLIENTS', access: 'read' }],
                 },
-                title: 'Настроен доступ для Склада',
+                title: 'Настроен доступ роли Склад',
             },
         });
-        assert.equal(sales.DATA['#security'].BOSS.length, 1, 'BOSS на точку сохраняется только один');
-        assert.equal(await sales.hasNodeRole('/PROJECTS/OrgOne/warehouse'), true);
+        const sec = warehouse.DATA['#security'];
+        assert.equal(WORKPLACES.normalizeStructureBoss(sec, { isRole: true }), BOSS_UID, 'BOSS роли сохраняется только один (список обрезан)');
+        assert.deepEqual(WORKPLACES.normalizeStructureUsers(sec, { isRole: true }), [USER_UID], 'USERS роли — исполнители');
         LINKS.reset();
+        assert.equal(await LINKS.dataAccess(clientCls, { session: as(USER_UID).session }), 'read', 'LINKS роли даёт доступ к рабочему классу на чтение');
 
-        // Пользователь USER_UID не имеет прямых ролей в sales, но действует из warehouse через ask_agent:
-        // доступ открывается ТОЛЬКО к роли подразделения warehouse (twinRoleOnly = true)
-        const saleCls = await WORK.get_item('/PROJECTS/OrgOne/MODULES/Reg/SALE');
-        const askRes = await askAgent({
-            fromPath: '/PROJECTS/OrgOne/warehouse',
-            targetPath: '/PROJECTS/OrgOne/sales',
-            question: 'Дай сводку продаж',
-            session: as(USER_UID).session,
-            runner: async ({ place, session }) => {
-                assert.equal(session.twinRoleOnly, true, 'включён ограниченный режим роли подразделения');
-                const r = await place.roles({ session });
-                assert.deepEqual(r, ['for_warehouse'], 'в целевом узле выдана только роль подразделения без прав BOSS');
-                assert.equal(await LINKS.dataAccess(saleCls, { session }), 'read', 'привязанный класс доступен строго на чтение');
-                return { status: 'done', content: 'Продажи за период: 200 000' };
-            },
-        });
-        assert.equal(askRes.ok, true);
-        assert.match(askRes.answer, /Продажи за период/);
+        // Встроенные роли: USER-участник получает USER, BOSS наследуется от проекта (кастомные inline-роли упразднены)
+        assert.deepEqual(await sales.roles(as(USER_UID)), ['USER'], 'USER-участник роли получает встроенную роль USER');
+        assert.ok((await sales.roles(as(BOSS_UID))).includes('BOSS'), 'BOSS роли наследуется от вышестоящего проекта');
 
         // 4. Все новые методы вкладок Системы зарегистрированы в gateway.js (MEMBERS)
         const { MEMBERS, resolveMember } = await import('../sources/server/access/gateway.js');
@@ -428,8 +443,9 @@ describe('Проактивность Агентов $structure, when-преди�
         // 4.1 Единый контекст agent_staff_context: унаследованный BOSS сверху и дерево классов $project
         const staffCtx = await sales.agent_staff_context(as(BOSS_UID));
         assert.ok(staffCtx.inheritedBoss || staffCtx.users.some(u => u.id === BOSS_UID));
-        assert.ok(Array.isArray(staffCtx.baseClasses) && staffCtx.baseClasses.some(m => m.id === 'Reg'), 'в контексте роли есть модули вышестоящего $project');
-        assert.deepEqual(staffCtx.baseClasses.map(m => m.id), ['Alpha', 'Reg'], 'модули $project отсортированы по названию, а не по порядку файлов');
+        const modsNode = Array.isArray(staffCtx.baseClasses) && staffCtx.baseClasses.find(m => m.id === 'MODULES');
+        assert.ok(modsNode && modsNode.children.some(c => c.id === 'Reg'), 'в контексте роли есть модули вышестоящего $project');
+        assert.deepEqual(modsNode.children.map(c => c.id), ['Alpha', 'Reg'], 'модули $project отсортированы по названию, а не по порядку файлов');
         const assertSorted = (nodes) => {
             const labels = nodes.map(n => String(n.label || n.id || ''));
             assert.deepEqual(labels, [...labels].sort((a, b) => a.localeCompare(b, 'ru', { numeric: true, sensitivity: 'base' })), 'дочерние классы отсортированы по названию');
@@ -447,30 +463,20 @@ describe('Проактивность Агентов $structure, when-преди�
         const netRes = await sales.agent_network_nodes(as(BOSS_UID));
         assert.ok(netRes.nodes.some(n => n.id === 'partner-1' && n.principalId === 'AABBCCDDEEFF001' && n.label === 'Сервер Партнёра'));
 
-        await sales.security_update({
-            ...as(BOSS_UID),
-            post: {
-                security: {
-                    BOSS: [BOSS_UID],
-                    ROLES: [{
-                        id: 'partner_role',
-                        label: 'Доступ партнёрского сервера',
-                        USERS: ['AABBCCDDEEFF001'],
-                        LINKS: [{ id: '/PROJECTS/OrgOne/MODULES/Reg/SALE', access: 'read' }],
-                    }],
-                },
-                title: 'Добавлен сервер сети в роль',
-            },
-        });
+        // Узлы сети — участники декларированной роли (DATA.ROLES с principals:['node'] + #security.<roleId>, заданы в сетапе sales):
+        // кастомные роли декларируются в class.js, назначение узла — в #security.PARTNER_ROLE (inline-ROLES в security_update упразднены)
+        const salesFresh = await WORK.get_item('/PROJECTS/OrgOne/sales');
+        await salesFresh.init;
+        const clientClsFresh = await WORK.get_item('/PROJECTS/OrgOne/CLIENTS');
         LINKS.reset();
         const nodeSession = {
             uid: 'AABBCCDDEEFF001',
-            principal: { kind: 'node', id: 'AABBCCDDEEFF001', roles: ['partner_role'] },
+            principal: { kind: 'node', id: 'AABBCCDDEEFF001' },
         };
-        assert.deepEqual(await sales.roles({ session: nodeSession }), ['partner_role'], 'удалённый сервер сети получает роль места в подразделении');
-        assert.equal(await LINKS.dataAccess(saleCls, { session: nodeSession }), 'read', 'удалённый сервер сети получает доступ к привязанному классу роли');
+        assert.deepEqual(await salesFresh.roles({ session: nodeSession }), ['PARTNER_ROLE'], 'удалённый сервер сети получает декларированную роль');
+        assert.equal(await LINKS.dataAccess(clientClsFresh, { session: nodeSession }), 'read', 'узлу сети доступен привязанный класс роли');
         const grants = await WORK.node_grants({ session: nodeSession });
-        assert.ok(grants.some(g => g.point === '/PROJECTS/OrgOne/sales' && g.role === 'partner_role'), 'node_grants видит назначение узла на подразделение');
+        assert.ok(grants.some(g => g.point === '/PROJECTS/OrgOne/sales' && g.role === 'PARTNER_ROLE'), 'node_grants видит назначение узла на роль');
 
         // 6. Внерабочий автономный аудит, абстрактный $structure -> $department и роли подтипов ai/AGENT.md
         const {
@@ -488,8 +494,9 @@ describe('Проактивность Агентов $structure, when-преди�
         // Тихий режим: при [OK] в чат BOSS ничего не отправляется
         const quietRes = await runNodeAutonomousAudit(sales, {
             now: Date.parse('2026-12-03T23:00:00Z'),
-            runner: async ({ mode }) => {
-                assert.equal(mode, 'plan', 'аудит работает строго в read-only режиме plan');
+            runner: async ({ mode, auditSafeOnly }) => {
+                assert.equal(mode, 'auto', 'аудит работает в режиме auto');
+                assert.equal(auditSafeOnly, true, 'аудит ограничен безопасным контуром auditSafeOnly');
                 return { status: 'done', content: '[OK]' };
             },
         });
@@ -506,11 +513,11 @@ describe('Проактивность Агентов $structure, when-преди�
         assert.equal(findRes.quiet, false);
         assert.ok(findRes.taskPath.endsWith('.task'));
         const savedTaskFile = await WORK.get_item(findRes.taskPath);
-        const savedTaskBody = JSON.parse(await savedTaskFile.read());
+        const savedTaskBody = JSON.parse(await savedTaskFile.load({ encoding: 'utf-8' }));
         assert.equal(savedTaskBody.mode, 'auto', 'сохранённая задача аудита открывается пользователю в режиме auto');
 
-        // Миграция подразделений $structure -> $department и абстрактность $structure
-        const { migrateDepartmentMetasSync } = await import('../sources/server/class/scaffold.js');
+        // Миграция подразделений $structure -> $role и абстрактность $structure
+        const { migrateRoleMetasSync } = await import('../sources/server/class/scaffold.js');
         const repoRoot = path.resolve(import.meta.dirname, '..');
         const tmpMig = fs.mkdtempSync(path.join(os.tmpdir(), 'work-mig-'));
         try {
@@ -520,9 +527,9 @@ describe('Проактивность Агентов $structure, when-преди�
             fs.writeFileSync(path.join(tmpMig, 'PROJECTS', 'P1', '$project', 'class.js'), 'export default { label: "P1" };', 'utf8');
             fs.mkdirSync(path.join(tmpMig, 'PROJECTS', 'P1', 'dept1', '$structure'), { recursive: true });
             fs.writeFileSync(path.join(tmpMig, 'PROJECTS', 'P1', 'dept1', '$structure', 'class.js'), 'export default { label: "Отдел 1" };', 'utf8');
-            const moved = migrateDepartmentMetasSync(tmpMig);
+            const moved = migrateRoleMetasSync(tmpMig);
             assert.equal(moved.length, 1);
-            assert.equal(fs.existsSync(path.join(tmpMig, 'PROJECTS', 'P1', 'dept1', '$department', 'class.js')), true);
+            assert.equal(fs.existsSync(path.join(tmpMig, 'PROJECTS', 'P1', 'dept1', '$role', 'class.js')), true);
             assert.equal(fs.existsSync(path.join(tmpMig, 'PROJECTS', 'P1', 'dept1', '$structure')), false);
         }
         finally {
@@ -532,11 +539,11 @@ describe('Проактивность Агентов $structure, when-преди�
         // Роли оркестраторов в реальном дереве репозитория
         const serverSysMd = fs.readFileSync(path.join(repoRoot, '$server/$folder/$class/$structure/$server/ai/AGENT.md'), 'utf8');
         const projectSysMd = fs.readFileSync(path.join(repoRoot, '$server/$folder/$class/$structure/$project/ai/AGENT.md'), 'utf8');
-        const deptSysMd = fs.readFileSync(path.join(repoRoot, '$server/$folder/$class/$structure/$department/ai/AGENT.md'), 'utf8');
+        const roleSysMd = fs.readFileSync(path.join(repoRoot, '$server/$folder/$class/$structure/$role/ai/AGENT.md'), 'utf8');
         const userSysMd = fs.readFileSync(path.join(repoRoot, '$server/$folder/$class/$structure/$user/ai/AGENT.md'), 'utf8');
         assert.match(serverSysMd, /системный архитектор/);
         assert.match(projectSysMd, /KPI/);
-        assert.match(deptSysMd, /подразделения/);
+        assert.match(roleSysMd, /роли/);
         assert.match(userSysMd, /личный ассистент/);
 
         // 7. Сохранение метаданных при preserveMeta, человекопонятные слои, навыки (свои/наследуемые) и MCP-серверы
