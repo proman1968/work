@@ -3,9 +3,8 @@
  *
  * Вся публикация вынесена из ядра в этот плагин: действие «Публиковать» и экран
  * «Мои публикации» наследуются активными плагинами через ветку `$plugin/$folder/...`.
+ * node:-импорты ленивые (внутри функций): class.js грузится и в браузере (typifier ~/class.js).
  */
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 function parsePostPayload(params = {}) {
     let post = params.post ?? params.body ?? params.data;
@@ -16,6 +15,8 @@ function parsePostPayload(params = {}) {
 }
 
 async function loadSellerLib(item) {
+    const path = await import('node:path');
+    const { pathToFileURL } = await import('node:url');
     const metaDir = item?.meta_folder?.real_dir || path.join(globalThis.WORK?.real_dir || process.cwd(), 'PLUGINS', 'Seller', '$plugin');
     return import(pathToFileURL(path.join(metaDir, 'lib', 'seller.js')).href);
 }

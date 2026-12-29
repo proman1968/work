@@ -3,7 +3,11 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { taskKeyOf, taskDayOf, isCreatedTask, withTimeout, runCreateTask, pathOfLog, taskNameOf, stageText } from '../$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/chat-task.js';
+import { installWorkImportHooks } from './helpers/work-import.js';
+
+// Браузерные спецификаторы (/~/lib/...) в chat-task.js → файлы репозитория в Node-тестах
+installWorkImportHooks();
+const { taskKeyOf, taskDayOf, isCreatedTask, withTimeout, runCreateTask, pathOfLog, taskNameOf, stageText } = await import('../$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/chat-task.js');
 
 const stub = (id, path, extra = {}) => [{ id }, { ext: 'task', path, sender: 'U1', time: 1, ...extra }];
 

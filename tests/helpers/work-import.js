@@ -35,6 +35,15 @@ export function installWorkImportHooks() {
                     shortCircuit: true,
                 };
             }
+            // Абсолютные WORK-пути к физическим файлам дерева (браузерные импорты клиентских lib):
+            // '/$server/...', '/PLUGINS/...', '/PROJECTS/...' и т.п. → файлы репозитория.
+            const TREE_ROOTS = ['/$server/', '/PLUGINS/', '/MODELS/', '/PROJECTS/', '/USERS/', '/ORGANIZATIONS/', '/MODULES/', '/NODES/', '/DATA/'];
+            if (TREE_ROOTS.some(p => specifier.startsWith(p))) {
+                return {
+                    url: pathToFileURL(path.join(ROOT, specifier.slice(1))).href,
+                    shortCircuit: true,
+                };
+            }
             return nextResolve(specifier, context);
         },
     });

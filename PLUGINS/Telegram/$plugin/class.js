@@ -8,9 +8,8 @@
  *  - белый список `inboundChats`: chat_id (или имена из `chats`), от которых `poll_messages` принимает входящие
  *    сообщения и медиа. Если список пуст — принимаются только личные (положительные) `chat_id` из `chats`;
  *  - отправка идёт только адресатам из адресной книги: агент не пишет на произвольные внешние `chat_id`.
+ * node:-импорты ленивые (внутри серверных методов): class.js грузится и в браузере (typifier ~/class.js).
  */
-import fs from 'node:fs';
-import nodePath from 'node:path';
 
 export default {
     excludeFromDistro: true,
@@ -280,7 +279,7 @@ export default {
                 return { error: 'отправитель «' + rawFrom + '» не входит в белый список входящих (inboundChats / личные chats)' };
         }
 
-        const state = readPollState(this);
+        const state = await readPollState(this);
         const query = {
             limit,
             timeout: 0,
@@ -314,6 +313,7 @@ export default {
             let downloadError = '';
             if (attachment && saveDir) {
                 try {
+                    const nodePath = await import('node:path');
                     const downloaded = await downloadTelegramFile(this, attachment.fileId);
                     const ext = nodePath.extname(downloaded.telegramPath || '') || attachment.defaultExt || '';
                     const baseName = sanitizeFileName(attachment.fileName || `${attachment.kind}_${msg.message_id}_${u.update_id}${ext}`);
@@ -348,7 +348,7 @@ export default {
         }
 
         if (ack && maxUpdateId > (state.lastUpdateId || 0))
-            writePollState(this, { lastUpdateId: maxUpdateId, updatedAt: Date.now() });
+            await writePollState(this, { lastUpdateId: maxUpdateId, updatedAt: Date.now() });
 
         return {
             ok: true,
@@ -440,7 +440,8 @@ async function resolveInboundAllowlist(service) {
     return allow;
 }
 
-function pollStatePath(service) {
+async function pollStatePath(service) {
+    const nodePath = await import('node:path');
     const metaDir = service.meta_folder?.real_dir;
     if (metaDir)
         return nodePath.join(metaDir, '#system', 'telegram-poll-state.json');
@@ -450,9 +451,10 @@ function pollStatePath(service) {
         : nodePath.resolve('$server', '#system', 'telegram-poll-state.json');
 }
 
-function readPollState(service) {
+async function readPollState(service) {
     try {
-        const p = pollStatePath(service);
+        const fs = await import('node:fs');
+        const p = await pollStatePath(service);
         if (fs.existsSync(p)) {
             const parsed = JSON.parse(fs.readFileSync(p, 'utf8'));
             if (parsed && typeof parsed === 'object')
@@ -463,8 +465,9 @@ function readPollState(service) {
     return { lastUpdateId: 0 };
 }
 
-function writePollState(service, state) {
-    const p = pollStatePath(service);
+async function writePollState(service, state) {
+    const [fs, nodePath] = await Promise.all([import('node:fs'), import('node:path')]);
+    const p = await pollStatePath(service);
     fs.mkdirSync(nodePath.dirname(p), { recursive: true });
     const tmp = `${p}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(state, null, 2), 'utf8');
@@ -530,13 +533,15 @@ function extractAttachment(msg) {
 }
 
 function sanitizeFileName(raw) {
-    const base = nodePath.basename(String(raw || 'file').replace(/\\/g, '/'));
+    const base = String(raw || 'file').replace(/\\/g, '/').split('/').filter(Boolean).pop() || 'file';
     const clean = base.replace(/[^\p{L}\p{N}_.-]+/gu, '_').replace(/^_+/, '');
     return clean || 'telegram_file';
 }
 
 function inferMimeType(filename) {
-    const ext = nodePath.extname(String(filename || '')).toLowerCase();
+    const base = String(filename || '').replace(/\\/g, '/').split('/').filter(Boolean).pop() || '';
+    const dot = base.lastIndexOf('.');
+    const ext = (dot > 0 ? base.slice(dot) : '').toLowerCase();
     const map = {
         '.png': 'image/png',
         '.jpg': 'image/jpeg',

@@ -1,8 +1,8 @@
 /**
  * Серверные методы плагина «Звонки» на точке вызова.
  * Уровень доступа `call` — вошедший, который видит точку; точные проверки внутри методов.
+ * node:-импорты ленивые (внутри методов): class.js грузится и в браузере (typifier ~/class.js).
  */
-import * as fs from 'node:fs';
 
 export default {
     ACCESS: {
@@ -138,6 +138,7 @@ export default {
         // Сигналы одной точки могут идти параллельно (offer/ICE/медиа-состояние) — пишем строго по очереди,
         // иначе общий phone.call перезапишется до снятия истории.
         const job = () => (async () => {
+            const fs = await import('node:fs');
             if (!fs.existsSync(this.dir))
                 fs.mkdirSync(this.dir, { recursive: true });
             const target = this.dir + '/phone.call';

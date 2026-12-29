@@ -130,7 +130,7 @@ describe('RSA и событийный gate обзоров', () => {
         });
 
         it('повторный прогон без событий после cooldown пропускается gate (не тратит LLM)', async () => {
-            const node = fakeNode({ proactivity: { audit: { enabled: true, intervalHours: 1 } } });
+            const node = fakeNode({ proactivity: { audit: { enabled: true, intervalHours: 1, windowStart: '00:00', windowEnd: '23:59' } } });
             const now = Date.now();
             const hash = await nodeStateHash(node);
             const d = await indexDb();
