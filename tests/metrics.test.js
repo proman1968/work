@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { $server } from '../sources/server/server.js';
 import {
-    metricsInc, metricsTiming, metricsCounters, takeMetricsSample, collectWsStats,
+    metricsInc, metricsTiming, metricsCounters, takeMetricsSample, collectWsStats, collectTreeStats,
     appendMetricsLine, readMetricsTail, sampleMetrics, metricsRing, startMetrics, stopMetrics,
     resetMetricsForTests, METRICS_RING_MAX,
 } from '../sources/host/metrics.js';
@@ -35,9 +35,12 @@ it('metricsInc/metricsTiming: счётчики копятся, снимок за
     assert.equal(typeof sample.heapLimitMb, 'number');
     assert.ok(sample.iso.startsWith('2023-11-14'));
     assert.ok(sample.ws && typeof sample.ws.sessionsTotal === 'number');
+    assert.ok(sample.cpu && typeof sample.cpu.pct === 'number' && typeof sample.cpu.user === 'number', 'CPU процесса за интервал');
+    assert.ok(sample.tree === null || typeof sample.tree.nodes === 'number', 'сводка по дереву в памяти');
 
     const next = takeMetricsSample(1_700_000_030_000);
     assert.deepEqual(next.counters, {}, 'после снимка счётчики интервала обнулены');
+    assert.equal(typeof next.cpu.pct, 'number', 'CPU-дельта считается между снимками');
     resetMetricsForTests();
 });
 
@@ -61,6 +64,19 @@ it('collectWsStats: считает сессии, OPEN/мёртвые сокет�
         sessionsTotal: 0, sessionsWithSockets: 0, sockets: 0, open: 0, dead: 0,
         bufferedSum: 0, bufferedMax: 0, topBuffered: [],
     });
+});
+
+it('collectTreeStats: считает живые узлы и слоты __items__ без имён (с потолком обхода)', () => {
+    const leaf = { __items__: { a: { __items__: {} }, b: { __items__: {} } } };
+    const root = { __items__: { leaf, plain: null } };
+    const st = collectTreeStats(root);
+    assert.equal(st.nodes, 4, 'корень + leaf + два ребёнка');
+    assert.equal(st.entries, 4, 'слоты __items__: leaf, plain, a, b');
+    assert.equal(st.capped, undefined);
+    assert.equal(collectTreeStats(null), null);
+    const capped = collectTreeStats(root, 1);
+    assert.equal(capped.capped, true, 'обход ограничен потолком');
+    assert.ok(!JSON.stringify(st).includes('leaf'), 'сводка обезличена — без имён и путей');
 });
 
 it('appendMetricsLine/readMetricsTail: JSONL пишется, ротация по размеру, хвост читается', () => {

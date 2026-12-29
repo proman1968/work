@@ -6,7 +6,7 @@
 import { metricsRing, metricsCounters, metricsIntervalMs, readMetricsTail, rootMetricsLogPath, METRICS_RING_MAX } from '../../host/metrics.js';
 
 export const serverMetricsMethods = {
-    /** Последние снимки телеметрии: память/GC, задержка event loop, WS-сокеты и буферы, счётчики активности. */
+    /** Последние снимки телеметрии: память/GC, CPU, узлы дерева, задержка event loop, WS-сокеты и буферы, счётчики активности. */
     async metrics_snapshot(params = {}) {
         await this.assertAccess(params, this.constructor.ACCESS_LEVEL.READ);
         const limit = Math.max(1, Math.min(METRICS_RING_MAX, Number(params?.limit) || 60));

@@ -126,6 +126,33 @@ describe('inherit_ancestor: защита от циклов', () => {
         await assert.rejects(() => FS.$file.prototype.download.call(a, {}), /not found/);
     });
 
+    it('геттер inherit_ancestor сам прерывает цикл в цепочке предков (seen-гард в ALS)', async () => {
+        const wrapped = Object.getOwnPropertyDescriptor(FS.$folder.prototype, 'inherit_ancestor').get;
+        const getter = wrapped.getter || wrapped; // Reactor прячет исходный геттер в .getter
+        const a = { id: 'cycle-parent-a', path: '/cycle-parent-a', type: '$folder' };
+        const b = { id: 'cycle-parent-b', path: '/cycle-parent-b', type: '$folder' };
+        const def = { configurable: true, get() { return getter.call(this); } };
+        Object.defineProperty(a, 'inherit_ancestor', def);
+        Object.defineProperty(b, 'inherit_ancestor', def);
+        a.parent = b;
+        b.parent = a;
+        const warned = [];
+        const prevWarn = console.warn;
+        console.warn = (...args) => { warned.push(args.map(String).join(' ')); };
+        try {
+            const res = await Promise.race([
+                Promise.resolve(getter.call(a)).then(v => ({ ok: true, v })),
+                new Promise(r => setTimeout(() => r({ timeout: true }), 1500)),
+            ]);
+            assert.ok(!res.timeout, 'геттер inherit_ancestor не зависает на цикле предков');
+            assert.equal(res.v, null, 'цикл разорван — предок не найден');
+            assert.ok(warned.some(w => w.includes('цикл inherit_ancestor') && w.includes('inherit_ancestor')), 'факт цикла залогирован');
+        }
+        finally {
+            console.warn = prevWarn;
+        }
+    });
+
     it('_methods прерывает цикл inherit_ancestor по seen-множеству', async () => {
         const host = raw(await globalThis.WORK.get_item('/$server/$folder/$class'));
         const a = { id: 'cycle-a', path: '/cycle-a', real_dir: '/cycle-a' };

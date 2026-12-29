@@ -2,7 +2,8 @@
  * Телеметрия живости сервера WORK (`sources/host/metrics.js`).
  *
  * Каждые N секунд (по умолчанию 30, `WORK_METRICS_MS`) снимает дешёвый снимок состояния процесса:
- * память/GC (process.memoryUsage + v8.getHeapStatistics), задержку event loop (monitorEventLoopDelay),
+ * память/GC (process.memoryUsage + v8.getHeapStatistics), CPU за интервал (process.cpuUsage),
+ * число живых узлов дерева в памяти (__items__, без имён), задержку event loop (monitorEventLoopDelay),
  * WS-сессии/сокеты и их неотправленные буферы, активные handles/requests, счётчики фоновой активности
  * (watch, планировщик, аудит, лента задач) и статус локального движка. Снимки пишутся JSONL-строками
  * в операционный журнал корня `.data/work-metrics.log` (канон п. 41: операционные файлы $server — в `.data/`,
@@ -28,6 +29,7 @@ let _loopDelay = null;
 let _intervalMs = 0;
 let _filePath = '';
 let _maxBytes = METRICS_MAX_BYTES;
+let _lastCpu = null;
 
 /** Учесть событие фоновой активности (connect/close/terminate, события watch, тики и т.п.). */
 export function metricsInc(name, n = 1) {
@@ -76,6 +78,7 @@ export function resetMetricsForTests() {
     _intervalMs = 0;
     _filePath = '';
     _maxBytes = METRICS_MAX_BYTES;
+    _lastCpu = null;
     _engineCache = null;
 }
 
@@ -135,8 +138,62 @@ function histogramMs(hist) {
     };
 }
 
+/** CPU процесса за интервал между снимками (user/system мс и доля от wall-clock в %). */
+function collectCpuUsage(now) {
+    try {
+        const u = process.cpuUsage();
+        const prev = _lastCpu;
+        _lastCpu = { t: now, user: u.user, system: u.system };
+        if (!prev)
+            return { user: 0, system: 0, pct: 0 };
+        const dt = Math.max(1, now - prev.t);
+        const user = Math.max(0, Math.round((u.user - prev.user) / 1000));
+        const system = Math.max(0, Math.round((u.system - prev.system) / 1000));
+        return { user, system, pct: Math.round((user + system) / dt * 100) };
+    }
+    catch {
+        return null;
+    }
+}
+
+/** Сводка по дереву в памяти: число узлов и слотов __items__ (без имён и путей). */
+export function collectTreeStats(root = globalThis.WORK, maxNodes = 20000) {
+    if (!root || typeof root !== 'object')
+        return null;
+    const seen = new Set();
+    const stack = [root];
+    let nodes = 0;
+    let entries = 0;
+    let capped = false;
+    while (stack.length) {
+        const node = stack.pop();
+        if (!node || typeof node !== 'object' || seen.has(node))
+            continue;
+        seen.add(node);
+        nodes++;
+        if (nodes > maxNodes) {
+            capped = true;
+            break;
+        }
+        let items = null;
+        try { items = node.__items__; } catch { items = null; }
+        if (!items || typeof items !== 'object')
+            continue;
+        for (const key of Object.keys(items)) {
+            entries++;
+            const child = items[key];
+            if (child && typeof child === 'object')
+                stack.push(child);
+        }
+    }
+    return capped ? { nodes, entries, capped } : { nodes, entries };
+}
+
 /** Снять один снимок (без записи на диск). Счётчики интервала попадают в снимок и обнуляются. */
 export function takeMetricsSample(now = Date.now()) {
+    const cpu = collectCpuUsage(now);
+    let tree = null;
+    try { tree = collectTreeStats(); } catch { tree = null; }
     let mem = null;
     try {
         const m = process.memoryUsage();
@@ -172,6 +229,8 @@ export function takeMetricsSample(now = Date.now()) {
         uptimeSec: Math.round(process.uptime()),
         mem,
         heapLimitMb,
+        cpu,
+        tree,
         loop,
         handles,
         requests,

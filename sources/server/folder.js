@@ -10,6 +10,7 @@ import { safeNodeName, safeRelPath, isPlainName, assertInside } from './safe-nod
 import { isUpload } from './upload-mark.js';
 import { DEV_MODE } from '../host/config.js';
 import { sendWsRaw } from '../host/ws-send.js';
+import { metricsInc, metricsTiming } from '../host/metrics.js';
 import { assertNotMemory } from './memory-mark.js';
 import { markClassesDirty, classObjectCount } from '../data/api.js';
 import { isModuleType } from './class/module-status.js';
@@ -68,6 +69,8 @@ export async function nextInheritAncestor(node) {
 
 /** Контекст рекурсии _children по inherit_ancestor (защита от цикла). */
 const inheritChildrenStorage = new AsyncLocalStorage();
+/** Контекст вычисления геттера inherit_ancestor (защита от цикла в цепочке предков). */
+const inheritAncestorStorage = new AsyncLocalStorage();
 
 function markPluginLayerOrigin(folder, plugin) {
     if (!folder || typeof folder !== 'object')
@@ -892,58 +895,70 @@ export class $folder extends $item{
     get inherit_ancestor(){
         if (this.inherit_source && !this.isMetaFolder && this.id !== '$folder')
             return Promise.resolve(this.inherit_source);
+        // Цепочка вычисления геттера (родитель → inherit_ancestor): цикл в предках
+        // вешал event loop бесконечной рекурсией, поэтому храним chain в ALS.
+        const parentCtx = inheritAncestorStorage.getStore();
+        const selfRaw = inheritRaw(this);
+        if (parentCtx?.chain?.has(selfRaw)) {
+            warnInheritCycle('inherit_ancestor', parentCtx.root || this, this);
+            return Promise.resolve(null);
+        }
+        const chain = parentCtx?.chain ? new Set(parentCtx.chain) : new Set();
+        chain.add(selfRaw);
+        const ctx = { root: parentCtx?.root || this, chain };
         return new AsyncPromise(async ()=>{
-             //наследование всех папкок и фалов
-            let ancestor
+            metricsInc('inheritAncestor');
+            return inheritAncestorStorage.run(ctx, async ()=>{
+                //наследование всех папкок и фалов
+                let ancestor
 
 
 
-            if(this.id === '$folder'){
-                ancestor = this.$parent?.$parent?.$folder || this.$parent?.$folder || null;
-                if(Reactor.equal(ancestor, this))
-                    ancestor = null;
-                return ancestor;
-            }
-
-            if(this.isMetaFolder && !this.parent.$owner && ['$file', '$folder'].every(t => this.type !== t )){
-                ancestor = await this.parent.$distr_folder;
-                if(this.path === ancestor.path)
-                    console.log('ancestor', this.path, ancestor.path);
-                return ancestor;
-            }
-
-            //тотальное наследование всех папкок и фалов
-            let parentAncestor = await this.parent?.inherit_ancestor;
-            let children = await parentAncestor?.children;
-            ancestor = children?.find(f=>f.id === this.id && f.type === this.type) || null;
-            if(ancestor)
-                return ancestor;
-
-            if(Reactor.equal(this.$owner, WORK)  && this.isType && this.parent?.isType ){
-                let path = this.path.split('/').filter(Boolean);
-                if(path.every(p=>p[0] === '$'))
-                //схлопывание корневых типизаторов
-                    return this.parent;
-            }
-
-            if(this instanceof FS.$class && !(this instanceof FS.$handler) && this.$owner && this.$parent && this.$parent.type !== this.type){
-                //наследование типизированных элементов внутри метапапки ($owner)
-                let parent = this.$parent.$parent;
-                while(parent && !ancestor){
-                    let parentChildren = await parent.children;
-                    ancestor = parentChildren?.find(f=>f.id === this.id && f.type === this.type);
-                    if(!ancestor && this.$owner){
-                        let folder = await parent.$folder.find_item(this.$owner.type, (item)=>item.id[0] === '$');
-                        while(!ancestor && folder && !folder?.isMetaFolder){
-                            let folderChildren = await folder.children;
-                            ancestor = folderChildren?.find(f=>f.id === this.id && f.type === this.type);
-                            folder = folder.parent;
-                        }
-                    }
-                    parent = parent.$parent;
+                if(this.id === '$folder'){
+                    ancestor = this.$parent?.$parent?.$folder || this.$parent?.$folder || null;
+                    if(Reactor.equal(ancestor, this))
+                        ancestor = null;
+                    return ancestor;
                 }
-            }
-            return ancestor;
+
+                if(this.isMetaFolder && !this.parent.$owner && ['$file', '$folder'].every(t => this.type !== t )){
+                    ancestor = await this.parent.$distr_folder;
+                    return ancestor;
+                }
+
+                //тотальное наследование всех папкок и фалов
+                let parentAncestor = await this.parent?.inherit_ancestor;
+                let children = await parentAncestor?.children;
+                ancestor = children?.find(f=>f.id === this.id && f.type === this.type) || null;
+                if(ancestor)
+                    return ancestor;
+
+                if(Reactor.equal(this.$owner, WORK)  && this.isType && this.parent?.isType ){
+                    let path = this.path.split('/').filter(Boolean);
+                    if(path.every(p=>p[0] === '$'))
+                    //схлопывание корневых типизаторов
+                        return this.parent;
+                }
+
+                if(this instanceof FS.$class && !(this instanceof FS.$handler) && this.$owner && this.$parent && this.$parent.type !== this.type){
+                    //наследование типизированных элементов внутри метапапки ($owner)
+                    let parent = this.$parent.$parent;
+                    while(parent && !ancestor){
+                        let parentChildren = await parent.children;
+                        ancestor = parentChildren?.find(f=>f.id === this.id && f.type === this.type);
+                        if(!ancestor && this.$owner){
+                            let folder = await parent.$folder.find_item(this.$owner.type, (item)=>item.id[0] === '$');
+                            while(!ancestor && folder && !folder?.isMetaFolder){
+                                let folderChildren = await folder.children;
+                                ancestor = folderChildren?.find(f=>f.id === this.id && f.type === this.type);
+                                folder = folder.parent;
+                            }
+                        }
+                        parent = parent.$parent;
+                    }
+                }
+                return ancestor;
+            })
         })
 
 
@@ -2151,7 +2166,12 @@ export class $folder extends $item{
     static _ownLayerMethods(real) {
         if (!real)
             return Promise.resolve([]);
-        return real._ownLayerMethodsPromise ??= (async () => {
+        // Кэш живёт в this[R].cache: reset()/resetSubtree() его очищают, иначе новые
+        // ~/methods/* не видны до пересоздания узла (было real._ownLayerMethodsPromise ??=).
+        const cache = real[R]?.cache;
+        if (cache?._ownLayerMethods)
+            return cache._ownLayerMethods;
+        const promise = (async () => {
             const list = [];
             const own = real._collect_own?.() || [];
             const isMethod = (item) =>
@@ -2179,6 +2199,9 @@ export class $folder extends $item{
             }
             return list;
         })();
+        if (cache)
+            cache._ownLayerMethods = promise;
+        return promise;
     }
     /** Каталог `$method`: `~/methods/*`. Прикладная `~/ai` — только дети-`$method`, не `~/ai/*`. */
     get _methods(){
@@ -3261,6 +3284,15 @@ export class $folder extends $item{
     }
     reset(initiator, opts){
         this[R].cache = {};
+        // Сброшенный кэш слоя унаследованного узла должен очистить и донора (real_source).
+        if (this.inherit_source) {
+            try {
+                const real = this.real_source;
+                if (real && real !== this)
+                    delete real[R]?.cache?._ownLayerMethods;
+            }
+            catch { /* цикл inherit_source — не повод ронять reset */ }
+        }
         if (!opts?.localOnly && (!this.parent || this.DATA?.modulesContainer === true || this.DATA?.modelsContainer === true))
             import('./class/module-status.js').then(m => m.clearModulesScanCache?.()).catch(() => {});
         if (opts?.localOnly)
@@ -3305,6 +3337,9 @@ export class $folder extends $item{
      * и перемещённые handlers/ не находятся до перезапуска сервера.
      */
     resetSubtree() {
+        const startedAt = Date.now();
+        metricsInc('resetSubtree');
+        try {
         const seen = new Set();
         const walk = (node) => {
             if (!node || typeof node !== 'object' || seen.has(node))
@@ -3334,6 +3369,10 @@ export class $folder extends $item{
         }
         resetMergeCaches({ files: [] });
         return this;
+        }
+        finally {
+            metricsTiming('resetSubtree', Date.now() - startedAt);
+        }
     }
     /**
      * Создать эту папку на диске (mkdir), если ещё нет.

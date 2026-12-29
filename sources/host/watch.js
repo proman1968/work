@@ -13,7 +13,7 @@ import { resetMergeCaches } from '../server/folder.js';
 import { markClassesDirty } from '../data/api.js';
 import { clearModulesScanCache } from '../server/class/module-status.js';
 import { findRootContainersByFlagSync } from '../server/class/scaffold.js';
-import { metricsInc } from './metrics.js';
+import { metricsInc, metricsTiming } from './metrics.js';
 
 const ROOTS = ['$server', 'sources', 'oda', 'PLUGINS', 'MODELS', 'PROJECTS', 'NODES'];
 const watchRootsNow = () => [...new Set([
@@ -94,6 +94,7 @@ export async function invalidateWorkCaches(workPath) {
 }
 
 function flush(srv) {
+    const startedAt = Date.now();
     timer = null;
     metricsInc('watchFlushes');
     const files = [...pending];
@@ -112,7 +113,6 @@ function flush(srv) {
             }
         }
     }
-    resetMergeCaches({ files: [] });
     if (files.some(f => /class\.js$/i.test(f))) {
         if (typeof classRef?.invalidateMergeCaches !== 'function' && srv.__merge_pairs__ instanceof Map)
             srv.__merge_pairs__.clear();
@@ -128,6 +128,7 @@ function flush(srv) {
         Promise.resolve(globalThis.WORK_AGENT_CORE?.()).then(c => c?.voice?.resetVoiceProbes?.()).catch(() => {});
     }
     const topChanged = new Set(files.map(f => f.split(/[\\/]/)[0]).filter(Boolean));
+    let subtreeReset = false;
     for (const topId of topChanged) {
         const topNode = globalThis.WORK?.__items__?.[topId];
         if (topNode?.DATA?.modulesContainer === true)
@@ -141,9 +142,14 @@ function flush(srv) {
         // Новые/перемещённые файлы внутри дерева: поверхностный сброс не находит
         // закэшированные до появления файла папки-родители, поэтому сбрасываем
         // поддерево корневого раздела целиком (данные подгрузятся лениво).
-        if (ROOTS.includes(topId) && topNode && typeof topNode.resetSubtree === 'function')
+        if (ROOTS.includes(topId) && topNode && typeof topNode.resetSubtree === 'function') {
             topNode.resetSubtree();
+            subtreeReset = true;
+        }
     }
+    // resetSubtree() сам сбрасывает merge-кэши; второй вызов на тот же батч лишний.
+    if (!subtreeReset)
+        resetMergeCaches({ files: [] });
     for (const f of files) {
         const norm = f.replace(/\\/g, '/');
         const p = '/' + norm;
@@ -175,6 +181,7 @@ function flush(srv) {
     }
     // Состав точек пользователя (findUserPoints) производен от дерева и прав — сбрасываем кэш вместе с деревом.
     import('../modules/notify/index.js').then(m => m.clearFindUserPointsCache?.()).catch(() => {});
+    metricsTiming('watchFlush', Date.now() - startedAt);
     if (process.env.WORK_WATCH_LOG)
         console.log('[watch]', files.length, 'файл(ов), сборок сброшено:', dropped);
 }

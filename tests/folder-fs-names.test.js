@@ -105,8 +105,12 @@ describe('имена и иконки ФС', () => {
         for (const p of ['/docs/plain.txt', '/docs/1700000000000.U1.task', '/docs/history/2026-12-23/1700000000000.U1.md']) {
             const file = await srv.get_item(p);
             const id = p.split('/').pop();
+            const info = await file.info({});
             assert.equal(file.label, id, `${p}: label = id`);
-            assert.equal((await file.info({})).label, id, `${p}: info.label = id`);
+            if (p.endsWith('.task'))
+                assert.match(info.label, /^Задача от \d{2}\.\d{2}\.\d{4}$/, `${p}: info.label = title задачи (.task, коммит 455abbf6)`);
+            else
+                assert.equal(info.label, id, `${p}: info.label = id`);
         }
     });
 
