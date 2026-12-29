@@ -337,6 +337,18 @@ export const classFeedMethods = {
         return runNodeAutonomousAudit(this, { force: true, session: params.session });
     },
 
+    /** Пакетное подтверждение однотипных обратимых действий (карточки ленты задач: risk=write, не outbound/danger/защищённые). */
+    async agent_approvals_batch(params = {}) {
+        await this.init;
+        await this.assertAccess(params, FS.$class.ACCESS_LEVEL.WRITE);
+        const { batchApproveTasks } = await import('../../modules/agent/approval-batch.js');
+        return batchApproveTasks({
+            items: params.items,
+            accept: params.accept === true || params.accept === 'true',
+            session: params.session,
+        });
+    },
+
     /** Решение босса по созревшей эскалации/предложению: Принять / Отклонить (с причиной). */
     async agent_escalation_decide(params = {}) {
         await this.init;

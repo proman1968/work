@@ -24,6 +24,7 @@
 import { log } from './log.js';
 import { genId, clip, estimateTokens, resultText, StopError, throwIfStopped, isAuthErrorMessage, escapeTranscriptText } from './util.js';
 import { decide, resolveApprovalScope } from './permissions.js';
+import { outboundPreview } from './approval-preview.js';
 import { checkOutOfScopeForMove, MOVE_EXEMPT_TOOLS } from './scope.js';
 import { runtimeScheduler } from './runtime-scheduler.js';
 
@@ -1549,6 +1550,15 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
         }
         if (decision.hideArgs)
             entry.hideArgs = true;
+        // Dry-run предпросмотр внешнего действия: что и куда уйдёт (ничего не отправляется)
+        if (String(decision.risk || '') === 'outbound') {
+            try {
+                const preview = outboundPreview(tool, entry.args || {}, decision);
+                if (preview)
+                    entry.preview = preview;
+            }
+            catch { /* предпросмотр не должен мешать подтверждению */ }
+        }
         await host.save();
         const res = await host.wait({
             kind: 'approval',
@@ -1565,6 +1575,7 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
             approvalLabel: entry.approvalLabel,
             alwaysLabel: entry.alwaysLabel,
             persistScope: entry.persistScope || null,
+            preview: entry.preview || null,
         }) || {};
         throwIfStopped(host.signal);
         delete entry.reason;

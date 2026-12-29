@@ -13,7 +13,7 @@ import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { tx } from './db.js';
+import { tx, recordChange } from './db.js';
 import { structureSubtypesSync, findRootContainersByFlagSync, userMetaNameSync } from '../server/class/scaffold.js';
 
 /** Типы классов данных и структур (справочники, операции, счета, системные структуры полей). */
@@ -304,7 +304,7 @@ export function syncClasses(db, classes) {
         }
         return null;
     };
-    return tx(db, () => {
+    const res = tx(db, () => {
         const old = new Map(db.prepare('SELECT cid, path, parent, type, label, hash FROM classes').all().map(r => [r.cid, r]));
         const upsert = db.prepare(`
             INSERT INTO classes (cid, path, parent, type, label, own, branch, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -337,7 +337,11 @@ export function syncClasses(db, classes) {
             generations.set(db, classesGeneration(db) + 1);
         }
         return { total: classes.length, changed, removed };
-    });
+    }, { journal: false });
+    // Синхронизация кэша классов — отдельный вид изменения (classes), а не рядовое изменение данных
+    if (res.changed || res.removed)
+        recordChange(db, { kind: 'classes', detail: `changed=${res.changed};removed=${res.removed}` });
+    return res;
 }
 
 /** Пересобрать замыкание иерархии из `classes.parent`. */

@@ -242,6 +242,45 @@ await test('мобильная навигация: кнопка «Мои зад�
     assert(String(tasksForm.component?.template || '').includes('<work-task-feed'), 'форма использует единый tree-компонент');
 });
 
+await test('пакетное подтверждение однотипных: баннер в ленте, «Разрешить все» шлёт agent_approvals_batch', async () => {
+    const batchCalls = [];
+    const savedFetch = WORK.fetch;
+    WORK.fetch = async (url, method, params, post) => {
+        if (method === 'user_active_tasks') return JSON.parse(JSON.stringify(currentFeed));
+        if (method === 'agent_approvals_batch') { batchCalls.push({ url, method, post }); return { ok: true, results: [] }; }
+        return savedFetch(url, method, params, post);
+    };
+    currentFeed = {
+        groups: [], pinned: [], schedules: [], counts: { active: 3, pinned: 0, total: 3 },
+        approvals: [
+            { path: '/PROJECTS/Org/task/1.U1.task', call: 'c1', tool: 'write', label: 'все вызовы «write»', batchable: true, batchKey: 'write|write', batchLabel: 'все вызовы «write»' },
+            { path: '/PROJECTS/Org/task/2.U1.task', call: 'c2', tool: 'write', label: 'все вызовы «write»', batchable: true, batchKey: 'write|write', batchLabel: 'все вызовы «write»' },
+            { path: '/PROJECTS/Org/task/3.U1.task', call: 'c3', tool: 'http_request', label: 'http_request', batchable: false, batchKey: '' },
+        ],
+    };
+    const el = document.createElement('work-task-feed');
+    document.body.appendChild(el);
+    try {
+        await el.refresh();
+        await waitFor(() => srOf(el).querySelectorAll('.batch-title').length >= 1, 'баннер однотипных подтверждений');
+        const text = textOf(srOf(el).querySelector('.batch-title'));
+        assert(text.includes('все вызовы «write»'), 'подпись группы: ' + text);
+        assert(text.includes('2'), 'счётчик однотипных');
+        const approveAll = [...srOf(el).querySelectorAll('oda-button')].find(b => b.getAttribute('label') === 'Разрешить все');
+        assert(approveAll, 'кнопка «Разрешить все»');
+        approveAll.click();
+        await waitFor(() => batchCalls.length === 1, 'вызов agent_approvals_batch');
+        eq(batchCalls[0].method, 'agent_approvals_batch', 'метод');
+        eq(batchCalls[0].post.items.length, 2, 'в пакете только однотипные batchable-карточки');
+        eq(batchCalls[0].post.items.map(i => i.call), ['c1', 'c2'], 'calls пакета');
+        eq(batchCalls[0].post.accept, true, 'accept=true');
+    }
+    finally {
+        el.remove();
+        WORK.fetch = savedFetch;
+    }
+});
+
 if (ex) {
     ex.remove();
     ex = null;

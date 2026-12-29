@@ -374,6 +374,7 @@ export function approvalDetailsOf(t) {
         risk,
         techReason: reason,
         rawArgs: maskSensitiveValue(a),
+        preview: data.preview && typeof data.preview === 'object' ? data.preview : null,
     };
 }
 

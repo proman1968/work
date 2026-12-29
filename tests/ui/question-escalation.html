@@ -237,6 +237,36 @@ await test('эскалация draft и закрытые статусы: без 
 
 // ── §7: превью фокусирует промпт-панель раскрытой задачи ────────────────────
 
+await test('outbound-подтверждение: показывается dry-run предпросмотр (адрес, что уйдёт, предупреждение)', async () => {
+    const el = document.createElement('microchat-tool');
+    el.data = {
+        id: 'o1', name: 'http_request', status: 'approval', risk: 'outbound', purpose: 'Отправить сводку', noAlways: true,
+        args: { url: 'https://api.example.com/send', method: 'POST', body: { a: 1 }, purpose: 'Отправить сводку' },
+        preview: {
+            kind: 'outbound',
+            title: 'Предпросмотр отправки (dry-run) — данные ещё не отправлены',
+            destination: 'https://api.example.com/send',
+            method: 'POST',
+            lines: [
+                { label: 'Адрес', value: 'https://api.example.com/send' },
+                { label: 'Метод', value: 'POST' },
+                { label: 'Тело запроса', value: 'a: 1' },
+            ],
+            warning: 'Действие наружу подтверждается каждый раз; «разрешить всегда» для него не предлагается.',
+        },
+    };
+    const shell = mountInShell(el);
+    try {
+        await waitFor(() => el.$$('.preview').length === 1, 'блок предпросмотра');
+        assert(hasText(el, 'Предпросмотр отправки'), 'заголовок предпросмотра');
+        assert(hasText(el, 'https://api.example.com/send'), 'адрес назначения');
+        assert(hasText(el, 'a: 1'), 'что уйдёт');
+        assert(hasText(el, 'подтверждается каждый раз'), 'предупреждение канона');
+        assert(!el.$$('.always-chk').length, 'outbound: флажка «разрешить всегда» нет');
+    }
+    finally { shell.remove(); }
+});
+
 await test('превью: «Другой ответ…» раскрывает карточку и фокусирует промпт-панель (закрытые shadow roots)', async () => {
     const previewMod = (await import('/$server/$folder/$file/$task/handlers/preview/$handler/preview.js')).default;
     const card = document.createElement('chat-item');

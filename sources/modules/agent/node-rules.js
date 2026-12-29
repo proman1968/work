@@ -12,13 +12,14 @@ import { resetTriggerCache } from './triggers.js';
 import { createSchedule, listSchedules, toggleSchedule, cancelSchedule } from './scheduler.js';
 import { getLiveRunsSnapshot, needsTaskTitleBackfill, backfillTaskTitle, resolveTaskDisplayTitle } from './session.js';
 import { resolveEscalationConfig } from './escalations.js';
+import { taskApprovalSummary } from './approval-batch.js';
 import { log } from './log.js';
 import { DEV_MODE, LOCAL_ORIGIN, getPublicOrigin } from '../../host/config.js';
 import { getMailer } from '../../host/mail.js';
 import { audit } from '../../server/access/audit.js';
 import { FS } from '../../server/index.js';
 import { indexDb, registerSchema } from '../../host/index-db.js';
-import { tx, baseDbFile, findNearestDbRootSync, dataDb } from '../../data/db.js';
+import { tx, baseDbFile, findNearestDbRootSync, dataDb, countChangesSince } from '../../data/db.js';
 import * as LOGS from '../../server/logs.js';
 import { dbForThreadStorage, twinThreadId } from '../../server/chat-threads.js';
 import { broadcastChatEvent } from '../../host/websocket.js';
@@ -33,7 +34,8 @@ CREATE TABLE IF NOT EXISTS agent_audit_state(
     state_hash TEXT NOT NULL DEFAULT '',
     last_full_run INTEGER NOT NULL DEFAULT 0,
     last_events INTEGER NOT NULL DEFAULT 0,
-    last_digest_day TEXT NOT NULL DEFAULT ''
+    last_digest_day TEXT NOT NULL DEFAULT '',
+    state_at INTEGER NOT NULL DEFAULT 0
 );
 `);
 
@@ -50,6 +52,7 @@ async function ensureAuditColumns(d) {
         add('last_full_run', 'last_full_run INTEGER NOT NULL DEFAULT 0');
         add('last_events', 'last_events INTEGER NOT NULL DEFAULT 0');
         add('last_digest_day', "last_digest_day TEXT NOT NULL DEFAULT ''");
+        add('state_at', 'state_at INTEGER NOT NULL DEFAULT 0');
     }
     catch { /* ignore */ }
 }
@@ -652,7 +655,7 @@ async function readAuditState(nodePath) {
     }
 }
 
-async function writeAuditState(nodePath, { lastRun, lastStatus, lastTask, lastSummary, stateHash, lastFullRun, lastEvents, lastDigestDay } = {}) {
+async function writeAuditState(nodePath, { lastRun, lastStatus, lastTask, lastSummary, stateHash, stateAt, lastFullRun, lastEvents, lastDigestDay } = {}) {
     try {
         const d = await indexDb();
         await ensureAuditColumns(d);
@@ -666,23 +669,28 @@ async function writeAuditState(nodePath, { lastRun, lastStatus, lastTask, lastSu
             last_task: lastTask === undefined ? String(prev.last_task || '') : String(lastTask || ''),
             last_summary: (lastSummary === undefined ? String(prev.last_summary || '') : String(lastSummary || '')).slice(0, 600),
             state_hash: stateHash === undefined ? String(prev.state_hash || '') : String(stateHash || ''),
+            // state_at — момент снятия хэша состояния (для офлайн-реплея recall gate: изменения во время прогона уже учтены)
+            state_at: stateAt === undefined
+                ? (stateHash !== undefined ? Date.now() : Number(prev.state_at || 0))
+                : (Number(stateAt) || 0),
             last_full_run: lastFullRun === undefined ? Number(prev.last_full_run || 0) : (Number(lastFullRun) || 0),
             last_events: lastEvents === undefined ? Number(prev.last_events || 0) : (Number(lastEvents) || 0),
             last_digest_day: lastDigestDay === undefined ? String(prev.last_digest_day || '') : String(lastDigestDay || ''),
         };
         d.prepare(`
-            INSERT INTO agent_audit_state(node_path, last_run, last_status, last_task, last_summary, state_hash, last_full_run, last_events, last_digest_day)
-            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO agent_audit_state(node_path, last_run, last_status, last_task, last_summary, state_hash, state_at, last_full_run, last_events, last_digest_day)
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(node_path) DO UPDATE SET
                 last_run = excluded.last_run,
                 last_status = excluded.last_status,
                 last_task = excluded.last_task,
                 last_summary = excluded.last_summary,
                 state_hash = excluded.state_hash,
+                state_at = excluded.state_at,
                 last_full_run = excluded.last_full_run,
                 last_events = excluded.last_events,
                 last_digest_day = excluded.last_digest_day
-        `).run(nodePath, eff.last_run, eff.last_status, eff.last_task, eff.last_summary, eff.state_hash, eff.last_full_run, eff.last_events, eff.last_digest_day);
+        `).run(nodePath, eff.last_run, eff.last_status, eff.last_task, eff.last_summary, eff.state_hash, eff.state_at, eff.last_full_run, eff.last_events, eff.last_digest_day);
     }
     catch { /* ignore */ }
 }
@@ -692,6 +700,29 @@ function isQuietAuditOk(text) {
     if (!clean)
         return true;
     return /^\[?OK\]?[.!]?$/i.test(clean);
+}
+
+const STATE_HASH_SKIP_DIRS = new Set(['#system', 'logs', 'task', 'node_modules', 'history']);
+const STATE_HASH_MAX_DEPTH = 5;
+
+/** Файлы поддерева узла для хэша состояния: любой файл (кроме служебных папок и скрытых). */
+async function stateHashParts(dir, depth, parts) {
+    if (depth > STATE_HASH_MAX_DEPTH || !dir)
+        return;
+    const ents = await fsp.readdir(dir, { withFileTypes: true }).catch(() => []);
+    for (const ent of ents) {
+        if (!ent.name || ent.name.startsWith('.') || STATE_HASH_SKIP_DIRS.has(ent.name))
+            continue;
+        const full = path.join(dir, ent.name);
+        if (ent.isDirectory()) {
+            await stateHashParts(full, depth + 1, parts);
+        }
+        else if (ent.isFile()) {
+            const st = await fsp.stat(full).catch(() => null);
+            if (st)
+                parts.push(`${full}:${Math.round(st.mtimeMs)}:${st.size}`);
+        }
+    }
 }
 
 /** Хэш наблюдаемого состояния поддерева узла: файлы класса/данных (mtime+size) — дешёвый diff без LLM. */
@@ -705,34 +736,19 @@ export async function nodeStateHash(storage) {
         roots.push(metaDir);
     if (storage.real_dir || storage.dir)
         roots.push(storage.real_dir || storage.dir);
-    const walk = async (dir, depth) => {
-        if (depth > 3 || !dir)
-            return;
-        const ents = await fsp.readdir(dir, { withFileTypes: true }).catch(() => []);
-        for (const ent of ents) {
-            if (!ent.name || ent.name.startsWith('.') || ent.name === '#system' || ent.name === 'logs' || ent.name === 'task' || ent.name === 'node_modules')
-                continue;
-            const full = path.join(dir, ent.name);
-            if (ent.isDirectory()) {
-                await walk(full, depth + 1);
-            }
-            else if (ent.isFile() && /\.(js|md|json|task|db|sqlite|xlsx)$/i.test(ent.name)) {
-                const st = await fsp.stat(full).catch(() => null);
-                if (st)
-                    parts.push(`${full}:${Math.round(st.mtimeMs)}:${st.size}`);
-            }
-        }
-    };
     for (const r of roots)
-        await walk(r, 0);
-    // База данных ближайшего проекта — основной признак изменения данных
+        await stateHashParts(r, 0, parts);
+    // База данных ближайшего проекта — основной признак изменения данных.
+    // WAL-файл обязателен: в режиме WAL записи могут не менять mtime основного файла до checkpoint.
     try {
         const dbRoot = findNearestDbRootSync(nodePathOf(storage)) || nodePathOf(storage);
         const dbFile = baseDbFile(process.cwd(), dbRoot === '/' ? '' : dbRoot);
         if (dbFile) {
-            const st = await fsp.stat(dbFile).catch(() => null);
-            if (st)
-                parts.push(`db:${dbFile}:${Math.round(st.mtimeMs)}:${st.size}`);
+            for (const f of [dbFile, dbFile + '-wal']) {
+                const st = await fsp.stat(f).catch(() => null);
+                if (st)
+                    parts.push(`db:${f}:${Math.round(st.mtimeMs)}:${st.size}`);
+            }
         }
     }
     catch { /* ignore */ }
@@ -828,6 +844,15 @@ export async function collectNodeEventMarkers(storage, since = 0) {
     }
     catch { /* ignore */ }
 
+    // 6. Журнал изменений данных/классов в ядре (change_journal ближайшей БД узла)
+    try {
+        const dbRoot = findNearestDbRootSync(nodePath) || '';
+        const db = await dataDb(dbRoot);
+        const n = countChangesSince(db, dbRoot || '/', since);
+        bump('changes', n);
+    }
+    catch { /* ignore */ }
+
     return { count, sources };
 }
 
@@ -857,6 +882,145 @@ export async function auditEventGate(storage, prevState, cfg, now = Date.now()) 
     if (markers.count === 0 && hash && prevHash && hash === prevHash)
         return { skip: true, reason: 'no_significant_events', hash, markers };
     return { skip: false, reason: markers.count > 0 ? 'events_present' : 'state_changed', hash, markers };
+}
+
+/**
+ * Независимая от marker-функций проверка изменений поддерева (эталон для офлайн-реплея recall gate):
+ * широкий скан файлов (включая рабочие `.task`, кроме собственных служебных rsa/autonomous-audit),
+ * журнал изменений данных/классов ядра и файлы БД (включая WAL).
+ * Возвращает { count, paths } — изменения новее `since` (мс).
+ */
+export async function collectNodeChangeMarkers(storage, since = 0) {
+    const paths = [];
+    const sinceMs = Number(since) || 0;
+    const roots = [];
+    const metaDir = storage?.meta_folder?.real_dir || storage?.meta_folder?.dir;
+    if (metaDir)
+        roots.push(metaDir);
+    if (storage?.real_dir || storage?.dir)
+        roots.push(storage.real_dir || storage.dir);
+    const skipDirs = new Set(['#system', 'logs', 'node_modules', 'history']);
+    const walk = async (dir, depth) => {
+        if (depth > STATE_HASH_MAX_DEPTH || !dir)
+            return;
+        const ents = await fsp.readdir(dir, { withFileTypes: true }).catch(() => []);
+        for (const ent of ents) {
+            if (!ent.name || ent.name.startsWith('.') || skipDirs.has(ent.name))
+                continue;
+            const full = path.join(dir, ent.name);
+            if (ent.isDirectory()) {
+                await walk(full, depth + 1);
+                continue;
+            }
+            if (!ent.isFile())
+                continue;
+            const st = await fsp.stat(full).catch(() => null);
+            if (!st || st.mtimeMs <= sinceMs)
+                continue;
+            if (ent.name.endsWith('.task')) {
+                const head = await fsp.readFile(full, 'utf-8').catch(() => '');
+                if (/"source"\s*:\s*"(rsa|autonomous-audit)"/.test(head.slice(0, 4000)))
+                    continue;
+            }
+            paths.push(full);
+        }
+    };
+    for (const r of roots)
+        await walk(r, 0);
+    // Журнал изменений данных/классов ближайшей БД узла
+    try {
+        const dbRoot = findNearestDbRootSync(nodePathOf(storage)) || '';
+        const db = await dataDb(dbRoot);
+        const n = countChangesSince(db, dbRoot || '/', sinceMs);
+        if (n > 0)
+            paths.push(`change_journal:${dbRoot || '/'}:${n}`);
+    }
+    catch { /* ignore */ }
+    // Файлы БД (основной и WAL)
+    try {
+        const dbRoot = findNearestDbRootSync(nodePathOf(storage)) || '';
+        const dbFile = baseDbFile(process.cwd(), dbRoot === '/' ? '' : dbRoot);
+        if (dbFile) {
+            for (const f of [dbFile, dbFile + '-wal']) {
+                const st = await fsp.stat(f).catch(() => null);
+                if (st && st.mtimeMs > sinceMs)
+                    paths.push(f);
+            }
+        }
+    }
+    catch { /* ignore */ }
+    return { count: paths.length, paths: paths.slice(0, 20) };
+}
+
+/**
+ * Офлайн-реплей recall событийного gate: принять решение gate и сверить с эталоном изменений.
+ * `recall` = 1, если gate не пропустил узел или пропустил действительно без изменений; 0 — если
+ * пропуск был ошибочным (эталон видит изменения новее снимка состояния). LLM не используется.
+ * @returns {Promise<{ skipped: boolean, reason?: string, hash?: string, markers?: any, truthCount?: number, missed: string[], recall: number }>}
+ */
+export async function replayGateRecall(storage, prevState, gateFn, now = Date.now(), opts = {}) {
+    const gate = await gateFn();
+    const skipped = gate?.skip === true || gate?.work === false;
+    const since = Number(prevState?.state_at || prevState?.last_run || 0);
+    let truth;
+    try {
+        truth = opts.groundTruth
+            ? await opts.groundTruth(storage, prevState, now)
+            : await collectNodeChangeMarkers(storage, since);
+    }
+    catch {
+        return { ...gate, skipped, recall: 1, missed: [], truthError: true };
+    }
+    const missed = skipped && truth.count > 0 ? (truth.paths?.length ? truth.paths : ['(изменения)']) : [];
+    return { ...gate, skipped, recall: missed.length ? 0 : 1, missed, truthCount: Number(truth.count) || 0 };
+}
+
+/** Офлайн-реплей recall событийного gate автономного аудита для одного узла. */
+export function replayAuditGate(storage, prevState, cfg, now = Date.now(), opts = {}) {
+    return replayGateRecall(storage, prevState, () => auditEventGate(storage, prevState, cfg, now), now, opts);
+}
+
+/**
+ * Офлайн-реплей recall для всех узлов из `agent_audit_state` (или переданных `nodes`).
+ * Возвращает { results, summary: { total, skipped, missed, recall } }.
+ */
+export async function replayAuditGates({ nodes = null, now = Date.now() } = {}) {
+    const WORK = globalThis.WORK;
+    const list = [];
+    if (Array.isArray(nodes)) {
+        list.push(...nodes);
+    }
+    else {
+        try {
+            const d = await indexDb();
+            const rows = d?.prepare('SELECT node_path FROM agent_audit_state').all() || [];
+            for (const row of rows) {
+                const raw = row.node_path === '/' ? WORK : await WORK?.get_item?.(row.node_path).catch(() => null);
+                const node = Array.isArray(raw) ? raw.at(-1) : raw;
+                if (node)
+                    list.push(node);
+            }
+        }
+        catch { /* ignore */ }
+    }
+    const results = [];
+    for (const node of list) {
+        const nodePath = nodePathOf(node);
+        const prev = await readAuditState(nodePath);
+        const cfg = await resolveAuditConfig(node);
+        const r = await replayAuditGate(node, prev, cfg, now).catch(e => ({ error: String(e?.message || e), missed: [], recall: 1 }));
+        results.push({ nodePath, ...r });
+    }
+    const missed = results.filter(r => (r.missed?.length || 0) > 0).length;
+    return {
+        results,
+        summary: {
+            total: results.length,
+            skipped: results.filter(r => r.skipped).length,
+            missed,
+            recall: results.length ? Number(((results.length - missed) / results.length).toFixed(4)) : 1,
+        },
+    };
 }
 
 /**
@@ -3376,6 +3540,7 @@ async function readTaskSummaryForUser(full, fileName) {
                 created,
                 title: resolveTaskDisplayTitle(parsed, fallback) || fallback,
                 groupPath: taskPathOfBodyForUser(parsed, ''),
+                approval: taskApprovalSummary(parsed),
             };
         }
     }
@@ -3477,7 +3642,7 @@ async function resolvePointMetaForUser(root, pointPath, cache) {
  */
 export async function getUserActiveTasks(storage, params = {}) {
     const uid = String(storage?.constructor?.resolveUid?.(params) || params?.session?.uid || '').trim();
-    const empty = { groups: [], pinned: [], schedules: [], counts: { active: 0, pinned: 0, total: 0 } };
+    const empty = { groups: [], pinned: [], schedules: [], approvals: [], counts: { active: 0, pinned: 0, total: 0 } };
     if (!uid)
         return empty;
     const root = globalThis.WORK?.real_dir || globalThis.WORK?.dir || process.cwd();
@@ -3563,6 +3728,7 @@ export async function getUserActiveTasks(storage, params = {}) {
                         status,
                         updatedAt,
                         groupPath: summary.groupPath || normalizeWorkPathForTask(scan.basePath),
+                        approval: summary.approval || null,
                     });
                 }
                 catch (err) {
@@ -3615,6 +3781,7 @@ export async function getUserActiveTasks(storage, params = {}) {
             updatedAt: info.updatedAt,
             pinned,
             groupPath: info.groupPath,
+            ...(info.approval ? { approval: info.approval } : {}),
         });
     }
 
@@ -3697,10 +3864,17 @@ export async function getUserActiveTasks(storage, params = {}) {
     }
 
     const activeCount = selected.reduce((n, t) => n + (USER_ACTIVE_STATUSES.has(t.status) ? 1 : 0), 0);
+    // Ожидающие подтверждения для ленты задач (пакетное подтверждение однотипных обратимых действий)
+    const approvals = groups.flatMap(g => (g.tasks || []).filter(t => t.approval).map(t => ({
+        path: t.path,
+        title: t.title,
+        ...t.approval,
+    })));
     return {
         groups,
         pinned,
         schedules,
+        approvals,
         counts: {
             active: activeCount,
             pinned: pinned.length,

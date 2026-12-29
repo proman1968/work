@@ -648,6 +648,7 @@ function makeHost(s, session) {
                     approvalScope: req.approvalScope,
                     approvalLabel: req.approvalLabel,
                     alwaysLabel: req.alwaysLabel,
+                    ...(req.preview ? { preview: req.preview } : {}),
                 } : {}),
             };
             setStatus(s, session, 'waiting');
@@ -871,7 +872,7 @@ export function taskOwnerUid(file) {
  * Методы .task, меняющие ход работы (реплика, подтверждение, стоп, откат, настройки, подключение),
  * — владельцу задачи или админу WORK. Чтение ленты — как обычно, по правам роли.
  */
-async function assertTaskOwner(file, params) {
+export async function assertTaskOwner(file, params) {
     const bodyOwner = String(file?.DATA?.owner || file?.body?.owner || '').toUpperCase();
     const owner = bodyOwner || taskOwnerUid(file);
     if (!owner)

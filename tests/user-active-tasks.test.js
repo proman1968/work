@@ -176,7 +176,7 @@ describe('глобальная лента активных задач польз
         assert.ok(res.groups.every(g => !g.tasks.some(t => t.path.endsWith('104.U2.task'))));
         assert.ok(res.schedules.every(s => s.uid === 'U1'));
         const empty = await getUserActiveTasks(storage, { uid: 'U2' });
-        assert.deepEqual(empty, { groups: [], pinned: [], schedules: [], counts: { active: 0, pinned: 0, total: 0 } });
+        assert.deepEqual(empty, { groups: [], pinned: [], schedules: [], approvals: [], counts: { active: 0, pinned: 0, total: 0 } });
     });
 
     it('мутации расписаний (save/toggle/delete) рассылают WS-событие chat:schedules владельцу', async () => {

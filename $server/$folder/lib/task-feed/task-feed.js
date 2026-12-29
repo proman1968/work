@@ -31,7 +31,7 @@ function formatShortDateTime(ms) {
 if (typeof ODA === 'function' && typeof customElements !== 'undefined' && !customElements.get('work-task-feed')) {
     ODA({
         is: 'work-task-feed',
-        imports: 'oda//icon',
+        imports: 'oda//icon, oda//button',
         template: /*html*/`
             <style>
                 :host {
@@ -145,9 +145,36 @@ if (typeof ODA === 'function' && typeof customElements !== 'undefined' && !custo
                     word-break: break-word;
                     white-space: normal;
                 }
+                .batch {
+                    display: flex;
+                    flex-direction: column;
+                    gap: 6px;
+                    padding: 8px;
+                    margin: 4px;
+                    border: 1px solid var(--subtle-border);
+                    border-radius: 8px;
+                    background: var(--subtle-background);
+                }
+                .batch-title {
+                    font-size: 11.5px;
+                    font-weight: 600;
+                }
+                .batch-actions {
+                    display: flex;
+                    gap: 6px;
+                    flex-wrap: wrap;
+                    align-items: center;
+                }
             </style>
             <div class="feed">
-                <div class="empty" ~if="!rows.length">{{loading ? 'Загрузка…' : 'Нет активных задач'}}</div>
+                <div class="empty" ~if="!rows.length && !approvalGroups.length">{{loading ? 'Загрузка…' : 'Нет активных задач'}}</div>
+                <div class="batch" ~for="approvalGroups">
+                    <div class="batch-title">Однотипные подтверждения: {{$for.item.label}} × {{$for.item.items.length}}</div>
+                    <div class="batch-actions">
+                        <oda-button hide-icon accent-invert label="Разрешить все" :disabled="batchBusy" @tap="batchDecide($for.item, true)"></oda-button>
+                        <oda-button hide-icon class="ghost" label="Отклонить все" :disabled="batchBusy" @tap="batchDecide($for.item, false)"></oda-button>
+                    </div>
+                </div>
                 <div ~for="rows">
                     <div class="group-head" ~if="$for.item.kind === 'group'">
                         <oda-icon :icon="$for.item.icon" :icon-size="14"></oda-icon>
@@ -186,11 +213,44 @@ if (typeof ODA === 'function' && typeof customElements !== 'undefined' && !custo
         data: null,
         compact: false,
         loading: false,
+        batchBusy: false,
         _reqSeq: 0,
         _liveBound: false,
         _debounceTimer: 0,
         _onLiveEvent: null,
         _onAuthEvent: null,
+        /** Группы однотипных обратимых подтверждений (≥2) для пакетного решения. */
+        get approvalGroups() {
+            const list = Array.isArray(this.data?.approvals) ? this.data.approvals : [];
+            const groups = new Map();
+            for (const a of list) {
+                if (!a || !a.batchable || !a.batchKey || !a.path || !a.call)
+                    continue;
+                let g = groups.get(a.batchKey);
+                if (!g) {
+                    g = { key: a.batchKey, label: a.batchLabel || a.tool || 'действия', items: [] };
+                    groups.set(a.batchKey, g);
+                }
+                g.items.push(a);
+            }
+            return [...groups.values()].filter(g => g.items.length >= 2);
+        },
+        async batchDecide(group, accept) {
+            if (!group?.items?.length || this.batchBusy)
+                return;
+            this.batchBusy = true;
+            try {
+                const items = group.items.map(a => ({ path: a.path, call: a.call }));
+                await globalThis.WORK?.fetch?.('/', 'agent_approvals_batch', {}, { items, accept: !!accept });
+                await this.refresh();
+            }
+            catch (e) {
+                globalThis.ODA?.showMessage?.(String(e?.message || e));
+            }
+            finally {
+                this.batchBusy = false;
+            }
+        },
         get rows() {
             const data = this.data && typeof this.data === 'object' ? this.data : {};
             const groups = Array.isArray(data.groups) ? data.groups : [];

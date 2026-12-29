@@ -332,6 +332,17 @@ export const MIGRATIONS = [
     ) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS object_shares_uid ON object_shares(uid, access);
     `,
+    // 13 — журнал изменений данных/классов БД (ядро): авторитетный источник событий для событийного gate
+    `
+    CREATE TABLE IF NOT EXISTS change_journal (
+        seq    INTEGER PRIMARY KEY AUTOINCREMENT,
+        at     INTEGER NOT NULL,
+        kind   TEXT NOT NULL DEFAULT 'data',
+        path   TEXT NOT NULL DEFAULT '/',
+        detail TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS change_journal_path_at ON change_journal(path, at);
+    `,
 ];
 
 /** Применить недостающие миграции. @returns {number} версия схемы после миграции */
@@ -349,16 +360,73 @@ export function migrate(db) {
 /**
  * Открыть БД данных и привести схему к текущей версии.
  * @param {string} [file] Путь к файлу или ':memory:' (тесты). По умолчанию `./.data/work.db`.
+ * @param {string} [basePath] WORK-путь проекта (для журнала изменений); пусто — корневая БД.
  * @returns {Promise<import('node:sqlite').DatabaseSync>}
  */
-export async function openDataDb(file = path.resolve(DATA_DIR, DATA_FILE)) {
+export async function openDataDb(file = path.resolve(DATA_DIR, DATA_FILE), basePath = '') {
     const { DatabaseSync } = await importSqlite();
     if (file !== ':memory:')
         fs.mkdirSync(path.dirname(file), { recursive: true });
     const db = new DatabaseSync(file);
     db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -32000; PRAGMA mmap_size = 268435456;');
     migrate(db);
+    dbPaths.set(db, normalizeDbBase(basePath));
+    journalReady.add(db);
     return db;
+}
+
+/** Нормализовать WORK-путь БД для журнала: пусто/корень → '/'. */
+function normalizeDbBase(basePath) {
+    const clean = String(basePath ?? '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
+    return clean || '/';
+}
+
+const dbPaths = new WeakMap();
+const journalReady = new WeakSet();
+const journalWrites = new WeakMap();
+const JOURNAL_MAX_ROWS = 5000;
+
+/**
+ * Записать изменение данных/классов в журнал БД (ядро). Журнал — источник значимых событий
+ * для событийного gate обзоров: авторитетная запись «что и когда изменилось», без LLM.
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {{ kind?: 'data'|'classes'|string, path?: string, detail?: string, at?: number }} [change]
+ * @returns {boolean}
+ */
+export function recordChange(db, { kind = 'data', path: p = '', detail = '', at = Date.now() } = {}) {
+    if (!db || !journalReady.has(db))
+        return false;
+    try {
+        db.prepare('INSERT INTO change_journal(at, kind, path, detail) VALUES(?, ?, ?, ?)').run(
+            Number(at) || Date.now(),
+            String(kind || 'data').slice(0, 40),
+            String(p || dbPaths.get(db) || '/').slice(0, 400),
+            String(detail || '').slice(0, 300),
+        );
+    }
+    catch {
+        return false;
+    }
+    const n = (journalWrites.get(db) || 0) + 1;
+    journalWrites.set(db, n);
+    if (n % 500 === 0) {
+        try { db.prepare('DELETE FROM change_journal WHERE seq <= (SELECT MAX(seq) FROM change_journal) - ?').run(JOURNAL_MAX_ROWS); }
+        catch { /* ignore */ }
+    }
+    return true;
+}
+
+/** Сколько изменений журнала записано для базы/пути после `since` (мс). */
+export function countChangesSince(db, basePath, since = 0) {
+    if (!db)
+        return 0;
+    try {
+        const row = db.prepare('SELECT COUNT(*) AS n FROM change_journal WHERE path = ? AND at > ?').get(normalizeDbBase(basePath), Number(since) || 0);
+        return Number(row?.n || 0);
+    }
+    catch {
+        return 0;
+    }
 }
 
 let opened = null;
@@ -447,13 +515,13 @@ export async function dataDb(basePath = '', rootDir = process.cwd()) {
             return opened;
         }
         openedFile = file;
-        opened = openDataDb(file);
+        opened = openDataDb(file, '');
         openedByBase.set(file, opened);
         return opened;
     }
     let p = openedByBase.get(file) || openedByBase.get(key);
     if (!p) {
-        p = openDataDb(file);
+        p = openDataDb(file, key);
         openedByBase.set(key, p);
         openedByBase.set(file, p);
     }
@@ -549,12 +617,15 @@ export function bumpDataGeneration(db) {
 /**
  * Выполнить fn в транзакции. Вложенный вызов — точка сохранения (SAVEPOINT),
  * поэтому владельцы могут вызывать друг друга, не заботясь о внешней транзакции.
+ * Успешный COMMIT верхнего уровня пишется в журнал изменений (change_journal) —
+ * если не отключено `journal: false` (например, синхронизация кэша классов пишет свой вид).
  * @template T
  * @param {import('node:sqlite').DatabaseSync} db
  * @param {() => T} fn Синхронная функция (node:sqlite синхронный)
+ * @param {{ journal?: boolean }} [opts]
  * @returns {T}
  */
-export function tx(db, fn) {
+export function tx(db, fn, opts = {}) {
     const level = depth.get(db) || 0;
     const sp = 'sp' + level;
     db.exec(level ? `SAVEPOINT ${sp}` : 'BEGIN IMMEDIATE');
@@ -564,8 +635,11 @@ export function tx(db, fn) {
         if (typeof res?.then === 'function')
             throw new Error('tx: функция транзакции должна быть синхронной');
         db.exec(level ? `RELEASE ${sp}` : 'COMMIT');
-        if (!level)
+        if (!level) {
             bumpDataGeneration(db);
+            if (opts.journal !== false)
+                recordChange(db, { kind: 'data' });
+        }
         return res;
     }
     catch (e) {

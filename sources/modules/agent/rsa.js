@@ -19,7 +19,7 @@
 import { registerSchema, indexDb } from '../../host/index-db.js';
 import { loadConfig } from './resources.js';
 import { log } from './log.js';
-import { collectNodeEventMarkers, nodeStateHash, isInsideAuditWindow } from './node-rules.js';
+import { collectNodeEventMarkers, nodeStateHash, isInsideAuditWindow, replayGateRecall } from './node-rules.js';
 
 registerSchema(`
 CREATE TABLE IF NOT EXISTS agent_rsa_state(
@@ -31,9 +31,23 @@ CREATE TABLE IF NOT EXISTS agent_rsa_state(
     day_key TEXT NOT NULL DEFAULT '',
     tokens_used INTEGER NOT NULL DEFAULT 0,
     state_hash TEXT NOT NULL DEFAULT '',
-    last_status TEXT NOT NULL DEFAULT ''
+    last_status TEXT NOT NULL DEFAULT '',
+    state_at INTEGER NOT NULL DEFAULT 0
 );
 `);
+
+let _rsaColsChecked = false;
+async function ensureRsaColumns(d) {
+    if (_rsaColsChecked || !d)
+        return;
+    _rsaColsChecked = true;
+    try {
+        const cols = d.prepare('PRAGMA table_info(agent_rsa_state)').all().map(c => c.name);
+        if (!cols.includes('state_at'))
+            d.exec('ALTER TABLE agent_rsa_state ADD COLUMN state_at INTEGER NOT NULL DEFAULT 0');
+    }
+    catch { /* ignore */ }
+}
 
 const DEFAULT_PULSE_MINUTES = 30;
 const MAX_BACKOFF_LEVEL = 2; // 30 → 60 → 120 мин
@@ -82,6 +96,7 @@ export async function resolveRsaConfig(storage) {
 async function readRsaState(nodePath) {
     try {
         const d = await indexDb();
+        await ensureRsaColumns(d);
         return d?.prepare('SELECT * FROM agent_rsa_state WHERE node_path = ?').get(nodePath) || null;
     }
     catch {
@@ -92,6 +107,7 @@ async function readRsaState(nodePath) {
 async function writeRsaState(nodePath, patch) {
     try {
         const d = await indexDb();
+        await ensureRsaColumns(d);
         if (!d)
             return;
         const prev = d.prepare('SELECT * FROM agent_rsa_state WHERE node_path = ?').get(nodePath) || {};
@@ -103,17 +119,21 @@ async function writeRsaState(nodePath, patch) {
             day_key: patch.day_key === undefined ? String(prev.day_key || '') : String(patch.day_key || ''),
             tokens_used: patch.tokens_used === undefined ? Number(prev.tokens_used || 0) : Number(patch.tokens_used) || 0,
             state_hash: patch.state_hash === undefined ? String(prev.state_hash || '') : String(patch.state_hash || ''),
+            state_at: patch.state_at === undefined
+                ? (patch.state_hash !== undefined ? Date.now() : Number(prev.state_at || 0))
+                : (Number(patch.state_at) || 0),
             last_status: patch.last_status === undefined ? String(prev.last_status || '') : String(patch.last_status || ''),
         };
         d.prepare(`
-            INSERT INTO agent_rsa_state(node_path, last_pulse, last_run, backoff_level, empty_streak, day_key, tokens_used, state_hash, last_status)
-            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO agent_rsa_state(node_path, last_pulse, last_run, backoff_level, empty_streak, day_key, tokens_used, state_hash, last_status, state_at)
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(node_path) DO UPDATE SET
                 last_pulse = excluded.last_pulse, last_run = excluded.last_run,
                 backoff_level = excluded.backoff_level, empty_streak = excluded.empty_streak,
                 day_key = excluded.day_key, tokens_used = excluded.tokens_used,
-                state_hash = excluded.state_hash, last_status = excluded.last_status
-        `).run(nodePath, eff.last_pulse, eff.last_run, eff.backoff_level, eff.empty_streak, eff.day_key, eff.tokens_used, eff.state_hash, eff.last_status);
+                state_hash = excluded.state_hash, last_status = excluded.last_status,
+                state_at = excluded.state_at
+        `).run(nodePath, eff.last_pulse, eff.last_run, eff.backoff_level, eff.empty_streak, eff.day_key, eff.tokens_used, eff.state_hash, eff.last_status, eff.state_at);
     }
     catch { /* ignore */ }
 }
@@ -180,6 +200,14 @@ export async function rsaGate(storage, prevState, now = Date.now()) {
     if (!prevHash || hash !== prevHash)
         return { work: true, reason: 'state_changed', hash, markers };
     return { work: false, reason: 'quiet', hash, markers };
+}
+
+/**
+ * Офлайн-реплей recall дешёвого gate RSA для узла: то же решение gate + сверка с эталоном
+ * изменений поддерева (LLM не используется). Возвращает { skipped, recall, missed, ... }.
+ */
+export function replayRsaGate(storage, prevState, now = Date.now(), opts = {}) {
+    return replayGateRecall(storage, prevState, () => rsaGate(storage, prevState, now), now, opts);
 }
 
 /** Интервал пульса с backoff: 30 → 60 → 120 мин (потолок MAX_BACKOFF_LEVEL). */

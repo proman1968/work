@@ -387,6 +387,18 @@ ODA({ is: 'microchat-tool',
                 user-select: text;
             }
             .explain-err { color: var(--error-color); font-size: 12px; }
+            .preview {
+                padding: 8px 10px;
+                border-radius: var(--radius-s);
+                background: var(--subtle-background);
+                border: 1px dashed var(--subtle-border);
+                font-size: 12px;
+                line-height: 1.45;
+                display: flex;
+                flex-direction: column;
+                gap: 3px;
+            }
+            .preview-title { font-weight: 600; }
             .ghost { border: 1px solid var(--subtle-border); background: var(--content-background); }
             .danger { color: var(--error-color); fill: var(--error-color); }
             .btns oda-button[disabled] { opacity: .42; filter: grayscale(.35); cursor: default; pointer-events: none; }
@@ -446,6 +458,11 @@ ODA({ is: 'microchat-tool',
             </div>
             <div class="risk-line" ~if="approvalInfo.risk"><span class="caption-inline">Риск:</span> <span ~class="{ 'risk-high': approvalInfo.riskHigh }">{{approvalInfo.risk}}</span></div>
             <div class="why" ~if="approvalInfo.techReason"><span class="caption-inline">Технически:</span> {{approvalInfo.techReason}}</div>
+            <div class="preview" ~if="approvalInfo.preview">
+                <div class="preview-title">{{approvalInfo.preview.title}}</div>
+                <div class="summary-line" ~for="approvalInfo.preview.lines"><span class="caption-inline">{{$for.item.label}}:</span> {{$for.item.value}}</div>
+                <div class="why" ~if="approvalInfo.preview.warning">{{approvalInfo.preview.warning}}</div>
+            </div>
             <label class="always-chk" ~if="!data?.noAlways">
                 <input type="checkbox" :checked="rememberInTask" :disabled="replyBusy" @change="rememberInTask = $event.target.checked">
                 <span>Больше не спрашивать в этой задаче{{alwaysScopeText ? ' (' + alwaysScopeText + ')' : ''}}</span>
