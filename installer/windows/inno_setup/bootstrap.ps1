@@ -1,4 +1,4 @@
-# Bootstrap установки ODANT-WORK (Windows x64). Вызывается инсталлятором Inno Setup.
+﻿# Bootstrap установки ODANT-WORK (Windows x64). Вызывается инсталлятором Inno Setup.
 # Скачивает и проверяет Node/WinSW/приложение, раскладывает install_root/{bin,data},
 # пишет bin/node.json (UTF-8 без BOM), ставит зависимости и автозапуск, делает первый старт.
 # Все решения продукта: installer/NOTES.md, installer/windows/NOTES.md.
@@ -106,6 +106,10 @@ try {
         Log "используется системный Node $nodeVersion ($nodeExe)"
     }
     if (-not $npmCli -or -not (Test-Path $npmCli)) { Fail "не найден npm-cli.js рядом с node: $npmCli" }
+
+    # Приватный node не в глобальном PATH: добавляем его каталог в PATH процесса, чтобы
+    # lifecycle-скрипты npm (например ssh2: cmd /c node install.js) находили node.
+    $env:PATH = (Split-Path $nodeExe) + ';' + $env:PATH
 
     # --- 2. WinSW (только для службы), канал зафиксирован (2.x), сумма обязательна ---
     if ($AutostartType -eq 'service') {

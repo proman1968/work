@@ -133,12 +133,25 @@ begin
   end;
 end;
 
+function ReadFileTail(const Path: String; MaxChars: Integer): String;
+var
+  S: AnsiString;
+begin
+  Result := '';
+  if LoadStringFromFile(Path, S) then
+  begin
+    Result := String(S);
+    if Length(Result) > MaxChars then
+      Result := Copy(Result, Length(Result) - MaxChars + 1, MaxChars);
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  Params, ModeStr, NodeSourceStr, AutostartStr, ScriptPath: String;
+  Params, ModeStr, NodeSourceStr, AutostartStr, ScriptPath, LogPath: String;
   ResultCode: Integer;
 begin
-  if CurStep <> ssInstall then
+  if CurStep <> ssPostInstall then
     Exit;
 
   if ModePage.SelectedValueIndex = 1 then ModeStr := 'extended' else ModeStr := 'default';
@@ -168,6 +181,7 @@ begin
     end;
 
   ScriptPath := ExpandConstant('{tmp}\bootstrap.ps1');
+  LogPath := ExpandConstant('{tmp}\bootstrap.log');
   Params := '-NoProfile -ExecutionPolicy Bypass -File "' + ScriptPath + '"' +
     ' -InstallRoot "' + ExpandConstant('{app}') + '"' +
     ' -Mode ' + ModeStr +
@@ -177,14 +191,16 @@ begin
     Params := Params + ' -SystemNodePath "' + NodePathPage.Values[0] + '"';
 
   Log('[WORK] bootstrap: ' + Params);
-  if not Exec('powershell.exe', Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  DeleteFile(LogPath);
+  if not Exec('cmd.exe', '/c powershell.exe ' + Params + ' > "' + LogPath + '" 2>&1', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
   begin
     MsgBox('Не удалось запустить bootstrap установки.', mbError, MB_OK);
     Abort;
   end;
   if ResultCode <> 0 then
   begin
-    MsgBox('Установка завершилась с ошибкой (код ' + IntToStr(ResultCode) + '). См. лог установки.', mbError, MB_OK);
+    MsgBox('Установка завершилась с ошибкой (код ' + IntToStr(ResultCode) + ').' + #13#10 +
+      'Лог: ' + LogPath + #13#10#13#10 + ReadFileTail(LogPath, 1500), mbError, MB_OK);
     Abort;
   end;
 end;
