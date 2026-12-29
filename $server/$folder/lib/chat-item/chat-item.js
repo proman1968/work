@@ -612,6 +612,7 @@ ODA({is: 'chat-item',
                 <!-- Эскалация/предложение (meta.escalation): решение босса Принять/Отклонить; черновик — без кнопок -->
                 <div class="approval-box" ~if="escalationBoxVisible" horizontal style="align-items: center; gap: 8px; padding: 4px 0 2px; flex-wrap: wrap;">
                     <span ~if="escalationStatusLabel" :style="{ fontSize: '12px', fontWeight: 700, color: escalationStatusGood ? 'var(--success-color)' : 'var(--error-color)' }" :title="escalationOverride?.reason || ''">{{escalationStatusLabel}}</span>
+                    <span ~if="escalationAdvisorText" style="font-size: 12px; color: var(--muted-color);">Advisor: {{escalationAdvisorText}}</span>
                     <span ~if="escalationRejectPending" style="font-size: 12px; color: var(--muted-color);">Причина отклонения — в панели ввода ниже</span>
                     <oda-button ~if="escalationDecidable" icon="icons:check" info-invert label="Принять" :disabled="escalationBusy" @down.stop @tap.stop="_decideEscalation('accept')" style="border-radius: 6px; padding: 3px 10px; scale: 1;"></oda-button>
                     <oda-button ~if="escalationDecidable" icon="icons:close" label="Отклонить" :disabled="escalationBusy" @down.stop @tap.stop="_askEscalationReject()" style="border-radius: 6px; padding: 3px 10px; scale: 1;"></oda-button>
@@ -684,6 +685,7 @@ ODA({is: 'chat-item',
             </div>
             <div class="approval-box" ~if="!compact && !expanded && escalationBoxVisible" horizontal style="align-items: center; gap: 8px; padding: 4px 12px 8px; flex-wrap: wrap;">
                 <span ~if="escalationStatusLabel" :style="{ fontSize: '12px', fontWeight: 700, color: escalationStatusGood ? 'var(--success-color)' : 'var(--error-color)' }" :title="escalationOverride?.reason || ''">{{escalationStatusLabel}}</span>
+                <span ~if="escalationAdvisorText" style="font-size: 12px; color: var(--muted-color);">Advisor: {{escalationAdvisorText}}</span>
                 <span ~if="escalationRejectPending" style="font-size: 12px; color: var(--muted-color);">Причина отклонения — в панели ввода ниже</span>
                 <oda-button ~if="escalationDecidable" icon="icons:check" info-invert label="Принять" :disabled="escalationBusy" @down.stop @tap.stop="_decideEscalation('accept')" style="border-radius: 6px; padding: 3px 10px; scale: 1;"></oda-button>
                 <oda-button ~if="escalationDecidable" icon="icons:close" label="Отклонить" :disabled="escalationBusy" @down.stop @tap.stop="_askEscalationReject()" style="border-radius: 6px; padding: 3px 10px; scale: 1;"></oda-button>
@@ -1184,6 +1186,16 @@ ODA({is: 'chat-item',
     },
     get escalationStatusGood() {
         return ['approved', 'resolved'].includes(this.escalationStatus);
+    },
+    /** Advisor-предложение в карточке: что предлагается построить/передать (узел, роль, автоматизация, навык). */
+    get escalationAdvisorText() {
+        const a = this.escalation?.advisor;
+        if (!a || typeof a !== 'object')
+            return '';
+        const kind = { node: 'новый узел', role: 'новая роль', automation: 'автоматизация', skill: 'навык', process: 'процесс' }[a.type] || a.type || '';
+        const title = String(a.title || a.skillId || '').trim();
+        const skill = a.skillId && String(a.title || '').trim() && String(a.title || '').trim() !== a.skillId ? ' (' + a.skillId + ')' : '';
+        return [title + skill, kind].filter(Boolean).join(' · ');
     },
     get escalationBoxVisible() {
         return !!this.escalation && (this.escalationDecidable || this.escalationRejectPending || !!this.escalationStatusLabel);

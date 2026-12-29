@@ -52,7 +52,7 @@ export const MEMBERS = Object.freeze({
     mail_draft_save: L.WRITE, mail_send: L.WRITE, mail_state: L.WRITE, mail_refresh: L.WRITE,
     calendar_list: L.READ, calendar_save: L.WRITE,
     agent_rules_list: L.READ, agent_rule_save: L.WRITE, agent_schedule_save: L.WRITE, agent_proactivity_save: L.WRITE, agent_audit_run: L.WRITE, agent_escalation_decide: L.WRITE, agent_approvals_batch: L.WRITE,
-    agent_system_get: L.READ, agent_system_save: L.WRITE, agent_mcp_get: L.READ, agent_mcp_save: L.WRITE, agent_mcp_inspect: L.READ, agent_docs_list: L.READ, agent_doc_save: L.WRITE, agent_doc_toggle: L.WRITE, agent_doc_remove: L.WRITE, static_secrets_get: L.BOSS, agent_available_classes: L.READ, agent_structures_list: L.READ, agent_network_nodes: L.READ, agent_staff_context: L.READ, agent_base_module_install: L.BOSS, agent_base_class_create: L.BOSS, agent_tasks_list: L.READ,
+    agent_system_get: L.READ, agent_system_save: L.WRITE, agent_mcp_get: L.READ, agent_mcp_save: L.WRITE, agent_mcp_inspect: L.READ, agent_docs_list: L.READ, agent_doc_save: L.WRITE, agent_doc_toggle: L.WRITE, agent_doc_remove: L.WRITE, agent_skills_registry: L.READ, agent_skill_transfer: L.WRITE, static_secrets_get: L.BOSS, agent_available_classes: L.READ, agent_structures_list: L.READ, agent_network_nodes: L.READ, agent_staff_context: L.READ, agent_base_module_install: L.BOSS, agent_base_class_create: L.BOSS, agent_tasks_list: L.READ,
     security_update: L.WRITE, delegate_update: L.WRITE,
     roles: L.READ, is_real_boss: L.READ, members: L.READ, is_data_type: L.READ, reset: L.READ,
     work_zone: L.READ, role_access_info: L.READ, staff_tree: L.READ, structure_tree: L.READ,

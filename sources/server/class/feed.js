@@ -434,6 +434,18 @@ export const classFeedMethods = {
         return removeNodeAgentDoc(this, params);
     },
 
+    /** Реестр навыков и помощников организации (корень, проекты, роли, ядро) — только BOSS. */
+    async agent_skills_registry(params = {}) {
+        const { listOrgSkillsRegistry } = await import('../../modules/agent/node-rules.js');
+        return listOrgSkillsRegistry(this, params);
+    },
+
+    /** Передать навык из другого раздела в текущий узел (BOSS-решение; агентская передача — через advisor-эскалацию). */
+    async agent_skill_transfer(params = {}) {
+        const { transferNodeSkill } = await import('../../modules/agent/node-rules.js');
+        return transferNodeSkill(this, params);
+    },
+
     /** Дерево доступных прикладных классов (модули организации + общие /MODULES, только BOSS). */
     async agent_available_classes(params = {}) {
         const { listNodeAvailableClasses } = await import('../../modules/agent/node-rules.js');

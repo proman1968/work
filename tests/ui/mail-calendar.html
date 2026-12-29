@@ -460,13 +460,14 @@ await test('Навыки и помощники (свои и наследуемы
         ODA(proto);
     }
     await ODA.waitReg('test-structure-skills');
+    const registryTransferCalls = [];
     const mockSkillsItem = {
         id: 'WORK',
         path: '/',
         type: '$server',
         listen() {},
         unlisten() {},
-        async fetch(method) {
+        async fetch(method, params, body) {
             if (method === 'agent_docs_list') {
                 return {
                     items: [
@@ -484,6 +485,19 @@ await test('Навыки и помощники (свои и наследуемы
                     skills: [{ id: 'grill-me', description: 'Интервью', path: '/$server/$folder/$class/$structure/ai/skills/grill-me/SKILL.md' }],
                     hostSkills: [{ id: 'local-x', sourceLabel: 'OpenCode', description: 'Локальный', filePath: 'C:/tmp/SKILL.md', installedInWork: true }],
                 };
+            }
+            if (method === 'agent_skills_registry') {
+                return {
+                    items: [
+                        { kind: 'skill', id: 'reg-other', title: 'Навык Альфы', description: 'Проверка остатков', nodePath: '/PROJECTS/Alpha', nodeLabel: 'Альфа', isSelf: false },
+                        { kind: 'skill', id: 'own-check', title: 'Своя проверка', description: 'Собственный навык', nodePath: '/', nodeLabel: 'WORK', isSelf: true },
+                    ],
+                    points: [{ path: '/', label: 'WORK' }, { path: '/PROJECTS/Alpha', label: 'Альфа' }],
+                };
+            }
+            if (method === 'agent_skill_transfer') {
+                registryTransferCalls.push(JSON.parse(String(body || '{}')));
+                return { ok: true };
             }
             return {};
         },
@@ -516,6 +530,14 @@ await test('Навыки и помощники (свои и наследуемы
     }
     const hActs = sk.headerActions || [];
     assert(hActs.some(a => a.id === 'import-skill' && a.label.includes('Добавить навык')), 'в headerActions есть кнопка Добавить навык');
+    // Реестр навыков организации: чужие навыки видны отдельным блоком, передача — действием agent_skill_transfer
+    await waitFor(() => sk.registryItems?.length === 1 && sk.registryItems[0].id === 'reg-other', 'реестр организации загружен (без своих)');
+    await waitFor(() => (sk.__shadowRoot__?.textContent || '').includes('Реестр навыков организации'), 'блок реестра отрисован');
+    const regBtn = [...(sk.__shadowRoot__?.querySelectorAll('button') || [])].find(b => String(b.textContent || '').includes('Передать в этот раздел'));
+    assert(regBtn, 'кнопка «Передать в этот раздел» в реестре');
+    regBtn.click();
+    await waitFor(() => registryTransferCalls.length === 1, 'вызов agent_skill_transfer');
+    assert.deepEqual(registryTransferCalls[0], { skillId: 'reg-other', fromPath: '/PROJECTS/Alpha' }, 'параметры передачи навыка');
     sk.remove();
 
     // В «Пользователях» на $server и $project скрыты кнопка + Роль и список ROLES, а на $structure — показаны

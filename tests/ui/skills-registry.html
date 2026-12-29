@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>Навыки: реестр организации и передача</title></head>
+<body>
+<script type="module">
+/**
+ * Реестр навыков организации во вкладке «Система → Агент → Навыки»:
+ * блок «Реестр навыков организации» показывает навыки других разделов (без своих),
+ * кнопка «Передать в этот раздел» шлёт agent_skill_transfer { skillId, fromPath }.
+ */
+await import('/sources/client.js');
+const skillsMod = (await import('/$server/$folder/$class/handlers/pages/form/system/agent/skills/$handler/class.js')).default.component;
+if (!customElements.get('test-skills-registry')) {
+    const proto = Object.defineProperties({ is: 'test-skills-registry' }, Object.getOwnPropertyDescriptors(skillsMod));
+    ODA(proto);
+}
+await ODA.waitReg('test-skills-registry');
+
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try { await fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, error: String(e?.stack || e) }); }
+}
+const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
+const tick = ms => new Promise(r => setTimeout(r, ms));
+async function waitFor(fn, what, tries = 80) {
+    for (let i = 0; i < tries; i++) {
+        try { const v = await fn(); if (v) return v; } catch { /* ещё не готово */ }
+        await tick(60);
+    }
+    throw new Error('не дождались: ' + what);
+}
+
+await test('реестр навыков организации: блок отрисован, передача идёт действием agent_skill_transfer', async () => {
+    const calls = [];
+    const item = {
+        id: 'Beta', path: '/PROJECTS/Beta', type: '$project', listen() {}, unlisten() {},
+        async fetch(method, params, body) {
+            if (method === 'agent_docs_list') {
+                return {
+                    items: [
+                        { kind: 'skill', id: 'own', title: 'Свой навык', description: 'Свой', body: 'x', enabled: true, isOwn: true, isInherited: false, isOverride: false, scopeLabel: 'Этот раздел' },
+                    ],
+                    hostSkills: [],
+                };
+            }
+            if (method === 'agent_skills_registry') {
+                return {
+                    items: [
+                        { kind: 'skill', id: 'stock-check', title: 'Проверка остатков', description: 'Сверка склада', nodePath: '/PROJECTS/Alpha', nodeLabel: 'Альфа', isSelf: false },
+                        { kind: 'skill', id: 'own', title: 'Свой навык', description: 'Свой', nodePath: '/PROJECTS/Beta', nodeLabel: 'Бета', isSelf: true },
+                    ],
+                    points: [],
+                };
+            }
+            if (method === 'agent_skill_transfer') {
+                calls.push(JSON.parse(String(body || '{}')));
+                return { ok: true };
+            }
+            if (method === 'ai_layers') return [{ path: '/$server/$folder/$class/$structure/ai', scope: '$structure', isOwn: true }];
+            return {};
+        },
+    };
+    const el = document.createElement('test-skills-registry');
+    el.style.cssText = 'width:900px;height:600px;display:flex;';
+    document.body.appendChild(el);
+    el.$item = item;
+    try {
+        await waitFor(() => el.registryItems?.length === 1 && el.registryItems[0].id === 'stock-check', 'реестр загружен');
+        assert(el.registryItems.length === 1, 'свой навык исключён из реестра');
+        const text = String(el.__shadowRoot__?.textContent || '');
+        assert(text.includes('Реестр навыков организации'), 'заголовок реестра');
+        assert(text.includes('Проверка остатков') && text.includes('Альфа'), 'карточка навыка из Альфы');
+        const btn = [...(el.__shadowRoot__?.querySelectorAll('button') || [])].find(b => String(b.textContent || '').includes('Передать в этот раздел'));
+        assert(btn, 'кнопка «Передать в этот раздел»');
+        btn.click();
+        await waitFor(() => calls.length === 1, 'вызов agent_skill_transfer');
+        assert(calls[0].skillId === 'stock-check' && calls[0].fromPath === '/PROJECTS/Alpha', 'параметры передачи навыка');
+        // Файлы ai/ для специалиста продолжают работать рядом с реестром
+        el.$('.raw-toggle')?.click();
+        const browser = await waitFor(() => el.$('work-folder-browser'), 'work-folder-browser по кнопке Файлы ai/');
+        assert(browser, 'дерево ai/ открылось');
+    } finally {
+        el.remove();
+    }
+});
+window.__done = true;
+</script>
+</body>
+</html>

@@ -536,6 +536,26 @@ export default {
                 </div>
             </div>
 
+            <div ~if="registryItems.length" class="list">
+                <div class="section-head">
+                    <span>Реестр навыков организации ({{registryItems.length}})</span>
+                </div>
+                <div class="card inherited" ~for="registryItems">
+                    <div class="card-main">
+                        <div class="card-title-row">
+                            <oda-icon icon="carbon:notebook" icon-size="16"></oda-icon>
+                            <span class="card-title">{{$for.item.title || $for.item.id}}</span>
+                            <span class="pill muted">{{$for.item.nodeLabel}}</span>
+                            <span class="pill muted">{{$for.item.id}}</span>
+                        </div>
+                        <div class="card-desc" ~if="$for.item.description">{{$for.item.description}}</div>
+                    </div>
+                    <div class="card-actions">
+                        <button type="button" class="btn" :disabled="registryBusy" @tap="transferFromRegistry($for.item)">Передать в этот раздел</button>
+                    </div>
+                </div>
+            </div>
+
             <div class="raw-footer">
                 <button type="button" class="raw-toggle" @tap="toggleRawFiles()">
                     {{showRawFiles ? 'Скрыть файлы ai/ ▴' : 'Файлы ai/ (для специалиста) ▾'}}
@@ -571,6 +591,8 @@ export default {
             },
         },
         items: [],
+        registryItems: [],
+        registryBusy: false,
         hostSkills: [],
         loading: false,
         errorText: '',
@@ -621,6 +643,11 @@ export default {
                     return;
                 this.items = Array.isArray(res?.items) ? res.items : [];
                 this.hostSkills = Array.isArray(res?.hostSkills) ? res.hostSkills : [];
+                const reg = await item.fetch('agent_skills_registry').catch(() => null);
+                if (seq !== this._reloadSeq || this.$item !== item)
+                    return;
+                this.registryItems = (Array.isArray(reg?.items) ? reg.items : [])
+                    .filter(r => r && !r.isSelf && r.kind === 'skill');
             } catch (e) {
                 if (seq === this._reloadSeq)
                     this.errorText = String(e?.message || e);
@@ -699,6 +726,23 @@ export default {
                 await this.reload({ force: true });
             } catch (e) {
                 this.errorText = String(e?.message || e);
+            }
+        },
+        /** Передать навык из реестра организации в этот раздел (действие BOSS — он и есть согласующий). */
+        async transferFromRegistry(entry) {
+            if (!this.$item?.fetch || !entry?.id || this.registryBusy) return;
+            this.registryBusy = true;
+            this.errorText = '';
+            try {
+                await this.$item.fetch('agent_skill_transfer', {}, JSON.stringify({
+                    skillId: entry.id,
+                    fromPath: entry.nodePath || '/',
+                }));
+                await this.reload({ force: true });
+            } catch (e) {
+                this.errorText = String(e?.message || e);
+            } finally {
+                this.registryBusy = false;
             }
         },
         async openCreateDialog() {

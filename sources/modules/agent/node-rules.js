@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { loadDocs, loadDocLayers, loadAgentLayers, loadMcpConfig, loadConfig } from './resources.js';
+import { loadDocs, loadDocLayers, loadAgentLayers, loadMcpConfig, loadConfig, ENGINE_AI } from './resources.js';
 import { parseFrontmatter, stringifyFrontmatter } from './util.js';
 import { resetTriggerCache } from './triggers.js';
 import { createSchedule, listSchedules, toggleSchedule, cancelSchedule } from './scheduler.js';
@@ -1929,6 +1929,202 @@ export async function removeNodeAgentDoc(storage, params = {}) {
         await fsp.rm(targetEntry, { recursive: true, force: true });
     resetNodeSystemCaches(storage);
     return { ok: true, id, kind };
+}
+
+/**
+ * Найти узел дерева по WORK-пути (корень '/' → WORK).
+ */
+async function resolveAgentNodeByPath(rawPath) {
+    const WORK = globalThis.WORK;
+    if (!WORK)
+        return null;
+    const norm = normalizeWorkPathForTask(String(rawPath || '/')) || '/';
+    if (norm === '/')
+        return WORK;
+    let item = await WORK.get_item(norm).catch(() => null);
+    if (Array.isArray(item))
+        item = item.at(-1);
+    return item || null;
+}
+
+/** Прочитать SKILL.md навыка из узла-источника (свои ai/skills; для корня/ядра — ещё и слой ядра). */
+const ENGINE_CLASS_PATH = ENGINE_AI.slice(0, -'/ai'.length);
+async function readSkillFileFromNode(sourceNode, fromPath, skillId) {
+    const candidates = [];
+    const metaDir = nodeMetaDir(sourceNode);
+    if (metaDir)
+        candidates.push(path.join(metaDir, 'ai', 'skills', skillId, 'SKILL.md'));
+    const normFrom = normalizeWorkPathForTask(fromPath || '/') || '/';
+    if (normFrom === '/' || normFrom === ENGINE_CLASS_PATH) {
+        const rootMeta = nodeMetaDir(globalThis.WORK);
+        if (rootMeta)
+            candidates.push(path.join(rootMeta, '$folder', '$class', 'ai', 'skills', skillId, 'SKILL.md'));
+    }
+    for (const file of candidates) {
+        try {
+            const raw = await fsp.readFile(file, 'utf-8');
+            if (raw && raw.trim())
+                return { raw, file };
+        }
+        catch { /* следующий кандидат */ }
+    }
+    return null;
+}
+
+/**
+ * Установить навык из узла-источника в целевой узел.
+ * Вызывается после решения BOSS «Принять» (Advisor-предложение) или прямым действием BOSS раздела.
+ * @returns {Promise<{ installed: boolean, skillId: string, fromPath: string, targetPath: string, path: string }>}
+ */
+export async function installNodeSkillFromSource(targetNode, { skillId: rawSkillId, fromPath = '/', session = null } = {}) {
+    const skillId = String(rawSkillId || '').trim();
+    if (!skillId || !DOC_ID_RE.test(skillId))
+        throw new Error('Некорректный идентификатор навыка');
+    const targetMeta = nodeMetaDir(targetNode);
+    if (!targetMeta)
+        throw new Error('У целевого узла нет метапапки');
+    const targetPath = normalizeWorkPathForTask(targetNode?.path || '/') || '/';
+    const sourcePath = normalizeWorkPathForTask(fromPath || '/') || '/';
+    if (sourcePath === targetPath)
+        throw new Error('Навык уже в этом разделе');
+    const sourceNode = await resolveAgentNodeByPath(sourcePath);
+    const found = await readSkillFileFromNode(sourceNode, sourcePath, skillId);
+    if (!found)
+        throw new Error('Навык «' + skillId + '» не найден у источника ' + sourcePath);
+    const parsed = parseFrontmatter(found.raw);
+    const fm = { ...(parsed.meta || {}), name: skillId };
+    const body = String(parsed.body || '').trim();
+    const destFile = path.join(targetMeta, 'ai', 'skills', skillId, 'SKILL.md');
+    await fsp.mkdir(path.dirname(destFile), { recursive: true });
+    await fsp.writeFile(destFile, stringifyFrontmatter(fm, body), 'utf-8');
+    resetNodeSystemCaches(targetNode);
+    const workPrefix = String(targetNode?.meta_folder?.path || targetPath).replace(/\/+$/, '');
+    return { installed: true, skillId, fromPath: sourcePath, targetPath, path: workPrefix + '/ai/skills/' + skillId + '/SKILL.md' };
+}
+
+/**
+ * Передать навык из другого раздела в текущий узел (действие BOSS раздела — он и есть согласующий).
+ * Для передачи по инициативе агента/другого узла используется escalate kind=idea с advisor.type=skill.
+ */
+export async function transferNodeSkill(storage, params = {}) {
+    await assertBoss(storage, params);
+    const post = (typeof params.post === 'string' ? JSON.parse(params.post) : params.post) || params;
+    const skillId = String(post.skillId || post.id || '').trim();
+    const fromPath = String(post.fromPath || '/');
+    const res = await installNodeSkillFromSource(storage, { skillId, fromPath: fromPath || '/', session: params.session });
+    try { audit('agent_skill_transfer', { from: res.fromPath, to: res.targetPath, skillId, params }); }
+    catch { /* ignore */ }
+    return { ok: true, ...res };
+}
+
+/**
+ * Реестр навыков и помощников организации: собственные документы всех точек (корень, $project, $role)
+ * и общий слой ядра. Используется UI «Система → Агент → Навыки» для передачи навыков между разделами.
+ */
+export async function listOrgSkillsRegistry(storage, params = {}) {
+    await assertRoleOrBoss(storage, params);
+    const WORK = globalThis.WORK;
+    const selfPath = normalizeWorkPathForTask(storage?.path || '/') || '/';
+    const targets = [];
+    const seen = new Set();
+    const addTarget = (node, nodePath, label) => {
+        const p = normalizeWorkPathForTask(nodePath || '/') || '/';
+        if (seen.has(p))
+            return;
+        seen.add(p);
+        targets.push({ node, nodePath: p, label: String(label || p) });
+    };
+    if (WORK) {
+        addTarget(WORK, '/', String(WORK.DATA?.label || 'WORK'));
+        const walk = async (node, depth = 0) => {
+            if (!node || depth > 4)
+                return;
+            const sub = (await Promise.resolve(node.items).catch(() => [])) || [];
+            for (const ch of sub) {
+                if (!ch || ch.id?.[0] === '$')
+                    continue;
+                await ch.init?.catch?.(() => {});
+                if (ch.DATA?.isProject || ch.DATA?.isRole) {
+                    addTarget(ch, ch.path || '/', ch.DATA?.label || ch.label || ch.id);
+                    await walk(ch, depth + 1);
+                }
+            }
+        };
+        for (const top of (await Promise.resolve(WORK.items).catch(() => [])) || []) {
+            if (!top || top.id?.[0] === '$')
+                continue;
+            await top.init?.catch?.(() => {});
+            if (top.DATA?.isProject || top.DATA?.isRole) {
+                addTarget(top, top.path || '/', top.DATA?.label || top.label || top.id);
+                await walk(top, 0);
+            }
+            else {
+                await walk(top, 0);
+            }
+        }
+        const rootMeta = nodeMetaDir(WORK);
+        if (rootMeta) {
+            const engineMeta = path.join(rootMeta, '$folder', '$class');
+            if (fs.existsSync(path.join(engineMeta, 'ai')))
+                targets.push({ node: null, nodePath: ENGINE_CLASS_PATH, label: 'Ядро (общие)', engineMeta });
+        }
+    }
+
+    const items = [];
+    const seenDocs = new Set();
+    const scan = async (aiDir, kind, nodePath, nodeLabel) => {
+        const dir = path.join(aiDir, kind === 'skill' ? 'skills' : 'agents');
+        const ents = await fsp.readdir(dir, { withFileTypes: true }).catch(() => []);
+        for (const ent of ents) {
+            if (!ent.name || ent.name.startsWith('.'))
+                continue;
+            let id = '';
+            let file = '';
+            if (kind === 'skill') {
+                if (!ent.isDirectory() || !DOC_ID_RE.test(ent.name))
+                    continue;
+                id = ent.name;
+                file = path.join(dir, ent.name, 'SKILL.md');
+            }
+            else {
+                if (!ent.isFile() || !/\.md$/i.test(ent.name))
+                    continue;
+                id = ent.name.replace(/\.md$/i, '');
+                if (!DOC_ID_RE.test(id))
+                    continue;
+                file = path.join(dir, ent.name);
+            }
+            if (!fs.existsSync(file))
+                continue;
+            const key = nodePath + '|' + kind + '|' + id;
+            if (seenDocs.has(key))
+                continue;
+            seenDocs.add(key);
+            try {
+                const parsed = parseFrontmatter(await fsp.readFile(file, 'utf-8'));
+                items.push({
+                    kind,
+                    id,
+                    nodePath,
+                    nodeLabel,
+                    title: String(parsed.meta?.label || parsed.meta?.title || parsed.meta?.name || id).trim(),
+                    description: String(parsed.meta?.description || '').trim().slice(0, 300),
+                    enabled: parsed.meta?.enabled !== false,
+                    isSelf: nodePath === selfPath,
+                });
+            }
+            catch { /* битый файл навыка пропускаем */ }
+        }
+    };
+    for (const t of targets) {
+        const aiDir = t.engineMeta ? path.join(t.engineMeta, 'ai') : (nodeMetaDir(t.node) ? path.join(nodeMetaDir(t.node), 'ai') : '');
+        if (!aiDir)
+            continue;
+        await scan(aiDir, 'skill', t.nodePath, t.label);
+        await scan(aiDir, 'agent', t.nodePath, t.label);
+    }
+    items.sort((a, b) => (a.isSelf === b.isSelf ? 0 : (a.isSelf ? -1 : 1)) || TREE_LABEL_COLLATOR.compare(a.title || a.id, b.title || b.id));
+    return { items, selfPath, points: targets.map(t => ({ path: t.nodePath, label: t.label })) };
 }
 
 /**
