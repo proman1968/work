@@ -1678,7 +1678,7 @@ export async function installLocalPythonDeps(packages = [], { rootDir = process.
         if (!(await pythonHasPip(py.cmd, py.args))) {
             const msg = `Не удалось подготовить Python-пакеты (${clean.join(', ')}): у интерпретатора ${py.cmd} нет pip. Установите пакеты python3-venv и python3-pip либо обеспечьте доступ к GitHub для загрузки uv.`;
             _pythonProvisionState = { active: false, stage: '', packages: clean, startedAt: 0, lastError: msg };
-            return { ok: false, error: msg };
+            return { ok: false, packages: clean, error: msg };
         }
     }
     const rtDir = runtimeRoot(rootDir);
