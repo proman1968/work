@@ -214,5 +214,14 @@ Uninstall: `watchdog.mjs --stop` → `autostart.mjs remove` → удаление
    `wrapperVersion` передаётся, `runtime-config.mjs` добавлен в `CORE_ROOT_SCRIPTS`/`TRACKED_ROOTS`,
    проза заметок и `docs/autonomous-install-and-licensing.md` (§9) синхронизированы, тесты расширены
    (BOM, .bat-маршрутизация, tracked-резолвер).
+7. Прогон на Windows выявил и исправил: запуск bootstrap на `ssPostInstall` (после распаковки `[Files]`,
+   иначе -196608 «-File не существует»); каталог приватного node в PATH перед `npm i` (lifecycle-скрипты
+   пакетов, напр. ssh2, искали `node`); UTF-8 BOM у `bootstrap.ps1`. Установка и работа приложения подтверждены.
+8. Прогресс установки (вариант 1 + детали + прогресс скачивания): `progress.ini` (key=value, атомарно),
+   `Download-WithProgress` (HttpWebRequest, байты, троттлинг), асинхронный `ewNoWait` + цикл опроса
+   с `AppProcessMessage` (user32), живой бар + подпись шага + объём загрузки; кнопка «Детали» (оба режима)
+   с `TNewMemo` живого лога (UTF-8 через `MultiByteToWideChar`), в Расширенном развёрнуто сразу.
+   Компиляция IS 7.1.1 чистая (без предупреждений/хинтов).
 
 > Реализация Inno/PowerShell/WinSW/schtasks на Linux не исполняется — проверка инсталлятора на Windows обязательна.
+> Компиляция проверяется кроссплатформенно: `docker run --rm -i -v "$PWD:/work" amake/innosetup work.iss`.

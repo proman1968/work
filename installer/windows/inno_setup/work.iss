@@ -43,7 +43,7 @@ Name: "{group}\Остановка WORK"; Filename: "{app}\data\stop.bat"
 Name: "{group}\Статус WORK"; Filename: "{app}\data\autostart.bat"; Parameters: "status"
 
 [Run]
-Filename: "{#MyAppURL}"; Description: "Открыть WORK в браузере"; Flags: postinstall shellexec nowait skipifsilent
+Filename: "{#MyAppURL}"; Description: "Открыть WORK в браузере"; Flags: postinstall shellexec nowait skipifsilent; Check: InstallOKCheck
 
 [UninstallRun]
 Filename: "{app}\data\stop.bat"; RunOnceId: "StopWork"
@@ -59,6 +59,64 @@ var
   NodePathPage: TInputFileWizardPage;
   AutostartPage: TInputOptionWizardPage;
   RemoveDataPage: TInputOptionWizardPage;
+  DetailsBtn: TNewButton;
+  LogMemo: TNewMemo;
+  DetailsCreated: Boolean;
+  LastLogText: String;
+  InstallOK: Boolean;
+
+const
+  PM_REMOVE = 1;
+type
+  TMsgPoint = record X, Y: LONG; end;
+  TMsg = record
+    hwnd: HWND;
+    message: UINT;
+    wParam: WPARAM;
+    lParam: LPARAM;
+    time: DWORD;
+    pt: TMsgPoint;
+  end;
+
+function PeekMessage(var lpMsg: TMsg; hWnd: HWND; wMsgFilterMin, wMsgFilterMax, wRemoveMsg: UINT): LongInt;
+  external 'PeekMessageA@user32.dll stdcall';
+function TranslateMessage(var lpMsg: TMsg): BOOL;
+  external 'TranslateMessage@user32.dll stdcall';
+function DispatchMessage(var lpMsg: TMsg): LRESULT;
+  external 'DispatchMessageA@user32.dll stdcall';
+function SendMessage(hWnd: HWND; Msg: UINT; wParam: WPARAM; lParam: LPARAM): LRESULT;
+  external 'SendMessageA@user32.dll stdcall';
+
+// Прокачка очереди сообщений, чтобы UI оставался живым в цикле опроса прогресса.
+procedure AppProcessMessage;
+var
+  Msg: TMsg;
+begin
+  while PeekMessage(Msg, 0, 0, 0, PM_REMOVE) <> 0 do
+  begin
+    TranslateMessage(Msg);
+    DispatchMessage(Msg);
+  end;
+end;
+
+function MultiByteToWideChar(CodePage: Cardinal; dwFlags: Cardinal; lpMultiByteStr: AnsiString; cbMultiByte: Integer; lpWideCharStr: String; cchWideChar: Integer): Integer;
+  external 'MultiByteToWideChar@kernel32.dll stdcall';
+
+function Utf8ToWide(const S: AnsiString): String;
+var
+  Len: Integer;
+begin
+  Result := '';
+  if Length(S) = 0 then Exit;
+  Len := MultiByteToWideChar(65001, 0, S, Length(S), Result, 0);
+  if Len <= 0 then
+  begin
+    Result := String(S);
+    Exit;
+  end;
+  SetLength(Result, Len);
+  MultiByteToWideChar(65001, 0, S, Length(S), Result, Len);
+end;
 
 function GetDefaultDir(Param: String): String;
 begin
@@ -66,6 +124,12 @@ begin
     Result := ExpandConstant('{sd}\ODANT-WORK')
   else
     Result := ExpandConstant('{localappdata}\ODANT-WORK');
+end;
+
+// Галочка запуска на финальной странице — только при успешной установке.
+function InstallOKCheck: Boolean;
+begin
+  Result := InstallOK;
 end;
 
 procedure InitializeWizard;
@@ -140,16 +204,115 @@ begin
   Result := '';
   if LoadStringFromFile(Path, S) then
   begin
-    Result := String(S);
+    Result := Utf8ToWide(S);
     if Length(Result) > MaxChars then
       Result := Copy(Result, Length(Result) - MaxChars + 1, MaxChars);
   end;
 end;
 
+// Значение key=value из progress.ini (построчно, чтобы total= не матчился внутри dl_total=).
+function ProgValue(const Text, Key: String): String;
+var
+  SL: TStringList;
+  I: Integer;
+  L: String;
+begin
+  Result := '';
+  SL := TStringList.Create;
+  try
+    SL.Text := Text;
+    for I := 0 to SL.Count - 1 do
+    begin
+      L := SL[I];
+      if Pos(Key + '=', L) = 1 then
+        Result := Copy(L, Length(Key) + 2, Length(L));
+    end;
+  finally
+    SL.Free;
+  end;
+end;
+
+function StepCaption(const Key: String): String;
+begin
+  if Key = 'node' then Result := 'Подготовка Node.js'
+  else if Key = 'winsw' then Result := 'Подготовка службы WinSW'
+  else if Key = 'app' then Result := 'Загрузка приложения WORK'
+  else if Key = 'npm' then Result := 'Установка зависимостей (npm)'
+  else if Key = 'autostart' then Result := 'Настройка автозапуска'
+  else if Key = 'start' then Result := 'Первый запуск сервера'
+  else Result := 'Установка…';
+end;
+
+procedure RefreshLogMemo;
+var
+  T: String;
+begin
+  if LogMemo = nil then Exit;
+  T := ReadFileTail(ExpandConstant('{tmp}\activity.log'), 8000);
+  LastLogText := T;
+  LogMemo.Lines.Text := T;
+  LogMemo.SelStart := Length(LogMemo.Text);
+  SendMessage(LogMemo.Handle, $00B7, 0, 0);
+end;
+
+procedure DetailsBtnClick(Sender: TObject);
+begin
+  LogMemo.Visible := not LogMemo.Visible;
+  if LogMemo.Visible then
+  begin
+    DetailsBtn.Caption := 'Скрыть детали';
+    RefreshLogMemo;
+  end
+  else
+    DetailsBtn.Caption := 'Детали';
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+var
+  P: TWinControl;
+begin
+  if (CurPageID = wpInstalling) and not DetailsCreated then
+  begin
+    P := WizardForm.ProgressGauge.Parent;
+    DetailsBtn := TNewButton.Create(WizardForm);
+    DetailsBtn.Parent := P;
+    DetailsBtn.Left := WizardForm.ProgressGauge.Left;
+    DetailsBtn.Top := WizardForm.ProgressGauge.Top + WizardForm.ProgressGauge.Height + 8;
+    DetailsBtn.Width := 140;
+    DetailsBtn.Height := 24;
+    DetailsBtn.Caption := 'Детали';
+    DetailsBtn.OnClick := @DetailsBtnClick;
+
+    LogMemo := TNewMemo.Create(WizardForm);
+    LogMemo.Parent := P;
+    LogMemo.Left := WizardForm.ProgressGauge.Left;
+    LogMemo.Top := DetailsBtn.Top + DetailsBtn.Height + 6;
+    LogMemo.Width := WizardForm.ProgressGauge.Width;
+    LogMemo.Height := P.ClientHeight - LogMemo.Top - 8;
+    if LogMemo.Height < 60 then LogMemo.Height := 60;
+    LogMemo.ScrollBars := ssVertical;
+    LogMemo.ReadOnly := True;
+    LogMemo.WordWrap := False;
+    LogMemo.Font.Name := 'Consolas';
+    LogMemo.Font.Size := 8;
+    LogMemo.Visible := (ModePage.SelectedValueIndex = 1);
+    if LogMemo.Visible then
+    begin
+      DetailsBtn.Caption := 'Скрыть детали';
+      RefreshLogMemo;
+    end;
+    WizardForm.FilenameLabel.Visible := False;
+    DetailsCreated := True;
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  Params, ModeStr, NodeSourceStr, AutostartStr, ScriptPath, LogPath: String;
-  ResultCode: Integer;
+  Params, ModeStr, NodeSourceStr, AutostartStr, ScriptPath, LogPath, ProgressPath: String;
+  ResultCode, Percent, FinalCode, NoProgress, Recv, Tot: Integer;
+  A: AnsiString;
+  PText, Key, Status, Caption, LogTail: String;
+  Done: Boolean;
 begin
   if CurStep <> ssPostInstall then
     Exit;
@@ -182,8 +345,10 @@ begin
 
   ScriptPath := ExpandConstant('{tmp}\bootstrap.ps1');
   LogPath := ExpandConstant('{tmp}\bootstrap.log');
+  ProgressPath := ExpandConstant('{tmp}\progress.ini');
   Params := '-NoProfile -ExecutionPolicy Bypass -File "' + ScriptPath + '"' +
     ' -InstallRoot "' + ExpandConstant('{app}') + '"' +
+    ' -TmpDir "' + ExpandConstant('{tmp}') + '"' +
     ' -Mode ' + ModeStr +
     ' -NodeSource ' + NodeSourceStr +
     ' -AutostartType ' + AutostartStr;
@@ -192,14 +357,77 @@ begin
 
   Log('[WORK] bootstrap: ' + Params);
   DeleteFile(LogPath);
-  if not Exec('cmd.exe', '/c powershell.exe ' + Params + ' > "' + LogPath + '" 2>&1', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  DeleteFile(ProgressPath);
+  WizardForm.ProgressGauge.Position := 0;
+  WizardForm.StatusLabel.Caption := 'Подготовка…';
+  if not Exec('cmd.exe', '/c powershell.exe ' + Params + ' > "' + LogPath + '" 2>&1', '', SW_HIDE, ewNoWait, ResultCode) then
   begin
     MsgBox('Не удалось запустить bootstrap установки.', mbError, MB_OK);
     Abort;
   end;
-  if ResultCode <> 0 then
+
+  // Опрос прогресса с прокачкой сообщений: живой бар, подпись шага, лог в «Детали».
+  FinalCode := 0;
+  Done := False;
+  NoProgress := 0;
+  repeat
+    AppProcessMessage;
+    Sleep(150);
+    if LoadStringFromFile(ProgressPath, A) then
+    begin
+      NoProgress := 0;
+      PText := String(A);
+      Percent := StrToIntDef(ProgValue(PText, 'percent'), 0);
+      Key := ProgValue(PText, 'key');
+      Status := ProgValue(PText, 'status');
+      WizardForm.ProgressGauge.Position := Percent;
+      Caption := StepCaption(Key);
+      Recv := StrToIntDef(ProgValue(PText, 'dl_received'), 0);
+      Tot := StrToIntDef(ProgValue(PText, 'dl_total'), 0);
+      if (Tot > 0) and (Recv < Tot) then
+        Caption := Caption + Format(' — загрузка %.1f / %.1f МБ (%d%%)', [Recv / 1048576.0, Tot / 1048576.0, Round(Recv * 100.0 / Tot)]);
+      WizardForm.StatusLabel.Caption := Caption;
+
+      if (LogMemo <> nil) and LogMemo.Visible then
+      begin
+        LogTail := ReadFileTail(ExpandConstant('{tmp}\activity.log'), 8000);
+        if LogTail <> LastLogText then
+        begin
+          LastLogText := LogTail;
+          LogMemo.Lines.Text := LogTail;
+          LogMemo.SelStart := Length(LogMemo.Text);
+          SendMessage(LogMemo.Handle, $00B7, 0, 0); // EM_SCROLLCARET — прокрутка к концу
+        end;
+      end;
+
+      if Status = 'done' then
+      begin
+        Done := True;
+        FinalCode := StrToIntDef(ProgValue(PText, 'exitCode'), 0);
+      end
+      else if Status = 'error' then
+      begin
+        Done := True;
+        FinalCode := StrToIntDef(ProgValue(PText, 'exitCode'), 1);
+        if FinalCode = 0 then FinalCode := 1;
+      end;
+    end
+    else
+    begin
+      Inc(NoProgress);
+      if NoProgress > 200 then // ~30 с без файла прогресса — сбой старта bootstrap
+      begin
+        Done := True;
+        FinalCode := -1;
+      end;
+    end;
+  until Done;
+
+  WizardForm.ProgressGauge.Position := 100;
+  InstallOK := (FinalCode = 0);
+  if FinalCode <> 0 then
   begin
-    MsgBox('Установка завершилась с ошибкой (код ' + IntToStr(ResultCode) + ').' + #13#10 +
+    MsgBox('Установка завершилась с ошибкой (код ' + IntToStr(FinalCode) + ').' + #13#10 +
       'Лог: ' + LogPath + #13#10#13#10 + ReadFileTail(LogPath, 1500), mbError, MB_OK);
     Abort;
   end;

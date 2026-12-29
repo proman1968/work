@@ -1,9 +1,11 @@
 ﻿# Bootstrap установки ODANT-WORK (Windows x64). Вызывается инсталлятором Inno Setup.
 # Скачивает и проверяет Node/WinSW/приложение, раскладывает install_root/{bin,data},
 # пишет bin/node.json (UTF-8 без BOM), ставит зависимости и автозапуск, делает первый старт.
+# Прогресс для инсталлятора: {TmpDir}\progress.ini (key=value, ASCII), лог — {TmpDir}\bootstrap.log.
 # Все решения продукта: installer/NOTES.md, installer/windows/NOTES.md.
 param(
     [Parameter(Mandatory = $true)][string]$InstallRoot,
+    [string]$TmpDir = '',
     [ValidateSet('default', 'extended')][string]$Mode = 'default',
     [ValidateSet('private', 'system-auto', 'system-path')][string]$NodeSource = 'private',
     [string]$SystemNodePath = '',
@@ -16,6 +18,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
 # Пины каналов из build.json (если параметры не переданы явно).
 $cfgPath = Join-Path $PSScriptRoot 'build.json'
@@ -28,17 +31,80 @@ if (Test-Path $cfgPath) {
     if (-not $PSBoundParameters.ContainsKey('PackageName') -and $cfg.packageName) { $PackageName = $cfg.packageName }
 }
 
-function Fail([string]$msg) { Write-Error "[WORK] $msg"; exit 1 }
-function Log([string]$msg) { Write-Host "[WORK] $msg" }
-function Download-File([string]$url, [string]$dest) {
-    Log "скачивание $url"
-    Invoke-WebRequest -Uri $url -OutFile $dest -UseBasicParsing
+function Fail([string]$msg) { throw "[WORK] $msg" }
+function Append-Activity([string]$line) {
+    if ($script:ActivityPath) {
+        [IO.File]::AppendAllText($script:ActivityPath, $line + "`n", (New-Object System.Text.UTF8Encoding $false))
+    }
 }
+function Log([string]$msg) { Write-Host "[WORK] $msg"; Append-Activity "[WORK] $msg" }
 function Get-Sha256([string]$path) { (Get-FileHash -Algorithm SHA256 -Path $path).Hash.ToLower() }
-# UTF-8 БЕЗ BOM: PowerShell 5.1 Set-Content -Encoding UTF8 пишет BOM, который ломает JSON.parse в Node.
 function Write-JsonNoBom([string]$path, $obj) {
     $json = $obj | ConvertTo-Json -Depth 10
     [IO.File]::WriteAllText($path, $json, (New-Object System.Text.UTF8Encoding $false))
+}
+
+# --- Прогресс для инсталлятора ---
+$script:Steps = @('node')
+if ($AutostartType -eq 'service') { $script:Steps += 'winsw' }
+$script:Steps += @('app', 'npm', 'autostart', 'start')
+$script:ProgressPath = if ($TmpDir) { Join-Path $TmpDir 'progress.ini' } else { Join-Path $env:TEMP 'work-progress.ini' }
+$script:ActivityPath = if ($TmpDir) { Join-Path $TmpDir 'activity.log' } else { Join-Path $env:TEMP 'work-activity.log' }
+
+function Write-ProgressIni([int]$step, [string]$key, [int]$percent, [string]$status, [long]$recv, [long]$tot, [int]$code) {
+    $content = "step=$step`nkey=$key`ntotal=$($script:Steps.Count)`npercent=$percent`nstatus=$status`ndl_received=$recv`ndl_total=$tot`nexitCode=$code`n"
+    $tmpFile = "$($script:ProgressPath).tmp"
+    [IO.File]::WriteAllText($tmpFile, $content, (New-Object System.Text.UTF8Encoding $false))
+    Move-Item -Force -Path $tmpFile -Destination $script:ProgressPath
+}
+function Set-StepProgress([string]$key, [double]$fraction, [long]$recv = 0, [long]$tot = 0) {
+    $idx = [array]::IndexOf($script:Steps, $key) + 1
+    $percent = [math]::Round((($idx - 1) + $fraction) / $script:Steps.Count * 100)
+    Write-ProgressIni $idx $key $percent 'running' $recv $tot 0
+}
+# Скачивание с байтовым прогрессом (ContentLength), троттлинг записи прогресса ~300 мс.
+function Download-WithProgress([string]$url, [string]$dest, [string]$key) {
+    Log "скачивание $url"
+    $req = [System.Net.HttpWebRequest]::Create($url)
+    $req.UserAgent = 'odant-work-setup'
+    $req.Timeout = 180000
+    $req.ReadWriteTimeout = 180000
+    $resp = $req.GetResponse()
+    $tot = $resp.ContentLength
+    $rs = $resp.GetResponseStream()
+    $fs = [System.IO.File]::Create($dest)
+    $buf = New-Object byte[] 65536
+    $recv = 0
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    try {
+        while (($read = $rs.Read($buf, 0, $buf.Length)) -gt 0) {
+            $fs.Write($buf, 0, $read)
+            $recv += $read
+            if ($sw.ElapsedMilliseconds -ge 300) {
+                $f = 0.0
+                if ($tot -gt 0) { $f = $recv / $tot }
+                Set-StepProgress $key $f $recv $tot
+                $sw.Restart()
+            }
+        }
+    }
+    finally { $fs.Close(); $rs.Close(); $resp.Close() }
+    Set-StepProgress $key 1 $tot $tot
+}
+
+# Сетевые операции с ретраями (транзиентные 5xx/таймауты шлюза), backoff 2/4/6 с.
+function Invoke-WithRetry([scriptblock]$Action, [string]$what, [int]$tries = 4) {
+    $attempt = 0
+    while ($true) {
+        $attempt++
+        try { return & $Action }
+        catch {
+            if ($attempt -ge $tries) { throw }
+            $delay = 2 * $attempt
+            Append-Activity "[WORK] $what: попытка $attempt не удалась ($($_.Exception.Message)) — повтор через ${delay} с"
+            Start-Sleep -Seconds $delay
+        }
+    }
 }
 
 $bin = Join-Path $InstallRoot 'bin'
@@ -49,13 +115,25 @@ $tmp = Join-Path $env:TEMP ("work-setup-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
 $wrapperVersion = ''
 
+# Освободить файлы предыдущей установки: остановить сервер/службу перед переустановкой,
+# иначе node.exe/node_modules заблокированы и Move-Item/Remove-Item падают.
+$prevNode = Join-Path $bin 'node\current\node.exe'
+$prevWatchdog = Join-Path $data 'scripts\watchdog.mjs'
+if ((Test-Path $prevNode) -and (Test-Path $prevWatchdog)) {
+    $prevEAP = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { & $prevNode $prevWatchdog --stop "--root=$data" 2>&1 | ForEach-Object { Append-Activity "stop: $_" } } catch {}
+    finally { $ErrorActionPreference = $prevEAP }
+}
+Set-StepProgress 'node' 0
+
 try {
     # --- 1. Node-рантайм ---
     $nodeExe = $null
     $npmCli = $null
     $nodeVersion = ''
     if ($NodeSource -eq 'private') {
-        $index = Invoke-RestMethod -Uri "$DistBase/index.json" -UseBasicParsing
+        $index = Invoke-WithRetry { Invoke-RestMethod -Uri "$DistBase/index.json" -UseBasicParsing } 'index.json Node'
         $prefix = "v$NodeChannel."
         $release = $index | Where-Object { $_.version.StartsWith($prefix) -and ($_.files -contains 'win-x64-zip') } |
             Sort-Object { [version]$_.version.TrimStart('v') } -Descending | Select-Object -First 1
@@ -64,9 +142,9 @@ try {
         $verDir = $ver.TrimStart('v')
         $zipName = "node-$ver-win-x64.zip"
         $zipPath = Join-Path $tmp $zipName
-        Download-File "$DistBase/$ver/$zipName" $zipPath
+        Invoke-WithRetry { Download-WithProgress "$DistBase/$ver/$zipName" $zipPath 'node' } 'Node ZIP'
         $sumsPath = Join-Path $tmp 'SHASUMS256.txt'
-        Download-File "$DistBase/$ver/SHASUMS256.txt" $sumsPath
+        Invoke-WithRetry { Invoke-WebRequest -Uri "$DistBase/$ver/SHASUMS256.txt" -OutFile $sumsPath -UseBasicParsing } 'SHASUMS256' | Out-Null
         $expected = $null
         foreach ($line in Get-Content $sumsPath) {
             if ($line -match "^([0-9a-fA-F]{64})\s+$([regex]::Escape($zipName))\s*$") { $expected = $Matches[1].ToLower() }
@@ -77,10 +155,15 @@ try {
         Expand-Archive -Path $zipPath -DestinationPath $xdir -Force
         $inner = Join-Path $xdir "node-$ver-win-x64"
         $target = Join-Path $bin "node\$verDir"
+        if (Test-Path $target) { Remove-Item -Recurse -Force $target }
         New-Item -ItemType Directory -Force -Path $target | Out-Null
         Get-ChildItem -Path $inner | Move-Item -Destination $target -Force
         $current = Join-Path $bin 'node\current'
-        if (Test-Path $current) { (Get-Item $current).Delete() }
+        if (Test-Path $current) {
+            $ci = Get-Item $current -Force
+            if ($ci.Attributes -band [IO.FileAttributes]::ReparsePoint) { [IO.Directory]::Delete($current) }
+            else { Remove-Item -Recurse -Force $current }
+        }
         New-Item -ItemType Junction -Path $current -Target $target | Out-Null
         $nodeExe = Join-Path $current 'node.exe'
         $npmCli = Join-Path $current 'node_modules\npm\bin\npm-cli.js'
@@ -106,20 +189,18 @@ try {
         Log "используется системный Node $nodeVersion ($nodeExe)"
     }
     if (-not $npmCli -or -not (Test-Path $npmCli)) { Fail "не найден npm-cli.js рядом с node: $npmCli" }
-
-    # Приватный node не в глобальном PATH: добавляем его каталог в PATH процесса, чтобы
-    # lifecycle-скрипты npm (например ssh2: cmd /c node install.js) находили node.
-    $env:PATH = (Split-Path $nodeExe) + ';' + $env:PATH
+    Set-StepProgress 'node' 1
 
     # --- 2. WinSW (только для службы), канал зафиксирован (2.x), сумма обязательна ---
     if ($AutostartType -eq 'service') {
-        $releases = Invoke-RestMethod -Uri 'https://api.github.com/repos/winsw/winsw/releases?per_page=30' -UseBasicParsing -Headers @{ 'User-Agent' = 'odant-work-setup' }
+        Set-StepProgress 'winsw' 0
+        $releases = Invoke-WithRetry { Invoke-RestMethod -Uri 'https://api.github.com/repos/winsw/winsw/releases?per_page=30' -UseBasicParsing -Headers @{ 'User-Agent' = 'odant-work-setup' } } 'WinSW releases'
         $rel = $releases | Where-Object { (-not $_.prerelease) -and $_.tag_name -match "^v$WinSWChannel\." } | Select-Object -First 1
         if (-not $rel) { Fail "нет стабильного релиза WinSW канала $WinSWChannel" }
         $asset = $rel.assets | Where-Object { $_.name -eq 'WinSW-x64.exe' } | Select-Object -First 1
         if (-not $asset) { Fail 'в релизе WinSW нет ассета WinSW-x64.exe' }
         $wrapper = Join-Path $bin 'ODANT-WORK.exe'
-        Download-File $asset.browser_download_url $wrapper
+        Invoke-WithRetry { Download-WithProgress $asset.browser_download_url $wrapper 'winsw' } 'WinSW'
         if (-not ($asset.digest -and $asset.digest -match '^sha256:([0-9a-fA-F]{64})$')) { Fail 'для WinSW нет digest sha256 — установка непроверенного бинаря запрещена' }
         if ((Get-Sha256 $wrapper) -ne $Matches[1].ToLower()) { Fail 'контрольная сумма WinSW не совпала' }
         $wrapperVersion = $rel.tag_name.TrimStart('v')
@@ -147,14 +228,16 @@ THE SOFTWARE.
 "@
         [IO.File]::WriteAllText((Join-Path $bin 'LICENSE-WinSW.txt'), $mit, (New-Object System.Text.UTF8Encoding $false))
         Log "WinSW $($rel.tag_name) установлен (сумма проверена)"
+        Set-StepProgress 'winsw' 1
     }
 
     # --- 3. Приложение (текущий релиз из npm registry) ---
-    $meta = Invoke-RestMethod -Uri "$Registry/$PackageName" -UseBasicParsing
+    Set-StepProgress 'app' 0
+    $meta = Invoke-WithRetry { Invoke-RestMethod -Uri "$Registry/$PackageName" -UseBasicParsing } 'npm registry'
     $latest = $meta.'dist-tags'.latest
     $dist = $meta.versions.$latest.dist
     $tgzPath = Join-Path $tmp "$PackageName-$latest.tgz"
-    Download-File $dist.tarball $tgzPath
+    Invoke-WithRetry { Download-WithProgress $dist.tarball $tgzPath 'app' } 'приложение'
     if ($dist.shasum) {
         $actual = (Get-FileHash -Algorithm SHA1 -Path $tgzPath).Hash.ToLower()
         if ($actual -ne $dist.shasum.ToLower()) { Fail "shasum пакета $PackageName не совпал" }
@@ -162,30 +245,51 @@ THE SOFTWARE.
     Log "приложение $PackageName@$latest"
     & tar.exe -xzf $tgzPath -C $data --strip-components=1
     if ($LASTEXITCODE -ne 0) { Fail "распаковка пакета приложения завершилась с кодом $LASTEXITCODE" }
+    Set-StepProgress 'app' 1
 
     # --- 4. Зависимости ---
+    Set-StepProgress 'npm' 0
+    # Приватный node не в глобальном PATH: добавляем его каталог в PATH процесса, чтобы
+    # lifecycle-скрипты npm (например ssh2: cmd /c node install.js) находили node.
+    $env:PATH = (Split-Path $nodeExe) + ';' + $env:PATH
     Push-Location $data
     try {
-        & $nodeExe $npmCli i --omit=dev --no-audit --no-fund
+        # 2>&1 + ErrorActionPreference=Stop бросал бы terminating error на первом stderr-предупреждении
+        # npm (npm warn …). Локально Continue: stderr течёт в лог как строки, итог — по $LASTEXITCODE.
+        $prevEAP = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            & $nodeExe $npmCli i --omit=dev --no-audit --no-fund 2>&1 | ForEach-Object { Append-Activity "$_" }
+        }
+        finally { $ErrorActionPreference = $prevEAP }
         if ($LASTEXITCODE -ne 0) { Fail "npm i завершился с кодом $LASTEXITCODE" }
     }
     finally { Pop-Location }
+    Set-StepProgress 'npm' 1
 
     # --- 5. Автозапуск (все виды имплементированы в scripts/autostart.mjs) ---
+    Set-StepProgress 'autostart' 0
     $autostart = Join-Path $data 'scripts\autostart.mjs'
     $asArgs = @('install', "--type=$AutostartType", "--root=$data")
     if ($wrapperVersion) { $asArgs += "--wrapper-version=$wrapperVersion" }
     & $nodeExe $autostart @asArgs
     if ($LASTEXITCODE -ne 0) { Fail "настройка автозапуска завершилась с кодом $LASTEXITCODE" }
+    Set-StepProgress 'autostart' 1
 
     # --- 6. Первый старт ---
+    Set-StepProgress 'start' 0
     $watchdog = Join-Path $data 'scripts\watchdog.mjs'
     & $nodeExe $watchdog --start "--root=$data"
+    Set-StepProgress 'start' 1
+    Write-ProgressIni $script:Steps.Count 'start' 100 'done' 0 0 0
     Log "установка завершена: http://localhost:8001/"
     exit 0
 }
 catch {
-    Fail $_.Exception.Message
+    Write-ProgressIni 0 'error' 0 'error' 0 0 1
+    Append-Activity "[WORK] ОШИБКА: $($_.Exception.Message)"
+    Write-Error $_.Exception.Message
+    exit 1
 }
 finally {
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
