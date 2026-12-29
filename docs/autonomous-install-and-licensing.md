@@ -173,3 +173,16 @@ owk1.<base64url(JSON_payload)>.<base64url(Ed25519_signature)>
 - Ключ `authority-key.json` хранится в `#system/` плагина `PLUGINS/licensing`; выданные лицензии `WORK-LIC-v1`, `WORK-MOD-LIC-v1` и `WORK-MOD-LIC-v2` остаются валидными, а ключ также подписывает аттестацию узлов для `/NODES`.
 - Пакет локальной модели (`.$ai`) поставляется вместе с весами: код и манифест в ZIP, веса — отдельными файлами релиза с потоковой отдачей по HTTP Range, докачкой и SHA-256 (`sources/modules/marketplace/streaming.js`).
 - Данные сервера поддержки — в корневой `.data/work.db`; пользовательские плагины явно подключаются копиями в `/USERS` и проецируют свои `$data`-классы в `/USERS` (общая матрица `LINKS` контейнера действует на всех `$user`). Миграция legacy `license-server` — `scripts/migrate-license-store.mjs` и метод `support_migrate_legacy_store`; подробности — `docs/ecosystem-hub.md`.
+
+---
+
+## 9. Инсталлятор Windows (Inno Setup)
+
+Для одиночных машин Windows x64 предусмотрен инсталлятор на Inno Setup (`installer/windows/inno_setup/`), не заменяющий, а дополняющий установку через `npm`/`npx` (§1). Решения и раскладка: `installer/NOTES.md`, `installer/windows/NOTES.md`.
+
+- **Онлайн-установка текущих версий**: приложение — последний релиз `odant-work` из npm registry; Node — актуальный патч зафиксированного LTS-мажора (26) с nodejs.org (ZIP + `SHASUMS256.txt`, проверка SHA-256); обёртка службы WinSW — стабильный релиз канала 2.x с GitHub Releases (обязательная проверка digest).
+- **Раскладка**: `install_root\bin\node\<version>\` (приватный Node) + `bin\node\current` (junction) + `bin\node.json` (источник истины о рантайме) + `bin\ODANT-WORK.exe`/`.xml` (WinSW); `install_root\data\` — рабочий корень WORK. По умолчанию `install_root = %SystemDrive%\ODANT-WORK`.
+- **Два режима**: «По умолчанию» (per-machine, приватный Node, служба) и «Расширенный» (выбор области, источника Node — приватный/системный из PATH/полный путь — и вида автозапуска: `service`/`onstart`/`onlogon`/`none`; без админа доступны только `onlogon`/`none`). Вид хранится в `#system/autostart.json`.
+- **Автозапуск и ручной контроль**: все виды имплементированы в `scripts/autostart.mjs` (общие резолверы — `scripts/runtime-config.mjs`); `start.bat`/`stop.bat` маршрутизируют по владельцу процесса (служба → SCM, задача → Планировщик, иначе watchdog). Служба запускает `watchdog.mjs --boot`, а не `run.mjs` напрямую.
+- **Обновление рантайма**: патчи приватного Node доставляет автообновление (`checkAndApplyNodeRuntimeUpdate` в `sources/host/auto-updater.js`): side-by-side распаковка → переключение `node.json`/junction → `spawn scripts/autostart.mjs reregister`. Мажоры Node и обновление WinSW — только новым инсталлятором. Системный Node (`mode:"system"`) и установка без `node.json` (npm/npx) не затрагиваются — прежнее поведение сохраняется.
+

@@ -1,0 +1,7 @@
+{
+  "nodeChannel": "26",
+  "winSwChannel": "2",
+  "registry": "https://registry.npmjs.org",
+  "distBase": "https://nodejs.org/dist",
+  "packageName": "odant-work"
+}

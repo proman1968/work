@@ -14,6 +14,7 @@ import http from 'node:http';
 import childProcess from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { rootSystemDir } from '../sources/host/system-dir.js';
+import { resolveNodeRuntime, resolveAutostartConfig, wrapperPathOf } from './runtime-config.mjs';
 
 export const RESTART_EXIT_CODE = 75;
 const MAX_LOG_BYTES = 10 * 1024 * 1024;
@@ -239,7 +240,7 @@ async function terminatePid(pid, timeoutMs = 5000) {
     return !isPidAlive(pid);
 }
 
-function stopSystemAutostartUnitIfRunning() {
+function stopSystemAutostartUnitIfRunning(workRoot) {
     try {
         if (process.platform === 'linux' && fs.existsSync('/run/systemd/system')) {
             for (const cmd of [
@@ -250,6 +251,12 @@ function stopSystemAutostartUnitIfRunning() {
             }
         }
         else if (process.platform === 'win32') {
+            // Owner-aware: служба WinSW останавливается через SCM, задача — через Планировщик.
+            const cfg = resolveAutostartConfig(workRoot);
+            if (cfg?.type === 'service') {
+                const wrapper = wrapperPathOf(workRoot);
+                try { childProcess.execSync(`"${wrapper}" stop`, { stdio: 'ignore' }); } catch { /* ignore */ }
+            }
             try {
                 childProcess.execSync('schtasks /End /TN "ODANT-WORK"', { stdio: 'ignore' });
             }
@@ -267,6 +274,10 @@ export function backoffForAttempt(attempt) {
 export async function runSupervisor({ workRoot = resolveWorkRoot(), boot = false } = {}) {
     const p = pathsOf(workRoot);
     fs.mkdirSync(p.sysDir, { recursive: true });
+
+    // Приватный рантайм (bin/node.json): prepend каталог node в PATH дочернего сервера,
+    // чтобы run.mjs/автообновление находили npm. Нет node.json (npm/npx) — пустой env, прежнее поведение.
+    const runtimeEnv = resolveNodeRuntime(workRoot).env;
 
     const existingWatchdog = readPidFile(p.watchdogPid);
     if (existingWatchdog && existingWatchdog !== process.pid && isPidAlive(existingWatchdog)) {
@@ -327,6 +338,7 @@ export async function runSupervisor({ workRoot = resolveWorkRoot(), boot = false
             const startedAt = Date.now();
             const childEnv = {
                 ...process.env,
+                ...runtimeEnv,
                 ...nextExtraEnv,
                 WORK_WATCHDOG: '1',
             };
@@ -457,7 +469,7 @@ export async function stopWork({ workRoot = resolveWorkRoot() } = {}) {
     fs.writeFileSync(p.stoppedMarker, JSON.stringify({ pid: process.pid, time: Date.now(), reason: 'stop-command' }), 'utf8');
     try { fs.rmSync(p.restartRequest, { force: true }); } catch { /* ignore */ }
 
-    stopSystemAutostartUnitIfRunning();
+    stopSystemAutostartUnitIfRunning(workRoot);
 
     const wdPid = readPidFile(p.watchdogPid);
     if (wdPid && isPidAlive(wdPid))
@@ -495,6 +507,8 @@ export async function printStatus({ workRoot = resolveWorkRoot() } = {}) {
     console.log(`Сервер (${p.runPid}): ${srvAlive ? `работает (PID ${srvPid})` : 'остановлен'}`);
     console.log(`Watchdog (${p.watchdogPid}): ${wdAlive ? `работает (PID ${wdPid})` : 'остановлен'}`);
     console.log(`Маркер остановки: ${fs.existsSync(p.stoppedMarker) ? 'да' : 'нет'}`);
+    const cfg = resolveAutostartConfig(workRoot);
+    console.log(`Автозапуск: ${cfg?.type || 'не настроен (legacy)'}`);
 }
 
 const isMain = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;

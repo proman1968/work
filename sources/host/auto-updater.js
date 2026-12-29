@@ -213,6 +213,7 @@ const CORE_ROOT_SCRIPTS = new Set([
     'autostart.sh',
     'scripts/watchdog.mjs',
     'scripts/autostart.mjs',
+    'scripts/runtime-config.mjs',
 ]);
 
 export function isCoreEnginePath(relPath, absRoot = process.cwd()) {
@@ -246,6 +247,7 @@ const TRACKED_ROOTS = [
     'autostart.sh',
     'scripts/watchdog.mjs',
     'scripts/autostart.mjs',
+    'scripts/runtime-config.mjs',
     'sources',
     'oda',
     '$server',
@@ -1091,6 +1093,196 @@ export function stopAutoUpdateDaemon() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Обновление приватного Node-рантайма (инсталляторная раскладка bin/node.json).
+// Патчи pinned-мажора доставляются автоматически; мажоры — только новым инсталлятором.
+// Системный Node (mode:"system") и установка без node.json (npm/npx) не затрагиваются.
+// ---------------------------------------------------------------------------
+
+export const DEFAULT_NODE_DIST_BASE = process.env.WORK_NODE_DIST_BASE || 'https://nodejs.org/dist';
+
+/** Имя ZIP-поставки Node для Windows x64 (version с префиксом `v`). */
+export function nodeZipName(version) {
+    return `node-${version}-win-x64.zip`;
+}
+
+/**
+ * Выбрать актуальный релиз pinned-мажора из `dist/index.json` (массив `{ version, files }`).
+ * Берётся максимальная версия `v<channel>.*`, у которой есть `win-x64-zip`. null — если нет.
+ */
+export function selectNodeRelease(index, channel = '26') {
+    const list = Array.isArray(index) ? index : [];
+    const prefix = `v${String(channel).replace(/^v/i, '')}.`;
+    let best = null;
+    for (const item of list) {
+        const version = String(item?.version || '');
+        if (!version.startsWith(prefix))
+            continue;
+        const files = Array.isArray(item?.files) ? item.files : [];
+        if (!files.includes('win-x64-zip'))
+            continue;
+        if (!best || compareSemver(version, best.version) > 0)
+            best = { version, zip: nodeZipName(version) };
+    }
+    return best;
+}
+
+/** Разобрать `SHASUMS256.txt` (`<sha256>  <filename>`) в объект filename → sha256. */
+export function parseShasums256(text) {
+    const out = {};
+    for (const line of String(text || '').split(/\r?\n/)) {
+        const m = line.trim().match(/^([0-9a-f]{64})\s+(.+)$/i);
+        if (m)
+            out[m[2].trim()] = m[1].toLowerCase();
+    }
+    return out;
+}
+
+/** Проверить SHA-256 буфера ZIP против ожидаемого значения. */
+export function verifyNodeZip(buffer, expectedSha256) {
+    if (!expectedSha256)
+        return false;
+    return sha256Buffer(buffer) === String(expectedSha256).toLowerCase();
+}
+
+/** Каталог bin инсталляторной раскладки: `<workRoot>/../bin`. */
+function runtimeBinDirOf(workRoot) {
+    return path.resolve(workRoot, '..', 'bin');
+}
+
+/** Распаковать ZIP Node в каталог версии (Win: tar.exe + выравнивание вложенной папки). Injectable для тестов. */
+async function extractNodeZipDefault(zipBuffer, targetDir, version) {
+    const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'work-node-'));
+    try {
+        const zipFile = path.join(tmpBase, 'node.zip');
+        fs.writeFileSync(zipFile, zipBuffer);
+        const extractDir = path.join(tmpBase, 'x');
+        fs.mkdirSync(extractDir, { recursive: true });
+        await new Promise((resolve, reject) => {
+            const p = spawn('tar.exe', ['-xf', zipFile, '-C', extractDir], { windowsHide: true, stdio: 'ignore' });
+            p.on('close', code => code === 0 ? resolve() : reject(new Error(`tar.exe exited ${code}`)));
+            p.on('error', reject);
+        });
+        // ZIP содержит вложенную папку node-vX-win-x64 — переносим её содержимое в targetDir.
+        const inner = path.join(extractDir, `node-${version}-win-x64`);
+        const src = fs.existsSync(inner) ? inner : extractDir;
+        fs.mkdirSync(targetDir, { recursive: true });
+        for (const name of fs.readdirSync(src))
+            fs.renameSync(path.join(src, name), path.join(targetDir, name));
+    }
+    finally {
+        fs.rmSync(tmpBase, { recursive: true, force: true });
+    }
+}
+
+/** Обновить junction `bin/node/current` → активная версия (Windows). Ошибка — наружу, не глотаем. */
+function pointCurrentJunction(binDir, targetDir) {
+    const current = path.join(binDir, 'node', 'current');
+    try { fs.rmSync(current, { force: true, recursive: true }); } catch { /* ignore */ }
+    if (process.platform === 'win32')
+        fs.symlinkSync(targetDir, current, 'junction');
+    else
+        fs.symlinkSync(targetDir, current, 'dir');
+}
+
+/** Удалить старые версии Node, оставив активную и одну предыдущую (откат). */
+function pruneOldNodeVersions(binDir, activeVersion) {
+    const nodeRoot = path.join(binDir, 'node');
+    let dirs = [];
+    try { dirs = fs.readdirSync(nodeRoot).filter(d => d !== 'current' && /^\d+\.\d+\.\d+$/.test(d)); }
+    catch { return; }
+    dirs.sort((a, b) => compareSemver(b, a));
+    const keep = new Set([activeVersion, dirs.find(d => d !== activeVersion)].filter(Boolean));
+    for (const d of dirs) {
+        if (keep.has(d))
+            continue;
+        try { fs.rmSync(path.join(nodeRoot, d), { recursive: true, force: true }); } catch { /* ignore */ }
+    }
+}
+
+/**
+ * Проверить и применить патч приватного Node-рантайма: nodejs.org index.json → последний релиз
+ * pinned-мажора → ZIP + SHASUMS256 → проверка SHA-256 → распаковка side-by-side → переключение
+ * node.json + junction current → spawn `autostart.mjs reregister` (перерегистрация владельца).
+ * Только mode:"private"; system/npm-npx пропускаются. Мажор не меняется (channel фиксирован).
+ */
+export async function checkAndApplyNodeRuntimeUpdate({
+    workRoot,
+    channel,
+    fetchImpl = globalThis.fetch,
+    extractZipImpl = extractNodeZipDefault,
+    spawnImpl = spawn,
+    distBase = DEFAULT_NODE_DIST_BASE,
+} = {}) {
+    const binDir = runtimeBinDirOf(workRoot);
+    const nodeJsonPath = path.join(binDir, 'node.json');
+    let cfg = null;
+    try {
+        let text = fs.readFileSync(nodeJsonPath, 'utf8');
+        if (text.charCodeAt(0) === 0xFEFF)
+            text = text.slice(1); // UTF-8 BOM (PowerShell 5.1)
+        cfg = JSON.parse(text);
+    }
+    catch { cfg = null; }
+    if (!cfg || cfg.mode !== 'private')
+        return { skipped: true, reason: 'нет приватного рантайма (node.json mode != private)' };
+
+    const ch = String(channel ?? cfg.channel ?? '26').replace(/^v/i, '');
+    const currentVersion = String(cfg.version || '0.0.0');
+    const base = String(distBase).replace(/\/+$/, '');
+    const indexRes = await fetchImpl(`${base}/index.json`);
+    if (!indexRes.ok)
+        throw new Error(`nodejs.org index.json ответил HTTP ${indexRes.status}`);
+    const index = await indexRes.json();
+    const release = selectNodeRelease(index, ch);
+    if (!release)
+        return { updated: false, reason: `нет релизов канала ${ch} с win-x64-zip` };
+    if (compareSemver(release.version, currentVersion) <= 0)
+        return { updated: false, currentVersion, latestVersion: release.version };
+
+    const versionDir = release.version.replace(/^v/i, '');
+    const zipRes = await fetchImpl(`${base}/${release.version}/${release.zip}`);
+    if (!zipRes.ok)
+        throw new Error(`скачивание ${release.zip}: HTTP ${zipRes.status}`);
+    const zipBuffer = Buffer.from(await zipRes.arrayBuffer());
+    const sumsRes = await fetchImpl(`${base}/${release.version}/SHASUMS256.txt`);
+    if (!sumsRes.ok)
+        throw new Error(`SHASUMS256.txt: HTTP ${sumsRes.status}`);
+    const sums = parseShasums256(await sumsRes.text());
+    const expected = sums[release.zip];
+    if (!verifyNodeZip(zipBuffer, expected))
+        throw new Error(`контрольная сумма ${release.zip} не совпала (ожидалась ${expected})`);
+
+    const targetDir = path.join(binDir, 'node', versionDir);
+    await extractZipImpl(zipBuffer, targetDir, release.version);
+
+    const nextCfg = {
+        ...cfg,
+        channel: ch,
+        version: versionDir,
+        path: `node/${versionDir}`,
+        sha256: expected,
+        updatedAt: new Date().toISOString(),
+    };
+    fs.writeFileSync(nodeJsonPath, JSON.stringify(nextCfg, null, 2) + '\n', 'utf8');
+    pointCurrentJunction(binDir, targetDir);
+    pruneOldNodeVersions(binDir, versionDir);
+
+    // Перерегистрация автозапуска под новый node (служба/задача). Системный режим не трогаем.
+    const autostartScript = fs.existsSync(path.join(workRoot, 'scripts', 'autostart.mjs'))
+        ? path.join(workRoot, 'scripts', 'autostart.mjs')
+        : path.join(workRoot, 'node_modules', 'odant-work', 'scripts', 'autostart.mjs');
+    try {
+        const child = spawnImpl(process.execPath, [autostartScript, 'reregister', `--root=${workRoot}`], {
+            cwd: workRoot, stdio: 'ignore', detached: true, windowsHide: true,
+        });
+        child.unref?.();
+    }
+    catch { /* ignore */ }
+
+    return { updated: true, version: versionDir, previousVersion: currentVersion, sha256: expected };
+}
+
 /**
  * Запустить фоновую периодическую проверку обновлений из npm (по умолчанию каждые 10 мин, только проверка).
  * Интервал пересчитывается после каждой проверки и при изменении состояния (в т.ч. ручной правке
@@ -1112,8 +1304,11 @@ export function startAutoUpdateDaemon({
         try {
             const cur = loadAutoUpdateState(rootDir);
             if (!cur.enabled) return;
-            if (autoApply)
+            if (autoApply) {
                 await checkAndApplyNpmUpdate({ rootDir, fetchImpl, installDeps: true });
+                await checkAndApplyNodeRuntimeUpdate({ workRoot: rootDir, fetchImpl }).catch(err =>
+                    console.warn('[auto-updater] node runtime:', err?.message || err));
+            }
             else
                 await checkForNpmUpdates({ rootDir, fetchImpl });
         }
