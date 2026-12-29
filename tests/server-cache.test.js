@@ -94,7 +94,7 @@ describe('адресная рассылка сброса', () => {
 
     it('reset: сообщение получают только подписчики самого элемента', async () => {
         const got = { a: [], b: [], c: [] };
-        const sock = (name, events) => ({ ws: { send: m => got[name].push(JSON.parse(m)) }, events });
+        const sock = (name, events) => ({ ws: { readyState: 1, send: m => got[name].push(JSON.parse(m)) }, events });
         $server.sessions.__test = { sockets: {
             a: sock('a', ['/X/@items']),
             b: sock('b', ['/X/Y/@items', '/X/Y']),
