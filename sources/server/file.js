@@ -6,7 +6,7 @@ import { assertZipSafe } from './zip-guard.js';
 import { extractOfficeOrPdfTextAsync, spreadsheetToText } from '../modules/office/index.js';
 import { workspaceStackOfFile } from './class/workspace.js';
 import { FS } from './index.js';
-import { $folder } from './folder.js';
+import { $folder, inheritRaw, nextInheritAncestor, warnInheritCycle } from './folder.js';
 import { MERGE } from "../host/babel-merge.js";
 import * as LOGS from './logs.js';
 import * as REFS from './access/refs.js';
@@ -505,14 +505,20 @@ export class $file extends $folder{
      * @returns {Promise<string|Buffer>} Строка (при encoding) или Buffer
      */
     async load(params = {encoding: 'utf8'}){
-        await this.assertAccess(params, FS.$class.ACCESS_LEVEL.READ);
-        if(fs.existsSync(this.dir)){
-            return fsp.readFile(this.dir, params);
+        const visited = new Set();
+        let cur = this;
+        while (cur) {
+            await cur.assertAccess(params, FS.$class.ACCESS_LEVEL.READ);
+            if (fs.existsSync(cur.dir))
+                return fsp.readFile(cur.dir, params);
+            const rawCur = inheritRaw(cur);
+            if (visited.has(rawCur)) {
+                warnInheritCycle('$file.load', this, cur);
+                break;
+            }
+            visited.add(rawCur);
+            cur = await nextInheritAncestor(cur);
         }
-
-        let ancestor = await this.inherit_ancestor;
-        if(ancestor)
-            return ancestor.load(params)
         throw new Error(`file ${this.path} not found`);
     }
     /**
@@ -521,25 +527,48 @@ export class $file extends $folder{
      * @returns {Promise<string>} Извлечённый текст
      */
     async read_text(params = {}){
-        await this.assertAccess(params, FS.$class.ACCESS_LEVEL.READ);
-        if (!fs.existsSync(this.dir)) {
-            const ancestor = await this.inherit_ancestor;
-            if (ancestor)
-                return ancestor.read_text(params);
-            throw new Error(`file ${this.path} not found`);
+        const visited = new Set();
+        let cur = this;
+        while (cur) {
+            await cur.assertAccess(params, FS.$class.ACCESS_LEVEL.READ);
+            if (fs.existsSync(cur.dir)) {
+                const buf = await fsp.readFile(cur.dir);
+                return extractText(buf, cur.ext, cur.dir);
+            }
+            const rawCur = inheritRaw(cur);
+            if (visited.has(rawCur)) {
+                warnInheritCycle('$file.read_text', this, cur);
+                break;
+            }
+            visited.add(rawCur);
+            cur = await nextInheritAncestor(cur);
         }
-        const buf = await fsp.readFile(this.dir);
-        return extractText(buf, this.ext, this.dir);
+        throw new Error(`file ${this.path} not found`);
     }
     async inherit() {
         return this[R].cache['_inherit'] ??= new AsyncPromise(async () => {
-            const ancestor = await this.inherit_ancestor;
-            if (ancestor && ancestor.real_dir !== this.real_dir) {
-                const selfData = await this.load();
-                const ancestorData = await ancestor.inherit();
-                return MERGE.mergeScripts(ancestorData, selfData);
+            const chain = [];
+            const visited = new Set();
+            let cur = this;
+            while (cur) {
+                const rawCur = inheritRaw(cur);
+                if (visited.has(rawCur)) {
+                    warnInheritCycle('$file.inherit', this, cur);
+                    break;
+                }
+                visited.add(rawCur);
+                chain.push(cur);
+                const ancestor = await nextInheritAncestor(cur);
+                if (!ancestor || ancestor.real_dir === cur.real_dir)
+                    break;
+                cur = ancestor;
             }
-            return this.load();
+            let script = '';
+            for (let i = chain.length - 1; i >= 0; i--) {
+                const data = await chain[i].load();
+                script = i === chain.length - 1 ? data : MERGE.mergeScripts(script, data);
+            }
+            return script;
         });
     }
 
@@ -558,11 +587,19 @@ export class $file extends $folder{
     async download(params = {}, force = false){
         const isPublicRootAsset = this.path === '/sw.js' || this.path === '/favicon.ico' || this.path === '/logo.png';
         if(!force && !isPublicRootAsset) await this.assertAccess(params, FS.$class.ACCESS_LEVEL.READ);
-        if(fs.existsSync(this.dir))
-            return fs.createReadStream(this.dir);
-        const ancestor = await this.inherit_ancestor;
-        if(ancestor)
-            return ancestor.download(params, true);
+        const visited = new Set();
+        let cur = this;
+        while (cur) {
+            if (fs.existsSync(cur.dir))
+                return fs.createReadStream(cur.dir);
+            const rawCur = inheritRaw(cur);
+            if (visited.has(rawCur)) {
+                warnInheritCycle('$file.download', this, cur);
+                break;
+            }
+            visited.add(rawCur);
+            cur = await nextInheritAncestor(cur);
+        }
         throw new Error(`file ${this.path} not found`);
     }
     /**

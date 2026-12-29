@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
+import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
 import { $item } from '../core.js';
 import { DOMParser } from 'linkedom';
@@ -28,6 +29,45 @@ function readOwnTypeRefsSync(metaRealDir) {
 
 /** Происхождение слоя `~`: шаблонная ветка активного плагина (`plugin-template`) и её `pluginPath`. */
 const LAYER_PROVENANCE = new WeakMap();
+
+/** Сырой объект за реактивным прокси — для сравнения идентичности в обходах наследования. */
+export function inheritRaw(node) {
+    try {
+        return node?.[R]?.target || node;
+    }
+    catch {
+        return node;
+    }
+}
+
+const _inheritCycleWarned = new Set();
+
+/** Однократный (до 64 записей) лог цикла inherit_ancestor вместо зависания. */
+export function warnInheritCycle(where, start, node) {
+    const startLabel = start?.path || start?.id || '';
+    const nodeLabel = node?.path || node?.id || '';
+    const key = `${where}|${startLabel}|${nodeLabel}`;
+    if (_inheritCycleWarned.has(key) || _inheritCycleWarned.size >= 64)
+        return;
+    _inheritCycleWarned.add(key);
+    console.warn(`[WORK][inherit] цикл inherit_ancestor (${where}): ${startLabel} -> ${nodeLabel}`);
+}
+
+export async function nextInheritAncestor(node) {
+    let next = null;
+    try {
+        next = await node.inherit_ancestor;
+    }
+    catch {
+        next = null;
+    }
+    if (!next || Reactor.equal(next, node))
+        return null;
+    return next;
+}
+
+/** Контекст рекурсии _children по inherit_ancestor (защита от цикла). */
+const inheritChildrenStorage = new AsyncLocalStorage();
 
 function markPluginLayerOrigin(folder, plugin) {
     if (!folder || typeof folder !== 'object')
@@ -380,7 +420,14 @@ export class $folder extends $item{
                 }
                 continue;
             }
-            for (let cur = layer; cur; cur = await cur.inherit_ancestor) {
+            const visitedAnc = new Set();
+            for (let cur = layer; cur; ) {
+                const rawCur = inheritRaw(cur);
+                if (visitedAnc.has(rawCur)) {
+                    warnInheritCycle('_collect_class_js', layer, cur);
+                    break;
+                }
+                visitedAnc.add(rawCur);
                 const real = cur.real_source || cur;
                 const own = (real._collect_own?.() || []).find(f => f.id === 'class.js');
                 if (own) {
@@ -390,6 +437,7 @@ export class $folder extends $item{
                     }
                     break;
                 }
+                cur = await nextInheritAncestor(cur);
             }
         }
         return files;
@@ -575,12 +623,19 @@ export class $folder extends $item{
         }
         for (const info of layerInfos) {
             const seenKeys = new Set([info.key]);
+            const seenRaw = new Set();
             let cur = info.el;
             for (let hops = 0; hops < 24 && cur; hops++) {
+                const rawCur = inheritRaw(cur);
+                if (seenRaw.has(rawCur)) {
+                    warnInheritCycle('_dedupLayerFolders', info.el, cur);
+                    break;
+                }
+                seenRaw.add(rawCur);
                 let next;
                 try { next = await cur.inherit_ancestor; }
                 catch { next = null; }
-                if (!next || next === cur)
+                if (!next || Reactor.equal(next, cur))
                     break;
                 const nextKey = layerKeyOf(next, -1);
                 if (nextKey === info.key) {
@@ -965,7 +1020,9 @@ export class $folder extends $item{
         if (String(id).split('/').some(s => s === '..' || s === '.'))
             throw new Error('Недопустимое имя элемента: ' + id);
         const existing = parent.__items__[id];
-        if (existing && existing.constructor === this)
+        // inherited-обёртка не является физическим элементом: после сброса кэшей
+        // слот должен пересоздаться реальным узлом, иначе $folder-обёртки зацикливаются.
+        if (existing && existing.constructor === this && !existing.inherit_source)
             return existing;
         return parent.__items__[id] = new this({id}, parent);
     }
@@ -978,11 +1035,19 @@ export class $folder extends $item{
     /** Слои собственного и унаследованного `$folder` для заданного типа `myType`. */
     static async _collectSameTypeBranchDirs(distr, myType) {
         const dirs = [];
-        for (let cur = distr; cur; cur = await cur.inherit_ancestor) {
+        const visitedAnc = new Set();
+        for (let cur = distr; cur; ) {
+            const rawCur = inheritRaw(cur);
+            if (visitedAnc.has(rawCur)) {
+                warnInheritCycle('_collectSameTypeBranchDirs', distr, cur);
+                break;
+            }
+            visitedAnc.add(rawCur);
             if (cur.id !== myType)
                 break;
             if (cur.real_dir)
                 dirs.push(path.join(cur.real_dir, '$folder', '$class'));
+            cur = await nextInheritAncestor(cur);
         }
         return dirs;
     }
@@ -1648,7 +1713,14 @@ export class $folder extends $item{
                 const hNodes = [];
                 const seenH = new Set([this.meta_folder?.real_dir || '']);
                 const seenAncPath = new Set([this.path || '']);
-                for (let hAnc = await this.inherit_ancestor; hAnc; hAnc = await hAnc.inherit_ancestor) {
+                const seenAncRaw = new Set([inheritRaw(this)]);
+                for (let hAnc = await nextInheritAncestor(this); hAnc; hAnc = await nextInheritAncestor(hAnc)) {
+                    const rawH = inheritRaw(hAnc);
+                    if (seenAncRaw.has(rawH)) {
+                        warnInheritCycle('_tilde_layers', this, hAnc);
+                        break;
+                    }
+                    seenAncRaw.add(rawH);
                     const pKey = hAnc.path || '';
                     if (!pKey || seenAncPath.has(pKey))
                         break;
@@ -1783,7 +1855,14 @@ export class $folder extends $item{
         const folders = await this._tilde_layers();
         for (let i = folders.length - 1; i >= 0; i--) {
             let d = folders[i];
+            const seenRaw = new Set();
             for (let hops = 0; d && hops < 40; hops++) {
+                const rawD = inheritRaw(d);
+                if (seenRaw.has(rawD)) {
+                    warnInheritCycle('resolveLayerDirs', folders[i], d);
+                    break;
+                }
+                seenRaw.add(rawD);
                 for (const raw of new Set([d.dir, d.real_dir])) {
                     const dir = toWorkPath(raw);
                     if (seen.has(dir))
@@ -1791,14 +1870,8 @@ export class $folder extends $item{
                     seen.add(dir);
                     dirs.push(dir);
                 }
-                let next;
-                try {
-                    next = await d.inherit_ancestor;
-                }
-                catch {
-                    next = null;
-                }
-                if (!next || next === d)
+                const next = await nextInheritAncestor(d);
+                if (!next)
                     break;
                 d = next;
             }
@@ -2121,12 +2194,20 @@ export class $folder extends $item{
             const orderedReals = [];
             for (const layer of layers) {
                 const chain = [];
-                for (let cur = layer; cur; cur = await cur.inherit_ancestor) {
+                const visitedAnc = new Set();
+                for (let cur = layer; cur; ) {
+                    const rawCur = inheritRaw(cur);
+                    if (visitedAnc.has(rawCur)) {
+                        warnInheritCycle('_methods', layer, cur);
+                        break;
+                    }
+                    visitedAnc.add(rawCur);
                     const real = cur.real_source || cur;
                     if (real?.real_dir && !seenReal.has(real.real_dir)) {
                         seenReal.add(real.real_dir);
                         chain.unshift(real);
                     }
+                    cur = await nextInheritAncestor(cur);
                 }
                 orderedReals.push(...chain);
             }
@@ -2264,22 +2345,37 @@ export class $folder extends $item{
      */
     _children(recursive = true){
         return new AsyncPromise(async ()=>{
-            let files = this._collect_own();
-            let ids = new Set(files.map(f=>f.id));
-            let ancestor = await this.inherit_ancestor;
-            if(ancestor){
-                let a_files = recursive ? await ancestor.inherit_children : await ancestor.children;
-                if(!recursive && Reactor.equal(this.parent, ancestor))
-                    a_files = a_files.filter(f => !f.isType);
-                for(let file of a_files){
-                    if(!ids.has(file.id)){
-                        ids.add(file.id);
-                        file = this.constructor.inherit(file, this);
-                        files.push(file);
+            const parentCtx = inheritChildrenStorage.getStore();
+            const selfRaw = inheritRaw(this);
+            if (parentCtx?.chain?.has(selfRaw)) {
+                warnInheritCycle('_children', parentCtx.root || this, this);
+                return this.sortItems(this._collect_own(), this.inHistory);
+            }
+            const chain = parentCtx?.chain ? new Set(parentCtx.chain) : new Set();
+            chain.add(selfRaw);
+            const ctx = { root: parentCtx?.root || this, chain };
+            return inheritChildrenStorage.run(ctx, async () => {
+                let files = this._collect_own();
+                let ids = new Set(files.map(f=>f.id));
+                let ancestor = await nextInheritAncestor(this);
+                if (ancestor && chain.has(inheritRaw(ancestor))) {
+                    warnInheritCycle('_children', ctx.root, ancestor);
+                    ancestor = null;
+                }
+                if(ancestor){
+                    let a_files = recursive ? await ancestor.inherit_children : await ancestor.children;
+                    if(!recursive && Reactor.equal(this.parent, ancestor))
+                        a_files = a_files.filter(f => !f.isType);
+                    for(let file of a_files){
+                        if(!ids.has(file.id)){
+                            ids.add(file.id);
+                            file = this.constructor.inherit(file, this);
+                            files.push(file);
+                        }
                     }
                 }
-            }
-            return this.sortItems(files, this.inHistory);
+                return this.sortItems(files, this.inHistory);
+            });
         })
     }
     /**
@@ -3225,6 +3321,17 @@ export class $folder extends $item{
             }
         };
         walk(this);
+        // Кэши предков могли ссылаться на удалённые элементы (например, WORK.$folder →
+        // meta_folder.__items__['$folder']): без сброса слот пересоздаётся inherited-обёрткой
+        // над осиротевшим оригиналом, и цепочка inherit_ancestor зацикливается.
+        let parent = this.parent;
+        const seenParents = new Set();
+        while (parent && !seenParents.has(inheritRaw(parent))) {
+            seenParents.add(inheritRaw(parent));
+            try { parent.reset?.(undefined, { localOnly: true }); }
+            catch { /* ignore */ }
+            parent = parent.parent;
+        }
         resetMergeCaches({ files: [] });
         return this;
     }
