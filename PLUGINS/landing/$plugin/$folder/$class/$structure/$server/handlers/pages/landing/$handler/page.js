@@ -101,7 +101,7 @@ export function mountPage(host) {
         return Boolean(isLoggedIn() && currentUser && currentUser.ofertaAccepted);
     }
 
-    /** Сохранить параметры приходящего сервера (hwid, serverName, returnUrl) на время авторизации. */
+    /** Сохранить параметры приходящего сервера (hwid, serverName, returnUrl, bind) на время авторизации. */
     function readPendingServerParams() {
         const out = {};
         try {
@@ -109,15 +109,17 @@ export function mountPage(host) {
             const hwid = String(sp.get('hwid') || '').trim();
             const serverName = String(sp.get('serverName') || '').trim();
             const returnUrl = String(sp.get('returnUrl') || '').trim();
+            const bind = String(sp.get('bind') || '').trim();
             if (hwid) out.hwid = hwid;
             if (serverName) out.serverName = serverName;
             if (returnUrl) out.returnUrl = returnUrl;
+            if (bind) out.bind = bind;
             if (Object.keys(out).length) {
                 sessionStorage.setItem('work.pending_server_link', JSON.stringify(out));
                 return out;
             }
             const saved = JSON.parse(sessionStorage.getItem('work.pending_server_link') || 'null');
-            if (saved && (saved.hwid || saved.serverName || saved.returnUrl)) return saved;
+            if (saved && (saved.hwid || saved.serverName || saved.returnUrl || saved.bind)) return saved;
         } catch { /* ignore */ }
         return out;
     }
@@ -152,6 +154,7 @@ export function mountPage(host) {
         if (pending.hwid) qs.set('hwid', pending.hwid);
         if (pending.serverName) qs.set('serverName', pending.serverName);
         if (pending.returnUrl) qs.set('returnUrl', pending.returnUrl);
+        if (pending.bind) qs.set('bind', pending.bind);
         const q = qs.toString();
         const cleanView = safeCabinetView(view);
         const viewPath = cleanView ? '/' + cleanView : '';
@@ -169,7 +172,7 @@ export function mountPage(host) {
             if (PENDING_CABINET_VIEW || readPendingCabinetView())
                 return true;
             const pending = readPendingServerParams();
-            return Boolean(pending.hwid || pending.returnUrl || pending.serverName);
+            return Boolean(pending.hwid || pending.returnUrl || pending.serverName || pending.bind);
         } catch { /* ignore */ }
         return false;
     }
@@ -732,7 +735,7 @@ export function mountPage(host) {
             const tierObj = tierById(o.tier || 'business');
             const tierName = o.tierName || tierObj?.name || 'Business';
             const disc = volumeDiscount(seats).discountPercent;
-            const gross = seats * (tierObj?.pricePerUserYearRub || 15_000) * years;
+            const gross = seats * (tierObj?.pricePerUserYearRub || 0) * years;
             const net = (!o.includeBasePak && !o.includeBaseLicenseOnly && o.amountRub)
                 ? Number(o.amountRub)
                 : Math.round(gross * (1 - disc / 100));
@@ -780,11 +783,7 @@ export function mountPage(host) {
         if (!cfg) return '';
         const q = calcInlineAddonQuote(cfg);
         const presets = [5, 10, 25, 50, 100];
-        const tiers = D.tiers || [
-            { id: 'start', name: 'Start', pricePerUserYearRub: 10_000 },
-            { id: 'business', name: 'Business', pricePerUserYearRub: 15_000 },
-            { id: 'enterprise', name: 'Enterprise', pricePerUserYearRub: 20_000 },
-        ];
+        const tiers = D.tiers || [EMPTY_TIER];
         const yearOpts = [1, 2, 3, 5];
 
         return `<div style="margin-top:12px;padding:14px 16px;border-radius:10px;border:1px solid var(--brand);background:color-mix(in srgb, var(--brand) 6%, var(--panel-solid))">
@@ -871,8 +870,8 @@ export function mountPage(host) {
             const canDelete = !s.baseActivated && !activeAddons.length && !paidOrders.length;
 
             const baseActionsHtml = !s.baseActivated
-                ? `<button type="button" class="btn btn-primary btn-sm" data-buy-for-server="${esc(lid)}" data-buy-variant="license_only">Купить базовую (${rub(D.product?.baseLicensePriceRub || 4_000_000)})</button>
-                   <button type="button" class="btn btn-ghost btn-sm" data-buy-for-server="${esc(lid)}" data-buy-variant="pak">Купить ПАК с сервером (${rub(D.product?.basePriceRub || 5_000_000)})</button>`
+                ? `<button type="button" class="btn btn-primary btn-sm" data-buy-for-server="${esc(lid)}" data-buy-variant="license_only">Купить лицензию «Бизнес» · 10 мест (${rub(D.product?.baseLicensePriceRub || 4_000_000)})</button>
+                   <button type="button" class="btn btn-ghost btn-sm" data-buy-for-server="${esc(lid)}" data-buy-variant="pak">Купить пак «Бизнес» с платформой (от ${rub(D.product?.basePriceRub || 4_700_000)})</button>`
                 : '';
 
             const addonsSummaryHtml = activeAddons.length
@@ -1473,13 +1472,53 @@ export function mountPage(host) {
             onChange();
         }));
     }
-    const tierById = (id) => (D.tiers || []).find(t => t.id === id) || D.tiers[1];
+    const EMPTY_TIER = { id: 'business', name: 'Business', pricePerUserYearRub: 0, licensePricePerUserYearRub: 0, supportPricePerUserYearRub: 0 };
+    const tierById = (id) => (D.tiers || []).find(t => t.id === id) || (D.tiers || [])[1] || EMPTY_TIER;
+    const packById = (id) => (D.packs || []).find(p => p.id === id) || (D.packs || [])[1] || { id: 'business', name: 'Бизнес', seats: 0, platform: '', hardwarePriceRub: 0 };
     const lines = (rows) => rows.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('');
 
-    function syncClientSeats(v) {
+    /** Собрать конфигурацию заказа из атомов: пак + вариант поставки + годовые/вечные места + продление поддержки. */
+    function readClientConfig() {
+        const packId = $('#segPak button.on')?.dataset.pack || 'business';
         const variant = $('#segPakVariant button.on')?.dataset.variant || 'pak';
-        const minSeats = variant === 'addons_only' ? 1 : 0;
-        const n = Math.max(minSeats, Math.min(2000, Number(v) || 0));
+        const baseMode = variant === 'pak' ? 'with_hardware' : (variant === 'license_only' ? 'license_only' : 'none');
+        const pack = packById(packId);
+        const P = D.pricing || {};
+        const extra = Math.max(0, Math.min(2000, Math.floor(Number($('#inpPakExtraSeatsNum')?.value ?? $('#inpPakExtraSeats')?.value) || 0)));
+        const years = Math.min(5, Math.max(1, Number($('#inpPakYears')?.value) || 1));
+        const tier = tierById(segValue('segPakTier'));
+        const perpetual = Math.max(0, Math.min(500, Math.floor(Number($('#inpPerpetualSeats')?.value) || 0)));
+        const supportSeats = Math.max(0, Math.min(2000, Math.floor(Number($('#inpSupportSeats')?.value) || 0)));
+        const supportYears = Math.min(5, Math.max(1, Number($('#inpSupportYears')?.value) || 1));
+
+        const hasPack = baseMode !== 'none';
+        const packSeats = hasPack ? Number(pack.seats || 0) : 0;
+        const packSeatsRub = packSeats * (Number(P.perpetualSeatRub) || 0);
+        const hardwareRub = baseMode === 'with_hardware' ? Math.max(0, Number(pack.hardwarePriceRub || 0)) : 0;
+        const installationRub = baseMode === 'with_hardware' ? (Number(P.installationRub) || 0) : 0;
+        const baseTotal = baseMode === 'with_hardware'
+            ? hardwareRub + installationRub + packSeatsRub
+            : (baseMode === 'license_only' ? packSeatsRub : 0);
+
+        const disc = volumeDiscount(extra + perpetual);
+        const addonGross = extra * tier.pricePerUserYearRub * years;
+        const addonDiscount = Math.round(addonGross * disc.discountPercent / 100);
+        const addonNet = addonGross - addonDiscount;
+        const perpGross = perpetual * (Number(P.perpetualSeatRub) || 0);
+        const perpDiscount = Math.round(perpGross * disc.discountPercent / 100);
+        const perpNet = perpGross - perpDiscount;
+        const supportRub = supportSeats * (tier.supportPricePerUserYearRub || 0) * supportYears;
+        const total = baseTotal + addonNet + perpNet + supportRub;
+
+        return {
+            packId, pack, variant, baseMode, hasPack, packSeats, packSeatsRub, hardwareRub, installationRub, baseTotal,
+            extra, years, tier, perpetual, supportSeats, supportYears,
+            disc, addonDiscount, addonNet, perpDiscount, perpNet, supportRub, total,
+        };
+    }
+
+    function syncClientSeats(v) {
+        const n = Math.max(0, Math.min(2000, Number(v) || 0));
         if ($('#inpPakExtraSeats')) $('#inpPakExtraSeats').value = Math.min(150, n);
         if ($('#inpPakExtraSeatsNum')) $('#inpPakExtraSeatsNum').value = n;
         recalcBaseOrder();
@@ -1487,56 +1526,58 @@ export function mountPage(host) {
 
     function recalcBaseOrder() {
         if (!$('#lblPakTotal')) return;
-        const variant = $('#segPakVariant button.on')?.dataset.variant || 'pak';
-        const includeBasePak = variant === 'pak';
-        const includeBaseLicenseOnly = variant === 'license_only';
-        const basePrice = includeBasePak
-            ? (D.product?.basePriceRub || 5_000_000)
-            : (includeBaseLicenseOnly ? (D.product?.baseLicensePriceRub || 4_000_000) : 0);
-
-        const minSeats = variant === 'addons_only' ? 1 : 0;
-        const extra = Math.max(minSeats, Number($('#inpPakExtraSeatsNum')?.value ?? $('#inpPakExtraSeats')?.value) || 0);
-        if ($('#inpPakExtraSeatsNum') && Number($('#inpPakExtraSeatsNum').value) !== extra) {
-            $('#inpPakExtraSeatsNum').value = extra;
+        const c = readClientConfig();
+        if ($('#inpPakExtraSeatsNum') && Number($('#inpPakExtraSeatsNum').value) !== c.extra) {
+            $('#inpPakExtraSeatsNum').value = c.extra;
         }
-        const years = Math.min(5, Math.max(1, Number($('#inpPakYears')?.value) || 1));
-        const tier = tierById(segValue('segPakTier'));
-        const disc = volumeDiscount(extra);
-        const gross = extra * tier.pricePerUserYearRub * years;
-        const saved = Math.round(gross * disc.discountPercent / 100);
-        const net = gross - saved;
 
-        $('#lblPakTotal').textContent = rub(basePrice + net);
+        $('#lblPakTotal').textContent = rub(c.total);
         if ($('#lblPakDiscount')) {
-            $('#lblPakDiscount').textContent = extra > 0 && disc.discountPercent
-                ? `Скидка за количество −${disc.discountPercent}% · экономия ${rub(saved)}`
-                : (includeBasePak ? 'Включает сервер, 10 вечных мест и 1 год поддержки Enterprise' : (includeBaseLicenseOnly ? 'Включает 10 вечных мест и активацию ИИ-агентов' : 'Скидка от количества начинается с 5 мест'));
+            $('#lblPakDiscount').textContent = c.disc.discountPercent > 0
+                ? `Скидка за количество −${c.disc.discountPercent}% на докупаемые места (экономия ${rub(c.addonDiscount + c.perpDiscount)})`
+                : (c.baseMode === 'with_hardware'
+                    ? `«${c.pack.name}»: железо + инсталляция + ${c.packSeats} вечных мест + 1 год Enterprise`
+                    : (c.baseMode === 'license_only'
+                        ? `Лицензия «${c.pack.name}»: ${c.packSeats} вечных мест + 1 год Enterprise`
+                        : 'Только доп. места и услуги — база уже есть'));
         }
         const rows = [];
-        if (includeBasePak) rows.push(['Комплекс ODANT-WORK (с машиной)', rub(basePrice)]);
-        if (includeBaseLicenseOnly) rows.push(['Базовая лицензия (без железа)', rub(basePrice)]);
-        if (includeBasePak || includeBaseLicenseOnly) rows.push(['Вечные рабочие места', String(D.product.baseSeats)]);
-        if (extra > 0) {
-            rows.push([`Доп. места · ${esc(tier.name)} (${years} г.)`, `${extra} мест · ${rub(net)}`]);
+        if (c.baseMode === 'with_hardware') {
+            rows.push([`Платформа «${esc(c.pack.name)}» (${esc(c.pack.platform)})`, rub(c.hardwareRub)]);
+            rows.push(['Инсталляция (развёртывание, модели, привязка, обучение)', rub(c.installationRub)]);
+            rows.push([`Вечные места «${esc(c.pack.name)}»: ${c.packSeats}`, rub(c.packSeatsRub)]);
+        }
+        else if (c.baseMode === 'license_only') {
+            rows.push([`Вечные места «${esc(c.pack.name)}»: ${c.packSeats}`, rub(c.packSeatsRub)]);
+        }
+        if (c.extra > 0) {
+            rows.push([`Годовые места · ${esc(c.tier.name)} (${c.years} г., лицензия ${rub(c.tier.licensePricePerUserYearRub)} + поддержка ${rub(c.tier.supportPricePerUserYearRub)})`, `${c.extra} мест · ${rub(c.addonNet)}`]);
+        }
+        if (c.perpetual > 0) {
+            rows.push(['Вечные места доп. (25 годовых лицензий)', `${c.perpetual} мест · ${rub(c.perpNet)}`]);
+        }
+        if (c.supportSeats > 0) {
+            rows.push([`Продление поддержки · ${esc(c.tier.name)} (${c.supportYears} г.)`, `${c.supportSeats} мест · ${rub(c.supportRub)}`]);
         }
         $('#lblPakBreakdown').innerHTML = lines(rows);
-        markLadder('ladderPricing', extra);
+        markLadder('ladderPricing', c.extra + c.perpetual);
     }
 
     async function buyClientConfig() {
-        const variant = $('#segPakVariant button.on')?.dataset.variant || 'pak';
-        const includeBasePak = variant === 'pak';
-        const includeBaseLicenseOnly = variant === 'license_only';
-        const minSeats = variant === 'addons_only' ? 1 : 0;
-        const addonSeats = Math.max(minSeats, Number($('#inpPakExtraSeatsNum')?.value ?? $('#inpPakExtraSeats')?.value) || 0);
-        const years = Math.min(5, Math.max(1, Number($('#inpPakYears')?.value) || 1));
-        const tier = segValue('segPakTier');
-
-        const intentTitle = includeBasePak
-            ? `Комплекс ODANT-WORK с машиной${addonSeats > 0 ? ` + ${addonSeats} доп. мест` : ''}`
-            : (includeBaseLicenseOnly
-                ? `Базовая лицензия без железа (10 вечных мест)${addonSeats > 0 ? ` + ${addonSeats} доп. мест` : ''}`
-                : `Дополнительные временные лицензии (${addonSeats} мест на ${years} г.)`);
+        const c = readClientConfig();
+        if (c.total <= 0) {
+            const st0 = $('#pakOrderStatus');
+            if (st0) st0.textContent = 'Выберите пак, дополнительные места или продление поддержки';
+            return;
+        }
+        const addonSeats = c.extra;
+        const years = c.years;
+        const tier = c.tier.id;
+        const intentTitle = c.baseMode === 'with_hardware'
+            ? `Пак «${c.pack.name}» с платформой${addonSeats > 0 ? ` + ${addonSeats} годовых мест` : ''}${c.perpetual > 0 ? ` + ${c.perpetual} вечных мест` : ''}`
+            : (c.baseMode === 'license_only'
+                ? `Лицензия «${c.pack.name}» (${c.packSeats} вечных мест)${addonSeats > 0 ? ` + ${addonSeats} годовых мест` : ''}${c.perpetual > 0 ? ` + ${c.perpetual} вечных мест` : ''}`
+                : `Дополнительные места и услуги${addonSeats > 0 ? ` (${addonSeats} годовых мест на ${years} г.)` : ''}${c.perpetual > 0 ? ` + ${c.perpetual} вечных мест` : ''}${c.supportSeats > 0 ? ` + продление поддержки ${c.supportSeats} мест` : ''}`);
 
         if (!isUserReadyForOrders()) {
             requireAuthAndOferta(() => buyClientConfig(), { intentTitle });
@@ -1549,11 +1590,15 @@ export function mountPage(host) {
             const data = await api('/api/cabinet/orders/draft', {
                 licenseId: pickedLicId,
                 createNewServer: pickedLicId === 'NEW',
-                includeBasePak,
-                includeBaseLicenseOnly,
+                packId: c.packId,
+                baseMode: c.baseMode,
                 tier,
                 addonSeats,
                 years,
+                perpetualSeats: c.perpetual,
+                supportRenewalSeats: c.supportSeats,
+                supportTier: tier,
+                supportYears: c.supportYears,
             });
             if (data.user) {
                 currentUser = { ...data.user };
@@ -1674,7 +1719,8 @@ export function mountPage(host) {
         const level = disc >= 50 ? 'Diamond' : disc >= 40 ? 'Platinum' : disc >= 30 ? 'Gold' : disc >= 20 ? 'Silver' : 'Start';
         $('#lblPartnerSales').textContent = m + ' млн ₽';
         $('#outPartnerDisc').textContent = disc + '%';
-        $('#outPartnerMargin').textContent = rub(Math.round(D.product.basePriceRub * disc / 100));
+        // Скидка партнёра применяется только к лицензиям на места (база «Бизнес» 10 мест — из каталога D.product).
+        $('#outPartnerMargin').textContent = rub(Math.round((D.product?.baseLicensePriceRub || 0) * disc / 100));
         $('#outPartnerLevel').textContent = level;
     }
 
@@ -2096,15 +2142,111 @@ export function mountPage(host) {
         }
     }
 
+    /** Карточки тарифов SLA — рендер из D.tiers (единый источник — каталог, без статических цен в вёрстке). */
+    function renderTiers() {
+        const box = $('#tiersGrid');
+        if (!box) return;
+        const tiers = D.tiers || [];
+        box.innerHTML = tiers.map(t => {
+            const featured = t.id === 'business';
+            return `<article class="card spot tier ${featured ? 'card-glow featured' : ''}">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+                <h3 class="h3" style="margin:0;font-size:22px">${esc(t.name)}</h3>
+                <span class="tag ${featured ? 'ok' : ''}">${esc(t.badge || '')}</span>
+            </div>
+            <div class="tier-price">${rub(t.supportPricePerUserYearRub)} <small>/ место в год — поддержка</small></div>
+            <div class="react"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg> ${esc(t.reactionLabel || '')}${t.scheduleLabel ? ' · ' + esc(t.scheduleLabel) : ''}</div>
+            <ul class="list">${(t.features || []).map(f => `<li>${esc(f)}</li>`).join('')}</ul>
+            <button class="btn ${featured ? 'btn-primary' : 'btn-ghost'}" data-action="pick-tier" data-tier="${esc(t.id)}">Докупить места ${esc(t.name)}</button>
+        </article>`;
+        }).join('');
+    }
+
+    /** Гидратация статических текстов с ценами из D (каталог/снимок), чтобы витрина не расходилась с прайсом. */
+    function renderStaticPricing() {
+        const P = D.pricing || {};
+        const packs = D.packs || [];
+        const tiers = D.tiers || [];
+        const start = packs.find(p => p.id === 'start') || packs[0];
+        const ht = $('#heroTitlePricing');
+        if (ht && start) ht.textContent = `ODANT-WORK · паки от ${rub(start.priceFromRub)}`;
+        const hp = $('#heroPriceFrom');
+        if (hp && start) hp.textContent = 'от ' + rub(start.priceFromRub);
+        const instInfo = $('#segPakVariant small[data-install-info]');
+        if (instInfo && P.installationRub) instInfo.textContent = `железо по прайсу + инсталляция ${rub(P.installationRub)} + места`;
+        const tierLabel = $('#tierLicenseLabel');
+        if (tierLabel && P.annualLicensePerSeatRub) tierLabel.textContent = `Уровень поддержки доп. мест (лицензия ${rub(P.annualLicensePerSeatRub)} + поддержка)`;
+        const perpLabel = $('#perpetualSeatsLabel');
+        if (perpLabel && P.perpetualSeatRub) perpLabel.textContent = `Дополнительные вечные места (${rub(P.perpetualSeatRub)}/место)`;
+        const hn = $('#heroPricingNote');
+        if (hn && P.annualLicensePerSeatRub) {
+            const t = Object.fromEntries(tiers.map(x => [x.id, x]));
+            hn.innerHTML = `Цена собирается из атомов: годовая лицензия на место — <b>${esc(rub(P.annualLicensePerSeatRub))}/год</b> (ИИ-система включена), вечное место — <b>${esc(rub(P.perpetualSeatRub))}</b> (${esc(P.perpetualMultiplierYears)} годовых лицензий, бессрочно), поддержка — Start ${esc(rub(t.start?.supportPricePerUserYearRub))} / Business ${esc(rub(t.business?.supportPricePerUserYearRub))} / Enterprise ${esc(rub(t.enterprise?.supportPricePerUserYearRub))} за место в год, инсталляция — <b>${esc(rub(P.installationRub))}</b>, железо — по рыночному прайсу на дату заказа (обновляется ежемесячно). Пак = железо + инсталляция + лот вечных мест + 1-й год поддержки Enterprise.`;
+        }
+        $$('#segPak button').forEach(b => {
+            const pack = packs.find(x => x.id === b.dataset.pack);
+            const s = b.querySelector('small[data-pack-info]');
+            if (pack && s) s.textContent = `${pack.seats} вечных мест · ${pack.platform}`;
+        });
+        $$('#segPakTier button').forEach(b => {
+            const t = tierById(b.dataset.tier);
+            const s = b.querySelector('small[data-tier-info]');
+            if (s && t.supportPricePerUserYearRub) s.textContent = `Поддержка ${rub(t.supportPricePerUserYearRub)} · всего ${rub(t.pricePerUserYearRub)}/год`;
+        });
+        const solo = $('#soloPricingNote');
+        if (solo && P.annualLicensePerSeatRub) {
+            solo.innerHTML = `Сразу после установки из <code>npm</code> система работает бесплатно в режиме <b>«Солопренер»</b>: 1 одновременная сессия BOSS с полной агентской ИИ-системой, без SLA-поддержки. Годовая лицензия на место — <b>${esc(rub(P.annualLicensePerSeatRub))}/год</b> (ИИ включён), вечное место — <b>${esc(rub(P.perpetualSeatRub))}</b> (${esc(P.perpetualMultiplierYears)} годовых), поддержка — отдельный атом: ${tiers.map(t => esc(rub(t.supportPricePerUserYearRub))).join(' / ')} за место в год. Годовое место «всё включено»: ${tiers.map(t => esc(rub(t.pricePerUserYearRub))).join(' / ')}.`;
+        }
+        const fr = $('#franchisePricingNote');
+        if (fr && start) fr.textContent = `Лицензии от ${rub(start.licenseOnlyPriceRub)} (${start.seats} места) · паки от ${rub(start.priceFromRub)} · скидка партнёра только на лицензии`;
+        renderTiers();
+    }
+
+    /** Отрисовать оферту из единого источника D.oferta (каталог хаба; статического дубля текста в вёрстке нет). */
+    function renderOferta() {
+        const o = D.oferta || {};
+        const ver = $('#ofertaVersion');
+        if (ver) {
+            const dt = String(o.updatedAt || '').split('-').reverse().join('.');
+            ver.textContent = `Редакция ${o.version || 'ODANT-WORK'}${dt ? ' от ' + dt : ''}`;
+        }
+        const title = $('#ofertaTitle');
+        if (title && o.title) title.textContent = o.title;
+        const box = $('#ofertaSections');
+        if (box) {
+            box.innerHTML = (o.sections || []).map(sec => `<div class="oferta-sec"><h4>${esc(sec.number)}. ${esc(sec.title)}</h4><p>${esc(sec.text)}</p></div>`).join('');
+        }
+    }
+
+    /** Применить коммерческие данные /api/catalog к витрине (единый источник — каталог хаба, page-data только начальный снимок). */
+    function applyCatalog(data) {
+        if (!data) return;
+        if (data.product) D.product = data.product;
+        if (Array.isArray(data.tiers) && data.tiers.length) D.tiers = data.tiers;
+        if (Array.isArray(data.discounts)) D.discounts = data.discounts;
+        if (Array.isArray(data.packs) && data.packs.length) D.packs = data.packs;
+        if (data.pricing) D.pricing = data.pricing;
+        if (data.franchise || data.franchiseProgram) D.franchise = data.franchise || data.franchiseProgram;
+        if (data.oferta) D.oferta = data.oferta;
+        if (Array.isArray(data.additionalProducts)) D.additionalProducts = data.additionalProducts;
+        if (Array.isArray(data.hubSubscriptions)) D.hubSubscriptions = data.hubSubscriptions;
+        if (Array.isArray(data.modelApiTariffs)) D.modelApiTariffs = data.modelApiTariffs;
+        if (Array.isArray(data.regions) && data.regions.length) {
+            data.regions.forEach(mergeRegion);
+            paintMap();
+            renderRegionsTable();
+            if (selectedCode) selectRegion(selectedCode);
+        }
+        renderOferta();
+        renderStaticPricing();
+        recalcBaseOrder();
+        recalcPartner();
+    }
+
     async function refreshCatalogRegions() {
         try {
             const data = await api('/api/catalog');
-            if (Array.isArray(data.regions) && data.regions.length) {
-                data.regions.forEach(mergeRegion);
-                paintMap();
-                renderRegionsTable();
-                if (selectedCode) selectRegion(selectedCode);
-            }
+            applyCatalog(data);
         }
         catch { /* ignore */ }
     }
@@ -2400,7 +2542,7 @@ export function mountPage(host) {
             sub: 'Комплекс, лицензии, ИИ-агенты и тарифы · ООО «БИС»',
             url: assetBase + 'ODANT-WORK-clients-presentation.html',
             pdf: assetBase + 'ODANT-WORK-clients-presentation.pdf',
-            slides: 9,
+            slides: 10,
         },
         franchise: {
             title: 'Презентация ODANT-WORK для франчайзеров',
@@ -2419,19 +2561,19 @@ export function mountPage(host) {
     };
     let currentPresKind = 'clients';
     let currentPresSlide = 1;
-    let currentPresTotal = 9;
+    let currentPresTotal = 10;
 
     function rebuildPresDots(total) {
         const dotsWrap = $('#presDots');
         if (!dotsWrap) return;
-        const cnt = Math.max(1, Number(total) || 9);
+        const cnt = Math.max(1, Number(total) || 10);
         dotsWrap.innerHTML = Array.from({ length: cnt }, (_, idx) =>
             `<button type="button" class="pres-dot ${idx + 1 === currentPresSlide ? 'on' : ''}" data-action="pres-goto" data-slide="${idx + 1}" title="Слайд ${idx + 1}">${idx + 1}</button>`
         ).join('');
     }
 
     function syncPresIndicators(slideNum, totalSlides) {
-        if (totalSlides) currentPresTotal = Math.max(1, Number(totalSlides) || 9);
+        if (totalSlides) currentPresTotal = Math.max(1, Number(totalSlides) || 10);
         currentPresSlide = Math.max(1, Math.min(currentPresTotal, Number(slideNum) || 1));
         const cnt = $('#presCounter');
         if (cnt) cnt.textContent = `Слайд ${currentPresSlide} / ${currentPresTotal}`;
@@ -2692,9 +2834,16 @@ export function mountPage(host) {
         $('#inpPakExtraSeats')?.addEventListener('input', (e) => syncClientSeats(e.target.value));
         $('#inpPakExtraSeatsNum')?.addEventListener('input', (e) => syncClientSeats(e.target.value));
         $('#inpPakYears')?.addEventListener('input', recalcBaseOrder);
+        $('#inpPerpetualSeats')?.addEventListener('input', recalcBaseOrder);
+        $('#inpSupportSeats')?.addEventListener('input', recalcBaseOrder);
+        $('#inpSupportYears')?.addEventListener('input', recalcBaseOrder);
         $('#rngPartnerSales')?.addEventListener('input', recalcPartner);
         $('#inpRegionFilter')?.addEventListener('input', renderRegionsTable);
         bindSeg('segPakTier', recalcBaseOrder);
+        $$('#segPak button').forEach(b => b.addEventListener('click', () => {
+            $$('#segPak button').forEach(x => x.classList.toggle('on', x === b));
+            recalcBaseOrder();
+        }));
         bindSeg('segPakVariant', () => {
             syncClientSeats($('#inpPakExtraSeatsNum')?.value || 0);
             syncClientServerPicker();
@@ -2713,6 +2862,8 @@ export function mountPage(host) {
         requestedInitialStage = D.initialStage || location.hash.slice(1);
         installLandingExecute();
         updateAuthUI();
+        renderOferta();
+        renderStaticPricing();
         bind();
         renderOrbit();
         recalcBaseOrder();

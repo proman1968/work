@@ -17,6 +17,9 @@ import {
     ADDITIONAL_PRODUCTS,
     VENDOR_CONTACTS,
     SLA_TIERS,
+    PRICING,
+    WORK_PACKS,
+    getPackById,
     calculateOrderQuote,
     FRANCHISE_PROGRAM,
     REGIONS_CATALOG,
@@ -40,6 +43,8 @@ import {
 } from './crypto.js';
 
 const ONE_YEAR_MS = 365 * 24 * 3600_000;
+/** Время жизни одноразовой ссылки привязки сервера (код→токен), 5 минут. */
+const BINDING_LINK_TTL_MS = 5 * 60_000;
 export const FRANCHISE_RESERVATION_TTL_MS = 15 * 60 * 1000; // 15 минут на оплату начального взноса за резерв франшизы
 
 export function normalizeNetworkOrigin(origin = '') {
@@ -716,6 +721,8 @@ export class LicenseStore {
         this.adminSessions = new Map();
         this.revokedSessions = new Set();
         this._readFailedGuard = false;
+        // Одноразовые коды привязки сервера (deep-link инсталляция → ЛК → обратно) — только в памяти, TTL 5 мин.
+        this._bindingLinks = new Map();
 
         this.state = {
             licenses: {},
@@ -2202,6 +2209,46 @@ export class LicenseStore {
     }
 
     /**
+     * Продление поддержки (SKU «N мест × тариф × годы»): добавляет запись в lic.supportRenewals
+     * (расширяет квоту обращений и уровень SLA), места при этом не добавляются. Идемпотентно по orderId.
+     */
+    grantSupportRenewal(licenseId, { tier = 'business', seats = 1, years = 1, orderId = '', paymentId = '' } = {}) {
+        let lic = this.state.licenses[licenseId];
+        if (!lic) {
+            this.issueOrUpdateLicense({ licenseId, baseActivated: false });
+            lic = this.state.licenses[licenseId];
+        }
+        const now = Date.now();
+        const tierKey = String(tier || 'business').toLowerCase();
+        const tierSpec = SLA_TIERS[tierKey] || SLA_TIERS.business;
+        const seatsCount = Math.max(0, Math.floor(Number(seats || 0)));
+        const yearsCount = Math.max(1, Math.floor(Number(years || 1)));
+        if (seatsCount > 0) {
+            if (!Array.isArray(lic.supportRenewals)) lic.supportRenewals = [];
+            const already = lic.supportRenewals.find(r => orderId && r.orderId === orderId);
+            if (!already) {
+                lic.supportRenewals.push({
+                    id: 'SUP-' + crypto.randomBytes(4).toString('hex').toUpperCase(),
+                    tier: tierSpec.id,
+                    seats: seatsCount,
+                    years: yearsCount,
+                    issuedAt: now,
+                    expiresAt: now + yearsCount * ONE_YEAR_MS,
+                    orderId: String(orderId || ''),
+                    paymentId: String(paymentId || ''),
+                    status: 'active',
+                });
+            }
+        }
+        // Базовый lic.support.tier не меняем: активный уровень SLA вычисляется в getLicenseSummary /
+        // evaluateLicenseState по активным supportRenewals и автоматически понижается после их истечения.
+        lic.updatedAt = now;
+        this.state.licenses[licenseId] = signCertificate(lic, this.authorityKeys);
+        this._save();
+        return this.getLicenseSummary(licenseId);
+    }
+
+    /**
      * Получить развёрнутую сводку по лицензии (с расчётом активных мест, SLA и квоты обращений).
      */
     getLicenseSummary(licenseIdOrCode, now = Date.now()) {
@@ -2235,7 +2282,21 @@ export class LicenseStore {
             }
         }
 
-        const effectiveTier = SLA_TIERS[highestTier || lic.support?.tier || 'start'] || SLA_TIERS.start;
+        // Продления поддержки (N мест × тариф × годы): квота обращений и уровень SLA.
+        const activeSupportRenewals = [];
+        for (const r of (isRevoked ? [] : (lic.supportRenewals || []))) {
+            if (r && r.status === 'active' && Number(r.expiresAt) > now && Number(r.seats) > 0) {
+                const rSpec = SLA_TIERS[r.tier] || SLA_TIERS.start;
+                ticketsQuota += Number(r.seats) * rSpec.ticketsLimitPerSeatYear;
+                if (!highestTier || (rank[rSpec.id] || 0) > (rank[highestTier] || 0))
+                    highestTier = rSpec.id;
+                activeSupportRenewals.push({ ...r, tierName: rSpec.name });
+            }
+        }
+
+        // Нет активных периодов поддержки — уровень SLA не остаётся завышенным (показываем Start, support.active=false).
+        const effectiveTierKey = highestTier || (baseSupportActive ? (lic.support?.tier || PAK_PRODUCT.includedSupportTier) : 'start');
+        const effectiveTier = SLA_TIERS[effectiveTierKey] || SLA_TIERS.start;
         if (ticketsQuota === 0)
             ticketsQuota = baseSeats * SLA_TIERS.start.ticketsLimitPerSeatYear;
 
@@ -2252,6 +2313,7 @@ export class LicenseStore {
             hubTokenId: lic.hubTokenId || '',
             hubUrl: this._resolveTargetHubUrl(lic.hubUrl),
             hwidBound: Boolean(lic.hardware?.hwidBound),
+            serverId: String(lic.network?.serverId || ''),
             baseActivated: baseActive,
             revoked: isRevoked,
             revokedAt: lic.revokedAt || null,
@@ -2269,8 +2331,9 @@ export class LicenseStore {
             baseSupportUntil,
             baseSupportActive,
             activeAddons,
+            activeSupportRenewals,
             support: {
-                active: baseSupportActive || activeAddons.length > 0,
+                active: baseSupportActive || activeAddons.length > 0 || activeSupportRenewals.length > 0,
                 tier: effectiveTier.id,
                 tierName: effectiveTier.name,
                 reactionMinutes: effectiveTier.reactionMinutes,
@@ -2443,9 +2506,19 @@ export class LicenseStore {
         nodeFingerprint = '',
         includeBasePak = false,
         includeBaseLicenseOnly = false,
+        packId = '',
+        baseMode = '',
+        withHardware = null,
+        hardwarePriceRub = null,
+        includeInstallation = null,
+        customSeats = 0,
         tier = 'business',
         addonSeats = 0,
         years = 1,
+        perpetualSeats = 0,
+        supportRenewalSeats = 0,
+        supportTier = '',
+        supportYears = 1,
         extraProductIds = [],
         paymentMethod = 'yookassa',
         customer = {},
@@ -2453,12 +2526,24 @@ export class LicenseStore {
         partnerId = '',
         returnUrl = '',
     } = {}) {
+        // Ценовая целостность: цена железа и инсталляции берётся ТОЛЬКО из серверного прайса каталога
+        // (hardwarePriceRub/includeInstallation из тела запроса клиента игнорируются).
         const quote = calculateOrderQuote({
             includeBasePak,
             includeBaseLicenseOnly,
+            packId,
+            baseMode,
+            withHardware,
+            hardwarePriceRub: null,
+            includeInstallation: null,
+            customSeats,
             tier,
             addonSeats,
             years,
+            perpetualSeats,
+            supportRenewalSeats,
+            supportTier,
+            supportYears,
             extraProductIds,
         });
         if (quote.totalAmountRub <= 0)
@@ -2469,6 +2554,12 @@ export class LicenseStore {
         let targetLic = forceNew ? null : (this.findLicense(licenseId) || this.findLicense(hwid));
         if (targetLic?.revoked === true) {
             const err = new Error(`Лицензия ${targetLic.licenseId} отозвана; заказ по ней невозможен`);
+            err.statusCode = 409;
+            throw err;
+        }
+        // Вечные места докупаются только к активированной базе (пак активирует базу сам при оплате).
+        if (quote.perpetualSeats > 0 && !quote.includeBasePak && !quote.includeBaseLicenseOnly && (!targetLic || targetLic.baseActivated === false)) {
+            const err = new Error('Вечные места докупаются к активированной базовой лицензии; сначала оплатите пак');
             err.statusCode = 409;
             throw err;
         }
@@ -2493,7 +2584,10 @@ export class LicenseStore {
 
         const partner = partnerId ? this.getPartnerSummary(partnerId) : null;
         const partnerDiscountPercent = partner ? partner.discountPercent : 0;
-        const partnerMarginRub = partner ? Math.round(quote.totalAmountRub * (partnerDiscountPercent / 100)) : 0;
+        // Партнёрская скидка — только от стоимости лицензий на конкурентные места (лот пака + годовые лицензии + вечные места);
+        // железо, инсталляция, поддержка, продление и услуги в базу скидки не входят (см. calculateOrderQuote.licenseAmountRub).
+        const licenseAmountRub = Math.max(0, Number(quote.licenseAmountRub || 0));
+        const partnerMarginRub = partner ? Math.round(licenseAmountRub * (partnerDiscountPercent / 100)) : 0;
 
         const now = Date.now();
         const orderId = 'ORD-' + now.toString(36).toUpperCase() + '-' + crypto.randomBytes(2).toString('hex').toUpperCase();
@@ -2510,12 +2604,26 @@ export class LicenseStore {
             partnerMarginRub,
             includeBasePak: quote.includeBasePak,
             includeBaseLicenseOnly: quote.includeBaseLicenseOnly,
+            packId: quote.packId,
+            packName: quote.packName,
+            packPlatform: quote.packPlatform,
+            baseMode: quote.baseMode,
+            hardwareAmountRub: quote.hardwareAmountRub,
+            installationAmountRub: quote.installationAmountRub,
             basePakPriceRub: quote.basePakPriceRub,
             baseLicenseOnlyPriceRub: quote.baseLicenseOnlyPriceRub,
+            baseSeats: quote.baseSeats,
             tier: quote.tier,
             tierName: quote.tierName,
             addonSeats: quote.addonSeats,
             years: quote.years,
+            perpetualSeats: quote.perpetualSeats || 0,
+            perpetualAmountRub: quote.perpetualAmountRub || 0,
+            supportRenewalSeats: quote.supportRenewalSeats || 0,
+            supportRenewalYears: quote.supportRenewalYears || 1,
+            supportRenewalTier: quote.supportRenewalTier || '',
+            supportRenewalAmountRub: quote.supportRenewalAmountRub || 0,
+            licenseAmountRub,
             extraProductIds: Array.isArray(extraProductIds) ? extraProductIds : [],
             extraAmountRub: quote.extraAmountRub || 0,
             amountRub: quote.totalAmountRub,
@@ -2569,6 +2677,70 @@ export class LicenseStore {
         Object.assign(ord, patch);
         this._save();
         return ord;
+    }
+
+    /**
+     * Заказ-подарок: бесплатная выдача лицензии админом фиксируется финансово —
+     * номинал, скидка 100% типа «подарок», обязательная причина; amountRub = 0 (денег не получено).
+     */
+    createGiftOrder({ title = '', nominalAmountRub = 0, reason = '', ownerAccountId = '', ownerEmail = '', licenseId = '', moduleId = '', items = [], issuedBy = '', kind = 'license' } = {}) {
+        const cleanReason = String(reason || '').trim();
+        if (!cleanReason)
+            throw new Error('Укажите причину бесплатной выдачи лицензии');
+        const nominal = Math.round(Number(nominalAmountRub) || 0);
+        if (!Number.isFinite(nominal) || nominal < 0)
+            throw new Error('Некорректный номинал подарка');
+        const now = Date.now();
+        const orderId = 'GFT-' + now.toString(36).toUpperCase() + '-' + crypto.randomBytes(2).toString('hex').toUpperCase();
+        const order = {
+            orderId,
+            kind: 'gift',
+            licenseId: String(licenseId || ''),
+            moduleId: String(moduleId || ''),
+            ownerAccountId: String(ownerAccountId || ''),
+            ownerEmail: String(ownerEmail || '').toLowerCase(),
+            title: String(title || 'Подаренная лицензия'),
+            items: Array.isArray(items) ? items : [],
+            nominalAmountRub: nominal,
+            discountPercent: 100,
+            discountKind: 'gift',
+            amountRub: 0,
+            paymentMethod: 'gift',
+            reason: cleanReason,
+            issuedBy: String(issuedBy || ''),
+            status: 'paid',
+            paidAt: now,
+            createdAt: now,
+            ledgerPosted: false,
+        };
+        this.state.orders[orderId] = order;
+        this._save();
+        return order;
+    }
+
+    /** Отметить, что по заказу-подарку проведена финансовая проводка (billing). */
+    markGiftOrderPosted(orderId, entry = null) {
+        const ord = this.state.orders[orderId];
+        if (!ord)
+            return null;
+        ord.ledgerPosted = Boolean(entry);
+        if (entry)
+            ord.ledgerEntryId = String(entry.entryId || '');
+        this._save();
+        return ord;
+    }
+
+    /** Сводка подарков: сумма номиналов за период [from, to] и заказы-подарки. */
+    getGiftOrdersSummary({ from = 0, to = 0 } = {}) {
+        const fromTs = Number(from) || 0;
+        const toTs = Number(to) || 0;
+        const gifts = Object.values(this.state.orders || {}).filter(o => o && o.kind === 'gift' && o.status !== 'refunded' && o.status !== 'canceled');
+        const inRange = gifts.filter(o => (!fromTs || Number(o.createdAt) >= fromTs) && (!toTs || Number(o.createdAt) <= toTs));
+        return {
+            count: inRange.length,
+            nominalTotalRub: inRange.reduce((s, o) => s + Number(o.nominalAmountRub || 0), 0),
+            orders: inRange.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
+        };
     }
 
     /**
@@ -2678,32 +2850,53 @@ export class LicenseStore {
             };
         }
 
-        // Если заказ включает базовый комплект с железом (5 млн ₽) или базовую лицензию без железа (4 млн ₽) —
-        // активируем базовую постоянную лицензию на 10 вечных пользователей
+        // Пак (с железом или лицензия без железа) — активируем базовую постоянную лицензию на лот вечных мест пака.
         if (ord.includeBasePak || ord.includeBaseLicenseOnly) {
             const rawLic = this.state.licenses[ord.licenseId];
             if (rawLic) {
+                const pack = getPackById(ord.packId || 'business');
+                const packSeats = Math.max(1, Number(ord.baseSeats || pack.seats || PAK_PRODUCT.baseSeats));
                 rawLic.baseActivated = true;
-                rawLic.baseSeats = PAK_PRODUCT.baseSeats;
+                rawLic.baseSeats = packSeats;
                 rawLic.perpetualBase = true;
-                rawLic.baseSku = ord.includeBasePak ? PAK_PRODUCT.sku : BASE_LICENSE_PRODUCT.sku;
+                rawLic.baseSku = ord.includeBasePak ? pack.sku : (pack.licenseSku || BASE_LICENSE_PRODUCT.sku);
                 rawLic.baseOrderId = ord.orderId;
                 if (ord.ownerAccountId) rawLic.ownerAccountId = ord.ownerAccountId;
                 if (ord.customer?.email) rawLic.ownerEmail = String(ord.customer.email).toLowerCase();
                 this.state.licenses[ord.licenseId] = signCertificate(rawLic, this.authorityKeys);
             }
         }
+        // Доп. вечные места сверх лота пака — увеличивают вечные места лицензии.
+        if (Number(ord.perpetualSeats || 0) > 0) {
+            const rawLicPerp = this.state.licenses[ord.licenseId];
+            if (rawLicPerp) {
+                rawLicPerp.baseSeats = Number(rawLicPerp.baseSeats || 0) + Number(ord.perpetualSeats);
+                this.state.licenses[ord.licenseId] = signCertificate(rawLicPerp, this.authorityKeys);
+            }
+        }
 
-        const license = this.grantAddonSubscription(ord.licenseId, {
+        let license = this.grantAddonSubscription(ord.licenseId, {
             tier: ord.tier,
             seats: ord.addonSeats,
             years: ord.years,
             orderId: ord.orderId,
             paymentId: ord.paymentId,
         });
+        // Продление поддержки (N мест × тариф × годы) — отдельный SKU без добавления мест.
+        if (Number(ord.supportRenewalSeats || 0) > 0) {
+            license = this.grantSupportRenewal(ord.licenseId, {
+                tier: ord.supportRenewalTier || ord.tier || 'business',
+                seats: ord.supportRenewalSeats,
+                years: ord.supportRenewalYears || 1,
+                orderId: ord.orderId,
+                paymentId: ord.paymentId,
+            });
+        }
         let partner = null;
         if (ord.partnerId && this.state.partners[ord.partnerId]) {
-            partner = this.recordPartnerSale(ord.partnerId, ord.amountRub);
+            // В годовой объём партнёра (порог скидки 50 млн) идёт только стоимость лицензий на места.
+            // Fallback на ord.amountRub — только для ранее созданных заказов без поля licenseAmountRub (миграция).
+            partner = this.recordPartnerSale(ord.partnerId, Number(ord.licenseAmountRub ?? ord.amountRub ?? 0));
         }
         this._save();
         return { order: ord, license, partner, alreadyProcessed: false };
@@ -2927,6 +3120,8 @@ export class LicenseStore {
             throw new Error('Сторно франшизных заказов выполняется в разделе франшиз (отдельный этап)');
         if (ord.kind === 'wallet_topup')
             throw new Error('Сторно пополнения кошелька требует симметричного списания и выполняется в биллинге (этап 3)');
+        if (ord.kind === 'gift')
+            throw new Error('Заказ-подарок не сторнируется: для отзыва подаренной лицензии используйте отзыв лицензии (support_revoke_license)');
         if (ord.refundedAt)
             return { ok: true, order: ord, alreadyProcessed: true };
         if (ord.status !== 'paid')
@@ -4208,6 +4403,166 @@ export class LicenseStore {
         };
     }
 
+    /** Удалить просроченные одноразовые коды привязки сервера. */
+    _pruneBindingLinks(now = Date.now()) {
+        for (const [code, rec] of this._bindingLinks) {
+            if (!rec || rec.expiresAt <= now)
+                this._bindingLinks.delete(code);
+        }
+    }
+
+    /**
+     * Выдать одноразовый код ссылки привязки сервера (шаг 1: «Получить лицензию»).
+     * Код живёт в памяти хаба 5 минут; привязку к аккаунту делает claim после входа в ЛК,
+     * токен owk1 забирает сама инсталляция при exchange (с подписью ключа узла).
+     */
+    createBindingLink({ hwid = '', serverName = '', nodeFingerprint = '', nodePublicKey = '', serverId = '', publicOrigin = '' } = {}) {
+        const cleanHwid = String(hwid || '').trim();
+        const cleanKey = String(nodePublicKey || '').trim();
+        if (!cleanHwid || !cleanKey)
+            throw new Error('Не указаны HWID или публичный ключ узла');
+        const now = Date.now();
+        this._pruneBindingLinks(now);
+        const code = 'bl1.' + crypto.randomBytes(24).toString('base64url');
+        const record = {
+            code,
+            hwid: cleanHwid,
+            serverName: String(serverName || '').trim(),
+            nodeFingerprint: String(nodeFingerprint || '').trim().toUpperCase(),
+            nodePublicKey: cleanKey,
+            serverId: String(serverId || '').trim(),
+            publicOrigin: String(publicOrigin || '').trim(),
+            createdAt: now,
+            expiresAt: now + BINDING_LINK_TTL_MS,
+            status: 'pending',
+            accountId: '',
+            licenseId: '',
+            token: '',
+            boundAt: 0,
+        };
+        this._bindingLinks.set(code, record);
+        return { ok: true, code, expiresAt: record.expiresAt };
+    }
+
+    /** Найти действующий код ссылки привязки или бросить 410. */
+    _requireBindingLink(code = '') {
+        const cleanCode = String(code || '').trim();
+        const now = Date.now();
+        this._pruneBindingLinks(now);
+        const record = this._bindingLinks.get(cleanCode);
+        if (!record) {
+            const err = new Error('Ссылка привязки недействительна или просрочена');
+            err.statusCode = 410;
+            throw err;
+        }
+        return record;
+    }
+
+    /**
+     * Привязать сервер из кода ссылки к аккаунту вошедшего пользователя (вызывается из ЛК после входа).
+     * Идемпотентно: повторный вход тем же аккаунтом возвращает уже привязанный сервер.
+     */
+    claimBindingLink(code = '', accountEmail = '') {
+        const record = this._requireBindingLink(code);
+        if (record.status === 'exchanged') {
+            const err = new Error('Ссылка привязки уже использована');
+            err.statusCode = 410;
+            throw err;
+        }
+        const user = this._findUser(accountEmail);
+        if (!user) {
+            const err = new Error('Войдите в личный кабинет, чтобы привязать сервер');
+            err.statusCode = 401;
+            throw err;
+        }
+        if (record.status === 'bound') {
+            // Повторный claim идемпотентен только для того же аккаунта.
+            if (record.accountId && record.accountId !== user.userId) {
+                const err = new Error('Ссылка привязки уже привязана к другому аккаунту');
+                err.statusCode = 409;
+                throw err;
+            }
+            return { ok: true, status: 'bound', licenseId: record.licenseId, serverName: record.serverName, alreadyBound: true };
+        }
+        // Нельзя привязать чужой зарегистрированный HWID/отозванную лицензию; ключ узла должен совпадать
+        // с ключом уже зарегистрированного сервера (если он известен хабу).
+        this.precheckUserServerBinding(user.email, record.hwid);
+        const existingLic = this.findLicense(record.hwid);
+        const knownKey = String(existingLic?.network?.nodePublicKey || '').trim();
+        if (knownKey && knownKey !== record.nodePublicKey) {
+            const err = new Error('Ключ узла не совпадает с ключом зарегистрированного сервера');
+            err.statusCode = 409;
+            throw err;
+        }
+        const ensured = this.ensureUserServerByHwid(user.email, {
+            hwid: record.hwid,
+            serverName: record.serverName,
+            hubUrl: this.getEffectiveHubUrl(),
+            nodeFingerprint: record.nodeFingerprint,
+            nodePublicKey: record.nodePublicKey,
+        });
+        const licenseId = String(ensured?.server?.licenseId || '');
+        let token = String(ensured?.server?.hubToken || '');
+        if (!token)
+            token = String(this.generateUserHubToken(user.email, { licenseId }).token || '');
+        record.status = 'bound';
+        record.accountId = String(user.userId || '');
+        record.licenseId = licenseId;
+        record.token = token;
+        record.boundAt = Date.now();
+        return {
+            ok: true,
+            status: 'bound',
+            licenseId,
+            serverName: record.serverName || ensured?.server?.serverName || '',
+            created: Boolean(ensured?.created),
+        };
+    }
+
+    /** Состояние кода ссылки привязки (для exchange/диагностики): pending | bound | exchanged. */
+    getBindingLinkState(code = '') {
+        try {
+            const record = this._requireBindingLink(code);
+            return { ok: true, status: record.status, expiresAt: record.expiresAt };
+        }
+        catch (err) {
+            return { ok: false, error: String(err?.message || err), statusCode: Number(err?.statusCode) || 410 };
+        }
+    }
+
+    /**
+     * Обмен связанного кода на токен owk1 (вызывает инсталляция, подтверждая владение ключом узла).
+     * Одноразово: после успешного обмена токен стирается из записи, код становится exchanged.
+     */
+    exchangeBindingLink(code = '', { nodePublicKey = '' } = {}) {
+        const record = this._requireBindingLink(code);
+        if (record.status === 'pending')
+            return { ok: false, pending: true, status: 'pending' };
+        if (String(nodePublicKey || '').trim() !== record.nodePublicKey) {
+            const err = new Error('Ключ узла не совпадает с ключом, запросившим привязку');
+            err.statusCode = 403;
+            throw err;
+        }
+        const token = String(record.token || '');
+        if (!token) {
+            const err = new Error('Токен привязки не выдан');
+            err.statusCode = 409;
+            throw err;
+        }
+        // Повторный обмен тем же ключом узла (например, после сетевого сбоя) идемпотентен до истечения TTL:
+        // токен выдаётся повторно только владельцу закрытого ключа узла (подпись проверена HTTP-слоем).
+        record.status = 'exchanged';
+        record.exchangedAt = record.exchangedAt || Date.now();
+        return {
+            ok: true,
+            status: 'exchanged',
+            token,
+            hubUrl: this.getEffectiveHubUrl(),
+            licenseId: record.licenseId,
+            accountId: record.accountId,
+        };
+    }
+
     /**
      * Запросить код привязки сервера по e-mail (код генерирует и проверяет ХАБ, а не клиент):
      * хэш кода + TTL 10 минут + лимит 5 попыток хранятся в состоянии; письмо отправляет HTTP-слой.
@@ -4369,17 +4724,9 @@ export class LicenseStore {
 
         const targetLicenseId = targetLic ? targetLic.licenseId : user.licenseId;
         const incomingHwid = String(hwid || '').trim();
-        const tokenHwid = String(parsed.payload.hwid || '').trim();
-        if (tokenHwid && incomingHwid !== tokenHwid) {
-            const err = new Error(`Токен привязан к оборудованию ${tokenHwid}, а текущий сервер передал HWID «${incomingHwid || 'не указан'}».`);
-            err.statusCode = 403;
-            throw err;
-        }
-        if (targetLic?.hardware?.hwidBound && targetLic.hardware.hwid && incomingHwid !== targetLic.hardware.hwid) {
-            const err = new Error(`Сервер в личном кабинете уже привязан к оборудованию ${targetLic.hardware.hwid}. Для переноса сбросьте HWID в личном кабинете или откройте ЛК с нового сервера.`);
-            err.statusCode = 403;
-            throw err;
-        }
+        // Токен — постоянная идентичность сервера: HWID нужен только для первой привязки.
+        // Несовпадение HWID (переустановка узла, смена ключа) синхронизацию не блокирует —
+        // актуальный HWID/отпечаток узла фиксируется ниже при обновлении лицензии.
 
         // Обновляем привязку оборудования именно к этому серверу из реестра
         const summary = this.issueOrUpdateLicense({

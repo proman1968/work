@@ -1272,7 +1272,7 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
                 <article class="card spot reveal wide"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l5 5v13H7z M14 3v5h5 M10 13h6 M10 17h6"/></svg></div><h3 class="h3">Документооборот и офис</h3><p class="note">Единое файловое пространство подразделений, первичные документы по шаблонам, согласования, версии и восстановление файлов. Таблицы, тексты и презентации редактируются прямо в системе.</p></article>
                 <article class="card spot reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h5v5H5z M14 15h5v5h-5z M7.5 9v3.5a2.5 2.5 0 0 0 2.5 2.5h4"/></svg></div><h3 class="h3">Управление процессами</h3><p class="note">Структура подразделений, роли BOSS и USER, рабочие места, поручения со сроками и журнал всех фактов.</p></article>
                 <article class="card spot reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></div><h3 class="h3">ИИ-консультант</h3><p class="note">Кнопка «?» в любой форме и голосовой диалог: объяснит, найдёт, посчитает и проведёт операцию.</p></article>
-                <article class="card spot reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5a2 2 0 1 0 0 4a2 2 0 1 0 0-4 M5 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4 M19 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4 M12 7.5V12 M12 12l-5.6 4.4 M12 12l5.6 4.4"/></svg></div><h3 class="h3">Мультиагентная система</h3><p class="note">13 ролевых ИИ-агентов и 26+ навыков работают параллельно и строго в рамках прав.</p></article>
+                <article class="card spot reveal"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5a2 2 0 1 0 0 4a2 2 0 1 0 0-4 M5 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4 M19 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4 M12 7.5V12 M12 12l-5.6 4.4 M12 12l5.6 4.4"/></svg></div><h3 class="h3">Мультиагентная система</h3><p class="note">13 типов субагентов и 26+ навыков работают параллельно и строго в рамках прав; ИИ-система включена в лицензию.</p></article>
             </div>
 
             <div class="agents-hero" style="margin-top:12px">
@@ -1297,11 +1297,11 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
                     <svg class="orbit" id="agentsOrbit" viewBox="0 0 600 600" role="img" aria-label="Схема мультиагентной системы"></svg>
                     <div class="agent-detail">
                         <span class="kicker">Мультиагентная система</span>
-                        <h3 class="h2" id="agentTitle">13 ролевых агентов под управлением основного</h3>
+                        <h3 class="h2" id="agentTitle">13 типов субагентов под управлением основного</h3>
                         <p class="lead" id="agentDesc" style="font-size:15.5px">Основной агент принимает задачу, раскладывает её на поручения и раздаёт специалистам. Каждый агент — со своей ролью, моделью и строго ограниченным набором инструментов. Наведите на агента, чтобы узнать о нём больше.</p>
                         <div class="calc-out">
-                            <div><b>13</b><span>ролевых агентов</span></div>
-                            <div><b>26+</b><span>готовых навыков</span></div>
+                            <div><b>13</b><span>типов субагентов</span></div>
+                            <div><b>26</b><span>готовых навыков</span></div>
                             <div><b>2</b><span>уровня делегирования</span></div>
                         </div>
                     </div>
@@ -1380,10 +1380,10 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
             <div class="card card-glow reveal">
                 <div class="spec-wrap">
                     <div>
-                        <span class="kicker">Аппаратное исполнение или собственная инфраструктура</span>
-                        <h2 class="h2">ODANT-WORK · WORK-PAK-495-192-4T</h2>
-                        <div class="price-big">5 000 000 ₽</div>
-                        <p class="note">Вечная лицензия на 10 одновременных рабочих сессий и 1 год поддержки уровня Enterprise — в комплекте с сервером (или 4 000 000 ₽ за базовую лицензию без оборудования при установке через <code>npm</code>).</p>
+                        <span class="kicker">Атомарное ценообразование · паки «Старт / Бизнес / Корпорация»</span>
+                        <h2 class="h2" id="heroTitlePricing">ODANT-WORK</h2>
+                        <div class="price-big" id="heroPriceFrom">—</div>
+                        <p class="note" id="heroPricingNote"></p>
                         <div class="hero-cta" style="margin-top:20px;display:flex;gap:10px;flex-wrap:wrap">
                             <button class="btn btn-primary" data-stage="clients">Перейти к покупке →</button>
                             <button class="btn btn-ghost" data-stage="franchise">Региональная франшиза</button>
@@ -1408,15 +1408,23 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
             <div class="split">
                 <div class="card">
                     <div class="field">
-                        <label>1. Базовая постоянная лицензия (10 вечных пользователей + ИИ-агенты)</label>
-                        <div class="seg" id="segPakVariant">
-                            <button data-variant="pak" class="on">С машинкой (ПАК)<small>5 000 000 ₽ · сервер + 10 вечных мест</small></button>
-                            <button data-variant="license_only">Без машинки (лицензия)<small>4 000 000 ₽ · 10 вечных мест</small></button>
-                            <button data-variant="addons_only">Только доп. юзеры<small>0 ₽ · базовая уже есть</small></button>
+                        <label>1. Пак (лот вечных мест + 1-й год поддержки Enterprise включён)</label>
+                        <div class="seg" id="segPak">
+                            <button data-pack="start">Старт<small data-pack-info="start"></small></button>
+                            <button data-pack="business" class="on">Бизнес<small data-pack-info="business"></small></button>
+                            <button data-pack="corporate">Корпорация<small data-pack-info="corporate"></small></button>
                         </div>
                     </div>
                     <div class="field">
-                        <label>2. Дополнительные временные пользователи (сверх 10 вечных)</label>
+                        <label>2. Вариант поставки</label>
+                        <div class="seg" id="segPakVariant">
+                            <button data-variant="pak" class="on">С платформой<small data-install-info></small></button>
+                            <button data-variant="license_only">Лицензия без железа<small>только вечные места</small></button>
+                            <button data-variant="addons_only">Только доп. места / услуги<small>0 ₽ · база уже есть</small></button>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label>3. Дополнительные временные пользователи (сверх лота пака)</label>
                         <div style="display:flex;align-items:center;gap:16px">
                             <input type="range" id="inpPakExtraSeats" min="0" max="150" value="0" style="flex:1">
                             <input type="number" id="inpPakExtraSeatsNum" min="0" max="2000" value="0" style="width:110px">
@@ -1424,15 +1432,28 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
                     </div>
                     <div class="row2">
                         <div class="field">
-                            <label>Уровень поддержки доп. мест</label>
-                            <div class="seg" id="segPakTier"><button data-tier="start" class="">Start<small>10 000 ₽/год</small></button><button data-tier="business" class="on">Business<small>15 000 ₽/год</small></button><button data-tier="enterprise" class="">Enterprise<small>20 000 ₽/год</small></button></div>
+                            <label id="tierLicenseLabel">Уровень поддержки доп. мест</label>
+                            <div class="seg" id="segPakTier"><button data-tier="start" class="">Start<small data-tier-info="start"></small></button><button data-tier="business" class="on">Business<small data-tier-info="business"></small></button><button data-tier="enterprise" class="">Enterprise<small data-tier-info="enterprise"></small></button></div>
                         </div>
                         <div class="field">
                             <label for="inpPakYears">Срок временных мест, лет (1–5)</label>
                             <input type="number" id="inpPakYears" min="1" max="5" value="1">
                         </div>
                     </div>
-                    <div class="field" style="margin-top:6px"><label>Скидка от количества дополнительных мест</label><div class="ladder" id="ladderPricing">
+                    <div class="row2">
+                        <div class="field">
+                            <label for="inpPerpetualSeats" id="perpetualSeatsLabel">Дополнительные вечные места</label>
+                            <input type="number" id="inpPerpetualSeats" min="0" max="500" value="0">
+                        </div>
+                        <div class="field">
+                            <label for="inpSupportSeats">Продление поддержки: мест (0 — не нужно)</label>
+                            <div style="display:flex;gap:8px">
+                                <input type="number" id="inpSupportSeats" min="0" max="2000" value="0" style="flex:1">
+                                <input type="number" id="inpSupportYears" min="1" max="5" value="1" title="Лет" style="width:70px">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="field" style="margin-top:6px"><label>Скидка от количества докупаемых мест (годовые + вечные вместе, сверх лота пака)</label><div class="ladder" id="ladderPricing">
         <div data-min="1"><b>−0%</b><span>от 1 места</span></div>
         <div data-min="5"><b>−5%</b><span>от 5 мест</span></div>
         <div data-min="10"><b>−10%</b><span>от 10 мест</span></div>
@@ -1443,8 +1464,8 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 
                 <div class="card summary card-glow">
                     <span class="kicker">Ваш выбор</span>
-                    <div class="sum-total" id="lblPakTotal">5 000 000 ₽</div>
-                    <div class="small" id="lblPakDiscount" style="color:var(--ok);font-weight:650">Включает 10 вечных мест и 1 год поддержки Enterprise</div>
+                    <div class="sum-total" id="lblPakTotal">—</div>
+                    <div class="small" id="lblPakDiscount" style="color:var(--ok);font-weight:650">«Бизнес»: железо + инсталляция + 10 вечных мест + 1 год Enterprise</div>
                     <div class="sum-lines" id="lblPakBreakdown"></div>
                     <div class="field" id="clientServerPickerWrap" style="display:none;margin:10px 0 4px">
                         <label for="selClientTargetServer">Целевой сервер (устройство) в вашем Личном кабинете</label>
@@ -1462,44 +1483,14 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
                     <h2 class="h2">Условия лицензирования и SLA</h2>
                 </div>
                 <div>
-                    <p style="margin:0 0 12px">Сразу после установки из <code>npm</code> система работает бесплатно в режиме настройки (1 сессия BOSS, ИИ-агенты отключены). Базовая постоянная лицензия открывает <b>10 вечных одновременных сессий</b> и включает агентскую ИИ-систему.</p>
+                    <p id="soloPricingNote" style="margin:0 0 12px"></p>
                     <div style="display:flex;gap:10px;flex-wrap:wrap">
                         <button type="button" class="btn btn-ghost btn-sm" data-action="open-presentation" data-pres-kind="clients" data-slide="1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l5 5v13H7z M14 3v5h5 M10 13h6 M10 17h6"/></svg> Презентация для клиентов</button>
                         <a class="btn btn-ghost btn-sm" href="./assets/ODANT-WORK-clients-presentation.pdf" download="ODANT-WORK-clients-presentation.pdf" style="text-decoration:none">📥 Скачать PDF</a>
                     </div>
                 </div>
             </div>
-            <div class="tiers">
-        <article class="card spot tier ">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
-                <h3 class="h3" style="margin:0;font-size:22px">Start</h3>
-                <span class="tag ">Базовый SLA</span>
-            </div>
-            <div class="tier-price">10 000 ₽ <small>/ пользователь в год</small></div>
-            <div class="react"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg> Реакция до 8 рабочих часов · Пн–Пт, 09:00–18:00 МСК</div>
-            <ul class="list"><li>1 дополнительное конкурентное рабочее место на 1 год</li><li>До 12 обращений в техподдержку в год на каждое место</li><li>Время реакции инженера — до 8 рабочих часов</li><li>Поддержка через боты MAX, Telegram, VK</li><li>Доступ ко всем обновлениям ядра ODANT-WORK и встроенной системы учёта</li></ul>
-            <button class="btn btn-ghost" data-action="pick-tier" data-tier="start">Докупить места Start</button>
-        </article>
-        <article class="card spot tier card-glow featured">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
-                <h3 class="h3" style="margin:0;font-size:22px">Business</h3>
-                <span class="tag ok">Рекомендуемый</span>
-            </div>
-            <div class="tier-price">15 000 ₽ <small>/ пользователь в год</small></div>
-            <div class="react"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg> Реакция до 2 часов · Ежедневно, 08:00–22:00 МСК</div>
-            <ul class="list"><li>1 дополнительное конкурентное рабочее место на 1 год</li><li>До 48 обращений в техподдержку в год на каждое место</li><li>Приоритетное время реакции — до 2 часов</li><li>Консультации по настройке учётных схем, документооборота и процессов</li><li>Помощь в администрировании предустановленных локальных моделей ИИ</li></ul>
-            <button class="btn btn-primary" data-action="pick-tier" data-tier="business">Докупить места Business</button>
-        </article>
-        <article class="card spot tier ">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
-                <h3 class="h3" style="margin:0;font-size:22px">Enterprise</h3>
-                <span class="tag ">Максимальный 24/7</span>
-            </div>
-            <div class="tier-price">20 000 ₽ <small>/ пользователь в год</small></div>
-            <div class="react"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg> Реакция до 15 минут (24/7) · Круглосуточно 24/7/365</div>
-            <ul class="list"><li>1 дополнительное конкурентное рабочее место на 1 год</li><li>Безлимитное количество обращений в поддержку</li><li>Критическое время реакции — до 15 минут 24/7</li><li>Выделенный инженер и прямая линия сопровождения</li><li>Помощь с дообучением моделей ИИ под процессы предприятия</li></ul>
-            <button class="btn btn-ghost" data-action="pick-tier" data-tier="enterprise">Докупить места Enterprise</button>
-        </article></div>
+            <div class="tiers" id="tiersGrid"></div>
         </section>
 
         <!-- ============ ФРАНШИЗА: СРАЗУ КАРТА СВЕРХУ, ВСЯ ПРОЧАЯ ИНФОРМАЦИЯ ВНИЗУ ============ -->
@@ -1571,15 +1562,15 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
                 <div class="card">
                     <span class="kicker">Экономика партнёра</span>
                     <h3 class="h3" style="font-size:22px;margin-top:8px">Скидка растёт вместе с продажами</h3>
-                    <p class="note">Партнёр сам закупает оборудование, устанавливает ODANT-WORK, привязывает лицензии и даёт клиенту 1 год гарантии на железо. Скидка — от 10% до 50% пропорционально годовому объёму.</p>
+                    <p class="note">Партнёр сам закупает оборудование и оказывает услуги клиенту по своим ценам (100% дохода), привязывает лицензии и даёт клиенту 1 год гарантии на железо. Скидка партнёра — от 10% до 50% пропорционально годовому объёму продаж <b>лицензий на конкурентные места</b> (50% при 50 млн ₽/год); железо, услуги, поддержка и подписки в базу скидки не входят.</p>
                     <div class="field" style="margin-top:14px">
                         <label>Годовой объём продаж: <b id="lblPartnerSales" style="color:var(--text)">25 млн ₽</b></label>
                         <input type="range" id="rngPartnerSales" min="0" max="150" step="5" value="25">
                     </div>
                     <div class="calc-out">
                         <div><b id="outPartnerDisc">20%</b><span>скидка партнёра</span></div>
-                        <div><b id="outPartnerMargin">1 000 000 ₽</b><span>доход с одного комплекса</span></div>
-                        <div><b id="outPartnerLevel">Silver</b><span>статус партнёра</span></div>
+                        <div><b id="outPartnerMargin">800 000 ₽</b><span>доход с лицензий (4 млн ₽)</span></div>
+                        <div><b id="outPartnerLevel">Gold</b><span>статус партнёра</span></div>
                     </div>
                 </div>
                 <div class="card">
@@ -1591,8 +1582,8 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
             <div class="sec-head"><div><span class="kicker">Доходы партнёра</span><h2 class="h2">100% дохода с дополнительных услуг</h2></div></div>
             <div class="grid g3">
         <article class="card spot">
-            <span class="tag ">Скидка партнёра от 10% до 50% пропорционально годовому объёму продаж + аппаратная маржа сборки</span>
-            <h3 class="h3" style="margin-top:12px">Продажа комплексов ODANT-WORK и лицензий (скидка 10% → 50%)</h3>
+            <span class="tag ">Скидка партнёра 10%→50% только на лицензии на конкурентные места; железо и услуги — 100% дохода партнёра</span>
+            <h3 class="h3" style="margin-top:12px">Продажа лицензий на конкурентные места (скидка 10% → 50%)</h3>
             
         </article>
         <article class="card spot">
@@ -1671,7 +1662,7 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
                     <h4>Комплекс</h4>
                     <p>AMD Ryzen™ AI Max+ PRO 495 · Radeon™ 8065S</p>
                     <p>192 ГБ LPDDR5x-8533 · SSD 4 ТБ</p>
-                    <p>От 5 000 000 ₽ · 10 вечных лицензий + 1 год Enterprise</p>
+                    <p id="franchisePricingNote"></p>
                 </div>
                 <div>
                     <h4>ООО «БИС»</h4>
@@ -1715,47 +1706,11 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
             <div class="modal-head">
                 <img src="./assets/odant-logo.png" alt="">
                 <div>
-                    <span class="kicker">Редакция ODANT-WORK-OFERTA-2026.1 от 01.11.2026</span>
+                    <span class="kicker" id="ofertaVersion">Редакция ODANT-WORK</span>
                     <h3 class="h3" id="ofertaTitle" style="margin:2px 0 0">Публичный договор-оферта на поставку ПАК ODANT-WORK, предоставление неисключительных лицензий, техническую поддержку (SLA) и резервирование региональной франшизы</h3>
                 </div>
             </div>
-            <div class="oferta-scroll">
-                
-                    <div class="oferta-sec">
-                        <h4>1. Общие положения и предмет Договора-оферты</h4>
-                        <p>Настоящий документ является официальным публичным предложением (офертой) ООО «БИС» (ИНН 6234049193, ОГРН 1076234013712, г. Рязань, ул. Ленина, 47), именуемого далее «Правообладатель», заключить договор на поставку программно-аппаратного комплекса ODANT-WORK, предоставление права использования ПО (простой неисключительной лицензии), сопровождение по уровню SLA и/или резервирование и активацию региональной партнёрской франшизы с любым юридическим лицом или индивидуальным предпринимателем («Заказчик / Партнёр»).</p>
-                    </div>
-                
-                    <div class="oferta-sec">
-                        <h4>2. Комплектация ПАК ODANT-WORK и вечная базовая лицензия</h4>
-                        <p>Базовый программно-аппаратный комплекс ODANT-WORK (AMD Ryzen™ AI Max+ PRO 495, Radeon™ 8065S, 192 ГБ Unified RAM, SSD 4 ТБ) стоимостью 5 000 000 ₽ включает бессрочную (вечную) лицензию на 10 одновременных активных пользовательских сессий (привязанную к HWID оборудования и криптографическому ключу узла #system/node-key.json) и 1-й год технической поддержки максимального уровня Enterprise (24/7, время реакции до 15 минут). По истечении первого года продление поддержки и докупка мест осуществляются по желанию Заказчика; 10 базовых вечных лицензий продолжают работать бессрочно.</p>
-                    </div>
-                
-                    <div class="oferta-sec">
-                        <h4>3. Годовые пользовательские лицензии и уровни поддержки (SLA)</h4>
-                        <p>Дополнительные конкурентные рабочие места предоставляются сроком от 1 до 5 лет по выбранному тарифу SLA: Start (10 000 ₽/год за место, до 12 обращений, реакция до 8 раб. ч.), Business (15 000 ₽/год, до 48 обращений, реакция до 2 ч.), Enterprise (20 000 ₽/год, безлимит обращений, реакция до 15 мин 24/7). При единовременном заказе от 5 мест применяется объёмная скидка от 5% до 25%. Выпуск и продление лицензий удостоверяются цифровым сертификатом Ed25519 (протокол WORK-LIC-v1).</p>
-                    </div>
-                
-                    <div class="oferta-sec">
-                        <h4>4. Региональная франшиза, сервер поддержки (10 вечных лицензий) и невозвратный залог</h4>
-                        <p>Квота региональных партнёров-франчайзи в каждом субъекте РФ пропорциональна численности населения региона (не более 1 франшизы в одном субъекте РФ на одну компанию). Фиксированный паушальный взнос равен 500 000 ₽, умноженным на экономический индекс выбранного субъекта РФ. При оформлении заявки на резервирование франшизы Партнёр оплачивает невозвратный залог в размере 100 000 ₽ через ЮKassa (срок оплаты резерва — 15 минут). После поступления оплаты невозвратного залога за Партнёром закрепляется региональная квота, автоматически активируется статус партнёра-франчайзера (стартовая скидка 10%), автоматически выпускается базовая вечная лицензия на 10 рабочих мест для развёртывания регионального сервера поддержки Партнёра в сети WORK (/NODES), а сумма 100 000 ₽ засчитывается в счёт паушального взноса. Оставшаяся часть паушального взноса погашается по помесячному графику в течение 12 (двенадцати) месяцев с даты оплаты залога. При отказе Партнёра от франшизы или просрочке оплаты графика квота в регионе освобождается, а уплаченный залог 100 000 ₽ является невозвратным и возврату не подлежит.</p>
-                    </div>
-                
-                    <div class="oferta-sec">
-                        <h4>5. Порядок расчётов и фискализация (ЮKassa · 54-ФЗ)</h4>
-                        <p>Все расчёты по настоящему Договору производятся в рублях РФ через авторизованный платёжный шлюз ЮKassa (API v3) с формированием кассового чека в соответствии с 54-ФЗ либо по безналичному счёту для юридических лиц. Исполнение обязательств по выпуску/обновлению сертификата лицензии или закреплению квоты франшизы происходит автоматически в момент подтверждения оплаты.</p>
-                    </div>
-                
-                    <div class="oferta-sec">
-                        <h4>6. Акцепт оферты простой электронной подписью (ПЭП)</h4>
-                        <p>В соответствии со ст. 438 ГК РФ и ст. 6 ФЗ № 63-ФЗ «Об электронной подписи», регистрация Заказчика в личном кабинете на сайте work.odant.org с указанием реквизитов организации (наименование, ИНН, корпоративный email, ФИО представителя) и установка отметки о согласии с условиями настоящей Оферты признаются полным и безоговорочным акцептом Договора-оферты простой электронной подписью (ПЭП), равнозначным договору, подписанному собственноручно.</p>
-                    </div>
-                
-                <div class="oferta-sec">
-                    <h4>7. Реквизиты Правообладателя</h4>
-                    <p><b>ООО «БИС»</b> · Адрес: 390000, г. Рязань, ул. Ленина, 47 · Тел.: +7 (4912) 77-70-21, +7 (4912) 77-70-22 · Сайт: https://www.odant.ru</p>
-                </div>
-            </div>
+            <div class="oferta-scroll" id="ofertaSections"></div>
             <div style="display:flex;gap:10px;margin-top:14px;justify-content:flex-end;flex-wrap:wrap">
                 <button class="btn btn-primary" data-action="accept-from-oferta"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg> Принять условия оферты</button>
                 <button class="btn btn-ghost" data-action="oferta-close">Закрыть</button>
@@ -1808,11 +1763,11 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
             <div class="pres-bottom">
                 <div style="display:flex;align-items:center;gap:8px">
                     <button type="button" class="btn btn-ghost btn-sm" data-action="pres-prev">← Назад</button>
-                    <span class="pres-counter" id="presCounter">Слайд 1 / 9</span>
+                    <span class="pres-counter" id="presCounter">Слайд 1 / 10</span>
                     <button type="button" class="btn btn-ghost btn-sm" data-action="pres-next">Вперёд →</button>
                 </div>
                 <div class="pres-dots" id="presDots">
-                    <button type="button" class="pres-dot on" data-action="pres-goto" data-slide="1" title="Слайд 1">1</button><button type="button" class="pres-dot " data-action="pres-goto" data-slide="2" title="Слайд 2">2</button><button type="button" class="pres-dot " data-action="pres-goto" data-slide="3" title="Слайд 3">3</button><button type="button" class="pres-dot " data-action="pres-goto" data-slide="4" title="Слайд 4">4</button><button type="button" class="pres-dot " data-action="pres-goto" data-slide="5" title="Слайд 5">5</button><button type="button" class="pres-dot " data-action="pres-goto" data-slide="6" title="Слайд 6">6</button><button type="button" class="pres-dot " data-action="pres-goto" data-slide="7" title="Слайд 7">7</button><button type="button" class="pres-dot " data-action="pres-goto" data-slide="8" title="Слайд 8">8</button><button type="button" class="pres-dot " data-action="pres-goto" data-slide="9" title="Слайд 9">9</button>
+                    <button type="button" class="pres-dot on" data-action="pres-goto" data-slide="1" title="Слайд 1">1</button><button type="button" class="pres-dot " data-action="pres-goto" data-slide="2" title="Слайд 2">2</button><button type="button" class="pres-dot " data-action="pres-goto" data-slide="3" title="Слайд 3">3</button><button type="button" class="pres-dot " data-action="pres-goto" data-slide="4" title="Слайд 4">4</button><button type="button" class="pres-dot " data-action="pres-goto" data-slide="5" title="Слайд 5">5</button><button type="button" class="pres-dot " data-action="pres-goto" data-slide="6" title="Слайд 6">6</button><button type="button" class="pres-dot " data-action="pres-goto" data-slide="7" title="Слайд 7">7</button><button type="button" class="pres-dot " data-action="pres-goto" data-slide="8" title="Слайд 8">8</button><button type="button" class="pres-dot " data-action="pres-goto" data-slide="9" title="Слайд 9">9</button><button type="button" class="pres-dot " data-action="pres-goto" data-slide="10" title="Слайд 10">10</button>
                 </div>
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                     <button type="button" class="btn btn-ghost btn-sm" data-action="pres-jump-stage" data-target-stage="clients">К калькулятору клиентов →</button>

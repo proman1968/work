@@ -1,10 +1,11 @@
 /**
- * Комплексные тесты деплоя, лицензирования ПАК WORK и сервера work.odant.org (license-server):
- *  1. Комплектация ПАК WORK: AMD Ryzen™ AI Max+ PRO 495 · 192 ГБ RAM · SSD 4 ТБ, 4 предустановленные модели ИИ,
- *     базовая стоимость 5 млн ₽, вечная лицензия на 5 мест + 1 год включённой поддержки.
- *  2. Тарифы дополнительных годовых лицензий и SLA: Start (15 тыс. ₽), Business (40 тыс. ₽), Enterprise (100 тыс. ₽).
+ * Комплексные тесты деплоя, лицензирования ПАК WORK и сервера лицензий license.odant.org:
+ *  1. Комплектация пака «Бизнес»: AMD Ryzen™ AI Max+ PRO 495 · 192 ГБ RAM · SSD 4 ТБ, 4 предустановленные модели ИИ,
+ *     атомарные цены: годовая лицензия 16 000 ₽, вечное место 400 000 ₽ (25 годовых), инсталляция 100 000 ₽; пак «от» 4,7 млн ₽.
+ *  2. Тарифы поддержки SLA (отдельный атом): Start 5 000 ₽, Business 10 000 ₽, Enterprise 15 000 ₽ за место в год;
+ *     годовое место «всё включено» 21 / 26 / 31 тыс. ₽; паки «Старт / Бизнес / Корпорация»; скидки от объёма на докупку мест.
  *  3. Привязка вечной лицензии к HWID + отпечатку ключа узла (#system/node-key.json) и подпись Ed25519.
- *  4. Подсчёт рабочих мест по одновременным активным сессиям (concurrent sessions) и блокировка 6-й сессии без доп. лицензии.
+ *  4. Подсчёт рабочих мест по одновременным активным сессиям (concurrent sessions) и блокировка лишних сессий без доп. лицензии.
  *  5. Интеграция ЮKassa: создание заказа/платежа и обработка webhook payment.succeeded с автопродлением мест.
  *  6. Боты техподдержки (MAX, Telegram, VK): /bind, /status, /buy, создание тикетов по SLA и доставка ответов инженера.
  *  7. Исключение torus/ и license-server/ из публикации пакета work в npm (.npmignore).
@@ -107,7 +108,7 @@ describe('ПАК WORK: спецификация, лицензирование, �
         assert.match(PAK_HARDWARE_SPEC.gpu, /Radeon.*8065S/);
         assert.equal(PAK_HARDWARE_SPEC.ramGb, 192);
         assert.equal(PAK_HARDWARE_SPEC.ssdTb, 4);
-        assert.equal(PAK_HARDWARE_SPEC.basePriceRub, 5_000_000);
+        assert.equal(PAK_HARDWARE_SPEC.basePriceRub, 4_700_000);
         assert.equal(PAK_HARDWARE_SPEC.baseSeats, 10);
         assert.equal(PAK_HARDWARE_SPEC.perpetualBase, true);
         assert.equal(PAK_HARDWARE_SPEC.includedSupportYears, 1);
@@ -121,34 +122,121 @@ describe('ПАК WORK: спецификация, лицензирование, �
         }
     });
 
-    it('2. Тарифы годовых пользовательских лицензий (Start 10k, Business 15k, Enterprise 20k) и скидки от количества', () => {
-        assert.equal(SUPPORT_TIERS.start.pricePerUserYearRub, 10_000);
-        assert.equal(SUPPORT_TIERS.business.pricePerUserYearRub, 15_000);
-        assert.equal(SUPPORT_TIERS.enterprise.pricePerUserYearRub, 20_000);
+    it('2. Атомарные цены (лицензия 16k + поддержка 5/10/15k = 21/26/31k), вечное место 400k, паки и скидки от количества', () => {
+        // Поддержка — отдельный атом; годовое место «всё включено» = лицензия + поддержка.
+        assert.equal(SUPPORT_TIERS.start.supportPricePerUserYearRub, 5_000);
+        assert.equal(SUPPORT_TIERS.business.supportPricePerUserYearRub, 10_000);
+        assert.equal(SUPPORT_TIERS.enterprise.supportPricePerUserYearRub, 15_000);
+        assert.equal(SUPPORT_TIERS.start.pricePerUserYearRub, 21_000);
+        assert.equal(SUPPORT_TIERS.business.pricePerUserYearRub, 26_000);
+        assert.equal(SUPPORT_TIERS.enterprise.pricePerUserYearRub, 31_000);
+        assert.equal(SUPPORT_TIERS.enterprise.licensePricePerUserYearRub, 16_000);
 
-        assert.equal(SLA_TIERS.start.pricePerUserYearRub, 10_000);
-        assert.equal(SLA_TIERS.business.pricePerUserYearRub, 15_000);
-        assert.equal(SLA_TIERS.enterprise.pricePerUserYearRub, 20_000);
+        assert.equal(SLA_TIERS.start.pricePerUserYearRub, 21_000);
+        assert.equal(SLA_TIERS.business.pricePerUserYearRub, 26_000);
+        assert.equal(SLA_TIERS.enterprise.pricePerUserYearRub, 31_000);
+        assert.equal(SLA_TIERS.business.supportPricePerUserYearRub, 10_000);
 
         assert.equal(SLA_TIERS.start.reactionMinutes, 480);
         assert.equal(SLA_TIERS.business.reactionMinutes, 120);
         assert.equal(SLA_TIERS.enterprise.reactionMinutes, 15);
 
-        // 3 места Business без объёмной скидки: 3 * 15 000 = 45 000 ₽
+        // «Бизнес» с железом «от»: 600 000 платформа + 100 000 инсталляция + 10 × 400 000 вечные места = 4 700 000 ₽
         const q1 = calculateOrderQuote({ includeBasePak: true, tier: 'business', addonSeats: 3, years: 1 });
-        assert.equal(q1.basePakPriceRub, 5_000_000);
+        assert.equal(q1.basePakPriceRub, 4_700_000);
+        assert.equal(q1.hardwareAmountRub, 600_000);
+        assert.equal(q1.installationAmountRub, 100_000);
+        assert.equal(q1.baseSeats, 10);
         assert.equal(q1.volumeDiscountPercent, 0);
-        assert.equal(q1.addonsAmountRub, 45_000);
-        assert.equal(q1.totalAmountRub, 5_045_000);
+        assert.equal(q1.addonsAmountRub, 78_000); // 3 × 26 000
+        assert.equal(q1.totalAmountRub, 4_778_000);
 
-        // 10 мест Business (скидка −10% от количества): 150 000 - 15 000 = 135 000 ₽
+        // 10 мест Business (скидка −10% от количества): 260 000 - 26 000 = 234 000 ₽
         const q10 = calculateOrderQuote({ includeBasePak: false, tier: 'business', addonSeats: 10, years: 1 });
         assert.equal(q10.volumeDiscountPercent, 10);
-        assert.equal(q10.addonsDiscountRub, 15_000);
-        assert.equal(q10.addonsAmountRub, 135_000);
+        assert.equal(q10.addonsDiscountRub, 26_000);
+        assert.equal(q10.addonsAmountRub, 234_000);
+
+        // Вечные места идут по 400 000 ₽; продление поддержки — N мест × тариф × годы.
+        const qPerp = calculateOrderQuote({ includeBaseLicenseOnly: true, perpetualSeats: 5, tier: 'business' });
+        assert.equal(qPerp.perpetualSeats, 5);
+        assert.equal(qPerp.volumeDiscountPercent, 5);
+        assert.equal(qPerp.perpetualAmountRub, 1_900_000); // 5 × 400 000 − 5%
+        const qSupport = calculateOrderQuote({ supportRenewalSeats: 10, supportTier: 'enterprise', supportYears: 1 });
+        assert.equal(qSupport.supportRenewalAmountRub, 150_000);
 
         const q2 = calculateLicenseQuote({ includeBasePak: false, tier: 'enterprise', addonSeats: 2, years: 2 });
-        assert.equal(q2.totalRub, 80_000);
+        assert.equal(q2.totalRub, 124_000); // 2 × 31 000 × 2
+
+        // Продление поддержки (N мест × тариф × годы) и докупка вечных мест на отдельной лицензии.
+        // Базовая поддержка — Start: после истечения продления Enterprise активный тариф должен вернуться к Start.
+        const atomsLic = hubApp.store.issueOrUpdateLicense({
+            serverName: 'Тест атомов',
+            baseActivated: true,
+            includedSupportTier: 'start',
+            customer: { name: 'ООО «Атомы»', email: 'atoms@test.ru' },
+        });
+        const renewed = hubApp.store.grantSupportRenewal(atomsLic.licenseId, {
+            tier: 'enterprise', seats: 3, years: 1, orderId: 'ORD-ATOMS-SUP',
+        });
+        assert.equal(renewed.activeSupportRenewals.length, 1, 'Продление поддержки учтено');
+        assert.equal(renewed.support.tier, 'enterprise', 'Активное продление поднимает уровень SLA');
+        hubApp.store.state.licenses[atomsLic.licenseId].supportRenewals[0].expiresAt = Date.now() - 1000;
+        const afterRenewalExpiry = hubApp.store.getLicenseSummary(atomsLic.licenseId);
+        assert.notEqual(afterRenewalExpiry.support.tier, 'enterprise', 'После истечения продления уровень SLA не остаётся завышенным');
+        const perpOrder = hubApp.store.createOrder({
+            licenseId: atomsLic.licenseId,
+            perpetualSeats: 2,
+            tier: 'business',
+            customer: { name: 'ООО «Атомы»', email: 'atoms@test.ru' },
+        });
+        assert.equal(perpOrder.amountRub, 800_000, '2 вечных места × 400 000 ₽ без скидки');
+        const perpDone = hubApp.store.completePaidOrder(perpOrder.orderId, { paymentId: 'pay-atoms-perp' });
+        assert.equal(perpDone.license.baseSeats, 12, '10 базовых + 2 вечных места');
+
+        // Ценовая целостность: клиентские hardwarePriceRub/includeInstallation из тела запроса игнорируются.
+        const tamperOrder = hubApp.store.createOrder({
+            includeBasePak: true,
+            hardwarePriceRub: 0,
+            includeInstallation: false,
+            customer: { name: 'ООО «Цена»', email: 'price@test.ru' },
+        });
+        assert.equal(tamperOrder.amountRub, 4_700_000, 'Цена железа и инсталляции — только серверный прайс каталога');
+
+        // Истёкшая базовая поддержка (без активных продлений) не оставляет уровень SLA завышенным.
+        const expLic = hubApp.store.issueOrUpdateLicense({
+            serverName: 'Истёкшая поддержка',
+            baseActivated: true,
+            customer: { name: 'ООО «Срок»', email: 'term@test.ru' },
+        });
+        hubApp.store.state.licenses[expLic.licenseId].support.includedUntil = Date.now() - 1000;
+        const expSummary = hubApp.store.getLicenseSummary(expLic.licenseId);
+        assert.equal(expSummary.support.active, false, 'Активных периодов поддержки нет');
+        assert.equal(expSummary.support.tier, 'start', 'Без активной поддержки уровень SLA не остаётся Enterprise');
+    });
+
+    it('2.1. /api/catalog отдаёт атомарные цены, паки «Старт/Бизнес/Корпорация», хаб-подписки и тарифы API моделей', async () => {
+        const res = await fetch(`${hubUrl}/api/catalog`);
+        assert.equal(res.status, 200);
+        const data = await res.json();
+        assert.equal(data.pricing.perpetualSeatRub, 400_000);
+        assert.equal(data.pricing.installationRub, 100_000);
+        assert.equal(data.pricing.annualLicensePerSeatRub, 16_000);
+        const packs = Object.fromEntries((data.packs || []).map(p => [p.id, p]));
+        assert.equal(packs.start.priceFromRub, 1_700_000);
+        assert.equal(packs.start.licenseOnlyPriceRub, 1_200_000);
+        assert.equal(packs.business.priceFromRub, 4_700_000);
+        assert.equal(packs.business.licenseOnlyPriceRub, 4_000_000);
+        assert.equal(packs.corporate.priceFromRub, 11_850_000);
+        assert.equal(packs.corporate.licenseOnlyPriceRub, 8_000_000);
+        const ent = (data.slaTiers || []).find(t => t.id === 'enterprise');
+        assert.equal(ent.supportPricePerUserYearRub, 15_000);
+        assert.equal(ent.pricePerUserYearRub, 31_000);
+        assert.equal((data.hubSubscriptions || []).find(s => s.id === 'extra-subdomain').priceRub, 500);
+        assert.equal((data.hubSubscriptions || []).find(s => s.id === 'cloud-backup').status, 'planned');
+        assert.equal((data.modelApiTariffs || []).length, 3);
+        assert.equal(data.oferta.version, 'ODANT-WORK-OFERTA-2026.2');
+        assert.equal((data.oferta.sections || []).length, 7);
     });
 
     it('3. Выпуск лицензии на work.odant.org, привязка HWID + node-key.json, 1 год включённой поддержки и проверка Ed25519', async () => {
@@ -442,7 +530,7 @@ describe('ПАК WORK: спецификация, лицензирование, �
         const initial = await syncWithLicenseHub({ hubUrl, licensePath: clientLicFile });
         assert.equal(initial.totalSeats, 10);
 
-        // Создаём заказ на 3 дополнительных годовых места уровня Enterprise (3 * 20 000 = 60 000 ₽)
+        // Создаём заказ на 3 дополнительных годовых места уровня Enterprise (3 × 31 000 = 93 000 ₽)
         const order = hubApp.store.createOrder({
             licenseId: initial.licenseId,
             tier: 'enterprise',
@@ -460,12 +548,12 @@ describe('ПАК WORK: спецификация, лицензирование, �
         checkout.amountRub = order.amountRub;
 
         assert.ok(checkout.orderId);
-        assert.equal(checkout.amountRub, 60_000);
+        assert.equal(checkout.amountRub, 93_000);
         assert.ok(checkout.confirmationUrl.includes('/pay/sandbox/'));
 
         // Проверяем структуру payload для ЮKassa v3 (включая чек 54-ФЗ receipt)
         const ykPayload = hubApp.yookassa.buildYooKassaPaymentPayload(checkout.order);
-        assert.equal(ykPayload.amount.value, '60000.00');
+        assert.equal(ykPayload.amount.value, '93000.00');
         assert.equal(ykPayload.amount.currency, 'RUB');
         assert.equal(ykPayload.receipt.customer.inn, '7701234567');
         assert.equal(ykPayload.receipt.items.length, 1);
@@ -480,7 +568,7 @@ describe('ПАК WORK: спецификация, лицензирование, �
                 object: {
                     id: checkout.paymentId,
                     status: 'succeeded',
-                    amount: { value: '60000.00', currency: 'RUB' },
+                    amount: { value: '93000.00', currency: 'RUB' },
                     metadata: {
                         orderId: checkout.orderId,
                         licenseId: initial.licenseId,
@@ -665,11 +753,11 @@ describe('ПАК WORK: спецификация, лицензирование, �
 
         // 8.2 Партнёрская скидка: начальная 10%, до 50% пропорционально годовому объёму продаж
         const d0 = calculatePartnerDiscount(0);
-        const d25 = calculatePartnerDiscount(25_000_000);   // 25% от 100 млн -> 10% + 0.25 * 40% = 20%
-        const d50 = calculatePartnerDiscount(50_000_000);   // 50% от 100 млн -> 10% + 0.50 * 40% = 30%
-        const d75 = calculatePartnerDiscount(75_000_000);   // 75% от 100 млн -> 10% + 0.75 * 40% = 40%
-        const d100 = calculatePartnerDiscount(100_000_000); // 100 млн -> 50%
-        const d200 = calculatePartnerDiscount(200_000_000); // потолок 50%
+        const d25 = calculatePartnerDiscount(12_500_000);   // 25% от 50 млн -> 10% + 0.25 * 40% = 20%
+        const d50 = calculatePartnerDiscount(25_000_000);   // 50% от 50 млн -> 10% + 0.50 * 40% = 30%
+        const d75 = calculatePartnerDiscount(37_500_000);   // 75% от 50 млн -> 10% + 0.75 * 40% = 40%
+        const d100 = calculatePartnerDiscount(50_000_000);  // 50 млн -> 50%
+        const d200 = calculatePartnerDiscount(100_000_000); // потолок 50%
 
         assert.equal(d0.discountPercent, 10);
         assert.equal(d25.discountPercent, 20);
@@ -694,6 +782,18 @@ describe('ПАК WORK: спецификация, лицензирование, �
         assert.equal(p1.discountPercent, 10, 'Начальная скидка нового партнёра = 10%');
         assert.equal(p1.regionQuota.maxPartnersQuota, 1);
         assert.equal(p1.regionQuota.availablePartnerSlots, 0);
+
+        // База скидки партнёра — только лицензии на места: для пака «Бизнес» (4,7 млн) это 4 млн ₽ без железа (600k) и инсталляции (100k).
+        const partnerPackOrder = hubApp.store.createOrder({
+            includeBasePak: true,
+            partnerId: p1.partnerId,
+            customer: { name: 'ООО «Клиент Партнёра»', inn: '7701234567', email: 'client@vostok.ru' },
+        });
+        assert.equal(partnerPackOrder.amountRub, 4_700_000);
+        assert.equal(partnerPackOrder.licenseAmountRub, 4_000_000);
+        assert.equal(partnerPackOrder.partnerMarginRub, 400_000, 'Скидка 10% считается только от лицензий, без железа и инсталляции');
+        const partnerPackDone = hubApp.store.completePaidOrder(partnerPackOrder.orderId, { paymentId: 'pay-partner-pack' });
+        assert.equal(partnerPackDone.partner.annualSalesRub, 4_000_000, 'В годовой объём партнёра (порог 50 млн) идёт только 4 млн лицензий, без железа и инсталляции');
 
         // Попытка зарегистрировать 2-го партнёра в регионе с квотой 1 (1 млн населения) отклоняется
         const p2Res = await fetch(`${hubUrl}/api/partners/register`, {
@@ -781,10 +881,11 @@ describe('ПАК WORK: спецификация, лицензирование, �
         assert.ok(activatedPartner.partnerId.startsWith('PRT-SVE-'));
         assert.equal(activatedPartner.companyName, 'ООО «УралФраншиза»');
 
-        hubApp.store.recordPartnerSale(p1.partnerId, 50_000_000);
+        // 4 млн лицензий от пака выше + 46 млн = порог 50 млн ₽ продаж лицензий.
+        hubApp.store.recordPartnerSale(p1.partnerId, 46_000_000);
         const updatedPartner = hubApp.store.getPartnerSummary(p1.partnerId);
         assert.equal(updatedPartner.annualSalesRub, 50_000_000);
-        assert.equal(updatedPartner.discountPercent, 30, 'После продажи на 50 млн ₽ скидка партнёра выросла до 30%');
+        assert.equal(updatedPartner.discountPercent, 50, 'После продажи лицензий на 50 млн ₽ скидка партнёра достигла 50%');
 
         // 8.5 Программа обучения партнёров и сертификация специалистов
         assert.ok(PARTNER_TRAINING_TRACKS.length >= 4);
@@ -930,8 +1031,8 @@ describe('ПАК WORK: спецификация, лицензирование, �
         assert.equal(invoiceOrder.status, 'awaiting_invoice');
         assert.ok(invoiceOrder.invoiceNumber.startsWith('СЧ-'));
         assert.ok(invoiceOrder.contractNumber.startsWith('ДОГ-'));
-        // 4 000 000 + (5 * 20 000 * 2 - 5% скидка = 190 000) = 4 190 000 ₽
-        assert.equal(invoiceOrder.amountRub, 4_190_000);
+        // 4 000 000 + (5 × 31 000 × 2 − 5% скидка = 294 500) = 4 294 500 ₽
+        assert.equal(invoiceOrder.amountRub, 4_294_500);
 
         // Проверяем печатную форму Счёта-договора
         const invUrl = invoiceOrder.invoiceUrl.startsWith('http') ? invoiceOrder.invoiceUrl : `${hubUrl}${invoiceOrder.invoiceUrl}`;
@@ -940,7 +1041,7 @@ describe('ПАК WORK: спецификация, лицензирование, �
         }).then(r => r.text());
         assert.ok(invoiceHtml.includes(invoiceOrder.invoiceNumber));
         assert.ok(invoiceHtml.includes('АО «Автономные Системы»'));
-        assert.match(invoiceHtml, /4[\s\u00a0]+190[\s\u00a0]+000/);
+        assert.match(invoiceHtml, /4[\s\u00a0]+294[\s\u00a0]+500/);
 
         // Администратор подтверждает оплату по счёту/договору
         const confirmedInvoice = hubApp.store.confirmInvoicePayment(invoiceOrder.orderId, {

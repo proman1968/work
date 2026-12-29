@@ -105,7 +105,33 @@ function readLocalHubAuthorityKeys() {
 const defaultSystemDir = () => rootSystemDir(process.cwd());
 const defaultLicenseFile = () => rootSystemPath(process.cwd(), 'license.json');
 
-/** Эталонная спецификация базового комплекса ODANT-WORK. */
+/**
+ * Атомарные цены лицензий — ЕДИНЫЙ ИСТОЧНИК ИСТИНЫ лицензионной подсистемы.
+ * Годовая лицензия (16 000 ₽, ИИ-система включена), вечное место (25 годовых = 400 000 ₽),
+ * инсталляция (100 000 ₽). Витринные метаданные и паки наследуют значения отсюда.
+ */
+export const LICENSE_PRICING = Object.freeze({
+    annualLicensePerSeatRub: 16_000,
+    perpetualMultiplierYears: 25,
+    perpetualSeatRub: 400_000,
+    installationRub: 100_000,
+});
+
+/** Лоты вечных мест паков (Старт / Бизнес / Корпорация). */
+export const PACK_SEAT_LOTS = Object.freeze({
+    start: 3,
+    business: 10,
+    corporate: 20,
+});
+
+/** Рыночные цены платформ паков (Старт / Бизнес / Корпорация) — обновляются ежемесячно. */
+export const PACK_HARDWARE_PRICES = Object.freeze({
+    start: 400_000,
+    business: 600_000,
+    corporate: 3_750_000,
+});
+
+/** Эталонная спецификация базового комплекса ODANT-WORK (пак «Бизнес»). */
 export const PAK_HARDWARE_SPEC = Object.freeze({
     sku: 'WORK-PAK-495-192-4T',
     baseLicenseSku: 'WORK-LIC-BASE-10',
@@ -118,14 +144,16 @@ export const PAK_HARDWARE_SPEC = Object.freeze({
     ssd: 'SSD 4 ТБ NVMe PCIe 4.0 (RAID0/RAID1)',
     ssdTb: 4,
     security: 'AMD PRO Technologies, AMD Memory Guard, AMD Secure Processor',
-    basePriceRub: 5_000_000,
-    baseLicensePriceRub: 4_000_000,
-    baseSeats: 10,
+    // Пак «Бизнес» «от»: рыночная цена платформы + инсталляция + лот вечных мест.
+    hardwarePriceRub: PACK_HARDWARE_PRICES.business,
+    basePriceRub: PACK_HARDWARE_PRICES.business + LICENSE_PRICING.installationRub + PACK_SEAT_LOTS.business * LICENSE_PRICING.perpetualSeatRub,
+    baseLicensePriceRub: PACK_SEAT_LOTS.business * LICENSE_PRICING.perpetualSeatRub,
+    baseSeats: PACK_SEAT_LOTS.business,
     unlicensedBossSeats: 1,
     perpetualBase: true,
     includedSupportYears: 1,
     includedSupportTier: 'enterprise',
-    postYearPolicy: 'Дальнейшее продление поддержки и докупка мест — по желанию (10 вечных лицензий работают бессрочно)',
+    postYearPolicy: 'Продление поддержки (N мест × тариф × годы) и докупка годовых или вечных мест — по желанию (вечные лицензии работают бессрочно)',
     modelsPolicy: 'Интегрированные локальные модели предназначены для базовых операций; более мощные ИИ можно подключать через API из любого источника',
     configuration: 'Встроенная система учёта, документооборота, управления процессами и приватный мультимодальный ИИ (справочники, план счетов, двойная запись, ведомости, первичные документы, сквозные процессы и корпоративные коммуникации)',
     preinstalledModels: Object.freeze([
@@ -164,40 +192,49 @@ export const PAK_HARDWARE_SPEC = Object.freeze({
     ]),
 });
 
-/** Уровни годовой поддержки и стоимость дополнительной годовой лицензии на 1 пользователя. */
+/**
+ * Уровни годовой поддержки на 1 конкурентное место: поддержка (supportPricePerUserYearRub) — отдельный атом;
+ * pricePerUserYearRub — годовое место «всё включено» (лицензия LICENSE_PRICING.annualLicensePerSeatRub + поддержка).
+ */
 export const SUPPORT_TIERS = Object.freeze({
     start: Object.freeze({
         id: 'start',
         name: 'Start',
-        pricePerUserYearRub: 10_000,
+        licensePricePerUserYearRub: LICENSE_PRICING.annualLicensePerSeatRub,
+        supportPricePerUserYearRub: 5_000,
+        pricePerUserYearRub: LICENSE_PRICING.annualLicensePerSeatRub + 5_000,
         ticketsPerSeatYear: 12,
         reactionMinutes: 480,
         reactionText: 'до 8 рабочих часов',
         scheduleText: '5/2 (09:00–18:00 МСК)',
         channels: ['MAX', 'Telegram', 'VK'],
-        description: 'Базовый уровень поддержки: до 12 обращений в год на место, время реакции до 8 рабочих часов, обновления релизов.',
+        description: 'Базовый уровень поддержки: 5 000 ₽/место/год (лицензия 16 000 ₽ отдельно; всего 21 000 ₽/место/год), до 12 обращений в год на место, время реакции до 8 рабочих часов, обновления релизов.',
     }),
     business: Object.freeze({
         id: 'business',
         name: 'Business',
-        pricePerUserYearRub: 15_000,
+        licensePricePerUserYearRub: LICENSE_PRICING.annualLicensePerSeatRub,
+        supportPricePerUserYearRub: 10_000,
+        pricePerUserYearRub: LICENSE_PRICING.annualLicensePerSeatRub + 10_000,
         ticketsPerSeatYear: 48,
         reactionMinutes: 120,
         reactionText: 'до 2 часов',
         scheduleText: '7 дней в неделю (08:00–22:00 МСК)',
         channels: ['MAX', 'Telegram', 'VK'],
-        description: 'Бизнес-поддержка: до 48 обращений в год на место, время реакции до 2 часов, помощь по настройке учёта, процессов и моделей ИИ.',
+        description: 'Бизнес-поддержка: 10 000 ₽/место/год (всего 26 000 ₽/место/год с лицензией), до 48 обращений в год на место, время реакции до 2 часов, помощь по настройке учёта, процессов и моделей ИИ; каналы хаба (SMTP/SMS-релей и 1 поддомен/туннель) включены.',
     }),
     enterprise: Object.freeze({
         id: 'enterprise',
         name: 'Enterprise',
-        pricePerUserYearRub: 20_000,
+        licensePricePerUserYearRub: LICENSE_PRICING.annualLicensePerSeatRub,
+        supportPricePerUserYearRub: 15_000,
+        pricePerUserYearRub: LICENSE_PRICING.annualLicensePerSeatRub + 15_000,
         ticketsPerSeatYear: 9999,
         reactionMinutes: 15,
         reactionText: 'до 15 минут (24/7)',
         scheduleText: '24/7/365 (круглосуточно)',
         channels: ['MAX', 'Telegram', 'VK', 'Выделенный инженер'],
-        description: 'Приоритетная поддержка 24/7: безлимитные обращения, реакция до 15 минут, персональный инженер и помощь в дообучении моделей.',
+        description: 'Приоритетная поддержка 24/7: 15 000 ₽/место/год (всего 31 000 ₽/место/год с лицензией), безлимитные обращения, реакция до 15 минут, персональный инженер и помощь в дообучении моделей; каналы хаба включены.',
     }),
 });
 
@@ -235,6 +272,21 @@ export function canonicalLicenseString(lic = {}) {
                 status: String(sub.status || 'active'),
             }))
             : [],
+        // Продления поддержки (N мест × тариф × годы) — включаем в подпись только при наличии,
+        // чтобы не менять каноническую строку ранее выпущенных сертификатов.
+        ...(Array.isArray(lic.supportRenewals) && lic.supportRenewals.length
+            ? {
+                supportRenewals: lic.supportRenewals.map(r => ({
+                    id: String(r.id || ''),
+                    tier: String(r.tier || 'start').toLowerCase(),
+                    seats: Number(r.seats || 0),
+                    issuedAt: Number(r.issuedAt || 0),
+                    expiresAt: Number(r.expiresAt || 0),
+                    orderId: String(r.orderId || ''),
+                    status: String(r.status || 'active'),
+                })),
+            }
+            : {}),
     };
     return JSON.stringify(clean);
 }
@@ -758,6 +810,17 @@ export function loadLicenseFilesFromSystem(systemDir = defaultSystemDir(), { tru
 /**
  * Вычислить аппаратный идентификатор ПАК (HWID + отпечаток узла WORK).
  */
+/**
+ * Вычислить HWID ПАК из параметров оборудования и ключа узла (та же формула, что в getHardwareIdentity).
+ * Хаб пересчитывает HWID по присланным параметрам и ключу узла: так доказывается, что HWID
+ * действительно образован от предъявленного nodePublicKey (защита bind-ссылки от подмены ключа).
+ */
+export function computeHardwareHwid({ cpuModel = '', cpuCores = 0, ramGb = 0, nodePublicKey = '', serverId = '' } = {}) {
+    const raw = [String(cpuModel || ''), Number(cpuCores) || 0, Math.round(Number(ramGb) || 0), String(nodePublicKey || ''), String(serverId || '')].join('|');
+    const hash = crypto.createHash('sha256').update(raw, 'utf8').digest('hex').slice(0, 16).toUpperCase();
+    return 'PAK-' + hash.match(/.{4}/g).join('-');
+}
+
 export function getHardwareIdentity() {
     const cpus = os.cpus() || [];
     const cpuModel = cpus[0]?.model?.trim() || PAK_HARDWARE_SPEC.cpu;
@@ -766,9 +829,7 @@ export function getHardwareIdentity() {
     const keys = serverKeys();
     const nodeFp = fingerprint(keys.publicKey);
     const srvId = typeof serverId === 'function' ? serverId() : String(serverId || '');
-    const raw = [cpuModel, cpuCores, Math.round(totalMemGb), keys.publicKey, srvId].join('|');
-    const hash = crypto.createHash('sha256').update(raw, 'utf8').digest('hex').slice(0, 16).toUpperCase();
-    const hwid = 'PAK-' + hash.match(/.{4}/g).join('-');
+    const hwid = computeHardwareHwid({ cpuModel, cpuCores, ramGb: totalMemGb, nodePublicKey: keys.publicKey, serverId: srvId });
     return {
         hwid,
         serverId: srvId,
@@ -995,7 +1056,31 @@ export function evaluateLicenseState(lic = loadLocalLicense(), now = Date.now(),
         }
     }
 
-    const effectiveTierKey = highestTier || String(lic.support?.tier || 'start').toLowerCase();
+    // Продления поддержки (N мест × тариф × годы): расширяют квоту обращений и поднимают уровень SLA.
+    const supportRenewalsList = (lic.revoked === true || !Array.isArray(lic.supportRenewals)) ? [] : lic.supportRenewals;
+    const activeSupportRenewals = [];
+    for (const r of supportRenewalsList) {
+        if (!r || r.status === 'canceled' || r.status === 'revoked')
+            continue;
+        const exp = Number(r.expiresAt || 0);
+        const seatsR = Math.max(0, Number(r.seats || 0));
+        const tierKeyR = String(r.tier || 'start').toLowerCase();
+        const tierSpecR = SUPPORT_TIERS[tierKeyR] || SUPPORT_TIERS.start;
+        if (exp > now && seatsR > 0) {
+            activeSupportRenewals.push({ ...r, tierSpec: tierSpecR });
+            totalTicketsQuota += seatsR * tierSpecR.ticketsPerSeatYear;
+            if (!highestTier || (tierRank[tierKeyR] || 0) > (tierRank[highestTier] || 0))
+                highestTier = tierKeyR;
+            if (nearestExpiry === null || exp < nearestExpiry)
+                nearestExpiry = exp;
+        }
+    }
+
+    // Нет активных периодов поддержки — уровень SLA не остаётся завышенным (Start, support.active=false),
+    // симметрично getLicenseSummary хаба.
+    const effectiveTierKey = highestTier || (baseSupportActive
+        ? String(lic.support?.tier || PAK_HARDWARE_SPEC.includedSupportTier || 'enterprise').toLowerCase()
+        : 'start');
     const effectiveTier = SUPPORT_TIERS[effectiveTierKey] || SUPPORT_TIERS.start;
     if (isBaseLicensed && totalTicketsQuota === 0) {
         totalTicketsQuota = baseSeats * SUPPORT_TIERS.start.ticketsPerSeatYear;
@@ -1031,12 +1116,13 @@ export function evaluateLicenseState(lic = loadLocalLicense(), now = Date.now(),
         addonSeats,
         totalSeats,
         activeSubscriptions: activeSubs,
+        activeSupportRenewals,
         expiredSubscriptions: expiredSubs,
         nearestExpiry,
         baseSupportUntil,
         baseSupportActive,
         support: {
-            active: baseSupportActive || activeSubs.length > 0,
+            active: baseSupportActive || activeSubs.length > 0 || activeSupportRenewals.length > 0,
             tier: effectiveTier.id,
             tierName: effectiveTier.name,
             reactionMinutes: effectiveTier.reactionMinutes,
@@ -1187,6 +1273,14 @@ export function getVolumeDiscountPercent(seats = 1) {
 /**
  * Полная сводка состояния ПАК, файлов лицензий в #system, привязанного токена и автообновления npm.
  */
+/** Маска секретного токена для показа в UI/статусе: начало и хвост, середина скрыта. */
+export function maskOwnerAccessToken(token) {
+    const s = String(token || '');
+    if (!s) return '';
+    if (s.length <= 12) return '••••';
+    return `${s.slice(0, 8)}…${s.slice(-4)}`;
+}
+
 export function getFullLicenseStatus(options = {}) {
     const sysDir = options.systemDir || (options.licensePath ? path.dirname(options.licensePath) : defaultSystemDir());
     const trustedPublicKey = options.trustedPublicKey || '';
@@ -1196,6 +1290,26 @@ export function getFullLicenseStatus(options = {}) {
     const activeUsers = getActiveWorkplaces(options.sessions);
     const models = inspectPreinstalledModels(options.rootDir || '.');
     const licenseFiles = loadLicenseFilesFromSystem(sysDir, { trustedPublicKey });
+    // Лицензии плагинов (kind: module) из #system — для списка лицензий на странице «Лицензии» инсталляции.
+    const nowTs = Date.now();
+    const moduleLicenses = [...loadModuleLicenses({ systemDir: sysDir, trustedPublicKey }).values()].map(m => {
+        const expiresAt = Number(m.expiresAt || 0);
+        const trialUntil = Number(m.trialUntil || 0);
+        const trialExpired = Boolean(trialUntil && trialUntil <= nowTs);
+        const expired = Boolean(expiresAt && expiresAt <= nowTs);
+        const status = trialExpired ? 'trial_expired' : (trialUntil && !expiresAt && !expired ? 'trial' : (expired ? 'expired' : 'active'));
+        return {
+            moduleId: String(m.moduleId || ''),
+            licenseType: String(m.licenseType || ''),
+            unit: String(m.unit || ''),
+            perpetual: m.perpetual === true || !expiresAt,
+            issuedAt: Number(m.issuedAt || 0),
+            expiresAt,
+            trialUntil,
+            active: status === 'active' || status === 'trial',
+            status,
+        };
+    });
     const tokenBinding = loadOwnerTokenBinding(sysDir);
     const autoUpdate = loadAutoUpdateState(options.rootDir || '.');
 
@@ -1210,9 +1324,12 @@ export function getFullLicenseStatus(options = {}) {
         volumeDiscounts: SEAT_VOLUME_DISCOUNTS,
         preinstalledModels: models,
         licenseFiles,
+        moduleLicenses,
         tokenBinding: tokenBinding ? {
             bound: true,
-            token: tokenBinding.token,
+            // Секрет не отдаётся в статусе уровня read: только маска. Полное значение — license_reveal_token (admin).
+            token: maskOwnerAccessToken(tokenBinding.token),
+            hasToken: Boolean(tokenBinding.token),
             hubUrl: tokenBinding.hubUrl,
             accountId: tokenBinding.accountId,
             email: tokenBinding.email,
@@ -1226,46 +1343,97 @@ export function getFullLicenseStatus(options = {}) {
 }
 
 /**
- * Калькулятор стоимости заказа (базовый ПАК с машиной 5 млн ₽, отдельно базовая лицензия без железа 4 млн ₽,
- * дополнительные годовые лицензии кратно годам со скидкой от количества).
+ * Калькулятор стоимости заказа из атомов (зеркало каталога хаба):
+ * пак «Бизнес» с железом «от» 4 700 000 ₽ или лицензия без железа 4 000 000 ₽;
+ * годовые места (лицензия 16 000 ₽ + поддержка тарифа = 21 000/26 000/31 000 ₽/место/год);
+ * вечные места 400 000 ₽; продление поддержки N мест × тариф × годы; скидка от объёма на докупку мест.
  */
 export function calculateLicenseQuote({
     includeBasePak = false,
     includeBaseLicenseOnly = false,
+    packId = '',
+    baseMode = '',
+    customSeats = 0,
+    hardwarePriceRub = null,
+    includeInstallation = null,
     tier = 'business',
     addonSeats = 1,
     years = 1,
+    perpetualSeats = 0,
+    supportRenewalSeats = 0,
+    supportTier = '',
+    supportYears = 1,
 } = {}) {
     const tierKey = String(tier || 'business').toLowerCase();
     const tierSpec = SUPPORT_TIERS[tierKey] || SUPPORT_TIERS.business;
     const seatsCount = Math.max(0, Math.floor(Number(addonSeats || 0)));
     const yearsCount = Math.max(1, Math.min(5, Math.floor(Number(years || 1))));
-    const discountPercent = getVolumeDiscountPercent(seatsCount);
-    const hasFullPak = Boolean(includeBasePak);
-    const hasBaseLicOnly = !hasFullPak && Boolean(includeBaseLicenseOnly);
+    const perpetualCount = Math.max(0, Math.floor(Number(perpetualSeats || 0)));
+    const supportSeats = Math.max(0, Math.floor(Number(supportRenewalSeats || 0)));
+    const supportYearsCount = Math.max(1, Math.min(5, Math.floor(Number(supportYears || 1))));
+    const supportTierSpec = SUPPORT_TIERS[String(supportTier || tier || 'business').toLowerCase()] || tierSpec;
+    const discountPercent = getVolumeDiscountPercent(seatsCount + perpetualCount);
 
-    const baseRub = hasFullPak
-        ? PAK_HARDWARE_SPEC.basePriceRub
-        : (hasBaseLicOnly ? PAK_HARDWARE_SPEC.baseLicensePriceRub : 0);
+    const explicitPack = String(packId || '').trim().toLowerCase();
+    const packKey = PACK_SEAT_LOTS[explicitPack] ? explicitPack : 'business';
+    let mode = String(baseMode || '').trim().toLowerCase();
+    if (!mode) mode = includeBasePak ? 'with_hardware' : (includeBaseLicenseOnly ? 'license_only' : 'none');
+    if (!['with_hardware', 'license_only', 'none'].includes(mode)) mode = 'none';
+    const hasFullPak = mode === 'with_hardware';
+    const hasBaseLicOnly = mode === 'license_only';
+    const hasPack = hasFullPak || hasBaseLicOnly;
+    const customLot = Math.max(0, Math.floor(Number(customSeats || 0)));
+    const packSeats = hasPack ? (customLot > 0 ? customLot : PACK_SEAT_LOTS[packKey]) : 0;
+    const packSeatsRub = packSeats * LICENSE_PRICING.perpetualSeatRub;
+    const defaultHardwareRub = PACK_HARDWARE_PRICES[packKey] || 0;
+    const hardwareRub = hasFullPak ? Math.max(0, Number(hardwarePriceRub ?? defaultHardwareRub) || 0) : 0;
+    const installationRub = (hasFullPak && includeInstallation !== false) ? LICENSE_PRICING.installationRub : 0;
+    const baseRub = hasFullPak ? (hardwareRub + installationRub + packSeatsRub) : (hasBaseLicOnly ? packSeatsRub : 0);
+
     const addonsGrossRub = seatsCount * tierSpec.pricePerUserYearRub * yearsCount;
     const addonsDiscountRub = Math.round(addonsGrossRub * (discountPercent / 100));
     const addonsRub = addonsGrossRub - addonsDiscountRub;
+    const addonsLicenseGrossRub = seatsCount * tierSpec.licensePricePerUserYearRub * yearsCount;
+    const addonsLicenseRub = seatsCount > 0 ? Math.round(addonsLicenseGrossRub * (1 - discountPercent / 100)) : 0;
+    const addonsSupportRub = Math.max(0, addonsRub - addonsLicenseRub);
+    const perpetualGrossRub = perpetualCount * LICENSE_PRICING.perpetualSeatRub;
+    const perpetualDiscountRub = Math.round(perpetualGrossRub * (discountPercent / 100));
+    const perpetualRub = perpetualGrossRub - perpetualDiscountRub;
+    const supportRenewalRub = supportSeats * supportTierSpec.supportPricePerUserYearRub * supportYearsCount;
     return {
         includeBasePak: hasFullPak,
         includeBaseLicenseOnly: hasBaseLicOnly,
-        basePakPriceRub: hasFullPak ? PAK_HARDWARE_SPEC.basePriceRub : 0,
-        baseLicenseOnlyPriceRub: hasBaseLicOnly ? PAK_HARDWARE_SPEC.baseLicensePriceRub : 0,
-        baseSeatsIncluded: (hasFullPak || hasBaseLicOnly) ? PAK_HARDWARE_SPEC.baseSeats : 0,
+        packId: packKey,
+        baseMode: mode,
+        hardwareAmountRub: hardwareRub,
+        installationAmountRub: installationRub,
+        basePakPriceRub: hasFullPak ? baseRub : 0,
+        baseLicenseOnlyPriceRub: hasBaseLicOnly ? packSeatsRub : 0,
+        baseSeatsIncluded: packSeats,
         tier: tierSpec.id,
         tierName: tierSpec.name,
         pricePerUserYearRub: tierSpec.pricePerUserYearRub,
+        licensePricePerUserYearRub: tierSpec.licensePricePerUserYearRub,
+        supportPricePerUserYearRub: tierSpec.supportPricePerUserYearRub,
         addonSeats: seatsCount,
         years: yearsCount,
         volumeDiscountPercent: discountPercent,
         addonsGrossRub,
         addonsDiscountRub,
         addonsTotalRub: addonsRub,
-        totalRub: baseRub + addonsRub,
+        addonsLicenseRub,
+        addonsSupportRub,
+        perpetualSeats: perpetualCount,
+        perpetualGrossRub,
+        perpetualDiscountRub,
+        perpetualTotalRub: perpetualRub,
+        // База партнёрской скидки — только лицензии на места (лот пака + годовые лицензии + вечные места).
+        licenseAmountRub: packSeatsRub + perpetualRub + addonsLicenseRub,
+        supportRenewalSeats: supportSeats,
+        supportRenewalYears: supportYearsCount,
+        supportRenewalTier: supportTierSpec.id,
+        supportRenewalRub,
+        totalRub: baseRub + addonsRub + perpetualRub + supportRenewalRub,
         reactionText: tierSpec.reactionText,
         ticketsPerYear: seatsCount * tierSpec.ticketsPerSeatYear,
     };
@@ -1455,6 +1623,35 @@ export async function bindOwnerTokenAndSync({
         }
         catch { /* некорректный адрес в привязке игнорируем */ }
     }
+    // hubUrlOverride — недоверенный ввод из UI/тела запроса: в него уходит Bearer-токен.
+    // Разрешаем только origin'ы из доверенных источников: подписанный payload токена,
+    // сохранённая привязка того же токена, дефолт/окружение и адрес хаба из настроек корня
+    // (свойство supportHubUrl — конфигурация дерева, не ввод запроса).
+    // Сравниваем origin целиком (схема+хост+порт): это исключает downgrade доверенного хоста на http.
+    const allowedOrigins = new Set();
+    const addTrustedOrigin = (raw) => {
+        try {
+            const tu = new URL(String(raw || '').trim());
+            if (tu.protocol === 'http:' || tu.protocol === 'https:')
+                allowedOrigins.add(tu.origin.toLowerCase());
+        }
+        catch { /* некорректный адрес игнорируем */ }
+    };
+    addTrustedOrigin(DEFAULT_LICENSE_HUB_URL);
+    addTrustedOrigin(parsed.payload.hubUrl);
+    addTrustedOrigin(savedHubUrl);
+    addTrustedOrigin(globalThis.WORK?.DATA?.supportHubUrl);
+    if (cleanOverride) {
+        const overrideOrigin = new URL(cleanOverride).origin.toLowerCase();
+        if (!allowedOrigins.has(overrideOrigin)) {
+            const err = new Error(
+                `Адрес сервера поддержки ${overrideOrigin} не входит в список доверенных: `
+                + 'токен не может быть отправлен на неизвестный адрес.'
+            );
+            err.code = 'UNTRUSTED_HUB_OVERRIDE';
+            throw err;
+        }
+    }
     let baseUrl = String(cleanOverride || savedHubUrl || parsed.payload.hubUrl || DEFAULT_LICENSE_HUB_URL).replace(/\/+$/, '');
     if (!baseUrl)
         throw new Error('Не указан адрес сервера поддержки (hubUrl)');
@@ -1489,11 +1686,26 @@ export async function bindOwnerTokenAndSync({
         data = await postSync(baseUrl);
     }
     catch (firstErr) {
-        // Если адрес в токене вернул HTML вместо JSON, пробуем резервные адреса (env / локальный origin)
+        // Если адрес в токене вернул HTML вместо JSON, пробуем резервные адреса — только доверенные
+        // (origin из allowlist или локальный loopback), чтобы токен не ушёл на посторонний хост.
+        const isLoopbackUrl = (raw) => {
+            try {
+                const h = new URL(raw).hostname.toLowerCase();
+                return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]';
+            }
+            catch { return false; }
+        };
         const fallbacks = [
             String(DEFAULT_LICENSE_HUB_URL || '').trim().replace(/\/+$/, ''),
             String(resolvePublishOrigin() || '').trim().replace(/\/+$/, ''),
-        ].filter((u, i, arr) => u && u !== baseUrl && arr.indexOf(u) === i);
+        ].filter((u, i, arr) => {
+            if (!u || u === baseUrl || arr.indexOf(u) !== i)
+                return false;
+            try {
+                return allowedOrigins.has(new URL(u).origin.toLowerCase()) || isLoopbackUrl(u);
+            }
+            catch { return false; }
+        });
         let recovered = null;
         for (const fb of fallbacks) {
             try {
@@ -1712,6 +1924,98 @@ export async function bindWithEmailCode({ email = '', code = '', hubUrl = '', sy
     return bindOwnerTokenAndSync({ token: data.token, hubUrlOverride: baseUrl, systemDir, licensePath, trustedPublicKey, fetchImpl });
 }
 
+/** Подпись строки ключом узла (Ed25519, #system/node-key.json). */
+function signNodeRequest(data) {
+    return crypto.sign(null, Buffer.from(String(data || '')), serverKeys().private).toString('base64');
+}
+
+/**
+ * Запросить у хаба одноразовый код ссылки привязки («Получить лицензию»), TTL 5 минут.
+ * Код вставляется в deep-link в ЛК; после входа хаб сам привязывает сервер к аккаунту.
+ */
+export async function requestBindingLink({ hubUrl = '', systemDir = defaultSystemDir(), fetchImpl = globalThis.fetch } = {}) {
+    const sysDir = systemDir || defaultSystemDir();
+    const tokenBinding = loadOwnerTokenBinding(sysDir);
+    const baseUrl = String(hubUrl || tokenBinding?.hubUrl || DEFAULT_LICENSE_HUB_URL || globalThis.WORK?.DATA?.supportHubUrl || '').replace(/\/+$/, '');
+    if (!baseUrl)
+        throw new Error('Не указан адрес сервера поддержки (hubUrl)');
+    const hw = getHardwareIdentity();
+    const ts = Date.now();
+    const signature = signNodeRequest(`work-binding-link-request|${hw.hwid}|${hw.nodePublicKey}|${ts}`);
+    const res = await fetchImpl(`${baseUrl}/api/license/binding-link/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            hwid: hw.hwid,
+            serverName: resolveSelfServerName(),
+            nodePublicKey: hw.nodePublicKey,
+            nodeFingerprint: hw.nodeFingerprint,
+            serverId: hw.serverId,
+            // Параметры оборудования: хаб пересчитает HWID и убедится, что он образован от этого ключа узла.
+            hardware: {
+                cpuModel: hw.detectedCpu,
+                cpuCores: hw.detectedCores,
+                ramGb: hw.detectedRamGb,
+                serverId: hw.serverId,
+            },
+            publicOrigin: resolvePublishOrigin(),
+            ts,
+            signature,
+        }),
+    });
+    if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        throw new Error(`Сервер поддержки (${baseUrl}) отклонил запрос ссылки привязки (HTTP ${res.status}): ${text.slice(0, 200)}`);
+    }
+    const data = await parseSupportHubJson(res, baseUrl, 'ссылка привязки');
+    if (!data?.code)
+        throw new Error('Сервер поддержки не выдал код привязки');
+    return { ok: true, hubUrl: baseUrl, code: String(data.code), expiresAt: Number(data.expiresAt || 0) };
+}
+
+/**
+ * Завершить автоматическую привязку по коду ссылки: обменять код на токен owk1
+ * (подпись ключом узла) и выполнить штатную привязку токена + синхронизацию лицензий.
+ * Если хаб ещё не привязал сервер (пользователь не вошёл в ЛК) — возвращает { pending: true }.
+ */
+export async function bindWithBindingLink({ code = '', hubUrl = '', systemDir = defaultSystemDir(), licensePath, trustedPublicKey = '', fetchImpl = globalThis.fetch } = {}) {
+    const cleanCode = String(code || '').trim();
+    if (!cleanCode.startsWith('bl1.'))
+        throw new Error('Некорректный код ссылки привязки');
+    const sysDir = systemDir || (licensePath ? path.dirname(licensePath) : defaultSystemDir());
+    const tokenBinding = loadOwnerTokenBinding(sysDir);
+    const baseUrl = String(hubUrl || tokenBinding?.hubUrl || DEFAULT_LICENSE_HUB_URL || globalThis.WORK?.DATA?.supportHubUrl || '').replace(/\/+$/, '');
+    if (!baseUrl)
+        throw new Error('Не указан адрес сервера поддержки (hubUrl)');
+    const hw = getHardwareIdentity();
+    const ts = Date.now();
+    const signature = signNodeRequest(`work-binding-link-exchange|${cleanCode}|${ts}`);
+    const res = await fetchImpl(`${baseUrl}/api/license/binding-link/exchange`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: cleanCode, nodePublicKey: hw.nodePublicKey, ts, signature }),
+    });
+    if (res.status === 202)
+        return { ok: false, pending: true, status: 'pending' };
+    if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        throw new Error(`Сервер поддержки (${baseUrl}) отклонил обмен кода привязки (HTTP ${res.status}): ${text.slice(0, 200)}`);
+    }
+    const data = await parseSupportHubJson(res, baseUrl, 'обмен кода привязки');
+    if (data?.pending)
+        return { ok: false, pending: true, status: 'pending' };
+    if (!data?.token)
+        throw new Error('Сервер поддержки не выдал токен привязки');
+    return bindOwnerTokenAndSync({
+        token: data.token,
+        hubUrlOverride: data.hubUrl || baseUrl,
+        systemDir: sysDir,
+        licensePath,
+        trustedPublicKey,
+        fetchImpl,
+    });
+}
+
 /**
  * Отправить одноразовый код входа/регистрации на Email через сервер поддержки,
  * когда на локальном WORK не настроен собственный почтовый сервер (SMTP).
@@ -1900,6 +2204,13 @@ export const LICENSE_METHODS = Object.freeze({
             return unbindOwnerToken();
         },
     },
+    license_reveal_token: {
+        level: 'admin',
+        fn: async function () {
+            const binding = loadOwnerTokenBinding(defaultSystemDir());
+            return { token: binding?.token || '' };
+        },
+    },
     license_install: {
         level: 'admin',
         fn: async function (p = {}) {
@@ -1969,6 +2280,20 @@ export const LICENSE_METHODS = Object.freeze({
         fn: async function (p = {}) {
             const body = typeof p.post === 'object' && p.post ? { ...p, ...p.post } : p;
             return bindWithEmailCode({ email: body.email, code: body.code, hubUrl: body.hubUrl });
+        },
+    },
+    license_create_binding_link: {
+        level: 'admin',
+        fn: async function (p = {}) {
+            const body = typeof p.post === 'object' && p.post ? { ...p, ...p.post } : p;
+            return requestBindingLink({ hubUrl: body.hubUrl || '' });
+        },
+    },
+    license_bind_with_code: {
+        level: 'admin',
+        fn: async function (p = {}) {
+            const body = typeof p.post === 'object' && p.post ? { ...p, ...p.post } : p;
+            return bindWithBindingLink({ code: body.code || '', hubUrl: body.hubUrl || '' });
         },
     },
     updater_status: {

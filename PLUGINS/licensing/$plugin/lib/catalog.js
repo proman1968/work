@@ -1,23 +1,205 @@
 /**
- * Каталог комплектации ODANT-WORK, тарифов годовых пользовательских лицензий со скидками от количества,
- * региональной франшизы (базовая стоимость 5 млн ₽, невозвратный залог резервирования 100 тыс. ₽,
- * квота вакантных франшиз по населению) для сервера https://work.odant.org.
+ * Каталог комплектации ODANT-WORK, атомарного ценообразования (годовая лицензия на место +
+ * годовая поддержка отдельно; вечное место = 25 годовых лицензий), паков «Старт / Бизнес / Корпорация»,
+ * скидок от количества и региональной франшизы для сервера https://license.odant.org (витрина — work.odant.org).
+ *
+ * Владелец атомарных цен — ядро `sources/modules/license/index.js` (LICENSE_PRICING, SUPPORT_TIERS, PAK_HARDWARE_SPEC).
+ * Каталог НЕ дублирует числа: он наследует атомы и добавляет витринные метаданные, паки, услуги и франшизу.
  */
+import {
+    LICENSE_PRICING as CORE_LICENSE_PRICING,
+    SUPPORT_TIERS as CORE_SUPPORT_TIERS,
+    PAK_HARDWARE_SPEC as CORE_PAK_HARDWARE_SPEC,
+    PACK_SEAT_LOTS as CORE_PACK_SEAT_LOTS,
+    PACK_HARDWARE_PRICES as CORE_PACK_HARDWARE_PRICES,
+} from '../../../../sources/modules/license/index.js';
+
+const rubFmt = (n) => Number(n || 0).toLocaleString('ru-RU');
+
+/**
+ * Атомарные единицы ценообразования (значения унаследованы из ядра LICENSE_PRICING).
+ * - годовая лицензия на 1 конкурентное место (ИИ-система включена) — 16 000 ₽/год;
+ * - вечное место = 25 годовых лицензий = 400 000 ₽ (право использования бессрочно, страховка от потери связи/провайдера);
+ * - поддержка на 1 место в год — Start 5 000 / Business 10 000 / Enterprise 15 000 ₽;
+ * - инсталляция (развёртывание, модели, привязка, обучение ~2 ч) — 100 000 ₽;
+ * - железо — рыночная цена по прайсу на дату заказа (обновляется ежемесячно) + инсталляция.
+ */
+export const PRICING = Object.freeze({
+    ...CORE_LICENSE_PRICING,
+    includedSupportTier: 'enterprise',
+    includedSupportYears: 1,
+    minCustomSeats: 1,
+    volumeDiscountAppliesBeyondPackLot: true,
+});
+
+/** Бесплатный режим «Солопренер» до активации командной/базовой лицензии. */
+export const SOLO_MODE = Object.freeze({
+    name: 'Солопренер',
+    seats: 1,
+    aiAgentsEnabled: true,
+    support: false,
+    description: 'Бесплатный режим «Солопренер»: 1 одновременная сессия BOSS с полной агентской ИИ-системой, без SLA-поддержки.',
+});
+
+/**
+ * Паки ODANT-WORK: пак = платформа (железо по рыночному прайсу + инсталляция) + лот вечных мест +
+ * 1-й год поддержки Enterprise на места лота. Цены паков публикуются «от» и пересчитываются из атомов.
+ */
+export const WORK_PACKS = Object.freeze([
+    Object.freeze({
+        id: 'start',
+        name: 'Старт',
+        sku: 'WORK-PAK-395-128-2T',
+        licenseSku: 'WORK-LIC-PACK-START-3',
+        platform: 'AMD Ryzen™ AI Max+ 395 · 128 ГБ Unified RAM · SSD 2 ТБ',
+        seats: CORE_PACK_SEAT_LOTS.start,
+        recommendedSeats: '3–5',
+        hardwarePriceRub: CORE_PACK_HARDWARE_PRICES.start,
+        orderOnly: false,
+        description: 'Минимальный пак: 3 вечных конкурентных места, локальные модели базового контура (при Windows — флагман в кванте Q3/EXL3).',
+    }),
+    Object.freeze({
+        id: 'business',
+        name: 'Бизнес',
+        sku: 'WORK-PAK-495-192-4T',
+        licenseSku: 'WORK-LIC-PACK-BUSINESS-10',
+        platform: 'AMD Ryzen™ AI Max+ PRO 495 · 192 ГБ Unified RAM · SSD 4 ТБ',
+        seats: CORE_PACK_SEAT_LOTS.business,
+        recommendedSeats: '10',
+        hardwarePriceRub: CORE_PAK_HARDWARE_SPEC.hardwarePriceRub,
+        orderOnly: false,
+        description: 'Базовый пак: 10 вечных конкурентных мест, флагман Qwen3.8-Flash-Next (Q4+MTP), полный NPU-стек.',
+    }),
+    Object.freeze({
+        id: 'corporate',
+        name: 'Корпорация',
+        sku: 'WORK-PAK-M5U-512',
+        licenseSku: 'WORK-LIC-PACK-CORPORATE-20',
+        platform: 'Apple Mac Studio M5 Ultra · 512 ГБ Unified RAM · MLX-движок',
+        seats: CORE_PACK_SEAT_LOTS.corporate,
+        recommendedSeats: '20–30',
+        hardwarePriceRub: CORE_PACK_HARDWARE_PRICES.corporate,
+        orderOnly: true,
+        description: 'Топ-пак под заказ: 20 вечных мест, единый пул 512 ГБ, MLX-движок (отдельный этап интеграции).',
+    }),
+]);
+
+export function getPackById(packId = 'business') {
+    const id = String(packId || 'business').trim().toLowerCase();
+    return WORK_PACKS.find(p => p.id === id) || WORK_PACKS.find(p => p.id === 'business');
+}
+
+/** Цена пака «от»: лот вечных мест + (опционально) железо по рыночному прайсу + инсталляция. */
+export function calculatePackPrice(packId = 'business', { withHardware = true, hardwarePriceRub = null, includeInstallation = true } = {}) {
+    const pack = getPackById(packId);
+    const seatsRub = pack.seats * PRICING.perpetualSeatRub;
+    const hardwareRub = withHardware ? Math.max(0, Number(hardwarePriceRub ?? pack.hardwarePriceRub) || 0) : 0;
+    const installationRub = (withHardware && includeInstallation) ? PRICING.installationRub : 0;
+    return {
+        packId: pack.id,
+        packName: pack.name,
+        seats: pack.seats,
+        seatsRub,
+        hardwareRub,
+        installationRub,
+        totalRub: seatsRub + hardwareRub + installationRub,
+    };
+}
+
+/**
+ * Хаб-подписки (допы): каналы связи включены в Business/Enterprise, премиум-сервисы — отдельные подписки.
+ * Облачный бэкап и API моделей — вторая волна («запуск 2027»), в каталоге помечены статусом planned.
+ */
+export const HUB_SUBSCRIPTIONS = Object.freeze([
+    Object.freeze({
+        id: 'hub-login-codes',
+        title: 'Коды входа и регистрации (e-mail/SMS через хаб)',
+        priceRub: 0,
+        period: 'month',
+        status: 'included',
+        includedIn: ['start', 'business', 'enterprise'],
+        note: 'Бесплатно для всех тарифов всегда.',
+    }),
+    Object.freeze({
+        id: 'hub-channels',
+        title: 'Каналы хаба: SMTP/SMS-релей и 1 поддомен/туннель',
+        priceRub: 0,
+        period: 'month',
+        status: 'included',
+        includedIn: ['business', 'enterprise'],
+        note: 'Включено в поддержку Business/Enterprise в пределах лимитов хаба.',
+    }),
+    Object.freeze({
+        id: 'extra-subdomain',
+        title: 'Дополнительный поддомен/туннель',
+        priceRub: 500,
+        period: 'month',
+        status: 'available',
+        note: 'Сверх включённого поддомена; тарифицируется помесячно.',
+    }),
+    Object.freeze({
+        id: 'cloud-backup',
+        title: 'Облачный бэкап организации (до 100 ГБ)',
+        priceRub: 1_500,
+        period: 'month',
+        status: 'planned',
+        launch: '2027',
+        note: 'Запуск 2027: сервис в разработке.',
+    }),
+]);
+
+/**
+ * Тарифы доступа к моделям через хаб (вторая волна, «запуск 2027»): кредиты с весами классов моделей.
+ * Цены указаны «от» и пересчитываются ежемесячно из живых каталогов upstream-провайдеров.
+ */
+export const MODEL_API_TARIFFS = Object.freeze([
+    Object.freeze({
+        id: 'open',
+        name: 'Открытый',
+        weight: 1,
+        modelClass: 'gpt-oss-120b и открытые Apache-модели',
+        packages: Object.freeze([
+            Object.freeze({ tokens: 10_000_000, priceRubFrom: 99 }),
+            Object.freeze({ tokens: 100_000_000, priceRubFrom: 990 }),
+        ]),
+    }),
+    Object.freeze({
+        id: 'worker',
+        name: 'Рабочий',
+        weight: 13,
+        modelClass: 'Qwen3.8-27B',
+        packages: Object.freeze([
+            Object.freeze({ tokens: 10_000_000, priceRubFrom: 1_100 }),
+            Object.freeze({ tokens: 100_000_000, priceRubFrom: 11_000 }),
+        ]),
+    }),
+    Object.freeze({
+        id: 'flagship',
+        name: 'Флагман',
+        weight: 100,
+        modelClass: 'GPT / Claude / Gemini-класс через агрегатор',
+        packages: Object.freeze([
+            Object.freeze({ tokens: 1_000_000, priceRubFrom: 990 }),
+            Object.freeze({ tokens: 10_000_000, priceRubFrom: 9_900 }),
+        ]),
+    }),
+]);
 
 export const PAK_PRODUCT = Object.freeze({
     sku: 'WORK-PAK-495-192-4T',
     baseLicenseSku: 'WORK-LIC-BASE-10',
     name: 'ODANT-WORK',
     domain: 'work.odant.org',
-    basePriceRub: 5_000_000,
-    baseLicensePriceRub: 4_000_000,
-    baseSeats: 10,
+    // «Бизнес» с железом «от» — производные ядра (CORE_PAK_HARDWARE_SPEC): платформа + инсталляция + лот вечных мест.
+    basePriceRub: CORE_PAK_HARDWARE_SPEC.basePriceRub,
+    baseLicensePriceRub: CORE_PAK_HARDWARE_SPEC.baseLicensePriceRub,
+    baseSeats: CORE_PAK_HARDWARE_SPEC.baseSeats,
     unlicensedBossSeats: 1,
     perpetualBase: true,
     includedSupportYears: 1,
     includedSupportTier: 'enterprise',
     includedSupportTierName: 'Enterprise',
-    postYearPolicy: 'Дальнейшее продление поддержки и докупка мест — по желанию клиента (10 вечных лицензий работают бессрочно)',
+    postYearPolicy: 'Продление поддержки (N мест × тариф × годы) и докупка мест (годовых или вечных) — по желанию клиента; вечные лицензии работают бессрочно.',
     hardware: Object.freeze({
         cpu: 'AMD Ryzen™ AI Max+ PRO 495 (Zen 5, 16 ядер / 32 потока, до 5.2 ГГц, кэш 80 МБ)',
         gpu: 'AMD Radeon™ 8065S Graphics (40 ядер, 3000 МГц, до 61 TFLOPS FP16)',
@@ -30,13 +212,13 @@ export const PAK_PRODUCT = Object.freeze({
     }),
     software: Object.freeze({
         accounting: 'Встроенная система учёта, документооборота, управления процессами и приватный мультимодальный ИИ (справочники, план счетов, двойная запись, оборотно-сальдовая ведомость, анализ счёта, первичные документы и сквозные процессы)',
-        seatModel: 'По одновременным активным сессиям (10 вечных лицензий в базовом комплекте + 1 год поддержки Enterprise; дальше — продление и докупка мест по желанию)',
+        seatModel: 'По одновременным активным сессиям: лот вечных мест пака + 1-й год поддержки Enterprise включён; далее — продление поддержки и докупка годовых или вечных мест по желанию',
         hardwareBinding: 'Привязка вечной лицензии к Hardware ID материнской платы/CPU AMD Ryzen + криптографическому ключу узла (#system/node-key.json)',
     }),
     modelsPolicy: 'Интегрированные локальные модели предназначены для базовых ежедневных операций внутри контура. Если требуются более мощные модели ИИ, их можно подключить через стандартный API из любого источника (облачные провайдеры, собственный GPU-кластер или API регионального партнёра).',
     preinstalledModels: Object.freeze([
         {
-            id: 'llm-core',
+            id: 'llm',
             type: 'Большая языковая модель (LLM)',
             title: 'Базовое текстовое и учётное ядро',
             badge: 'Базовые операции · Учёт · Документы',
@@ -44,7 +226,7 @@ export const PAK_PRODUCT = Object.freeze({
             ramGb: 18.5,
         },
         {
-            id: 'voice-core',
+            id: 'voice',
             type: 'Голосовая модель (распознавание и синтез речи)',
             title: 'Полнодуплексный речевой контур',
             badge: 'Голосовой диалог · ASR · TTS',
@@ -52,7 +234,7 @@ export const PAK_PRODUCT = Object.freeze({
             ramGb: 4.2,
         },
         {
-            id: 'image-core',
+            id: 'image',
             type: 'Модель генерации изображений',
             title: 'Визуальный и графический синтез',
             badge: 'Иллюстрации · Карточки · Схемы',
@@ -60,7 +242,7 @@ export const PAK_PRODUCT = Object.freeze({
             ramGb: 12.0,
         },
         {
-            id: 'embedding-core',
+            id: 'embedding',
             type: 'Модель векторных представлений (Embedding)',
             title: 'Семантический поиск и база знаний (RAG)',
             badge: 'Векторный индекс · Поиск по смыслу',
@@ -130,20 +312,18 @@ export const VENDOR_CONTACTS = Object.freeze({
     geo: Object.freeze({ lat: 54.62795, lon: 39.74585 }),
 });
 
-/** Тарифы годовой лицензии на 1 дополнительного пользователя (зависят от уровня поддержки SLA). */
-export const SLA_TIERS = Object.freeze({
+/**
+ * Уровни поддержки (SLA) на 1 конкурентное место в год: цены унаследованы из ядра SUPPORT_TIERS
+ * (licensePricePerUserYearRub, supportPricePerUserYearRub, pricePerUserYearRub — без дублей чисел),
+ * здесь только витринные метаданные (бейджи, расписание, состав features).
+ */
+const SLA_TIER_META = Object.freeze({
     start: Object.freeze({
-        id: 'start',
-        name: 'Start',
         badge: 'Базовый SLA',
-        pricePerUserYearRub: 10_000,
-        ticketsLimitPerSeatYear: 12,
-        reactionMinutes: 480,
         reactionLabel: 'до 8 рабочих часов',
         scheduleLabel: 'Пн–Пт, 09:00–18:00 МСК',
-        channels: ['MAX', 'Telegram', 'VK'],
-        features: [
-            '1 дополнительное конкурентное рабочее место на 1 год',
+        hubChannelsIncluded: false,
+        extraFeatures: [
             'До 12 обращений в техподдержку в год на каждое место',
             'Время реакции инженера — до 8 рабочих часов',
             'Поддержка через боты MAX, Telegram, VK',
@@ -151,41 +331,61 @@ export const SLA_TIERS = Object.freeze({
         ],
     }),
     business: Object.freeze({
-        id: 'business',
-        name: 'Business',
         badge: 'Рекомендуемый',
-        pricePerUserYearRub: 15_000,
-        ticketsLimitPerSeatYear: 48,
-        reactionMinutes: 120,
         reactionLabel: 'до 2 часов',
         scheduleLabel: 'Ежедневно, 08:00–22:00 МСК',
-        channels: ['MAX', 'Telegram', 'VK'],
-        features: [
-            '1 дополнительное конкурентное рабочее место на 1 год',
+        hubChannelsIncluded: true,
+        extraFeatures: [
             'До 48 обращений в техподдержку в год на каждое место',
             'Приоритетное время реакции — до 2 часов',
             'Консультации по настройке учётных схем, документооборота и процессов',
             'Помощь в администрировании предустановленных локальных моделей ИИ',
+            'Каналы хаба: SMTP/SMS-релей в пределах лимитов и 1 поддомен/туннель включены',
         ],
     }),
     enterprise: Object.freeze({
-        id: 'enterprise',
-        name: 'Enterprise',
         badge: 'Максимальный 24/7',
-        pricePerUserYearRub: 20_000,
-        ticketsLimitPerSeatYear: 9999,
-        reactionMinutes: 15,
         reactionLabel: 'до 15 минут (24/7)',
         scheduleLabel: 'Круглосуточно 24/7/365',
-        channels: ['MAX', 'Telegram', 'VK', 'Выделенный инженер'],
-        features: [
-            '1 дополнительное конкурентное рабочее место на 1 год',
+        hubChannelsIncluded: true,
+        extraFeatures: [
             'Безлимитное количество обращений в поддержку',
             'Критическое время реакции — до 15 минут 24/7',
             'Выделенный инженер и прямая линия сопровождения',
             'Помощь с дообучением моделей ИИ под процессы предприятия',
+            'Каналы хаба: SMTP/SMS-релей в пределах лимитов и 1 поддомен/туннель включены',
         ],
     }),
+});
+
+function makeSlaTier(id) {
+    const core = CORE_SUPPORT_TIERS[id];
+    const meta = SLA_TIER_META[id];
+    return Object.freeze({
+        id: core.id,
+        name: core.name,
+        badge: meta.badge,
+        licensePricePerUserYearRub: core.licensePricePerUserYearRub,
+        supportPricePerUserYearRub: core.supportPricePerUserYearRub,
+        pricePerUserYearRub: core.pricePerUserYearRub,
+        ticketsLimitPerSeatYear: core.ticketsPerSeatYear,
+        reactionMinutes: core.reactionMinutes,
+        reactionLabel: meta.reactionLabel,
+        scheduleLabel: meta.scheduleLabel,
+        channels: core.channels,
+        hubChannelsIncluded: meta.hubChannelsIncluded,
+        features: [
+            `Годовая лицензия на 1 конкурентное место (${rubFmt(core.licensePricePerUserYearRub)} ₽/год, ИИ-система включена)`,
+            `Поддержка ${core.name} — ${rubFmt(core.supportPricePerUserYearRub)} ₽/место/год; всего ${rubFmt(core.pricePerUserYearRub)} ₽ за место в год`,
+            ...meta.extraFeatures,
+        ],
+    });
+}
+
+export const SLA_TIERS = Object.freeze({
+    start: makeSlaTier('start'),
+    business: makeSlaTier('business'),
+    enterprise: makeSlaTier('enterprise'),
 });
 
 /**
@@ -224,20 +424,27 @@ export function calculateSeatVolumeDiscount(seats = 1) {
  */
 export const BASE_LICENSE_PRODUCT = Object.freeze({
     sku: 'WORK-LIC-BASE-10',
-    name: 'Базовая постоянная лицензия ODANT-WORK (10 вечных пользователей, без железа)',
-    priceRub: 4_000_000,
-    baseSeats: 10,
+    name: 'Базовая постоянная лицензия «Бизнес» ODANT-WORK (10 вечных мест, без железа)',
+    priceRub: CORE_PACK_SEAT_LOTS.business * CORE_LICENSE_PRICING.perpetualSeatRub,
+    baseSeats: CORE_PACK_SEAT_LOTS.business,
     perpetualBase: true,
     aiAgentsEnabled: true,
     includedSupportYears: 1,
     includedSupportTier: 'enterprise',
-    description: 'Снимает стартовые ограничения: активирует агентскую ИИ-систему, открывает 10 вечных конкурентных пользовательских мест и включает 1 год поддержки Enterprise.',
+    description: '10 вечных конкурентных мест × 400 000 ₽ (ИИ-система включена) + 1-й год поддержки Enterprise. Цена без железа; платформа клиента — по рыночному прайсу + инсталляция.',
 });
 
 /**
  * Дополнительные услуги и товары, доступные в личном кабинете владельца.
  */
 export const ADDITIONAL_PRODUCTS = Object.freeze([
+    {
+        id: 'installation-service',
+        sku: 'WORK-SRV-INSTALL',
+        title: 'Инсталляция ODANT-WORK: развёртывание, установка и настройка моделей, привязка лицензии, обучение администратора (~2 ч), гарантия работ 1 год',
+        priceRub: PRICING.installationRub,
+        category: 'service',
+    },
     {
         id: 'ai-finetune-pack',
         sku: 'WORK-SRV-FINETUNE',
@@ -262,65 +469,145 @@ export const ADDITIONAL_PRODUCTS = Object.freeze([
 ]);
 
 /**
- * Рассчитать стоимость заказа (покупка базового комплекса с машиной 5 млн ₽, отдельно базовой лицензии 4 млн ₽,
- * докупка срочных годовых лицензий со скидкой от количества и прочих товаров/услуг).
+ * Рассчитать стоимость заказа из атомов:
+ * - пак (packId: start|business|corporate) + baseMode: with_hardware (железо по прайсу + инсталляция + лот вечных мест)
+ *   или license_only (лот вечных мест без железа) или none (только доп. места/услуги);
+ * - докупка годовых мест (лицензия 16 000 ₽ + поддержка тарифа = 21 000/26 000/31 000 ₽ за место в год);
+ * - докупка вечных мест (400 000 ₽/место);
+ * - продление поддержки (N мест × supportPricePerUserYearRub × годы);
+ * - прочие услуги/товары (ADDITIONAL_PRODUCTS).
+ * Объёмная скидка 0…−25% применяется к сумме докупаемых мест (годовые + вечные) сверх лота пака.
+ * Совместимость: legacy-флаги includeBasePak / includeBaseLicenseOnly работают как пак «Бизнес» с железом / без железа.
  */
 export function calculateOrderQuote({
     includeBasePak = false,
     includeBaseLicenseOnly = false,
+    packId = '',
+    baseMode = '',
+    withHardware = null,
+    hardwarePriceRub = null,
+    includeInstallation = null,
+    customSeats = 0,
     tier = 'business',
     addonSeats = 0,
     years = 1,
+    perpetualSeats = 0,
+    supportRenewalSeats = 0,
+    supportTier = '',
+    supportYears = 1,
     extraProductIds = [],
 } = {}) {
     const tierKey = String(tier || 'business').toLowerCase();
     const tierSpec = SLA_TIERS[tierKey] || SLA_TIERS.business;
     const seats = Math.max(0, Math.floor(Number(addonSeats || 0)));
     const periodYears = Math.max(1, Math.min(5, Math.floor(Number(years || 1))));
+    const perpetualCount = Math.max(0, Math.floor(Number(perpetualSeats || 0)));
+    const supportSeats = Math.max(0, Math.floor(Number(supportRenewalSeats || 0)));
+    const supportPeriodYears = Math.max(1, Math.min(5, Math.floor(Number(supportYears || 1))));
+    const supportTierKey = String(supportTier || tier || 'business').toLowerCase();
+    const supportTierSpec = SLA_TIERS[supportTierKey] || tierSpec;
 
-    const volumeDiscount = calculateSeatVolumeDiscount(seats);
+    const explicitPack = String(packId || '').trim().toLowerCase();
+    const pack = getPackById(explicitPack || 'business');
+    let mode = String(baseMode || '').trim().toLowerCase();
+    if (!mode) {
+        if (includeBasePak) mode = 'with_hardware';
+        else if (includeBaseLicenseOnly) mode = 'license_only';
+        else if (withHardware === true) mode = 'with_hardware';
+        else if (withHardware === false && (explicitPack || includeBaseLicenseOnly)) mode = 'license_only';
+        else mode = 'none';
+    }
+    if (!['with_hardware', 'license_only', 'none'].includes(mode)) mode = 'none';
+    const hasFullPak = mode === 'with_hardware';
+    const hasBaseLicOnly = mode === 'license_only';
+    const hasPack = hasFullPak || hasBaseLicOnly;
+
+    // Кастомный лот: любое железо + N вечных мест от 1 (если customSeats не задан — лот пака).
+    const customLot = Math.max(0, Math.floor(Number(customSeats || 0)));
+    const packSeats = hasPack ? (customLot > 0 ? customLot : pack.seats) : 0;
+    const packSeatsRub = packSeats * PRICING.perpetualSeatRub;
+    const hardwareRub = hasFullPak ? Math.max(0, Number(hardwarePriceRub ?? pack.hardwarePriceRub) || 0) : 0;
+    const installationRub = (hasFullPak && includeInstallation !== false) ? PRICING.installationRub : 0;
+    const basePakPriceRub = hasFullPak ? hardwareRub + installationRub + packSeatsRub : 0;
+    const baseLicenseOnlyPriceRub = hasBaseLicOnly ? packSeatsRub : 0;
+
+    // Скидка от объёма — по суммарному числу докупаемых мест (годовые + вечные), лот пака — по прайсу.
+    const volumeDiscount = calculateSeatVolumeDiscount(seats + perpetualCount);
     const volumeDiscountPercent = volumeDiscount.discountPercent;
-
-    const hasFullPak = Boolean(includeBasePak);
-    const hasBaseLicOnly = !hasFullPak && Boolean(includeBaseLicenseOnly);
-
-    const baseAmountRub = hasFullPak
-        ? PAK_PRODUCT.basePriceRub
-        : (hasBaseLicOnly ? BASE_LICENSE_PRODUCT.priceRub : 0);
 
     const addonsGrossAmountRub = seats * tierSpec.pricePerUserYearRub * periodYears;
     const addonsDiscountRub = Math.round(addonsGrossAmountRub * (volumeDiscountPercent / 100));
     const addonsAmountRub = addonsGrossAmountRub - addonsDiscountRub;
     const effectiveUnitPriceRub = seats > 0 ? Math.round(addonsAmountRub / seats) : tierSpec.pricePerUserYearRub * periodYears;
+    // Декомпозиция годового места: лицензия (база партнёрской скидки) и поддержка (база скидки не входит).
+    const addonsLicenseGrossAmountRub = seats * tierSpec.licensePricePerUserYearRub * periodYears;
+    const addonsLicenseAmountRub = seats > 0 ? Math.round(addonsLicenseGrossAmountRub * (1 - volumeDiscountPercent / 100)) : 0;
+    const addonsSupportAmountRub = Math.max(0, addonsAmountRub - addonsLicenseAmountRub);
+
+    const perpetualGrossAmountRub = perpetualCount * PRICING.perpetualSeatRub;
+    const perpetualDiscountRub = Math.round(perpetualGrossAmountRub * (volumeDiscountPercent / 100));
+    const perpetualAmountRub = perpetualGrossAmountRub - perpetualDiscountRub;
+
+    const supportRenewalGrossAmountRub = supportSeats * supportTierSpec.supportPricePerUserYearRub * supportPeriodYears;
+    const supportRenewalAmountRub = supportRenewalGrossAmountRub;
 
     const items = [];
     if (hasFullPak) {
+        if (hardwareRub > 0) {
+            items.push({
+                sku: pack.sku,
+                title: `Платформа «${pack.name}»: ${pack.platform} (рыночная цена по прайсу на дату заказа)`,
+                quantity: 1,
+                unitPriceRub: hardwareRub,
+                totalRub: hardwareRub,
+            });
+        }
+        if (installationRub > 0) {
+            items.push({
+                sku: 'WORK-SRV-INSTALL',
+                title: 'Инсталляция ODANT-WORK: развёртывание, установка и настройка моделей, привязка лицензии, обучение администратора (~2 ч), гарантия работ 1 год',
+                quantity: 1,
+                unitPriceRub: installationRub,
+                totalRub: installationRub,
+            });
+        }
+    }
+    if (hasPack) {
         items.push({
-            sku: PAK_PRODUCT.sku,
-            title: `${PAK_PRODUCT.name} (${PAK_PRODUCT.hardware.cpu}, ${PAK_PRODUCT.hardware.ramGb} ГБ RAM, SSD ${PAK_PRODUCT.hardware.ssdTb} ТБ, вечная лицензия на ${PAK_PRODUCT.baseSeats} мест + 1 год поддержки Enterprise)`,
-            quantity: 1,
-            unitPriceRub: PAK_PRODUCT.basePriceRub,
-            totalRub: PAK_PRODUCT.basePriceRub,
+            sku: pack.licenseSku || pack.sku,
+            title: `Вечные лицензии «${pack.name}»: ${packSeats} конкурентных мест × ${PRICING.perpetualSeatRub.toLocaleString('ru-RU')} ₽ (ИИ-система включена; 1-й год поддержки Enterprise включён)`,
+            quantity: packSeats,
+            unitPriceRub: PRICING.perpetualSeatRub,
+            totalRub: packSeatsRub,
         });
     }
-    else if (hasBaseLicOnly) {
-        items.push({
-            sku: BASE_LICENSE_PRODUCT.sku,
-            title: BASE_LICENSE_PRODUCT.name,
-            quantity: 1,
-            unitPriceRub: BASE_LICENSE_PRODUCT.priceRub,
-            totalRub: BASE_LICENSE_PRODUCT.priceRub,
-        });
-    }
-
     if (seats > 0) {
         const discSuffix = volumeDiscountPercent > 0 ? `, скидка −${volumeDiscountPercent}% за объём` : '';
         items.push({
             sku: `WORK-LIC-ADDON-${tierSpec.id.toUpperCase()}`,
-            title: `Дополнительные лицензии ODANT-WORK: ${seats} раб. мест × ${periodYears} г. (уровень ${tierSpec.name}, ${effectiveUnitPriceRub.toLocaleString('ru-RU')} ₽/место${discSuffix})`,
+            title: `Годовые лицензии ODANT-WORK: ${seats} раб. мест × ${periodYears} г. (уровень ${tierSpec.name}: лицензия ${tierSpec.licensePricePerUserYearRub.toLocaleString('ru-RU')} ₽ + поддержка ${tierSpec.supportPricePerUserYearRub.toLocaleString('ru-RU')} ₽ = ${tierSpec.pricePerUserYearRub.toLocaleString('ru-RU')} ₽/место/год, ${effectiveUnitPriceRub.toLocaleString('ru-RU')} ₽/место${discSuffix})`,
             quantity: seats,
             unitPriceRub: effectiveUnitPriceRub,
             totalRub: addonsAmountRub,
+        });
+    }
+    if (perpetualCount > 0) {
+        const discSuffix = volumeDiscountPercent > 0 ? `, скидка −${volumeDiscountPercent}% за объём` : '';
+        items.push({
+            sku: 'WORK-LIC-PERPETUAL',
+            title: `Вечные лицензии ODANT-WORK: ${perpetualCount} мест × ${PRICING.perpetualSeatRub.toLocaleString('ru-RU')} ₽ (25 годовых лицензий, ИИ-система включена${discSuffix})`,
+            quantity: perpetualCount,
+            unitPriceRub: Math.round(perpetualAmountRub / perpetualCount),
+            totalRub: perpetualAmountRub,
+        });
+    }
+    if (supportSeats > 0) {
+        items.push({
+            sku: `WORK-SUP-${supportTierSpec.id.toUpperCase()}`,
+            title: `Продление поддержки ODANT-WORK: ${supportSeats} мест × ${supportPeriodYears} г. (уровень ${supportTierSpec.name}, ${supportTierSpec.supportPricePerUserYearRub.toLocaleString('ru-RU')} ₽/место/год)`,
+            quantity: supportSeats,
+            unitPriceRub: Math.round(supportRenewalAmountRub / supportSeats),
+            totalRub: supportRenewalAmountRub,
         });
     }
 
@@ -328,30 +615,43 @@ export function calculateOrderQuote({
     const extraIds = Array.isArray(extraProductIds) ? extraProductIds : [];
     for (const pid of extraIds) {
         const prod = ADDITIONAL_PRODUCTS.find(p => p.id === pid || p.sku === pid);
-        if (prod) {
-            extraAmountRub += prod.priceRub;
-            items.push({
-                sku: prod.sku,
-                title: prod.title,
-                quantity: 1,
-                unitPriceRub: prod.priceRub,
-                totalRub: prod.priceRub,
-            });
-        }
+        if (!prod) continue;
+        // Инсталляция уже включена в пак с железом — не задваиваем.
+        if (prod.sku === 'WORK-SRV-INSTALL' && installationRub > 0) continue;
+        extraAmountRub += prod.priceRub;
+        items.push({
+            sku: prod.sku,
+            title: prod.title,
+            quantity: 1,
+            unitPriceRub: prod.priceRub,
+            totalRub: prod.priceRub,
+        });
     }
 
-    const totalAmountRub = baseAmountRub + addonsAmountRub + extraAmountRub;
+    const totalAmountRub = basePakPriceRub + baseLicenseOnlyPriceRub + addonsAmountRub + perpetualAmountRub + supportRenewalAmountRub + extraAmountRub;
+    // База партнёрской скидки — только лицензии на конкурентные места (лот пака + годовые лицензии + вечные места);
+    // железо, инсталляция, поддержка, продление и услуги в неё не входят.
+    const licenseAmountRub = packSeatsRub + perpetualAmountRub + addonsLicenseAmountRub;
 
     return {
         includeBasePak: hasFullPak,
         includeBaseLicenseOnly: hasBaseLicOnly,
-        basePakPriceRub: hasFullPak ? PAK_PRODUCT.basePriceRub : 0,
-        baseLicenseOnlyPriceRub: hasBaseLicOnly ? BASE_LICENSE_PRODUCT.priceRub : 0,
-        baseSeats: (hasFullPak || hasBaseLicOnly) ? PAK_PRODUCT.baseSeats : 0,
-        includedSupportYears: (hasFullPak || hasBaseLicOnly) ? PAK_PRODUCT.includedSupportYears : 0,
+        packId: pack.id,
+        packName: pack.name,
+        packPlatform: pack.platform,
+        baseMode: mode,
+        hardwareAmountRub: hardwareRub,
+        installationAmountRub: installationRub,
+        basePakPriceRub,
+        baseLicenseOnlyPriceRub,
+        baseSeats: packSeats,
+        includedSupportYears: hasPack ? PRICING.includedSupportYears : 0,
+        includedSupportTier: PRICING.includedSupportTier,
         tier: tierSpec.id,
         tierName: tierSpec.name,
         pricePerUserYearRub: tierSpec.pricePerUserYearRub,
+        licensePricePerUserYearRub: tierSpec.licensePricePerUserYearRub,
+        supportPricePerUserYearRub: tierSpec.supportPricePerUserYearRub,
         addonSeats: seats,
         years: periodYears,
         volumeDiscountPercent,
@@ -359,6 +659,18 @@ export function calculateOrderQuote({
         addonsGrossAmountRub,
         addonsDiscountRub,
         addonsAmountRub,
+        addonsLicenseAmountRub,
+        addonsSupportAmountRub,
+        licenseAmountRub,
+        perpetualSeats: perpetualCount,
+        perpetualGrossAmountRub,
+        perpetualDiscountRub,
+        perpetualAmountRub,
+        supportRenewalSeats: supportSeats,
+        supportRenewalYears: supportPeriodYears,
+        supportRenewalTier: supportTierSpec.id,
+        supportRenewalTierName: supportTierSpec.name,
+        supportRenewalAmountRub,
         extraAmountRub,
         totalAmountRub,
         reactionMinutes: tierSpec.reactionMinutes,
@@ -373,7 +685,9 @@ export function calculateOrderQuote({
  * - Базовый паушальный взнос = 500 000 ₽ (корректируется пропорционально экономическому индексу региона).
  * - Сразу при резервировании франшизы вносится невозвратный залог = 100 000 ₽, полная оплата паушального взноса — в течение 1 года (12 мес.).
  * - Максимальное количество франшиз в регионе пропорционально населению региона (partnersPerMillion * populationMillions, мин. 1).
- * - Партнёрская скидка растёт пропорционально годовому объёму продаж от начальных 10% до максимальных 50%.
+ * - Партнёрская скидка растёт пропорционально годовому объёму продаж ЛИЦЕНЗИЙ (на места) от 10% до 50%.
+ *   Скидка применяется только к лицензиям на конкурентные места (вечные и годовые); железо, услуги,
+ *   поддержка и хаб-подписки партнёр поставляет клиенту самостоятельно (100% его дохода, без скидки).
  */
 export const FRANCHISE_PROGRAM = Object.freeze({
     baseFranchiseFeeRub: 500_000,           // Базовый паушальный взнос (500 тыс. ₽ при экономическом индексе 1.0)
@@ -383,7 +697,8 @@ export const FRANCHISE_PROGRAM = Object.freeze({
     partnersPerMillionPopulation: 1,        // Норматив квоты партнёров: 1 франшиза на 1 млн населения региона
     minDiscountPercent: 10,                 // Начальная партнёрская скидка (10%)
     maxDiscountPercent: 50,                 // Максимальная партнёрская скидка (50%)
-    maxDiscountAnnualSalesRub: 100_000_000, // Годовой объём продаж (100 млн ₽ = ~20 ПАК), при котором достигается скидка 50%
+    maxDiscountAnnualSalesRub: 50_000_000,  // Годовой объём продаж лицензий (50 млн ₽), при котором достигается скидка 50%
+    discountBase: 'seat-licenses-only',     // Скидка только на лицензии на места (вечные и годовые)
     hardwareWarrantyYears: 1,               // Годовая гарантия на оборудование, предоставляемая партнёром
     includedSupportSeats: 10,               // При активации франшизы партнёр автоматически получает 10 вечных лицензий для своего сервера поддержки
     includedSupportLicenseTitle: 'Сервер поддержки франчайзера (10 вечных лицензий)',
@@ -397,8 +712,8 @@ export const FRANCHISE_PROGRAM = Object.freeze({
     partnerRevenueStreams: Object.freeze([
         {
             id: 'pak-license-margin',
-            title: 'Продажа комплексов ODANT-WORK и лицензий (скидка 10% → 50%)',
-            share: 'Скидка партнёра от 10% до 50% пропорционально годовому объёму продаж + аппаратная маржа сборки',
+            title: 'Продажа лицензий на конкурентные места (скидка 10% → 50%)',
+            share: 'Скидка партнёра 10%→50% только от стоимости лицензий на места (вечные и годовые) пропорционально годовому объёму продаж лицензий; железо, услуги и подписки партнёр поставляет клиенту самостоятельно (100% его дохода)',
             recommendedAvgRub: 1_500_000,
         },
         {
@@ -727,11 +1042,13 @@ export function calculatePartnerDiscount(annualSalesRub = 0) {
 
 /**
  * Полный расчёт экономики партнёра-франчайзи.
+ * dealRetailAmountRub — сумма лицензий на места (по умолчанию базовая лицензия «Бизнес» 4 млн ₽):
+ * партнёрская скидка применяется только к лицензиям; железо и услуги — 100% доход партнёра.
  */
 export function calculatePartnerEconomics({
     regionCode = 'RU-SVE',
     annualSalesRub = 0,
-    dealRetailAmountRub = PAK_PRODUCT.basePriceRub,
+    dealRetailAmountRub = BASE_LICENSE_PRODUCT.priceRub,
     extraServices = {},
 } = {}) {
     const franchise = calculateFranchiseFee(regionCode);
@@ -778,8 +1095,8 @@ export function calculatePartnerEconomics({
  * любого заказа комплекса, докупкой годовых лицензий, оплатой или резервированием региональной франшизы.
  */
 export const PUBLIC_OFERTA = Object.freeze({
-    version: 'ODANT-WORK-OFERTA-2026.1',
-    updatedAt: '01.11.2026',
+    version: 'ODANT-WORK-OFERTA-2026.2',
+    updatedAt: '29.12.2026',
     title: 'Публичный договор-оферта на поставку ПАК ODANT-WORK, предоставление неисключительных лицензий, техническую поддержку (SLA) и резервирование региональной франшизы',
     vendor: VENDOR_CONTACTS,
     sections: Object.freeze([
@@ -790,28 +1107,33 @@ export const PUBLIC_OFERTA = Object.freeze({
         },
         {
             number: '2',
-            title: 'Комплектация ПАК ODANT-WORK и вечная базовая лицензия',
-            text: 'Базовый программно-аппаратный комплекс ODANT-WORK (AMD Ryzen™ AI Max+ PRO 495, Radeon™ 8065S, 192 ГБ Unified RAM, SSD 4 ТБ) стоимостью 5 000 000 ₽ включает бессрочную (вечную) лицензию на 10 одновременных активных пользовательских сессий (привязанную к HWID оборудования и криптографическому ключу узла #system/node-key.json) и 1-й год технической поддержки максимального уровня Enterprise (24/7, время реакции до 15 минут). По истечении первого года продление поддержки и докупка мест осуществляются по желанию Заказчика; 10 базовых вечных лицензий продолжают работать бессрочно.',
+            title: 'Атомарные единицы ценообразования, комплектация паков и инсталляция',
+            text: 'Цена формируется из атомарных единиц: годовая лицензия на 1 конкурентное место — 16 000 ₽ (ИИ-система включена); вечное конкурентное место — 400 000 ₽ (25 годовых лицензий; право использования бессрочно, привязано к HWID оборудования и криптографическому ключу узла #system/node-key.json); годовая поддержка на 1 место — Start 5 000 ₽, Business 10 000 ₽, Enterprise 15 000 ₽; инсталляция — 100 000 ₽ (развёртывание, установка и настройка моделей, привязка лицензии, обучение администратора, гарантия работ 1 год). Железо поставляется по рыночной цене из прайса Правообладателя на дату заказа (прайс обновляется ежемесячно) + инсталляция. Паки: «Старт» (AMD Ryzen™ AI Max+ 395, 128 ГБ, SSD 2 ТБ, 3 вечных места), «Бизнес» (AMD Ryzen™ AI Max+ PRO 495, 192 ГБ, SSD 4 ТБ, 10 вечных мест), «Корпорация» (топ-платформа, 20 вечных мест, под заказ); в каждый пак входит 1-й год поддержки Enterprise на места лота. Цены паков публикуются «от» и определяются как железо + инсталляция + лот вечных мест. Цена заказа фиксируется в счёте/заказе на дату оформления; ввиду рыночной волатильности цен на оборудование Правообладатель вправе пересматривать прайс ежемесячно. По истечении первого года поддержки вечные лицензии продолжают работать бессрочно; продление поддержки и докупка мест осуществляются по желанию Заказчика.',
         },
         {
             number: '3',
-            title: 'Годовые пользовательские лицензии и уровни поддержки (SLA)',
-            text: 'Дополнительные конкурентные рабочие места предоставляются сроком от 1 до 5 лет по выбранному тарифу SLA: Start (10 000 ₽/год за место, до 12 обращений, реакция до 8 раб. ч.), Business (15 000 ₽/год, до 48 обращений, реакция до 2 ч.), Enterprise (20 000 ₽/год, безлимит обращений, реакция до 15 мин 24/7). При единовременном заказе от 5 мест применяется объёмная скидка от 5% до 25%. Выпуск и продление лицензий удостоверяются цифровым сертификатом Ed25519 (протокол WORK-LIC-v1).',
+            title: 'Годовые и вечные места, продление поддержки (SLA) и скидки от объёма',
+            text: 'Годовое конкурентное место предоставляется сроком от 1 до 5 лет и состоит из лицензии 16 000 ₽/год и поддержки выбранного уровня: Start — 5 000 ₽ (всего 21 000 ₽/место/год; до 12 обращений, реакция до 8 раб. ч.), Business — 10 000 ₽ (всего 26 000 ₽/место/год; до 48 обращений, реакция до 2 ч., каналы хаба), Enterprise — 15 000 ₽ (всего 31 000 ₽/место/год; безлимит обращений, реакция до 15 мин 24/7, выделенный инженер, каналы хаба). Продление поддержки — N мест × тариф × годы. Вечные места докупаются по 400 000 ₽/место. При единовременной докупке мест (годовых и/или вечных) сверх лота пака применяется объёмная скидка 5–25% (от 5 мест); лот пака идёт по прайсу без скидки. Выпуск и продление лицензий удостоверяются цифровым сертификатом Ed25519 (протокол WORK-LIC-v1). Коды входа через хаб бесплатны для всех тарифов.',
         },
         {
             number: '4',
             title: 'Региональная франшиза, сервер поддержки (10 вечных лицензий) и невозвратный залог',
-            text: 'Квота региональных партнёров-франчайзи в каждом субъекте РФ пропорциональна численности населения региона (не более 1 франшизы в одном субъекте РФ на одну компанию). Фиксированный паушальный взнос равен 500 000 ₽, умноженным на экономический индекс выбранного субъекта РФ. При оформлении заявки на резервирование франшизы Партнёр оплачивает невозвратный залог в размере 100 000 ₽ через ЮKassa (срок оплаты резерва — 15 минут). После поступления оплаты невозвратного залога за Партнёром закрепляется региональная квота, автоматически активируется статус партнёра-франчайзера (стартовая скидка 10%), автоматически выпускается базовая вечная лицензия на 10 рабочих мест для развёртывания регионального сервера поддержки Партнёра в сети WORK (/NODES), а сумма 100 000 ₽ засчитывается в счёт паушального взноса. Оставшаяся часть паушального взноса погашается по помесячному графику в течение 12 (двенадцати) месяцев с даты оплаты залога. При отказе Партнёра от франшизы или просрочке оплаты графика квота в регионе освобождается, а уплаченный залог 100 000 ₽ является невозвратным и возврату не подлежит.',
+            text: 'Квота региональных партнёров-франчайзи в каждом субъекте РФ пропорциональна численности населения региона (не более 1 франшизы в одном субъекте РФ на одну компанию). Фиксированный паушальный взнос равен 500 000 ₽, умноженным на экономический индекс выбранного субъекта РФ. При оформлении заявки на резервирование франшизы Партнёр оплачивает невозвратный залог в размере 100 000 ₽ через ЮKassa (срок оплаты резерва — 15 минут). После поступления оплаты невозвратного залога за Партнёром закрепляется региональная квота, автоматически активируется статус партнёра-франчайзера (стартовая скидка 10%), автоматически выпускается базовая вечная лицензия на 10 рабочих мест для развёртывания регионального сервера поддержки Партнёра в сети WORK (/NODES), а сумма 100 000 ₽ засчитывается в счёт паушального взноса. Партнёрская скидка 10%→50% растёт пропорционально годовому объёму продаж лицензий на конкурентные места (50% при объёме 50 млн ₽/год) и применяется только к стоимости лицензий (вечных и годовых); железо, услуги, поддержка и хаб-подписки реализуются Партнёром клиенту самостоятельно по его ценам и в скидке Правообладателя не участвуют. Оставшаяся часть паушального взноса погашается по помесячному графику в течение 12 (двенадцати) месяцев с даты оплаты залога. При отказе Партнёра от франшизы или просрочке оплаты графика квота в регионе освобождается, а уплаченный залог 100 000 ₽ является невозвратным и возврату не подлежит.',
         },
         {
             number: '5',
             title: 'Порядок расчётов и фискализация (ЮKassa · 54-ФЗ)',
-            text: 'Все расчёты по настоящему Договору производятся в рублях РФ через авторизованный платёжный шлюз ЮKassa (API v3) с формированием кассового чека в соответствии с 54-ФЗ либо по безналичному счёту для юридических лиц. Исполнение обязательств по выпуску/обновлению сертификата лицензии или закреплению квоты франшизы происходит автоматически в момент подтверждения оплаты.',
+            text: 'Все расчёты по настоящему Договору производятся в рублях РФ через авторизованный платёжный шлюз ЮKassa (API v3) с формированием кассового чека в соответствии с 54-ФЗ либо по безналичному счёту для юридических лиц. Исполнение обязательств по выпуску/обновлению сертификата лицензии или закреплению квоты франшизы происходит автоматически в момент подтверждения оплаты. Рыночная цена оборудования и цены пакетов «от» могут пересматриваться ежемесячно; итоговая цена фиксируется в счёте-договоре на дату оформления заказа.',
         },
         {
             number: '6',
             title: 'Акцепт оферты простой электронной подписью (ПЭП)',
-            text: 'В соответствии со ст. 438 ГК РФ и ст. 6 ФЗ № 63-ФЗ «Об электронной подписи», регистрация Заказчика в личном кабинете на сайте work.odant.org с указанием реквизитов организации (наименование, ИНН, корпоративный email, ФИО представителя) и установка отметки о согласии с условиями настоящей Оферты признаются полным и безоговорочным акцептом Договора-оферты простой электронной подписью (ПЭП), равнозначным договору, подписанному собственноручно.',
+            text: 'В соответствии со ст. 438 ГК РФ и ст. 6 ФЗ № 63-ФЗ «Об электронной подписи», регистрация Заказчика в личном кабинете на сайте license.odant.org с указанием реквизитов организации (наименование, ИНН, корпоративный email, ФИО представителя) и установка отметки о согласии с условиями настоящей Оферты признаются полным и безоговорочным акцептом Договора-оферты простой электронной подписью (ПЭП), равнозначным договору, подписанному собственноручно.',
+        },
+        {
+            number: '7',
+            title: 'Реквизиты Правообладателя',
+            text: 'ООО «БИС» · ИНН 6234049193 · ОГРН 1076234013712 · Адрес: 390000, г. Рязань, ул. Ленина, 47 · Тел.: +7 (4912) 77-70-21, +7 (4912) 77-70-22 · Сайт: https://www.odant.ru',
         },
     ]),
 });

@@ -14,13 +14,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fingerprint } from '../../../../sources/modules/nodes/identity.js';
+import { computeHardwareHwid } from '../../../../sources/modules/license/index.js';
 import {
     PAK_PRODUCT,
     BASE_LICENSE_PRODUCT,
     ADDITIONAL_PRODUCTS,
+    WORK_PACKS,
+    PRICING,
+    SOLO_MODE,
+    HUB_SUBSCRIPTIONS,
+    MODEL_API_TARIFFS,
     SLA_TIERS,
     SEAT_VOLUME_DISCOUNTS,
     calculateOrderQuote,
+    calculatePackPrice,
     FRANCHISE_PROGRAM,
     REGIONS_CATALOG,
     PARTNER_TRAINING_TRACKS,
@@ -59,6 +66,24 @@ function sendHtml(res, status, html) {
 function sendRedirect(res, location) {
     res.writeHead(302, { Location: location, 'Cache-Control': 'no-cache' });
     res.end();
+}
+
+/** Допустимое окно метки времени запроса подписи узла (защита от повтора), 5 минут. */
+const NODE_SIGNATURE_TS_WINDOW_MS = 5 * 60_000;
+
+/** Проверить подпись Ed25519 строки публичным ключом узла (base64 DER SPKI). */
+function verifyNodeSignature(data, signatureB64, publicKeyB64) {
+    try {
+        const key = crypto.createPublicKey({
+            key: Buffer.from(String(publicKeyB64 || ''), 'base64'),
+            format: 'der',
+            type: 'spki',
+        });
+        return crypto.verify(null, Buffer.from(String(data || '')), key, Buffer.from(String(signatureB64 || ''), 'base64'));
+    }
+    catch {
+        return false;
+    }
 }
 
 async function readJsonBody(req, maxBytes = 16 * 1024 * 1024) {
@@ -501,6 +526,11 @@ export function createWorkSupportHub({
                     baseLicense: BASE_LICENSE_PRODUCT,
                     baseLicenseProduct: BASE_LICENSE_PRODUCT,
                     additionalProducts: ADDITIONAL_PRODUCTS,
+                    pricing: PRICING,
+                    soloMode: SOLO_MODE,
+                    packs: WORK_PACKS.map(p => ({ ...p, priceFromRub: calculatePackPrice(p.id, { withHardware: true }).totalRub, licenseOnlyPriceRub: calculatePackPrice(p.id, { withHardware: false }).totalRub })),
+                    hubSubscriptions: HUB_SUBSCRIPTIONS,
+                    modelApiTariffs: MODEL_API_TARIFFS,
                     slaTiers: Object.values(SLA_TIERS),
                     tiers: Object.values(SLA_TIERS),
                     seatVolumeDiscounts: SEAT_VOLUME_DISCOUNTS,
@@ -1025,6 +1055,76 @@ export function createWorkSupportHub({
                     licenseId: ensured.server.licenseId,
                     created: Boolean(ensured.created),
                 });
+            }
+            // Одноразовые ссылки привязки (шаг 1: «Получить лицензию» → ЛК → автопривязка → возврат на сервер).
+            if (method === 'POST' && pathname === '/api/license/binding-link/request') {
+                const body = await readJsonBody(req);
+                const hwid = String(body.hwid || '').trim();
+                const nodePublicKey = String(body.nodePublicKey || '').trim();
+                const nodeFingerprint = String(body.nodeFingerprint || '').trim().toUpperCase();
+                const ts = Number(body.ts || 0);
+                const signature = String(body.signature || '').trim();
+                if (!hwid || !nodePublicKey || !nodeFingerprint)
+                    return sendJson(res, 400, { error: 'Укажите HWID, публичный ключ и отпечаток узла' });
+                if (fingerprint(nodePublicKey) !== nodeFingerprint)
+                    return sendJson(res, 400, { error: 'Отпечаток узла не соответствует ключу узла' });
+                // Доказательство, что HWID образован от предъявленного ключа узла: пересчёт по параметрам
+                // оборудования (cpu, ядра, RAM, serverId). Без ключа узла подделать HWID чужого сервера нельзя.
+                const hwInput = body.hardware && typeof body.hardware === 'object' ? body.hardware : {};
+                const cpuModel = String(hwInput.cpuModel || '').trim();
+                const cpuCores = Number(hwInput.cpuCores || 0);
+                const ramGb = Number(hwInput.ramGb || 0);
+                const hwServerId = String(hwInput.serverId || '').trim();
+                if (!cpuModel || !(cpuCores > 0) || !(ramGb > 0))
+                    return sendJson(res, 400, { error: 'Не переданы параметры оборудования для проверки HWID' });
+                if (computeHardwareHwid({ cpuModel, cpuCores, ramGb, nodePublicKey, serverId: hwServerId }) !== hwid.toUpperCase())
+                    return sendJson(res, 400, { error: 'HWID не соответствует ключу узла и параметрам оборудования' });
+                if (!Number.isFinite(ts) || Math.abs(Date.now() - ts) > NODE_SIGNATURE_TS_WINDOW_MS)
+                    return sendJson(res, 400, { error: 'Просроченная или некорректная метка времени запроса' });
+                if (!verifyNodeSignature(`work-binding-link-request|${hwid}|${nodePublicKey}|${ts}`, signature, nodePublicKey))
+                    return sendJson(res, 401, { error: 'Неверная подпись узла' });
+                const ipKey = `bind-link-ip:${req.socket?.remoteAddress || 'unknown'}`;
+                if (!consumeClientLoginCodeLimit(ipKey, 60) || !consumeClientLoginCodeLimit(`bind-link-hwid:${hwid}`, 20))
+                    return sendJson(res, 429, { error: 'Слишком много запросов ссылки привязки. Повторите позже.' });
+                try {
+                    const link = store.createBindingLink({
+                        hwid,
+                        serverName: body.serverName || '',
+                        nodeFingerprint,
+                        nodePublicKey,
+                        serverId: body.serverId || '',
+                        publicOrigin: body.publicOrigin || '',
+                    });
+                    return sendJson(res, 200, link);
+                }
+                catch (err) {
+                    return sendJson(res, Number(err?.statusCode) || 400, { error: String(err?.message || err) });
+                }
+            }
+            if (method === 'POST' && pathname === '/api/license/binding-link/exchange') {
+                const body = await readJsonBody(req);
+                const code = String(body.code || '').trim();
+                const nodePublicKey = String(body.nodePublicKey || '').trim();
+                const ts = Number(body.ts || 0);
+                const signature = String(body.signature || '').trim();
+                if (!code)
+                    return sendJson(res, 400, { error: 'Не указан код привязки' });
+                const state = store.getBindingLinkState(code);
+                if (!state.ok)
+                    return sendJson(res, state.statusCode || 410, { error: state.error });
+                // Пользователь ещё не вошёл в ЛК / хаб не успел привязать сервер: клиент опрашивает код повторно.
+                if (state.status === 'pending')
+                    return sendJson(res, 202, { ok: false, pending: true, status: 'pending' });
+                if (!Number.isFinite(ts) || Math.abs(Date.now() - ts) > NODE_SIGNATURE_TS_WINDOW_MS)
+                    return sendJson(res, 400, { error: 'Просроченная или некорректная метка времени запроса' });
+                if (!nodePublicKey || !verifyNodeSignature(`work-binding-link-exchange|${code}|${ts}`, signature, nodePublicKey))
+                    return sendJson(res, 401, { error: 'Неверная подпись узла' });
+                try {
+                    return sendJson(res, 200, store.exchangeBindingLink(code, { nodePublicKey }));
+                }
+                catch (err) {
+                    return sendJson(res, Number(err?.statusCode) || 400, { error: String(err?.message || err) });
+                }
             }
             if (method === 'POST' && pathname === '/api/license/send-system-email') {
                 const body = await readJsonBody(req);
