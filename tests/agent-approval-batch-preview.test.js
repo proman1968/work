@@ -108,6 +108,7 @@ describe('Dry-run outbound и пакетное подтверждение одн
     describe('классификация пакетного подтверждения', () => {
         const writeEntry = {
             id: 'c1', name: 'write', status: 'approval', risk: 'write', noAlways: false, hideArgs: false,
+            outbound: false,
             args: { path: '/PROJECTS/Org/docs/a.md', content: 'x' }, approvalScope: 'write', approvalLabel: 'все вызовы «write»',
         };
 
@@ -116,6 +117,8 @@ describe('Dry-run outbound и пакетное подтверждение одн
             assert.equal(isBatchableApproval({ ...writeEntry, risk: 'danger' }), false, 'danger не батчится');
             assert.equal(isBatchableApproval({ ...writeEntry, risk: 'outbound' }), false, 'outbound не батчится');
             assert.equal(isBatchableApproval({ ...writeEntry, outbound: true }), false, 'инструмент с объявленным outbound (send/schedule/agent_message) не батчится даже при risk=write');
+            assert.equal(isBatchableApproval({ ...writeEntry, outbound: undefined }), false, 'legacy-запись без признака outbound консервативно не батчится');
+            assert.equal(isBatchableApproval({ ...writeEntry, outbound: true }), false, 'outbound-флаг не батчится');
             assert.equal(isBatchableApproval({ ...writeEntry, risk: 'system' }), false, 'системное изменение не батчится');
             assert.equal(isBatchableApproval({ ...writeEntry, noAlways: true }), false, 'noAlways не батчится');
             assert.equal(isBatchableApproval({ ...writeEntry, hideArgs: true }), false, 'скрытые аргументы не батчатся');

@@ -216,6 +216,17 @@ await test('эскалация: Отклонить просит причину �
     }
 });
 
+await test('эскалация: Advisor-строка показывает тип, название и целевой путь предложения', async () => {
+    const el = mountEscalation({ ...escReady, advisor: { type: 'skill', title: 'Проверка остатков', skillId: 'stock-check', targetPath: '/PROJECTS/Beta' } });
+    try {
+        await waitFor(() => hasText(el, 'Advisor:'), 'Advisor-строка в карточке');
+        assert(hasText(el, 'Проверка остатков'), 'название advisor-предложения');
+        assert(hasText(el, 'навык'), 'тип advisor-предложения');
+        assert(hasText(el, '/PROJECTS/Beta'), 'целевой путь установки виден BOSS');
+    }
+    finally { el.remove(); }
+});
+
 await test('эскалация draft и закрытые статусы: без кнопок (черновик — обычное сообщение, закрытые — подпись)', async () => {
     const draft = mountEscalation({ ...escReady, maturity: 'draft' });
     const approved = mountEscalation({ ...escReady, status: 'approved' });

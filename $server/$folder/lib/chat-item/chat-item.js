@@ -1187,7 +1187,7 @@ ODA({is: 'chat-item',
     get escalationStatusGood() {
         return ['approved', 'resolved'].includes(this.escalationStatus);
     },
-    /** Advisor-предложение в карточке: что предлагается построить/передать (узел, роль, автоматизация, навык). */
+    /** Advisor-предложение в карточке: что предлагается построить/передать (узел, роль, автоматизация, навык) и куда. */
     get escalationAdvisorText() {
         const a = this.escalation?.advisor;
         if (!a || typeof a !== 'object')
@@ -1195,7 +1195,8 @@ ODA({is: 'chat-item',
         const kind = { node: 'новый узел', role: 'новая роль', automation: 'автоматизация', skill: 'навык', process: 'процесс' }[a.type] || a.type || '';
         const title = String(a.title || a.skillId || '').trim();
         const skill = a.skillId && String(a.title || '').trim() && String(a.title || '').trim() !== a.skillId ? ' (' + a.skillId + ')' : '';
-        return [title + skill, kind].filter(Boolean).join(' · ');
+        const target = String(a.targetPath || '').trim();
+        return [title + skill, kind, target ? '→ ' + target : ''].filter(Boolean).join(' · ');
     },
     get escalationBoxVisible() {
         return !!this.escalation && (this.escalationDecidable || this.escalationRejectPending || !!this.escalationStatusLabel);

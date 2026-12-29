@@ -1555,8 +1555,9 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
         const outboundAction = decision.outbound === true
             || String(decision.risk || '') === 'outbound'
             || isOutbound(tool, entry.args || {}, ctx);
+        // Признак outbound сохраняется в записи всегда (false — рядовое действие; нужно пакетному подтверждению)
+        entry.outbound = Boolean(outboundAction);
         if (outboundAction) {
-            entry.outbound = true;
             try {
                 const uid = String(ctx.session?.uid || ctx.session?.principal?.id || '');
                 const scrub = uid && typeof USER_SECRETS.scrubTextSync === 'function'

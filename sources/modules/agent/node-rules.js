@@ -2099,9 +2099,14 @@ export async function listOrgSkillsRegistry(storage, params = {}) {
     };
     if (WORK) {
         addTarget(WORK, '/', String(WORK.DATA?.label || 'WORK'));
-        const walk = async (node, depth = 0) => {
-            if (!node || depth > 12)
+        const walked = new Set();
+        const walk = async (node) => {
+            if (!node)
                 return;
+            const wp = normalizeWorkPathForTask(node.path || '/') || '/';
+            if (walked.has(wp))
+                return;
+            walked.add(wp);
             const sub = (await Promise.resolve(node.items).catch(() => [])) || [];
             for (const ch of sub) {
                 if (!ch || ch.id?.[0] === '$')
@@ -2109,7 +2114,7 @@ export async function listOrgSkillsRegistry(storage, params = {}) {
                 await ch.init?.catch?.(() => {});
                 if (ch.DATA?.isProject || ch.DATA?.isRole) {
                     addTarget(ch, ch.path || '/', ch.DATA?.label || ch.label || ch.id);
-                    await walk(ch, depth + 1);
+                    await walk(ch);
                 }
             }
         };
@@ -2119,10 +2124,10 @@ export async function listOrgSkillsRegistry(storage, params = {}) {
             await top.init?.catch?.(() => {});
             if (top.DATA?.isProject || top.DATA?.isRole) {
                 addTarget(top, top.path || '/', top.DATA?.label || top.label || top.id);
-                await walk(top, 0);
+                await walk(top);
             }
             else {
-                await walk(top, 0);
+                await walk(top);
             }
         }
     }
