@@ -73,6 +73,30 @@ describe('Dry-run outbound и пакетное подтверждение одн
             assert.ok(call.lines.some(l => l.label === 'Что уйдёт' && l.value.includes('x@y.z')));
         });
 
+        it('http_request/mail_send (risk=danger + outbound): предпросмотр строится по признаку outbound; секреты в тексте маскируются', () => {
+            const p = outboundPreview({ name: 'http_request' }, {
+                url: 'https://api.example.com/v1/send?token=SECRET&mail=me',
+                method: 'POST',
+                headers: { Authorization: 'Bearer SECRET-TOKEN', 'Content-Type': 'application/json' },
+                body: { message: 'Привет', api_key: 'SUPER-SECRET-KEY', note: 'token=RAW-SECRET-123' },
+                purpose: 'Отправить сводку',
+            }, { verdict: 'ask', risk: 'danger', outbound: true }, { scrub: t => t.replace(/USER-VAULT-SECRET/g, '***') });
+            assert.ok(p, 'предпросмотр построен для danger+outbound');
+            const all = p.lines.map(l => l.label + ': ' + l.value).join('\n');
+            assert.match(all, /api\.example\.com\/v1\/send/, 'URL без query');
+            assert.ok(!all.includes('SECRET'), 'значения query и секретов не попадают в предпросмотр');
+            assert.ok(!all.includes('RAW-SECRET'), 'token=... в тексте замаскирован');
+            assert.ok(all.includes('token') && all.includes('mail'), 'имена query-параметров показаны');
+            assert.ok(all.includes('POST'), 'метод');
+            assert.ok(all.includes('Привет'), 'текст сообщения');
+            assert.ok(all.includes('Authorization'), 'имена заголовков');
+            assert.match(p.warning, /подтверждается каждый раз/);
+
+            const mail = outboundPreview({ name: 'mail_send' }, { to: 'a@b.c', subject: 'Отчёт', body: 'Authorization: Bearer USER-VAULT-SECRET' }, { verdict: 'ask', risk: 'danger', outbound: true }, { scrub: t => t.replace(/USER-VAULT-SECRET/g, '***') });
+            assert.ok(mail, 'предпросмотр письма строится при risk=danger + outbound');
+            assert.ok(!mail.lines.map(l => l.value).join(' ').includes('USER-VAULT-SECRET'), 'scrub применяется к тексту');
+        });
+
         it('не-outbound решение и пустые аргументы — предпросмотра нет', () => {
             assert.equal(outboundPreview({ name: 'write' }, { path: '/X/a.md', content: 'x' }, { verdict: 'ask', risk: 'write' }), null);
             assert.equal(outboundPreview({ name: 'web_fetch' }, null, { verdict: 'ask', risk: 'outbound' }), null);
@@ -87,15 +111,18 @@ describe('Dry-run outbound и пакетное подтверждение одн
             args: { path: '/PROJECTS/Org/docs/a.md', content: 'x' }, approvalScope: 'write', approvalLabel: 'все вызовы «write»',
         };
 
-        it('batchable только рядовые обратимые записи risk=write без noAlways/hideArgs/call и не в защищённых путях', () => {
+        it('batchable только рядовые обратимые записи risk=write без noAlways/hideArgs/call/outbound и не в защищённых путях', () => {
             assert.equal(isBatchableApproval(writeEntry), true);
             assert.equal(isBatchableApproval({ ...writeEntry, risk: 'danger' }), false, 'danger не батчится');
             assert.equal(isBatchableApproval({ ...writeEntry, risk: 'outbound' }), false, 'outbound не батчится');
+            assert.equal(isBatchableApproval({ ...writeEntry, outbound: true }), false, 'инструмент с объявленным outbound (send/schedule/agent_message) не батчится даже при risk=write');
             assert.equal(isBatchableApproval({ ...writeEntry, risk: 'system' }), false, 'системное изменение не батчится');
             assert.equal(isBatchableApproval({ ...writeEntry, noAlways: true }), false, 'noAlways не батчится');
             assert.equal(isBatchableApproval({ ...writeEntry, hideArgs: true }), false, 'скрытые аргументы не батчатся');
             assert.equal(isBatchableApproval({ ...writeEntry, name: 'call' }), false, 'call не батчится');
             assert.equal(isBatchableApproval({ ...writeEntry, args: { path: '/sources/core.js' } }), false, 'защищённый путь не батчится');
+            assert.equal(isBatchableApproval({ ...writeEntry, args: { target: '/$server/ai/x.md' } }), false, 'защищённая цель в другом поле не батчится');
+            assert.equal(isBatchableApproval({ ...writeEntry, args: { parent: '/PLUGINS/X' } }), false, 'защищённая родительская папка не батчится');
             assert.equal(isBatchableApproval({ ...writeEntry, status: 'ok' }), false, 'уже исполненное не батчится');
             assert.equal(approvalBatchKey(writeEntry), 'write|write');
             assert.notEqual(approvalBatchKey(writeEntry), approvalBatchKey({ ...writeEntry, approvalScope: 'append' }), 'разные области — не однотипны');
@@ -121,6 +148,13 @@ describe('Dry-run outbound и пакетное подтверждение одн
             });
             assert.equal(danger.batchable, false, 'опасное подтверждение не входит в пакет');
             assert.equal(danger.batchKey, '');
+
+            const outboundWrite = taskApprovalSummary({
+                waiting: { kind: 'approval', call: 'c3', tool: 'send', risk: 'write' },
+                items: [{ type: 'assistant', tools: [{ ...writeEntry, id: 'c3', name: 'send', outbound: true, approvalScope: 'send' }] }],
+            });
+            assert.equal(outboundWrite.outbound, true, 'признак outbound сохранён в сводке');
+            assert.equal(outboundWrite.batchable, false, 'outbound-инструмент (send) не батчится даже при risk=write');
         });
 
         it('batchApproveTasks: валидация пакета (минимум 2, только пользователь, без повторов)', async () => {
@@ -137,6 +171,30 @@ describe('Dry-run outbound и пакетное подтверждение одн
                 items: [{ path: '/X/task/1.U1.task', call: 'a' }, { path: '/X/task/2.U1.task', call: 'b' }],
                 session: { uid: 'U1', principal: { kind: 'node', id: 'N1' } },
             }), /только пользователь сервера/);
+        });
+
+        it('batchApproveTasks: задачи чужого владельца отклоняются до применения (права владельца задачи)', async () => {
+            const prevWork = globalThis.WORK;
+            const taskItem = {
+                path: '/PROJECTS/Beta/task/1.U2.task',
+                DATA: { owner: 'U2' },
+                load: async () => JSON.stringify({ waiting: { kind: 'approval', call: 'c1' }, items: [{ type: 'assistant', tools: [{ ...writeEntry, id: 'c1' }] }] }),
+            };
+            globalThis.WORK = {
+                ...prevWork,
+                roles: async (p) => (String(p?.session?.uid || '') === 'ROOT' ? ['BOSS'] : []),
+                get_item: async (p) => (String(p || '').includes('.U2.task') ? taskItem : null),
+            };
+            try {
+                await assert.rejects(() => batchApproveTasks({
+                    items: [{ path: '/PROJECTS/Beta/task/1.U2.task', call: 'c1' }, { path: '/PROJECTS/Beta/task/2.U2.task', call: 'c2' }],
+                    accept: true,
+                    session: { uid: 'U1', principal: { kind: 'user', id: 'U1' } },
+                }), /Доступ запрещён|принадлежит/, 'чужую задачу подтвердить пакетом нельзя');
+            }
+            finally {
+                globalThis.WORK = prevWork;
+            }
         });
 
         it('getUserActiveTasks: задача с ожидающим approval попадает в approvals с batchable-сводкой', async () => {

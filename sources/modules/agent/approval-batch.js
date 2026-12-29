@@ -24,13 +24,20 @@ export function isBatchableApproval(entry) {
         return false;
     if (String(entry.risk || '') !== 'write')
         return false;
+    if (entry.outbound === true)
+        return false;
     if (entry.noAlways || entry.hideArgs)
         return false;
     if (String(entry.name || '') === 'call')
         return false;
-    const target = normalizeWorkPath(String(entry.args?.path || ''));
-    if (target && isProtectedPath(target))
-        return false;
+    for (const k of ['path', 'target', 'folder', 'parent', 'file']) {
+        const raw = entry.args?.[k];
+        if (typeof raw !== 'string' || !raw.trim())
+            continue;
+        const target = normalizeWorkPath(raw);
+        if (!target || isProtectedPath(target))
+            return false;
+    }
     return true;
 }
 
@@ -72,6 +79,7 @@ export function taskApprovalSummary(body) {
         purpose: String(w.purpose || entry.purpose || entry.args?.purpose || '').slice(0, 300),
         reason: String(w.reason || entry.reason || '').slice(0, 300),
         noAlways: Boolean(w.noAlways ?? entry.noAlways),
+        outbound: Boolean(entry.outbound),
         batchable,
         batchKey: batchable ? approvalBatchKey(entry) : '',
         batchLabel: batchable ? String(entry.approvalLabel || entry.name || '') : '',

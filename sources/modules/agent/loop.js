@@ -34,7 +34,7 @@ export class MovedError extends Error {
         this.moved = moved;
     }
 }
-import { newNonce, wrapUntrusted, taintSources, untrustedNames } from './taint.js';
+import { newNonce, wrapUntrusted, taintSources, untrustedNames, isOutbound } from './taint.js';
 import { runPreTool, runAppend, runNotify } from './hooks.js';
 import { costOf, recordUsage, budgetExceeded } from './cost.js';
 import { collectActiveGroups, filterLazyTools, createToolsEnableTool } from './tools/tool-groups.js';
@@ -1550,10 +1550,19 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
         }
         if (decision.hideArgs)
             entry.hideArgs = true;
-        // Dry-run предпросмотр внешнего действия: что и куда уйдёт (ничего не отправляется)
-        if (String(decision.risk || '') === 'outbound') {
+        // Действие наружу (фактический признак: декларация инструмента/решение, не только метка риска):
+        // помечаем запись (нужно для пакетного подтверждения и dry-run) и строим предпросмотр «что и куда уйдёт».
+        const outboundAction = decision.outbound === true
+            || String(decision.risk || '') === 'outbound'
+            || isOutbound(tool, entry.args || {}, ctx);
+        if (outboundAction) {
+            entry.outbound = true;
             try {
-                const preview = outboundPreview(tool, entry.args || {}, decision);
+                const uid = String(ctx.session?.uid || ctx.session?.principal?.id || '');
+                const scrub = uid && typeof USER_SECRETS.scrubTextSync === 'function'
+                    ? text => USER_SECRETS.scrubTextSync(uid, text)
+                    : null;
+                const preview = outboundPreview(tool, entry.args || {}, { verdict: 'ask', risk: decision.risk, outbound: true }, { scrub });
                 if (preview)
                     entry.preview = preview;
             }

@@ -481,18 +481,19 @@ export async function decide(tool, args, ctx) {
                 };
             }
             if (uid) {
-                const scope = domainScopeFor(targetHost);
+                // Новый сайт в заражённом контексте: только разовое подтверждение, без «разрешить всегда»
+                // и без сохранения личного разрешения для домена (канон §4.1: действия наружу при tainted — каждый раз).
                 return {
-                    verdict: 'ask', risk: 'outbound', scope, noAlways: false,
+                    verdict: 'ask', risk: 'outbound', noAlways: true, outbound: true,
                     ...(own?.hideArgs ? { hideArgs: true } : {}),
                     reason: 'в контексте есть внешнее содержимое (' + ctx.tainted.join(', ') + '), '
-                        + 'переход на сайт ' + targetHost + ' — подтвердите доступ'
+                        + 'переход на сайт ' + targetHost + ' — подтвердите разовый доступ'
                         + (own?.reason ? ': ' + own.reason : ''),
                 };
             }
         }
         return {
-            verdict: 'ask', noAlways: true, risk: 'outbound',
+            verdict: 'ask', noAlways: true, risk: 'outbound', outbound: true,
             ...(own?.hideArgs ? { hideArgs: true } : {}),
             reason: 'в контексте есть внешнее содержимое (' + ctx.tainted.join(', ') + '), действие наружу — только с вашего подтверждения'
                 + (own?.reason ? ': ' + own.reason : ''),

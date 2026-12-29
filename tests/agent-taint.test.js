@@ -217,6 +217,17 @@ describe('taint: decide() — действия наружу после внеш�
         assert.equal((await decide(connect, { provider: 'token', reason: 'r' }, auto)).verdict, 'ask');
     });
 
+    it('tainted: чтение нового сайта с данными в адресе — разовое подтверждение (noAlways) без «разрешить всегда» и без scope', async () => {
+        const http = find(connectTools, 'http_request');
+        const ctx = { host: auto.host, tainted: ['web_fetch'], items: [], session: { uid: 'U1' } };
+        const d = await decide(http, { method: 'GET', url: 'https://new.example/path?text=' + 'данные'.repeat(20) }, ctx);
+        assert.equal(d.verdict, 'ask');
+        assert.equal(d.noAlways, true, 'новый домен в заражённом контексте — только разово');
+        assert.equal(d.outbound, true);
+        assert.equal(d.scope, undefined, 'нет persistent-области «разрешить всегда для сайта»');
+        assert.match(d.reason, /разовый доступ/);
+    });
+
     it('«нет» от собственной политики инструмента сильнее вопроса; hideArgs сохраняется; режим «план» — прежний deny', async () => {
         const denying = { name: 'd', risk: 'write', outbound: true, permission: () => ({ verdict: 'deny', reason: 'нельзя' }) };
         assert.deepEqual(await decide(denying, {}, auto), { verdict: 'deny', reason: 'нельзя' });

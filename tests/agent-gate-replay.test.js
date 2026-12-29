@@ -79,14 +79,14 @@ describe('Событийный gate: журнал изменений и офла
         };
     }
 
-    it('nodeStateHash ловит изменения файлов любых расширений (csv/eml) и вложенных папок', async () => {
+    it('nodeStateHash ловит изменения файлов любых расширений (csv/eml) и вложенных папок глубже 5 уровней', async () => {
         const node = projectNode();
         const dir = node.meta_folder.dir;
-        await fsp.mkdir(path.join(dir, 'a/b/c/d/e'), { recursive: true });
+        await fsp.mkdir(path.join(dir, 'a/b/c/d/e/f/g/h'), { recursive: true });
         const h0 = await nodeStateHash(node);
-        await fsp.writeFile(path.join(dir, 'a/b/c/d/e/deep.csv'), 'a,b\n1,2\n', 'utf-8');
+        await fsp.writeFile(path.join(dir, 'a/b/c/d/e/f/g/h/deep.csv'), 'a,b\n1,2\n', 'utf-8');
         const h1 = await nodeStateHash(node);
-        assert.notEqual(h1, h0, 'изменение csv на глубине 5 меняет хэш');
+        assert.notEqual(h1, h0, 'изменение csv на глубине 8 меняет хэш (без ограничения глубины)');
         await fsp.writeFile(path.join(dir, 'mail.eml'), 'Subject: test\n\nbody', 'utf-8');
         const h2 = await nodeStateHash(node);
         assert.notEqual(h2, h1, 'изменение .eml меняет хэш');

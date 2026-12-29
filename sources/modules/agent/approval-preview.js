@@ -30,6 +30,14 @@ function clip(value, max = 280) {
     return s.length > max ? s.slice(0, max - 1) + '…' : s;
 }
 
+/** Маскировать похожие на секреты фрагменты в тексте (ссылки secret:, Bearer-токены, key=value). */
+function maskTextSecrets(raw) {
+    return String(raw ?? '')
+        .replace(/secret:[A-Za-z0-9_#.\-]+/g, '***')
+        .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{6,}/gi, '$1 ***')
+        .replace(/((?:api[_-]?key|token|password|passwd|secret)\s*[:=]\s*)([^\s,;'"&]+)/gi, '$1***');
+}
+
 /** Безопасное представление URL: схема, хост, путь; query-параметры — только имена (значения скрыты). */
 export function describeUrl(raw) {
     try {
@@ -65,19 +73,29 @@ function valueText(v, max = 140) {
  * Предпросмотр внешнего действия для карточки подтверждения (dry-run, без побочных эффектов).
  * @param {{ name?: string, label?: string }} tool
  * @param {object} args аргументы вызова
- * @param {{ risk?: string } | null} [decision]
+ * @param {{ verdict?: string, risk?: string, outbound?: boolean } | null} [decision]
+ * @param {{ scrub?: (text: string) => string }} [opts] scrub — штатная маскировка секретов пользователя
  * @returns {{ kind: 'outbound', title: string, destination: string, method: string, lines: {label: string, value: string}[], warning: string } | null}
  */
-export function outboundPreview(tool, args, decision = null) {
+export function outboundPreview(tool, args, decision = null, opts = {}) {
     if (!tool || !args || typeof args !== 'object')
         return null;
-    if (decision && decision.verdict === 'ask' && String(decision.risk || '') !== 'outbound')
+    if (decision && decision.verdict === 'ask' && decision.outbound !== true && String(decision.risk || '') !== 'outbound')
         return null;
+    const scrub = typeof opts?.scrub === 'function' ? opts.scrub : null;
+    const clean = v => {
+        let s = maskTextSecrets(v);
+        if (scrub) {
+            try { s = scrub(s); }
+            catch { /* маскировка не должна ломать предпросмотр */ }
+        }
+        return s;
+    };
     const name = String(tool.name || '');
     const a = maskSensitiveArgs(args) || {};
     const lines = [];
     const add = (label, value, max = 280) => {
-        const text = clip(value, max);
+        const text = clip(clean(value), max);
         if (label && text)
             lines.push({ label, value: text });
     };
@@ -169,8 +187,8 @@ export function outboundPreview(tool, args, decision = null) {
     return {
         kind: 'outbound',
         title: 'Предпросмотр отправки (dry-run) — данные ещё не отправлены',
-        destination: clip(destination, 200),
-        method: clip(method, 40),
+        destination: clip(clean(destination), 200),
+        method: clip(clean(method), 40),
         lines: lines.slice(0, 8),
         warning: 'Действие наружу подтверждается каждый раз; «разрешить всегда» для него не предлагается.',
     };

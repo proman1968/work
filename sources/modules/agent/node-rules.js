@@ -6,13 +6,14 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { loadDocs, loadDocLayers, loadAgentLayers, loadMcpConfig, loadConfig, ENGINE_AI } from './resources.js';
+import { loadDocs, loadDocLayers, loadAgentLayers, loadMcpConfig, loadConfig } from './resources.js';
 import { parseFrontmatter, stringifyFrontmatter } from './util.js';
 import { resetTriggerCache } from './triggers.js';
 import { createSchedule, listSchedules, toggleSchedule, cancelSchedule } from './scheduler.js';
 import { getLiveRunsSnapshot, needsTaskTitleBackfill, backfillTaskTitle, resolveTaskDisplayTitle } from './session.js';
-import { resolveEscalationConfig } from './escalations.js';
+import { resolveEscalationConfig, createOrAttachEscalation } from './escalations.js';
 import { taskApprovalSummary } from './approval-batch.js';
+import { isProtectedPath } from './permissions.js';
 import { log } from './log.js';
 import { DEV_MODE, LOCAL_ORIGIN, getPublicOrigin } from '../../host/config.js';
 import { getMailer } from '../../host/mail.js';
@@ -703,26 +704,34 @@ function isQuietAuditOk(text) {
 }
 
 const STATE_HASH_SKIP_DIRS = new Set(['#system', 'logs', 'task', 'node_modules', 'history']);
-const STATE_HASH_MAX_DEPTH = 5;
 
-/** Файлы поддерева узла для хэша состояния: любой файл (кроме служебных папок и скрытых). */
-async function stateHashParts(dir, depth, parts) {
-    if (depth > STATE_HASH_MAX_DEPTH || !dir)
+/** Файлы поддерева узла для хэша состояния: любой файл (кроме служебных папок и скрытых), без ограничения глубины. */
+async function stateHashParts(dir, parts) {
+    if (!dir)
         return;
-    const ents = await fsp.readdir(dir, { withFileTypes: true }).catch(() => []);
-    for (const ent of ents) {
-        if (!ent.name || ent.name.startsWith('.') || STATE_HASH_SKIP_DIRS.has(ent.name))
-            continue;
-        const full = path.join(dir, ent.name);
-        if (ent.isDirectory()) {
-            await stateHashParts(full, depth + 1, parts);
+    const seen = new Set();
+    const walk = async (d) => {
+        let key = d;
+        try { key = await fsp.realpath(d); } catch { /* несуществующий/недоступный путь */ }
+        if (seen.has(key))
+            return;
+        seen.add(key);
+        const ents = await fsp.readdir(d, { withFileTypes: true }).catch(() => []);
+        for (const ent of ents) {
+            if (!ent.name || ent.name.startsWith('.') || STATE_HASH_SKIP_DIRS.has(ent.name) || ent.isSymbolicLink())
+                continue;
+            const full = path.join(d, ent.name);
+            if (ent.isDirectory()) {
+                await walk(full);
+            }
+            else if (ent.isFile()) {
+                const st = await fsp.stat(full).catch(() => null);
+                if (st)
+                    parts.push(`${full}:${Math.round(st.mtimeMs)}:${st.size}`);
+            }
         }
-        else if (ent.isFile()) {
-            const st = await fsp.stat(full).catch(() => null);
-            if (st)
-                parts.push(`${full}:${Math.round(st.mtimeMs)}:${st.size}`);
-        }
-    }
+    };
+    await walk(dir);
 }
 
 /** Хэш наблюдаемого состояния поддерева узла: файлы класса/данных (mtime+size) — дешёвый diff без LLM. */
@@ -737,7 +746,7 @@ export async function nodeStateHash(storage) {
     if (storage.real_dir || storage.dir)
         roots.push(storage.real_dir || storage.dir);
     for (const r of roots)
-        await stateHashParts(r, 0, parts);
+        await stateHashParts(r, parts);
     // База данных ближайшего проекта — основной признак изменения данных.
     // WAL-файл обязателен: в режиме WAL записи могут не менять mtime основного файла до checkpoint.
     try {
@@ -900,16 +909,22 @@ export async function collectNodeChangeMarkers(storage, since = 0) {
     if (storage?.real_dir || storage?.dir)
         roots.push(storage.real_dir || storage.dir);
     const skipDirs = new Set(['#system', 'logs', 'node_modules', 'history']);
-    const walk = async (dir, depth) => {
-        if (depth > STATE_HASH_MAX_DEPTH || !dir)
+    const seen = new Set();
+    const walk = async (dir) => {
+        if (!dir)
             return;
+        let key = dir;
+        try { key = await fsp.realpath(dir); } catch { /* несуществующий путь */ }
+        if (seen.has(key))
+            return;
+        seen.add(key);
         const ents = await fsp.readdir(dir, { withFileTypes: true }).catch(() => []);
         for (const ent of ents) {
-            if (!ent.name || ent.name.startsWith('.') || skipDirs.has(ent.name))
+            if (!ent.name || ent.name.startsWith('.') || skipDirs.has(ent.name) || ent.isSymbolicLink())
                 continue;
             const full = path.join(dir, ent.name);
             if (ent.isDirectory()) {
-                await walk(full, depth + 1);
+                await walk(full);
                 continue;
             }
             if (!ent.isFile())
@@ -926,7 +941,7 @@ export async function collectNodeChangeMarkers(storage, since = 0) {
         }
     };
     for (const r of roots)
-        await walk(r, 0);
+        await walk(r);
     // Журнал изменений данных/классов ближайшей БД узла
     try {
         const dbRoot = findNearestDbRootSync(nodePathOf(storage)) || '';
@@ -1947,36 +1962,37 @@ async function resolveAgentNodeByPath(rawPath) {
     return item || null;
 }
 
-/** Прочитать SKILL.md навыка из узла-источника (свои ai/skills; для корня/ядра — ещё и слой ядра). */
-const ENGINE_CLASS_PATH = ENGINE_AI.slice(0, -'/ai'.length);
-async function readSkillFileFromNode(sourceNode, fromPath, skillId) {
-    const candidates = [];
+/** Вертикальный конус: корень видит всех; узел — себя, предков вверх и потомков вниз; соседние ветки — нельзя. */
+function isPathInVerticalCone(selfPath, otherPath) {
+    const self = normalizeWorkPathForTask(selfPath || '/') || '/';
+    const other = normalizeWorkPathForTask(otherPath || '/') || '/';
+    if (self === '/')
+        return true;
+    return other === '/' || other === self || self.startsWith(other + '/') || other.startsWith(self + '/');
+}
+
+/** Прочитать SKILL.md навыка из узла-источника (свои ai/skills раздела; системные — в $server/ai/skills корня). */
+async function readSkillFileFromNode(sourceNode, skillId) {
     const metaDir = nodeMetaDir(sourceNode);
-    if (metaDir)
-        candidates.push(path.join(metaDir, 'ai', 'skills', skillId, 'SKILL.md'));
-    const normFrom = normalizeWorkPathForTask(fromPath || '/') || '/';
-    if (normFrom === '/' || normFrom === ENGINE_CLASS_PATH) {
-        const rootMeta = nodeMetaDir(globalThis.WORK);
-        if (rootMeta)
-            candidates.push(path.join(rootMeta, '$folder', '$class', 'ai', 'skills', skillId, 'SKILL.md'));
+    if (!metaDir)
+        return null;
+    const file = path.join(metaDir, 'ai', 'skills', skillId, 'SKILL.md');
+    try {
+        const raw = await fsp.readFile(file, 'utf-8');
+        return raw && raw.trim() ? { raw, file } : null;
     }
-    for (const file of candidates) {
-        try {
-            const raw = await fsp.readFile(file, 'utf-8');
-            if (raw && raw.trim())
-                return { raw, file };
-        }
-        catch { /* следующий кандидат */ }
+    catch {
+        return null;
     }
-    return null;
 }
 
 /**
  * Установить навык из узла-источника в целевой узел.
- * Вызывается после решения BOSS «Принять» (Advisor-предложение) или прямым действием BOSS раздела.
- * @returns {Promise<{ installed: boolean, skillId: string, fromPath: string, targetPath: string, path: string }>}
+ * Вызывается после решения BOSS «Принять» (Advisor-предложение: consented) или прямым действием BOSS раздела.
+ * Соседние ветки — только с согласия BOSS источника; защищённые разделы — только BOSS корня; действие в аудите.
+ * @returns {Promise<{ installed: boolean, skillId: string, fromPath: string, targetPath: string, path: string, rollback: string }>}
  */
-export async function installNodeSkillFromSource(targetNode, { skillId: rawSkillId, fromPath = '/', session = null } = {}) {
+export async function installNodeSkillFromSource(targetNode, { skillId: rawSkillId, fromPath = '/', session = null, consented = false } = {}) {
     const skillId = String(rawSkillId || '').trim();
     if (!skillId || !DOC_ID_RE.test(skillId))
         throw new Error('Некорректный идентификатор навыка');
@@ -1987,8 +2003,17 @@ export async function installNodeSkillFromSource(targetNode, { skillId: rawSkill
     const sourcePath = normalizeWorkPathForTask(fromPath || '/') || '/';
     if (sourcePath === targetPath)
         throw new Error('Навык уже в этом разделе');
+    if (!consented && !isPathInVerticalCone(targetPath, sourcePath))
+        throw new Error('Передача навыка из соседнего раздела — только через согласование BOSS источника (карточка Принять/Отклонить)');
+    const workPrefix = String(targetNode?.meta_folder?.path || targetPath).replace(/\/+$/, '');
+    const destWorkPath = workPrefix + '/ai/skills/' + skillId + '/SKILL.md';
+    if (isProtectedPath(destWorkPath)) {
+        const isRootBoss = await globalThis.WORK?._isWorkBoss?.({ session }).catch(() => false);
+        if (!isRootBoss)
+            throw new Error('Установка навыка в защищённый раздел доступна только BOSS корня: ' + destWorkPath);
+    }
     const sourceNode = await resolveAgentNodeByPath(sourcePath);
-    const found = await readSkillFileFromNode(sourceNode, sourcePath, skillId);
+    const found = await readSkillFileFromNode(sourceNode, skillId);
     if (!found)
         throw new Error('Навык «' + skillId + '» не найден у источника ' + sourcePath);
     const parsed = parseFrontmatter(found.raw);
@@ -1998,31 +2023,67 @@ export async function installNodeSkillFromSource(targetNode, { skillId: rawSkill
     await fsp.mkdir(path.dirname(destFile), { recursive: true });
     await fsp.writeFile(destFile, stringifyFrontmatter(fm, body), 'utf-8');
     resetNodeSystemCaches(targetNode);
-    const workPrefix = String(targetNode?.meta_folder?.path || targetPath).replace(/\/+$/, '');
-    return { installed: true, skillId, fromPath: sourcePath, targetPath, path: workPrefix + '/ai/skills/' + skillId + '/SKILL.md' };
+    try { audit('agent_skill_install', { skillId, from: sourcePath, to: targetPath, path: destWorkPath, consented: Boolean(consented), params: { session } }); }
+    catch { /* ignore */ }
+    return { installed: true, skillId, fromPath: sourcePath, targetPath, path: destWorkPath, rollback: 'удалить ' + destWorkPath };
 }
 
 /**
- * Передать навык из другого раздела в текущий узел (действие BOSS раздела — он и есть согласующий).
- * Для передачи по инициативе агента/другого узла используется escalate kind=idea с advisor.type=skill.
+ * Передать навык из другого раздела в текущий узел (действие BOSS раздела).
+ * Вертикальный конус (корень/предок/потомок) или BOSS корня — установка сразу; соседний раздел —
+ * заявка уходит BOSS источника прогретым advisor-предложением (карточка Принять/Отклонить).
  */
 export async function transferNodeSkill(storage, params = {}) {
     await assertBoss(storage, params);
     const post = (typeof params.post === 'string' ? JSON.parse(params.post) : params.post) || params;
     const skillId = String(post.skillId || post.id || '').trim();
-    const fromPath = String(post.fromPath || '/');
-    const res = await installNodeSkillFromSource(storage, { skillId, fromPath: fromPath || '/', session: params.session });
-    try { audit('agent_skill_transfer', { from: res.fromPath, to: res.targetPath, skillId, params }); }
-    catch { /* ignore */ }
-    return { ok: true, ...res };
+    if (!skillId || !DOC_ID_RE.test(skillId))
+        throw new Error('Некорректный идентификатор навыка');
+    const targetPath = normalizeWorkPathForTask(storage?.path || '/') || '/';
+    const sourcePath = normalizeWorkPathForTask(String(post.fromPath || '/')) || '/';
+    const isRootBoss = await globalThis.WORK?._isWorkBoss?.(params).catch(() => false);
+    if (isPathInVerticalCone(targetPath, sourcePath) || isRootBoss) {
+        const res = await installNodeSkillFromSource(storage, { skillId, fromPath: sourcePath, session: params.session });
+        return { ok: true, pending: false, ...res };
+    }
+    // Боковая передача: навык у соседнего раздела — требуется согласие BOSS источника (карточка Принять/Отклонить).
+    // Если инициатор сам BOSS раздела-источника — согласие уже дано, ставим сразу.
+    const sourceNode = await resolveAgentNodeByPath(sourcePath);
+    if (!sourceNode)
+        throw new Error('Узел-источник не найден: ' + sourcePath);
+    if (!(await readSkillFileFromNode(sourceNode, skillId)))
+        throw new Error('Навык «' + skillId + '» не найден у источника ' + sourcePath);
+    const sourceRoles = await Promise.resolve(sourceNode.roles?.({ session: params.session })).catch(() => []) || [];
+    if (Array.isArray(sourceRoles) && sourceRoles.includes('BOSS')) {
+        const res = await installNodeSkillFromSource(storage, { skillId, fromPath: sourcePath, session: params.session, consented: true });
+        return { ok: true, pending: false, ...res };
+    }
+    const shortTarget = targetPath.split('/').filter(Boolean).pop() || 'WORK';
+    const code = `skill-share:${skillId}:${shortTarget}`.toLowerCase().replace(/[^a-z0-9_:.-]+/g, '_').slice(0, 80);
+    const res = await createOrAttachEscalation({
+        path: sourcePath,
+        kind: 'idea',
+        code,
+        reason: `Передача навыка «${skillId}» из ${sourcePath} в ${targetPath} (запросил BOSS раздела ${shortTarget})`,
+        evidence: [{ fact: `Навык «${skillId}» есть в разделе ${sourcePath}`, source: sourcePath }],
+        estimate: { benefit: `Проверенный навык доступен разделу ${shortTarget}`, risk: 'Низкий: копия файла навыка в целевом разделе', cost: 'копирование файла' },
+        verification: `навык «${skillId}» доступен в ${targetPath}`,
+        rollback: `удалить навык «${skillId}» из ${targetPath}`,
+        advisor: { type: 'skill', title: `Навык ${skillId} → ${shortTarget}`, skillId, fromPath: sourcePath, targetPath },
+        ctx: { session: params.session, place: storage, task: null },
+    });
+    if (res.blocked)
+        throw new Error(res.reason || 'эскалация недоступна');
+    return { ok: true, pending: true, skillId, fromPath: sourcePath, targetPath, ...res };
 }
 
 /**
- * Реестр навыков и помощников организации: собственные документы всех точек (корень, $project, $role)
- * и общий слой ядра. Используется UI «Система → Агент → Навыки» для передачи навыков между разделами.
+ * Реестр навыков и помощников организации: собственные документы точек (корень, $project, $role)
+ * в пределах вертикального конуса узла (корень WORK видит все разделы; проект/роль — себя, предков и потомков).
+ * Используется UI «Система → Агент → Навыки» для передачи навыков (боковая передача — с согласия BOSS источника).
  */
 export async function listOrgSkillsRegistry(storage, params = {}) {
-    await assertRoleOrBoss(storage, params);
+    await assertBoss(storage, params);
     const WORK = globalThis.WORK;
     const selfPath = normalizeWorkPathForTask(storage?.path || '/') || '/';
     const targets = [];
@@ -2031,13 +2092,15 @@ export async function listOrgSkillsRegistry(storage, params = {}) {
         const p = normalizeWorkPathForTask(nodePath || '/') || '/';
         if (seen.has(p))
             return;
+        if (!isPathInVerticalCone(selfPath, p))
+            return;
         seen.add(p);
         targets.push({ node, nodePath: p, label: String(label || p) });
     };
     if (WORK) {
         addTarget(WORK, '/', String(WORK.DATA?.label || 'WORK'));
         const walk = async (node, depth = 0) => {
-            if (!node || depth > 4)
+            if (!node || depth > 12)
                 return;
             const sub = (await Promise.resolve(node.items).catch(() => [])) || [];
             for (const ch of sub) {
@@ -2061,12 +2124,6 @@ export async function listOrgSkillsRegistry(storage, params = {}) {
             else {
                 await walk(top, 0);
             }
-        }
-        const rootMeta = nodeMetaDir(WORK);
-        if (rootMeta) {
-            const engineMeta = path.join(rootMeta, '$folder', '$class');
-            if (fs.existsSync(path.join(engineMeta, 'ai')))
-                targets.push({ node: null, nodePath: ENGINE_CLASS_PATH, label: 'Ядро (общие)', engineMeta });
         }
     }
 
@@ -2117,7 +2174,7 @@ export async function listOrgSkillsRegistry(storage, params = {}) {
         }
     };
     for (const t of targets) {
-        const aiDir = t.engineMeta ? path.join(t.engineMeta, 'ai') : (nodeMetaDir(t.node) ? path.join(nodeMetaDir(t.node), 'ai') : '');
+        const aiDir = nodeMetaDir(t.node) ? path.join(nodeMetaDir(t.node), 'ai') : '';
         if (!aiDir)
             continue;
         await scan(aiDir, 'skill', t.nodePath, t.label);
