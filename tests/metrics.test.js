@@ -56,7 +56,7 @@ it('collectWsStats: считает сессии, OPEN/мёртвые сокет�
     assert.equal(st.bufferedSum, 2148);
     assert.equal(st.bufferedMax, 2048);
     assert.equal(st.topBuffered[0].buffered, 2048);
-    assert.equal(st.topBuffered[0].uid, 'U1');
+    assert.equal('uid' in st.topBuffered[0], false, 'снимок обезличен — uid в топе буферов нет');
     assert.deepEqual(collectWsStats(null), {
         sessionsTotal: 0, sessionsWithSockets: 0, sockets: 0, open: 0, dead: 0,
         bufferedSum: 0, bufferedMax: 0, topBuffered: [],
@@ -118,13 +118,13 @@ it('sampleMetrics: снимок идёт в кольцо и в файл; кол�
     }
 });
 
-it('методы $server metrics_snapshot/metrics_log_tail: BOSS-уровень, отдают кольцо и хвост журнала', async () => {
+it('методы $server metrics_snapshot/metrics_log_tail: READ-уровень, обезличенный хвост без путей', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'work-metrics-'));
     const file = path.join(dir, 'work-metrics.log');
     try {
         const { MEMBERS, LEVEL } = await import('../sources/server/access/gateway.js');
-        assert.equal(MEMBERS.metrics_snapshot, LEVEL.BOSS, 'метод шлюза — только BOSS (журнал в #system)');
-        assert.equal(MEMBERS.metrics_log_tail, LEVEL.BOSS, 'метод шлюза — только BOSS (журнал в #system)');
+        assert.equal(MEMBERS.metrics_snapshot, LEVEL.READ, 'метод шлюза — READ (снимки обезличены)');
+        assert.equal(MEMBERS.metrics_log_tail, LEVEL.READ, 'метод шлюза — READ (хвост обезличен)');
         resetMetricsForTests();
         startMetrics({ intervalMs: 1000, filePath: file, maxBytes: 10_000 });
         await new Promise(r => setTimeout(r, 150));
@@ -132,10 +132,10 @@ it('методы $server metrics_snapshot/metrics_log_tail: BOSS-уровень,
         let levels = [];
         const ctx = {
             assertAccess: async (_p, level) => { levels.push(level); },
-            constructor: { ACCESS_LEVEL: { READ: 'read', BOSS: 'admin' } },
+            constructor: { ACCESS_LEVEL: { READ: 'read' } },
         };
         const snap = await serverMetricsMethods.metrics_snapshot.call(ctx, { limit: 5 });
-        assert.deepEqual(levels, ['admin'], 'проверка доступа запрошена на уровне BOSS');
+        assert.deepEqual(levels, ['read'], 'проверка доступа запрошена на уровне READ');
         assert.ok(Array.isArray(snap.samples) && snap.samples.length >= 1);
         assert.ok(snap.samples.length <= 5);
         assert.equal(snap.intervalMs, 1000);
@@ -143,11 +143,11 @@ it('методы $server metrics_snapshot/metrics_log_tail: BOSS-уровень,
 
         const tail = await serverMetricsMethods.metrics_log_tail.call(ctx, { lines: 1 });
         assert.equal(tail.lines.length, 1);
-        assert.equal(tail.file, file);
+        assert.equal(tail.file, undefined, 'метод не отдаёт абсолютный путь сервера');
         assert.ok(JSON.parse(tail.lines[0]).t);
 
         let denied = 0;
-        const badCtx = { assertAccess: async () => { denied++; throw new Error('Доступ запрещён'); }, constructor: { ACCESS_LEVEL: { BOSS: 'admin' } } };
+        const badCtx = { assertAccess: async () => { denied++; throw new Error('Доступ запрещён'); }, constructor: { ACCESS_LEVEL: { READ: 'read' } } };
         await assert.rejects(() => serverMetricsMethods.metrics_snapshot.call(badCtx, {}));
         assert.equal(denied, 1, 'метод уважает проверку доступа');
         assert.equal(METRICS_RING_MAX, 240);

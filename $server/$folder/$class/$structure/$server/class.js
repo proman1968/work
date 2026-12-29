@@ -11,8 +11,8 @@ export default {
     ACCESS: {
         distro_info: 'read',
         export_distro: 'read',
-        metrics_snapshot: 'admin',
-        metrics_log_tail: 'admin',
+        metrics_snapshot: 'read',
+        metrics_log_tail: 'read',
     },
     async computeTreeSubtitle(p = {}) {
         const path = await import('node:path');

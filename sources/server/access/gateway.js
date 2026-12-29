@@ -106,7 +106,7 @@ export const MEMBERS = Object.freeze({
     export_class: L.BOSS, inspect_archive: L.BOSS, update_from_archive: L.BOSS, create_from_archive: L.BOSS,
     delete_log_entry: L.WRITE,
     distro_info: L.READ, export_distro: L.READ, version_status: L.READ, version_update_restart: L.BOSS,
-    metrics_snapshot: L.BOSS, metrics_log_tail: L.BOSS,
+    metrics_snapshot: L.READ, metrics_log_tail: L.READ,
     sms_settings_get: L.BOSS, sms_settings_save: L.BOSS, sms_settings_test: L.BOSS,
     mail_settings_get: L.BOSS, mail_settings_save: L.BOSS, mail_settings_test: L.BOSS,
 });

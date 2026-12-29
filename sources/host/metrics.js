@@ -5,16 +5,15 @@
  * память/GC (process.memoryUsage + v8.getHeapStatistics), задержку event loop (monitorEventLoopDelay),
  * WS-сессии/сокеты и их неотправленные буферы, активные handles/requests, счётчики фоновой активности
  * (watch, планировщик, аудит, лента задач) и статус локального движка. Снимки пишутся JSONL-строками
- * в закрытый `#system/work-metrics.log` (ротация по размеру) и держатся в кольцевом буфере памяти.
- *
- * Чтение — методами `$server` `metrics_snapshot`/`metrics_log_tail` (read-only) и по файлу на диске:
- * после зависания/перезапуска видно, что происходило за минуты до клина. Отключение: `WORK_METRICS=0`.
+ * в операционный журнал корня `.data/work-metrics.log` (канон п. 41: операционные файлы $server — в `.data/`,
+ * рядом с server-errors.log; ротация по размеру) и держатся в кольцевом буфере памяти.
+ * Снимки обезличены: без uid, путей и секретов — поэтому читаются read-only методами `$server`
+ * `metrics_snapshot`/`metrics_log_tail` (READ) и по файлу на диске. Отключение: `WORK_METRICS=0`.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import v8 from 'node:v8';
-import { rootSystemPath } from './system-dir.js';
 
 export const METRICS_INTERVAL_MS = 30_000;
 export const METRICS_RING_MAX = 240;
@@ -50,9 +49,9 @@ export function metricsCounters() {
     return { counters: { ..._counters }, timings };
 }
 
-/** Путь к журналу метрик в закрытом слое #system. */
+/** Путь к журналу метрик в операционном каталоге корня `.data/`. */
 export function rootMetricsLogPath() {
-    return _filePath || rootSystemPath(process.cwd(), METRICS_LOG_NAME);
+    return _filePath || path.join(process.cwd(), '.data', METRICS_LOG_NAME);
 }
 
 /** Кольцевой буфер последних снимков. */
@@ -109,7 +108,7 @@ export function collectWsStats(sessions = globalThis.WORK?.constructor?.sessions
             if (buf > bufferedMax)
                 bufferedMax = buf;
             if (buf > 0)
-                top.push({ uid: s.uid || '', buffered: buf, state: state ?? -1 });
+                top.push({ buffered: buf, state: state ?? -1 });
         }
     }
     top.sort((a, b) => b.buffered - a.buffered);
@@ -275,7 +274,7 @@ export function startMetrics({ intervalMs, filePath, maxBytes } = {}) {
     if (_timer)
         return _timer;
     _intervalMs = Math.max(1000, Number(intervalMs) || Number(process.env.WORK_METRICS_MS) || METRICS_INTERVAL_MS);
-    _filePath = filePath || rootSystemPath(process.cwd(), METRICS_LOG_NAME);
+    _filePath = filePath || rootMetricsLogPath();
     _maxBytes = Number(maxBytes) || METRICS_MAX_BYTES;
     try {
         _loopDelay = monitorEventLoopDelay({ resolution: 20 });
