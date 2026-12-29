@@ -3,7 +3,7 @@
  *  - адаптеры Telegram Bot API и MAX Bot API (getMe, sendMessage, getUpdates);
  *  - привязка ботов к точкам $structure / $project / $server с шифрованием secret-box и наследованием вверх;
  *  - одноразовые коды привязки личных чатов пользователей и групповых чатов подразделений (/start <CODE>);
- *  - формальное членство пользователей в подразделении через #security (BOSS, ADMIN, USER, ROLES);
+ *  - формальное членство пользователей в подразделении через #security (BOSS, USERS);
  *  - персональная (notifyPersonal) и общая по подразделению (notifyDepartment) доставка + расписания (every: 15).
  */
 import '../sources/reactor.js';
@@ -49,12 +49,11 @@ describe('Каналы уведомлений Telegram / MAX и привязка
         tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'work-notify-test-'));
         process.chdir(tmpDir);
 
-        // Структура организации и подразделений с #security (BOSS, ADMIN, USER, ROLES)
+        // Структура организации и подразделений с #security канонической модели (BOSS 0..1 + USERS; роли — $role)
         writeJsonOrJs('$server/class.js', 'export default { isSystem: true };\n');
         writeJsonOrJs('PROJECTS/Маслоторг/$project/class.js', `export default {
     label: "Маслоторг",
     "#security": {
-        "ADMIN": ["U_ADMIN"],
         "BOSS": ["U_ORG_BOSS"]
     }
 };\n`);
@@ -62,21 +61,13 @@ describe('Каналы уведомлений Telegram / MAX и привязка
     label: "Отдел продаж",
     "#security": {
         "BOSS": ["U_SALES_BOSS"],
-        "USER": ["U_MANAGER1"],
-        "ROLES": [
-            {
-                "id": "cashier",
-                "label": "Кассир",
-                "USERS": ["U_CASHIER"],
-                "LINKS": []
-            }
-        ]
+        "USERS": ["U_MANAGER1", "U_CASHIER"]
     }
 };\n`);
         writeJsonOrJs('PROJECTS/Маслоторг/sales/south/$structure/class.js', `export default {
     label: "Южный филиал",
     "#security": {
-        "USER": ["U_SOUTH"]
+        "USERS": ["U_SOUTH"]
     }
 };\n`);
         for (const uid of ['U_ADMIN', 'U_ORG_BOSS', 'U_SALES_BOSS', 'U_MANAGER1', 'U_CASHIER', 'U_SOUTH']) {
@@ -234,12 +225,12 @@ describe('Каналы уведомлений Telegram / MAX и привязка
         assert.equal(southRes3.inherited, true);
     });
 
-    it('формальная привязка пользователей к подразделению через #security (BOSS, USER, ROLES)', async () => {
+    it('формальная привязка пользователей к подразделению через #security (BOSS, USERS)', async () => {
         const salesMembers = await getPointMemberUids('/PROJECTS/Маслоторг/sales');
         assert.deepEqual(
             salesMembers.sort(),
             ['U_CASHIER', 'U_MANAGER1', 'U_SALES_BOSS'].sort(),
-            'участники точки включают BOSS, USER и сотрудников рабочих мест ROLES',
+            'участники точки включают BOSS и USERS (менеджер и кассир)',
         );
 
         const cashierPoints = await findUserPoints('U_CASHIER');
