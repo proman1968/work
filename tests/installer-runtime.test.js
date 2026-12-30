@@ -304,6 +304,16 @@ describe('bootstrap.ps1: статические ловушки PowerShell 5.1', 
         assert.match(code, /ZipFile\]::ExtractToDirectory/, 'распаковка Node-zip через .NET ZipFile');
     });
 
+    it('страница готовности перечисляет параметры установки в обоих режимах', () => {
+        const iss = fs.readFileSync(path.resolve(import.meta.dirname, '../installer/windows/inno_setup/work.iss'), 'utf8');
+        assert.match(iss, /function UpdateReadyMemo/, 'сводка параметров на «Всё готово к установке»');
+        assert.match(iss, /Режим установки:/, 'сводка включает режим установки');
+        assert.match(iss, /Источник Node\.js/, 'сводка включает источник Node');
+        assert.match(iss, /Автозапуск:/, 'сводка включает вид автозапуска');
+        assert.doesNotMatch(iss, /install_root/, 'в UI — фактический путь установки, не абстрактный install_root');
+        assert.match(iss, /Result := RemoveBackslashUnlessRoot\(WizardForm\.DirEdit\.Text\)/, 'путь из DirEdit: {app} в InitializeWizard ещё не инициализирован');
+    });
+
     it('в строках нет $var: без фигурных скобок (InvalidVariableReferenceWithDrive)', () => {
         // PS трактует "$what:" как drive-qualified переменную и роняет ВЕСЬ скрипт на этапе парсинга.
         const strings = buf.toString('utf8').match(/"(?:[^"`]|`.)*"/g) || [];

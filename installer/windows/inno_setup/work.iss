@@ -132,6 +132,14 @@ begin
   Result := InstallOK;
 end;
 
+// Фактический каталог приватного рантайма для UI-текстов (текущая папка установки, не абстракция).
+// DirEdit.Text, а не ExpandConstant('{app}'): в InitializeWizard константа {app} ещё не
+// инициализирована и её раскрытие роняет setup на старте.
+function PrivateNodeDir: String;
+begin
+  Result := RemoveBackslashUnlessRoot(WizardForm.DirEdit.Text) + '\bin';
+end;
+
 procedure InitializeWizard;
 begin
   ModePage := CreateInputOptionPage(wpSelectDir,
@@ -144,7 +152,7 @@ begin
 
   NodeSourcePage := CreateInputOptionPage(ModePage.ID,
     'Источник Node.js', 'Откуда взять Node.js',
-    'Приватный рантайм ставится в install_root\bin и не затрагивает системный Node.',
+    'Приватный рантайм ставится в ' + PrivateNodeDir + ' и не затрагивает системный Node.',
     True, False);
   NodeSourcePage.Add('Установить приватный Node (рекомендуется)');
   NodeSourcePage.Add('Использовать системный Node из PATH');
@@ -195,6 +203,73 @@ begin
       Result := False;
     end;
   end;
+end;
+
+// Параметры установки, общие для сводки на странице готовности и запуска bootstrap:
+// в режиме «По умолчанию» их выбрал разработчик, в «Расширенном» — пользователь.
+function NodeSourceParam: String;
+begin
+  if ModePage.SelectedValueIndex <> 1 then
+    Result := 'private'
+  else
+    case NodeSourcePage.SelectedValueIndex of
+      0: Result := 'private';
+      1: Result := 'system-auto';
+      2: Result := 'system-path';
+    end;
+end;
+
+function AutostartParam: String;
+begin
+  if ModePage.SelectedValueIndex <> 1 then
+    Result := 'service'
+  else if IsAdminInstallMode then
+    case AutostartPage.SelectedValueIndex of
+      0: Result := 'service';
+      1: Result := 'onstart';
+      2: Result := 'onlogon';
+      3: Result := 'none';
+    end
+  else
+    case AutostartPage.SelectedValueIndex of
+      0: Result := 'onlogon';
+      1: Result := 'none';
+    end;
+end;
+
+function NodeSourceCaption: String;
+begin
+  if NodeSourceParam = 'private' then
+    Result := 'Приватный рантайм Node.js в ' + PrivateNodeDir + ' (системный Node не затрагивается)'
+  else if NodeSourceParam = 'system-auto' then
+    Result := 'Системный Node из PATH'
+  else
+    Result := 'Указанный путь: ' + NodePathPage.Values[0];
+end;
+
+function AutostartCaption: String;
+begin
+  if AutostartParam = 'service' then Result := 'Служба Windows (WinSW, до входа пользователя)'
+  else if AutostartParam = 'onstart' then Result := 'Задача Планировщика ONSTART (до входа)'
+  else if AutostartParam = 'onlogon' then Result := 'Задача Планировщика ONLOGON (при входе)'
+  else Result := 'Без автозапуска';
+end;
+
+// Сводка всех параметров установки на странице «Всё готово к установке» — в обоих
+// режимах; в «По умолчанию» данный выбор сделал разработчик.
+function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
+var
+  ModeCaption: String;
+begin
+  if ModePage.SelectedValueIndex = 1 then
+    ModeCaption := 'Расширенный'
+  else
+    ModeCaption := 'По умолчанию';
+  Result := MemoDirInfo + NewLine + NewLine +
+    'Режим установки:' + NewLine + Space + ModeCaption + NewLine + NewLine +
+    'Источник Node.js:' + NewLine + Space + NodeSourceCaption + NewLine + NewLine +
+    'Автозапуск:' + NewLine + Space + AutostartCaption + NewLine + NewLine +
+    'Приложение:' + NewLine + Space + 'Текущий релиз WORK из npm registry' + NewLine;
 end;
 
 function ReadFileTail(const Path: String; MaxChars: Integer): String;
@@ -284,6 +359,9 @@ procedure CurPageChanged(CurPageID: Integer);
 var
   P: TWinControl;
 begin
+  // Папку могли изменить на wpSelectDir — освежаем путь в описании источника Node.
+  if CurPageID = NodeSourcePage.ID then
+    NodeSourcePage.Description := 'Приватный рантайм ставится в ' + PrivateNodeDir + ' и не затрагивает системный Node.';
   if (CurPageID = wpInstalling) and not DetailsCreated then
   begin
     P := WizardForm.ProgressGauge.Parent;
@@ -332,29 +410,8 @@ begin
 
   if ModePage.SelectedValueIndex = 1 then ModeStr := 'extended' else ModeStr := 'default';
 
-  if ModePage.SelectedValueIndex <> 1 then
-    NodeSourceStr := 'private'
-  else
-    case NodeSourcePage.SelectedValueIndex of
-      0: NodeSourceStr := 'private';
-      1: NodeSourceStr := 'system-auto';
-      2: NodeSourceStr := 'system-path';
-    end;
-
-  if ModePage.SelectedValueIndex <> 1 then
-    AutostartStr := 'service'
-  else if IsAdminInstallMode then
-    case AutostartPage.SelectedValueIndex of
-      0: AutostartStr := 'service';
-      1: AutostartStr := 'onstart';
-      2: AutostartStr := 'onlogon';
-      3: AutostartStr := 'none';
-    end
-  else
-    case AutostartPage.SelectedValueIndex of
-      0: AutostartStr := 'onlogon';
-      1: AutostartStr := 'none';
-    end;
+  NodeSourceStr := NodeSourceParam;
+  AutostartStr := AutostartParam;
 
   ScriptPath := ExpandConstant('{tmp}\bootstrap.ps1');
   LogPath := ExpandConstant('{tmp}\bootstrap.log');
