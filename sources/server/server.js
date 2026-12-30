@@ -25,6 +25,34 @@ import { rootSystemPath } from "../host/system-dir.js";
 import { sendWsRaw, isWsSockOpen } from "../host/ws-send.js";
 import { serverDistroMethods } from "./class/distro.js";
 import { serverMetricsMethods } from "./class/metrics.js";
+import { serverAutostartMethods } from "./class/autostart.js";
+
+/** Белый список env-ключей, безопасных для удалённого перезапуска (без секретов вроде WORK_SECRET_KEY). */
+const RESTART_ENV_ALLOW = new Set([
+    'WORK_HEAP_MB', 'WORK_INSPECT', 'WORK_INSPECT_PORT',
+    'WORK_HEAP_GUARD_PCT', 'WORK_HEAP_GUARD_COOLDOWN_MS', 'WORK_HEAP_GUARD_RESTART',
+    'WORK_HEALTHCHECK', 'WORK_HEALTHCHECK_MS', 'WORK_HEALTHCHECK_TIMEOUT_MS', 'WORK_HEALTHCHECK_FAILS', 'WORK_HEALTHCHECK_GRACE_MS',
+    'WORK_METRICS', 'WORK_METRICS_MS', 'WORK_DEV', 'WORK_DEV_READONLY', 'WORK_PORT', 'WORK_WATCH_LOG',
+]);
+
+/**
+ * Разрешённые переменные окружения для удалённого перезапуска (`restart_server({ env })`):
+ * только белый список несекретных `WORK_*` флагов (строки разумной длины).
+ */
+export function sanitizeRestartEnv(env) {
+    const out = {};
+    if (!env || typeof env !== 'object')
+        return out;
+    for (const [k, v] of Object.entries(env)) {
+        if (!RESTART_ENV_ALLOW.has(k))
+            continue;
+        const s = String(v ?? '');
+        if (!s || s.length > 200)
+            continue;
+        out[k] = s;
+    }
+    return out;
+}
 
 /**
  * Ядро агента (sources/modules/agent) для слоёв дерева: class.js грузятся как data:-модули
@@ -1358,17 +1386,21 @@ export class $server extends $class {
         }
     }
 
-    async _scheduleProcessRestart({ cwd = process.cwd(), entryArgs, delayMs: rawDelay } = {}) {
+    async _scheduleProcessRestart({ cwd = process.cwd(), entryArgs, delayMs: rawDelay, env: rawEnv } = {}) {
         const delayMs = Math.max(1500, Math.min(10000, Number(rawDelay) || 2500));
+        const extraEnv = sanitizeRestartEnv(rawEnv);
         if (process.env.WORK_WATCHDOG === '1') {
             const reqFile = rootSystemPath(cwd, 'restart-request.json');
             fs.mkdirSync(path.dirname(reqFile), { recursive: true });
-            fs.writeFileSync(reqFile, JSON.stringify({ reason: 'server_restart', time: Date.now() }), 'utf8');
+            fs.writeFileSync(reqFile, JSON.stringify({
+                reason: 'server_restart', time: Date.now(),
+                ...(Object.keys(extraEnv).length ? { env: extraEnv } : {}),
+            }), 'utf8');
             setTimeout(() => process.exit(75), delayMs).unref?.();
             return delayMs;
         }
         const { spawn } = await import('node:child_process');
-        const env = { ...process.env };
+        const env = { ...process.env, ...extraEnv };
         delete env.NODE_OPTIONS;
         const args = Array.isArray(entryArgs) && entryArgs.length
             ? entryArgs
@@ -1411,10 +1443,11 @@ export class $server extends $class {
         const roles = await this.roles(params).catch(() => []);
         if (!roles.includes('BOSS'))
             throw new Error('Доступ запрещён');
-        const delayMs = await this._scheduleProcessRestart({ delayMs: params.delayMs });
-        return { scheduled: true, delayMs };
+        const extraEnv = sanitizeRestartEnv(params.env);
+        const delayMs = await this._scheduleProcessRestart({ delayMs: params.delayMs, env: extraEnv });
+        return { scheduled: true, delayMs, env: Object.keys(extraEnv) };
     }
 }
 $server.type_chain = Object.create(null);
-Object.assign($server.prototype, authMethods, serverDistroMethods, serverMetricsMethods);
+Object.assign($server.prototype, authMethods, serverDistroMethods, serverMetricsMethods, serverAutostartMethods);
 globalThis.$server = $server;

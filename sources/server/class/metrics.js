@@ -10,6 +10,7 @@ import v8 from 'node:v8';
 import { $class } from '../class.js';
 import { rootSystemPath } from '../../host/system-dir.js';
 import { heapGuardConfig, writeHeapSnapshot, pruneHeapSnapshots } from '../../host/heap-guard.js';
+import { heapSummary } from '../../host/heap-summary.js';
 import {
     metricsRing, metricsCounters, metricsIntervalMs, metricsStatus, readMetricsTail, rootMetricsLogPath, METRICS_RING_MAX,
 } from '../../host/metrics.js';
@@ -99,5 +100,22 @@ export const serverMetricsMethods = {
             heapUsedMb: Math.round(m.heapUsed / 1048576),
             heapLimitMb,
         };
+    },
+
+    /**
+     * Сводка по heap процесса без записи гигабайтного файла (BOSS): стримит v8.getHeapSnapshot()
+     * и отдаёт топ типов/имён по размеру и количеству — для сравнения «до/после» удалённо.
+     * Блокирует event loop на время разбора (busy-маркер защищает от health-check watchdog).
+     */
+    async heap_summary(params = {}) {
+        const uid = $class.resolveUid(params);
+        if (!uid)
+            throw new Error('Доступ запрещён');
+        const roles = await this.roles(params).catch(() => []);
+        if (!roles.includes('BOSS'))
+            throw new Error('Доступ запрещён');
+        const top = Math.max(5, Math.min(100, Number(params?.top) || 25));
+        const summary = await heapSummary({ top });
+        return { ok: true, ...summary };
     },
 };

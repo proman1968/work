@@ -20,7 +20,10 @@ export default {
         metrics_snapshot: "read",
         metrics_log_tail: "read",
         supervisor_status: "read",
-        heap_snapshot: "admin"
+        heap_snapshot: "admin",
+        heap_summary: "admin",
+        autostart_status: "admin",
+        autostart_install: "admin"
     },
     isServer: true,
     isSystem: true,
@@ -88,6 +91,36 @@ export default {
           serverMetricsMethods
         } = await import(pathToFileURL(path.resolve('sources/server/class/metrics.js')).href);
         return serverMetricsMethods.heap_snapshot.call(this, params);
+      },
+    async heap_summary(params = {}) {
+        const {
+          pathToFileURL
+        } = await import('node:url');
+        const path = await import('node:path');
+        const {
+          serverMetricsMethods
+        } = await import(pathToFileURL(path.resolve('sources/server/class/metrics.js')).href);
+        return serverMetricsMethods.heap_summary.call(this, params);
+      },
+    async autostart_status(params = {}) {
+        const {
+          pathToFileURL
+        } = await import('node:url');
+        const path = await import('node:path');
+        const {
+          serverAutostartMethods
+        } = await import(pathToFileURL(path.resolve('sources/server/class/autostart.js')).href);
+        return serverAutostartMethods.autostart_status.call(this, params);
+      },
+    async autostart_install(params = {}) {
+        const {
+          pathToFileURL
+        } = await import('node:url');
+        const path = await import('node:path');
+        const {
+          serverAutostartMethods
+        } = await import(pathToFileURL(path.resolve('sources/server/class/autostart.js')).href);
+        return serverAutostartMethods.autostart_install.call(this, params);
       },
     users: "/USERS",
     localEnabled: true,

@@ -24,6 +24,20 @@ export function heapSnapshotBusyPath(dir = path.join(process.cwd(), '.data')) {
     return path.join(dir, BUSY_NAME);
 }
 
+/** Поставить/снять busy-маркер длительной операции со снимком heap (writeHeapSnapshot / heap_summary). */
+export function setHeapSnapshotBusy(dir = path.join(process.cwd(), '.data'), busy = true) {
+    try {
+        const p = heapSnapshotBusyPath(dir);
+        if (busy) {
+            fs.mkdirSync(dir, { recursive: true });
+            fs.writeFileSync(p, String(process.pid), 'utf8');
+        }
+        else
+            fs.rmSync(p, { force: true });
+    }
+    catch { /* ignore */ }
+}
+
 let _lastGuardAt = 0;
 let _busy = false;
 
@@ -51,8 +65,7 @@ export function writeHeapSnapshot(dir = path.join(process.cwd(), '.data'), now =
     fs.mkdirSync(dir, { recursive: true });
     // busy-маркер: снимок синхронно блокирует event loop (десятки секунд на ГБ heap) —
     // watchdog не должен принять эту паузу за зависание и убить процесс посреди снимка.
-    const busy = heapSnapshotBusyPath(dir);
-    try { fs.writeFileSync(busy, String(process.pid), 'utf8'); } catch { /* ignore */ }
+    setHeapSnapshotBusy(dir, true);
     try {
         const file = path.join(dir, `heap-${new Date(now).toISOString().replace(/[:.]/g, '-')}.heapsnapshot`);
         v8.writeHeapSnapshot(file);
@@ -62,7 +75,7 @@ export function writeHeapSnapshot(dir = path.join(process.cwd(), '.data'), now =
         return { file, name: path.basename(file), sizeMb };
     }
     finally {
-        try { fs.rmSync(busy, { force: true }); } catch { /* ignore */ }
+        setHeapSnapshotBusy(dir, false);
     }
 }
 

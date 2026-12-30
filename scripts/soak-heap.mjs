@@ -96,6 +96,31 @@ try {
         }
     });
 
+    // Активные пути (где historically растёт heap): сборка слоёв `~`/class.js и цикл
+    // resetSubtree + повторная материализация дерева (watch-батчи, правки class.js).
+    await measure(`_tilde_layers/_collect_class_js x${CYCLES}`, async () => {
+        const cls = await globalThis.WORK.get_item('/$server/$folder/$class');
+        for (let i = 0; i < Math.min(CYCLES, 100); i++) {
+            await cls._tilde_layers();
+            await cls._collect_class_js();
+        }
+    });
+
+    for (const pass of [1, 2]) {
+        await measure(`resetSubtree + обход ORG x${Math.max(1, Math.floor(CYCLES / 10))} (проход ${pass})`, async () => {
+            const mf = globalThis.WORK.meta_folder;
+            const n = Math.max(1, Math.floor(CYCLES / 10));
+            for (let i = 0; i < n; i++) {
+                mf.resetSubtree();
+                globalThis.WORK.reset?.();
+                const org = await globalThis.WORK.get_item('/ORG');
+                const kids = await org.children;
+                for (const k of kids.slice(0, 10))
+                    await k.children;
+            }
+        });
+    }
+
     await measure(`анонимные сессии x${SESSIONS}`, async () => {
         for (let i = 0; i < SESSIONS; i++)
             $server.get_session('');
