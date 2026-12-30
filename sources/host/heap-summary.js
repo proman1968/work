@@ -4,12 +4,14 @@
  * Для удалённой диагностики утечек (метод `$server.heap_summary`): снимок на сервере не скачать,
  * а агрегаты влезают в ответ и позволяют сравнить «до/после» под нагрузкой.
  */
+import fs from 'node:fs';
 import v8 from 'node:v8';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { setHeapSnapshotBusy } from './heap-guard.js';
 
 const MB = 1048576;
+export const HEAP_SUMMARY_LAST = 'heap-summary-last.json';
 const NAME_LOOKUP = '"nodes":[';
 const STRINGS_LOOKUP = '"strings":[';
 
@@ -198,8 +200,13 @@ export async function summarizeHeapStream(stream, { top = 25 } = {}) {
 
 let _running = false;
 
-/** Снять сводку по heap текущего процесса (стрим без записи файла; event loop блокируется на время разбора). */
-export async function heapSummary({ top = 25, stream, dir = path.join(process.cwd(), '.data') } = {}) {
+/**
+ * Снять сводку по heap текущего процесса (стрим без записи файла-снимка; event loop блокируется
+ * на время разбора). Результат дополнительно сохраняется в `.data/heap-summary-last.json`:
+ * разбор 1 ГБ heap занимает ~1.5–2 мин, клиент MCP может отвалиться по таймауту — результат
+ * всё равно можно забрать файлом (read '/.data/heap-summary-last.json').
+ */
+export async function heapSummary({ top = 25, stream, dir = path.join(process.cwd(), '.data'), persist = true } = {}) {
     if (_running)
         throw new Error('heap_summary уже выполняется');
     _running = true;
@@ -207,7 +214,15 @@ export async function heapSummary({ top = 25, stream, dir = path.join(process.cw
     const startedAt = Date.now();
     try {
         const res = await summarizeHeapStream(stream || v8.getHeapSnapshot(), { top });
-        return { ...res, ms: Date.now() - startedAt };
+        const out = { ...res, ms: Date.now() - startedAt, savedAt: new Date().toISOString(), uptimeSec: Math.round(process.uptime()) };
+        if (persist) {
+            try {
+                fs.mkdirSync(dir, { recursive: true });
+                fs.writeFileSync(path.join(dir, HEAP_SUMMARY_LAST), JSON.stringify(out), 'utf8');
+            }
+            catch { /* сохранение — не повод ронять сводку */ }
+        }
+        return out;
     }
     finally {
         setHeapSnapshotBusy(dir, false);

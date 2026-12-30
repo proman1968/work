@@ -78,10 +78,17 @@ describe('heap_summary: агрегаты по heap без файла', () => {
             assert.equal(fs.existsSync(path.join(dir, 'heap-snapshot.busy')), false, 'после — снят');
             assert.equal(res.totalNodes, 4);
             assert.equal(typeof res.ms, 'number');
+            const saved = JSON.parse(fs.readFileSync(path.join(dir, 'heap-summary-last.json'), 'utf8'));
+            assert.equal(saved.totalNodes, 4, 'результат сохранён в .data/heap-summary-last.json');
+            assert.equal(saved.topBySize[0].name, 'Foo');
+            assert.ok(saved.savedAt && saved.uptimeSec >= 0, 'метка времени и uptime для сравнения серий');
+            // при ошибке потока файл результата не перезаписывается
+            const before = fs.readFileSync(path.join(dir, 'heap-summary-last.json'), 'utf8');
 
             async function* failing() { yield '{"snapshot"'; throw new Error('поток оборван'); }
             await assert.rejects(() => heapSummary({ dir, stream: failing() }), /поток оборван/);
             assert.equal(fs.existsSync(path.join(dir, 'heap-snapshot.busy')), false, 'при ошибке маркер тоже снят');
+            assert.equal(fs.readFileSync(path.join(dir, 'heap-summary-last.json'), 'utf8'), before, 'старый результат сохранён при ошибке');
         }
         finally {
             try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
