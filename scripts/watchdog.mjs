@@ -8,6 +8,7 @@
  *  - --status : вывести статус процесса, watchdog и порта
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import http from 'node:http';
@@ -306,7 +307,7 @@ function stopSystemAutostartUnitIfRunning(workRoot) {
             }
         }
         else if (process.platform === 'win32') {
-            // Owner-aware: служба WinSW останавливается через SCM, задача — через Планировщик.
+            // Owner-aware: служба WinSW останавливается через SCM, задача - через Планировщик.
             const cfg = resolveAutostartConfig(workRoot);
             if (cfg?.type === 'service') {
                 const wrapper = wrapperPathOf(workRoot);
@@ -316,6 +317,14 @@ function stopSystemAutostartUnitIfRunning(workRoot) {
                 childProcess.execSync('schtasks /End /TN "ODANT-WORK"', { stdio: 'ignore' });
             }
             catch { /* ignore */ }
+        }
+        else if (process.platform === 'darwin') {
+            // LaunchAgent с KeepAlive сам перезапустит watchdog — снимаем задачу на время ручной остановки
+            // (plist остаётся на диске и снова загрузится при следующем входе в систему).
+            const plist = path.join(os.homedir(), 'Library', 'LaunchAgents', 'org.odant.work.plist');
+            if (fs.existsSync(plist)) {
+                try { childProcess.execSync(`launchctl unload "${plist}"`, { stdio: 'ignore' }); } catch { /* ignore */ }
+            }
         }
     }
     catch { /* ignore */ }
@@ -532,9 +541,19 @@ export async function startDetached({ workRoot = resolveWorkRoot(), timeoutMs = 
 
     const existingWatchdog = readPidFile(p.watchdogPid);
     const existingServer = readPidFile(p.runPid);
-    if (existingWatchdog && isPidAlive(existingWatchdog) && existingServer && isPidAlive(existingServer) && await isPortOpen(port)) {
-        console.log(`ODANT-WORK уже запущен: http://localhost:${port}/ (watchdog PID ${existingWatchdog}, сервер PID ${existingServer})`);
-        return { alreadyRunning: true, port, watchdogPid: existingWatchdog, serverPid: existingServer };
+    // Уже под надзором: не плодим второй watchdog, а ждём, пока сервер ответит (если он завис —
+    // живой watchdog сам перезапустит его по health-check).
+    if (existingWatchdog && isPidAlive(existingWatchdog)) {
+        const deadline = Date.now() + timeoutMs;
+        while (Date.now() < deadline) {
+            if (await checkHttpReady(port, '127.0.0.1', 1500)) {
+                console.log(`ODANT-WORK уже запущен: http://localhost:${port}/ (watchdog PID ${existingWatchdog}, сервер PID ${existingServer || '?'})`);
+                return { alreadyRunning: true, port, watchdogPid: existingWatchdog, serverPid: existingServer };
+            }
+            await new Promise(r => setTimeout(r, 400));
+        }
+        console.error(`ODANT-WORK: watchdog PID ${existingWatchdog} жив, но сервер на порту ${port} не ответил за ${Math.round(timeoutMs / 1000)}с. Проверьте лог: ${p.logFile}`);
+        return { alreadyRunning: true, timeout: true, port, watchdogPid: existingWatchdog };
     }
 
     const watchdogScript = path.resolve(import.meta.dirname, 'watchdog.mjs');

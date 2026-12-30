@@ -12,6 +12,13 @@ const __dirname = dirname(__filename);
 
 const currentDirectory = import.meta?.dirname || __dirname;
 
+// Минимальная версия Node.js (package.json engines.node >= 22): понятная ошибка вместо невнятных сбоев.
+const nodeMajor = Number(String(process.versions.node || '').split('.')[0]) || 0;
+if (nodeMajor < 22) {
+    console.error(`[WORK] Требуется Node.js >= 22 (сейчас ${process.versions.node}). Установите LTS-версию с https://nodejs.org и повторите запуск.`);
+    process.exit(1);
+}
+
 function readVersion(file) {
     try {
         return JSON.parse(fs.readFileSync(file, 'utf8'))?.version ?? null;
@@ -93,8 +100,9 @@ const cliArgs = process.argv.slice(2);
 const autostartArg = cliArgs.find(a => a === '--autostart' || a.startsWith('--autostart='));
 if (autostartArg) {
     const action = autostartArg.includes('=') ? (autostartArg.split('=')[1] || 'install') : 'install';
+    const type = cliArgs.find(a => a.startsWith('--autostart-type='))?.slice(17) || undefined;
     const { runAutostartCommand } = await import('./scripts/autostart.mjs');
-    await runAutostartCommand(action, { workRoot });
+    await runAutostartCommand(action, { workRoot, type });
     process.exit(0);
 }
 if (cliArgs.includes('--stop')) {
@@ -241,6 +249,27 @@ if (workRoot !== pkgRoot) {
             newVersion: pkgVersion || '',
         });
         console.log(`[WORK] Рабочая директория синхронизирована с пакетом odant-work@${report.toVersion} (${workRoot})`);
+    }
+}
+
+// Первый запуск: доктор окружения, регистрация автозапуска (вопрос в TTY / явный флаг) и передача
+// управления watchdog. Повторно не спрашивает: признак — #system/autostart.json.
+const noFirstRun = Boolean(process.env.WORK_NO_FIRST_RUN) && process.env.WORK_NO_FIRST_RUN !== '0' && process.env.WORK_NO_FIRST_RUN !== 'false';
+if (!process.env.WORK_TEST && !noFirstRun && !process.env.NODE_TEST_CONTEXT) {
+    try {
+        const { maybeFirstRunAutostart } = await import('./scripts/autostart.mjs');
+        const outcome = await maybeFirstRunAutostart({
+            workRoot,
+            cliArgs,
+            interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
+        });
+        if (outcome?.handoff) {
+            console.log(`[WORK] Сервер передаётся под надзор watchdog. Каталог: ${workRoot}`);
+            process.exit(0);
+        }
+    }
+    catch (e) {
+        console.warn('[WORK] первый запуск:', e?.message || e);
     }
 }
 
