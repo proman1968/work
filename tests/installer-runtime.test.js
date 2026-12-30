@@ -287,3 +287,22 @@ describe('корневые .bat: резолв приватного node и ма�
         assert.equal(isCoreEnginePath('scripts/runtime-config.mjs'), true, 'общий резолвер должен синхронизироваться автообновлением');
     });
 });
+
+describe('bootstrap.ps1: статические ловушки PowerShell 5.1', () => {
+    const buf = fs.readFileSync(path.resolve(import.meta.dirname, '../installer/windows/inno_setup/bootstrap.ps1'));
+
+    it('UTF-8 BOM на месте (кириллица парсится PS 5.1)', () => {
+        assert.ok(buf[0] === 0xEF && buf[1] === 0xBB && buf[2] === 0xBF, 'bootstrap.ps1 должен начинаться с UTF-8 BOM');
+    });
+
+    it('в строках нет $var: без фигурных скобок (InvalidVariableReferenceWithDrive)', () => {
+        // PS трактует "$what:" как drive-qualified переменную и роняет ВЕСЬ скрипт на этапе парсинга.
+        const strings = buf.toString('utf8').match(/"(?:[^"`]|`.)*"/g) || [];
+        const bad = [];
+        for (const s of strings) {
+            const m = s.match(/\$(?!(?:env|script|global|local|private|using):)[A-Za-z_]\w*:/g);
+            if (m) bad.push(...m);
+        }
+        assert.deepEqual(bad, [], 'перед двоеточием нужна ${...}-форма: ' + bad.join(', '));
+    });
+});

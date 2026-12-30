@@ -360,7 +360,9 @@ begin
   DeleteFile(ProgressPath);
   WizardForm.ProgressGauge.Position := 0;
   WizardForm.StatusLabel.Caption := 'Подготовка…';
-  if not Exec('cmd.exe', '/c powershell.exe ' + Params + ' > "' + LogPath + '" 2>&1', '', SW_HIDE, ewNoWait, ResultCode) then
+  // chcp 65001: даже ранние ошибки (до установки OutputEncoding в скрипте) пишутся в UTF-8,
+  // иначе хвост лога в окне ошибки — кракозябры OEM-кодировки.
+  if not Exec('cmd.exe', '/c chcp 65001 >nul & powershell.exe ' + Params + ' > "' + LogPath + '" 2>&1', '', SW_HIDE, ewNoWait, ResultCode) then
   begin
     MsgBox('Не удалось запустить bootstrap установки.', mbError, MB_OK);
     Abort;

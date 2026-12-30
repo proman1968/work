@@ -101,7 +101,7 @@ function Invoke-WithRetry([scriptblock]$Action, [string]$what, [int]$tries = 4) 
         catch {
             if ($attempt -ge $tries) { throw }
             $delay = 2 * $attempt
-            Append-Activity "[WORK] $what: попытка $attempt не удалась ($($_.Exception.Message)) — повтор через ${delay} с"
+            Append-Activity "[WORK] ${what}: попытка $attempt не удалась ($($_.Exception.Message)) — повтор через ${delay} с"
             Start-Sleep -Seconds $delay
         }
     }

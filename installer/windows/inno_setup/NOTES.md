@@ -222,6 +222,11 @@ Uninstall: `watchdog.mjs --stop` → `autostart.mjs remove` → удаление
    с `AppProcessMessage` (user32), живой бар + подпись шага + объём загрузки; кнопка «Детали» (оба режима)
    с `TNewMemo` живого лога (UTF-8 через `MultiByteToWideChar`), в Расширенном развёрнуто сразу.
    Компиляция IS 7.1.1 чистая (без предупреждений/хинтов).
+9. Прогон 2026-12-30 выявил parse-error `InvalidVariableReferenceWithDrive`: `"$what:"` в строке
+   ретраев PS трактует как drive-qualified переменную и роняет весь скрипт до старта (код -1).
+   Исправлено на `${what}:`; регрессия закрыта статическим тестом (BOM + `$var:` в строках).
+   Запуск bootstrap обёрнут в `chcp 65001` — даже ранние ошибки (до установки OutputEncoding)
+   пишутся в UTF-8 и читаемы в окне ошибки Inno.
 
 > Реализация Inno/PowerShell/WinSW/schtasks на Linux не исполняется — проверка инсталлятора на Windows обязательна.
 > Компиляция проверяется кроссплатформенно: `docker run --rm -i -v "$PWD:/work" amake/innosetup work.iss`.
