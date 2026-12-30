@@ -120,3 +120,5 @@ current_session.json
 /dist-plugins/
 # Временные файлы
 /tmp/
+# git-hooks
+/.githooks/
