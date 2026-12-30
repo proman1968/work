@@ -272,6 +272,9 @@ begin
     'Приложение:' + NewLine + Space + 'Текущий релиз WORK из npm registry' + NewLine;
 end;
 
+// Чтение — проверенный LoadStringFromFile; sharing-конфликты с писателем гасятся
+// ретраем записи на стороне bootstrap (Invoke-IOWithRetry). Вариант TFileStream
+// (fmShareDenyNone) в прогоне давал пустое чтение — откатан.
 function ReadFileTail(const Path: String; MaxChars: Integer): String;
 var
   S: AnsiString;

@@ -314,6 +314,36 @@ describe('bootstrap.ps1: статические ловушки PowerShell 5.1', 
         assert.match(iss, /Result := RemoveBackslashUnlessRoot\(WizardForm\.DirEdit\.Text\)/, 'путь из DirEdit: {app} в InitializeWizard ещё не инициализирован');
     });
 
+    it('повтор: stop-гейт по коду, tee autostart и первого старта в activity.log', () => {
+        const text = buf.toString('utf8');
+        assert.match(text, /stop не освободил порт/, 'повторный stop при занятом порте');
+        assert.match(text, /не удалось остановить предыдущий экземпляр/, 'гейт до перезаписи заблокированных файлов');
+        assert.match(text, /autostart @asArgs 2>&1/, 'вывод autostart.mjs в живом логе');
+        assert.match(text, /watchdog --start "--root=\$data" 2>&1/, 'вывод первого старта в живом логе');
+        assert.match(text, /первый старт сервера не подтверждён/, 'код первого старта проверяется');
+    });
+
+    it('лог/прогресс: sharing-конфликт с читателем Inno гасится ретраем записи', () => {
+        const text = buf.toString('utf8');
+        assert.match(text, /catch \[System\.IO\.IOException\]/, 'ретрай записи при IOException');
+        assert.match(text, /Invoke-IOWithRetry \{ \[IO\.File\]::AppendAllText/, 'AppendAllText под ретраем');
+        assert.match(text, /Invoke-IOWithRetry \{\s*\[IO\.File\]::WriteAllText/, 'запись progress.ini под ретраем');
+        const iss = fs.readFileSync(path.resolve(import.meta.dirname, '../installer/windows/inno_setup/work.iss'), 'utf8');
+        assert.match(iss, /LoadStringFromFile\(ProgressPath/, 'проверенное чтение прогресса');
+    });
+
+    it('WinSW 2.x без refresh: repeat через stop/uninstall/install; bootstrap снимает прежнюю регистрацию', () => {
+        const as = fs.readFileSync(path.resolve(import.meta.dirname, '../scripts/autostart.mjs'), 'utf8');
+        assert.doesNotMatch(as, /\['refresh'\]/, 'WinSW 2.x не знает команду refresh');
+        assert.match(as, /runCmd\(wrapper, \['uninstall'\]\)/, 'повтор службы через uninstall');
+        const text = buf.toString('utf8');
+        assert.match(text, /pre-uninstall/, 'bootstrap снимает прежнюю регистрацию до install');
+        assert.match(text, /sc\.exe query ODANT-WORK/, 'детект службы по факту регистрации в SCM');
+        assert.match(text, /\$prevWrapper uninstall/, 'служба снимается обёрткой');
+        assert.match(text, /sc\.exe delete ODANT-WORK/, 'fallback снятия службы через SCM');
+        assert.match(text, /schtasks\.exe \/Delete \/TN ODANT-WORK \/F/, 'задача снимается Планировщиком');
+    });
+
     it('в строках нет $var: без фигурных скобок (InvalidVariableReferenceWithDrive)', () => {
         // PS трактует "$what:" как drive-qualified переменную и роняет ВЕСЬ скрипт на этапе парсинга.
         const strings = buf.toString('utf8').match(/"(?:[^"`]|`.)*"/g) || [];

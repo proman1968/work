@@ -32,9 +32,18 @@ if (Test-Path $cfgPath) {
 }
 
 function Fail([string]$msg) { throw "[WORK] $msg" }
+# Инсталлятор читает progress.ini/activity.log параллельно; при sharing-конфликте
+# (IOException) повторяем до 20×50 мс, иначе лог/прогресс роняли установку.
+function Invoke-IOWithRetry([scriptblock]$Action) {
+    for ($i = 0; $i -lt 20; $i++) {
+        try { & $Action; return }
+        catch [System.IO.IOException] { Start-Sleep -Milliseconds 50 }
+    }
+    & $Action
+}
 function Append-Activity([string]$line) {
     if ($script:ActivityPath) {
-        [IO.File]::AppendAllText($script:ActivityPath, $line + "`n", (New-Object System.Text.UTF8Encoding $false))
+        Invoke-IOWithRetry { [IO.File]::AppendAllText($script:ActivityPath, $line + "`n", (New-Object System.Text.UTF8Encoding $false)) }
     }
 }
 function Log([string]$msg) { Write-Host "[WORK] $msg"; Append-Activity "[WORK] $msg" }
@@ -54,8 +63,10 @@ $script:ActivityPath = if ($TmpDir) { Join-Path $TmpDir 'activity.log' } else { 
 function Write-ProgressIni([int]$step, [string]$key, [int]$percent, [string]$status, [long]$recv, [long]$tot, [int]$code, [string]$phase = 'run') {
     $content = "step=$step`nkey=$key`ntotal=$($script:Steps.Count)`npercent=$percent`nstatus=$status`ndl_received=$recv`ndl_total=$tot`nexitCode=$code`nphase=$phase`n"
     $tmpFile = "$($script:ProgressPath).tmp"
-    [IO.File]::WriteAllText($tmpFile, $content, (New-Object System.Text.UTF8Encoding $false))
-    Move-Item -Force -Path $tmpFile -Destination $script:ProgressPath
+    Invoke-IOWithRetry {
+        [IO.File]::WriteAllText($tmpFile, $content, (New-Object System.Text.UTF8Encoding $false))
+        Move-Item -Force -Path $tmpFile -Destination $script:ProgressPath
+    }
 }
 function Set-StepProgress([string]$key, [double]$fraction, [long]$recv = 0, [long]$tot = 0, [string]$phase = 'run') {
     $idx = [array]::IndexOf($script:Steps, $key) + 1
@@ -129,7 +140,16 @@ $prevWatchdog = Join-Path $data 'scripts\watchdog.mjs'
 if ((Test-Path $prevNode) -and (Test-Path $prevWatchdog)) {
     $prevEAP = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
-    try { & $prevNode $prevWatchdog --stop "--root=$data" 2>&1 | ForEach-Object { Append-Activity "stop: $_" } } catch {}
+    try {
+        & $prevNode $prevWatchdog --stop "--root=$data" 2>&1 | ForEach-Object { Append-Activity "stop: $_"; Write-Host "stop: $_" }
+        if ($LASTEXITCODE -ne 0) {
+            Append-Activity '[WORK] stop не освободил порт — повторная попытка через 2 с'
+            Start-Sleep -Seconds 2
+            & $prevNode $prevWatchdog --stop "--root=$data" 2>&1 | ForEach-Object { Append-Activity "stop: $_"; Write-Host "stop: $_" }
+        }
+        # Иначе дальше побегут ошибки блокировки файлов (node.exe, node_modules, work.db).
+        if ($LASTEXITCODE -ne 0) { Fail 'не удалось остановить предыдущий экземпляр WORK (порт занят); остановите сервер вручную и повторите установку' }
+    }
     finally { $ErrorActionPreference = $prevEAP }
 }
 Set-StepProgress 'node' 0
@@ -279,7 +299,7 @@ THE SOFTWARE.
         $prevEAP = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
         try {
-            & $nodeExe $npmCli i --omit=dev --no-audit --no-fund 2>&1 | ForEach-Object { Append-Activity "$_" }
+            & $nodeExe $npmCli i --omit=dev --no-audit --no-fund 2>&1 | ForEach-Object { Append-Activity "$_"; Write-Host "$_" }
         }
         finally { $ErrorActionPreference = $prevEAP }
         if ($LASTEXITCODE -ne 0) { Fail "npm i завершился с кодом $LASTEXITCODE" }
@@ -288,18 +308,49 @@ THE SOFTWARE.
     Set-StepProgress 'npm' 1
 
     # --- 5. Автозапуск (все виды имплементированы в scripts/autostart.mjs) ---
+    # Снять прежнюю регистрацию ДО install: опубликованный npm-пакет может не уметь repeat
+    # (WinSW 2.x без команды refresh) — ставим начисто, независимо от версии пакета.
+    # Ориентир — факт регистрации в SCM/Планировщике, а не конфиг: autostart.json лежит в
+    # <data>\<meta>$…\#system (rootSystemDir) и в legacy-установках может отсутствовать.
+    $prevWrapper = Join-Path $bin 'ODANT-WORK.exe'
+    $prevEAP = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & sc.exe query ODANT-WORK 2>&1 | Out-Null
+        if ($LASTEXITCODE -eq 0) {
+            & $prevWrapper stop 2>&1 | ForEach-Object { Append-Activity "pre-uninstall: $_"; Write-Host "pre-uninstall: $_" }
+            & $prevWrapper uninstall 2>&1 | ForEach-Object { Append-Activity "pre-uninstall: $_"; Write-Host "pre-uninstall: $_" }
+            & sc.exe query ODANT-WORK 2>&1 | Out-Null
+            if ($LASTEXITCODE -eq 0) {
+                & sc.exe delete ODANT-WORK 2>&1 | ForEach-Object { Append-Activity "pre-uninstall: $_"; Write-Host "pre-uninstall: $_" }
+            }
+        }
+        & schtasks.exe /Query /TN ODANT-WORK 2>&1 | Out-Null
+        if ($LASTEXITCODE -eq 0) {
+            & schtasks.exe /Delete /TN ODANT-WORK /F 2>&1 | ForEach-Object { Append-Activity "pre-uninstall: $_"; Write-Host "pre-uninstall: $_" }
+        }
+    }
+    finally { $ErrorActionPreference = $prevEAP }
     Set-StepProgress 'autostart' 0
     $autostart = Join-Path $data 'scripts\autostart.mjs'
     $asArgs = @('install', "--type=$AutostartType", "--root=$data")
     if ($wrapperVersion) { $asArgs += "--wrapper-version=$wrapperVersion" }
-    & $nodeExe $autostart @asArgs
-    if ($LASTEXITCODE -ne 0) { Fail "настройка автозапуска завершилась с кодом $LASTEXITCODE" }
+    # Вывод autostart.mjs — в живой лог (иначе при повторе не видно, какой субшаг WinSW упал).
+    $prevEAP = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { & $nodeExe $autostart @asArgs 2>&1 | ForEach-Object { Append-Activity "$_"; Write-Host "$_" } }
+    finally { $ErrorActionPreference = $prevEAP }
+    if ($LASTEXITCODE -ne 0) { Fail "настройка автозапуска завершилась с кодом $LASTEXITCODE (подробности в логе выше)" }
     Set-StepProgress 'autostart' 1
 
     # --- 6. Первый старт ---
     Set-StepProgress 'start' 0
     $watchdog = Join-Path $data 'scripts\watchdog.mjs'
-    & $nodeExe $watchdog --start "--root=$data"
+    $prevEAP = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { & $nodeExe $watchdog --start "--root=$data" 2>&1 | ForEach-Object { Append-Activity "$_"; Write-Host "$_" } }
+    finally { $ErrorActionPreference = $prevEAP }
+    if ($LASTEXITCODE -ne 0) { Fail "первый старт сервера не подтверждён (код $LASTEXITCODE); лог: work-server.log в #system метапапки data" }
     Set-StepProgress 'start' 1
     Write-ProgressIni $script:Steps.Count 'start' 100 'done' 0 0 0
     Log "установка завершена: http://localhost:8001/"

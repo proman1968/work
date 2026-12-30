@@ -251,13 +251,25 @@ function installWinSwService(workRoot) {
     fs.writeFileSync(wrapperXmlPathOf(workRoot), xml, 'utf8');
     const install = runCmd(wrapper, ['install']);
     if (install.status !== 0) {
-        const refresh = runCmd(wrapper, ['refresh']); // уже установлена — обновить конфигурацию
-        if (refresh.status !== 0)
-            throw new Error(`WinSW refresh: ${(refresh.stderr || refresh.stdout || '').trim() || refresh.status}`);
+        // Повтор: служба уже существует. В WinSW 2.x НЕТ команды refresh —
+        // чистая переустановка: stop (освобождаем бинарь) → uninstall → install.
+        runCmd(wrapper, ['stop']);
+        runCmd(wrapper, ['uninstall']);
+        const reinstall = runCmd(wrapper, ['install']);
+        if (reinstall.status !== 0)
+            throw new Error(`WinSW install (повтор): ${(reinstall.stderr || reinstall.stdout || '').trim() || reinstall.status}`);
     }
     const start = runCmd(wrapper, ['start']);
-    if (start.status !== 0)
-        throw new Error(`WinSW start: ${(start.stderr || start.stdout || '').trim() || start.status}`);
+    if (start.status !== 0) {
+        // start может вернуть ошибку и на уже запущенной службе — сверяемся со статусом.
+        const st = runCmd(wrapper, ['status']);
+        if (!/started|running/i.test(st.stdout || '')) {
+            const restart = runCmd(wrapper, ['restart!']);
+            const st2 = runCmd(wrapper, ['status']);
+            if (restart.status !== 0 && !/started|running/i.test(st2.stdout || ''))
+                throw new Error(`WinSW start: ${(start.stderr || start.stdout || '').trim() || start.status}; status: ${(st2.stdout || '').trim()}`);
+        }
+    }
     console.log(`[autostart] Windows: служба "${WIN_TASK_NAME}" (WinSW) установлена и запущена.`);
     return { ok: true, platform: 'win32', scope: 'system', trigger: 'service' };
 }
@@ -380,10 +392,13 @@ function reregisterWindows(workRoot) {
         });
         fs.writeFileSync(wrapperXmlPathOf(workRoot), xml, 'utf8');
         const wrapper = wrapperPathOf(workRoot);
-        const refresh = runCmd(wrapper, ['refresh']);
-        if (refresh.status !== 0)
-            throw new Error(`WinSW refresh: ${(refresh.stderr || refresh.stdout || '').trim() || refresh.status}`);
-        runCmd(wrapper, ['restart!']); // WinSW перезапускает службу изнутри (без самоубийства процесса)
+        // WinSW 2.x без refresh: переустановка службы с новым XML и старт.
+        runCmd(wrapper, ['stop']);
+        runCmd(wrapper, ['uninstall']);
+        const reinstall = runCmd(wrapper, ['install']);
+        if (reinstall.status !== 0)
+            throw new Error(`WinSW install (reregister): ${(reinstall.stderr || reinstall.stdout || '').trim() || reinstall.status}`);
+        runCmd(wrapper, ['start']);
         return { ok: true, type };
     }
     if (type === 'onstart' || type === 'onlogon') {

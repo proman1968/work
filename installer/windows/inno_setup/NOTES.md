@@ -238,6 +238,26 @@ Uninstall: `watchdog.mjs --stop` → `autostart.mjs remove` → удаление
     Маппинг выборов вынесен в общие `NodeSourceParam`/`AutostartParam` (сводка и запуск
     bootstrap не расходятся). Пояснения «(параметры выбрал разработчик/пользователем)»
     убраны по решению владельца: названия режимов самодостаточны.
+12. Анализ повторов (прогон 2026-12-30, падение на автозапуске): (а) вывод autostart.mjs и
+    watchdog --start/--stop теперь tee в activity.log — видно субшаг WinSW; (б) код
+    watchdog --stop проверяется: порт занят → повтор stop → гейт до перезаписи файлов;
+    (в) repeat службы: install→stop→refresh→(uninstall+install)→start, при ошибке start —
+    сверка со status и restart!; (г) код первого старта проверяется (раньше молча игнорировался).
+13. Прогон 2026-12-30: `AppendAllText … The process cannot access the file` — sharing-конфликт
+    activity.log: Inno читал его LoadStringFromFile без share-write каждые 150 мс. Решение:
+    Invoke-IOWithRetry (20×50 мс на IOException) для AppendAllText и записи/переименования
+    progress.ini — конфликты гасятся на стороне записи. Чтение осталось LoadStringFromFile:
+    вариант ReadFileShared (TFileStream fmShareDenyNone) в следующем прогоне давал пустое
+    чтение (memo и хвост ошибки пустые, startup-таймаут -1) — откатан. Регрессия — статический тест.
+14. Прогон 2026-12-30 (лог autostart виден благодаря tee): `System.Exception: Unknown command:
+    refresh` — в WinSW 2.x команды refresh НЕТ (есть stop/restart/status/test/version…). Repeat
+    службы = stop → uninstall → install (installWinSwService и reregisterWindows). Важно:
+    bootstrap исполняет autostart.mjs ИЗ npm-пакета, поэтому bootstrap дополнительно снимает
+    прежнюю регистрацию ДО install — повтор работает с любой опубликованной версией пакета.
+    Первая версия pre-uninstall читала data\#system\autostart.json, но конфиг лежит в
+    <data>\<meta>$…\#system (rootSystemDir ищет $-метапапку) — ветка не срабатывала.
+    Теперь ориентир — факт регистрации: sc.exe query ODANT-WORK → stop+uninstall обёрткой
+    (fallback sc.exe delete); schtasks /Query → /Delete /F.
 
 > Реализация Inno/PowerShell/WinSW/schtasks на Linux не исполняется — проверка инсталлятора на Windows обязательна.
 > Компиляция проверяется кроссплатформенно: `docker run --rm -i -v "$PWD:/work" amake/innosetup work.iss`.
