@@ -25,7 +25,7 @@ async function loadSellerLib(item) {
 
 export default {
     label: 'Продавец',
-    version: 1,
+    version: 2,
     category: 'Маркетплейс',
     description: 'Единая форма публикации товаров в Маркетплейс WORK и экран «Мои публикации»: версии, статусы и отчёты модерации',
     icon: 'carbon:currency',
