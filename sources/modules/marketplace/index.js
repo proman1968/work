@@ -33,6 +33,7 @@ import {
     buildArchiveFilename,
 } from '../../server/class/archive.js';
 import { isPluginTypeName } from '../../server/class/plugin-layers.js';
+import { normalizeRequiresList, resolveRequiresGraph } from './dependencies.js';
 import { inspectTopLevelClassScript, setTopLevelPluginDisabled, stripTopLevelPluginDisable } from '../../server/class/scaffold.js';
 import { downloadFileWithRange, hashFileSha256 } from './streaming.js';
 import {
@@ -1517,6 +1518,57 @@ async function hubJsonRequest(hubUrl, routePath, { method = 'GET', body = null, 
 }
 
 /** Получить витрину Маркетплейса WORK. */
+/**
+ * План зависимостей (`requires`) корневого товара по каталогу хаба: топологический порядок,
+ * циклы/отсутствующие (ошибка до покупки), бесплатные — автоустановка, платные — отказ со списком.
+ */
+export async function planModuleRequires({ hubUrl = '', rootDir = process.cwd(), moduleId = '' } = {}) {
+    const rootId = slugifyModuleId(moduleId);
+    if (!rootId)
+        return null;
+    let catalog = null;
+    try {
+        catalog = await fetchMarketplaceCatalog({ hubUrl, rootDir });
+    }
+    catch {
+        return null;
+    }
+    const list = Array.isArray(catalog?.items) ? catalog.items : [];
+    const byId = new Map();
+    for (const it of list) {
+        const id = slugifyModuleId(it?.moduleId || it?.id || '');
+        if (id)
+            byId.set(id, it);
+    }
+    if (!byId.has(rootId))
+        return null;
+    const requiresById = {};
+    const priceById = {};
+    for (const [id, it] of byId) {
+        requiresById[id] = normalizeRequiresList(it.requires);
+        priceById[id] = Math.max(0, Number(it.price) || 0);
+    }
+    const graph = resolveRequiresGraph({ rootId, requiresById, priceById });
+    if (graph.cycles.length) {
+        const cycle = graph.cycles[0] || [];
+        throw new Error(`Циклическая зависимость: ${cycle.join(' → ')}`);
+    }
+    if (graph.missing.length) {
+        const first = graph.missing[0];
+        throw new Error(`Не найдена зависимость «${first.requires}» (требуется для «${first.from}»)`);
+    }
+    const items = graph.items.map(item => {
+        const meta = byId.get(item.moduleId) || {};
+        return {
+            ...item,
+            kind: String(meta.kind || ''),
+            provider: String(meta.provider || ''),
+            folderName: String(meta.folderName || ''),
+        };
+    });
+    return { ...graph, items };
+}
+
 export async function fetchMarketplaceCatalog({ hubUrl = '', rootDir = process.cwd(), query = '', category = '', kind = '' } = {}) {
     const base = resolveMarketplaceHubUrl({ rootDir, overrideUrl: hubUrl });
     const qs = new URLSearchParams();
@@ -1867,6 +1919,42 @@ export async function buyAndInstallModule({
     if (!moduleId)
         throw new Error('Не указан идентификатор модуля');
     const base = resolveMarketplaceHubUrl({ rootDir, overrideUrl: hubUrl });
+    const visited = _visited || new Set();
+    visited.add(String(moduleId));
+    const installedDependencies = [];
+    // Граф requires: циклы, отсутствующие и платные зависимости проверяются ДО покупки корня;
+    // бесплатные зависимости ставятся автоматически в топологическом порядке.
+    if (!_visited) {
+        const plan = await planModuleRequires({ hubUrl: base, rootDir, moduleId });
+        if (plan) {
+            const paidDeps = plan.items.filter(i => !i.isRoot && !i.free);
+            if (paidDeps.length) {
+                const list = paidDeps.map(i => `${i.moduleId} (${i.price} ₽)`).join(', ');
+                const err = new Error(`Для установки требуются платные зависимости: ${list} — итого ${plan.checkoutTotal} ₽; оформите их покупку отдельно`);
+                err.code = 'REQUIRES_PAID';
+                err.checkoutItems = plan.checkoutItems;
+                err.checkoutTotal = plan.checkoutTotal;
+                throw err;
+            }
+            for (const dep of plan.items) {
+                if (dep.isRoot || !dep.free || visited.has(dep.moduleId))
+                    continue;
+                const depRes = await buyAndInstallModule({
+                    moduleId: dep.moduleId,
+                    hubUrl,
+                    rootDir,
+                    modulesRootDir,
+                    trustedPublicKey,
+                    freeOnly: true,
+                    _visited: visited,
+                    kind: dep.kind || '',
+                    provider: dep.provider || provider,
+                    downloadWeights,
+                });
+                installedDependencies.push({ moduleId: dep.moduleId, relPath: depRes.relPath, version: depRes.version, kind: depRes.kind, dependency: true });
+            }
+        }
+    }
     const endpoint = freeOnly ? '/api/marketplace/install' : '/api/marketplace/buy';
     const res = await hubJsonRequest(base, endpoint, {
         method: 'POST',
@@ -1885,10 +1973,6 @@ export async function buyAndInstallModule({
         });
     }
 
-    // Автоматически подтягиваем зависимости плагина (requires) до распаковки основного пакета.
-    const visited = _visited || new Set();
-    visited.add(String(moduleId));
-    const installedDependencies = [];
     const rawRequires = Array.isArray(res?.module?.requires)
         ? res.module.requires
         : (Array.isArray(res?.module?.marketplace?.requires) ? res.module.marketplace.requires : []);
