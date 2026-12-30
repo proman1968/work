@@ -360,11 +360,20 @@ ODA({is: 'app-layout-drawer',
         const assigned = e.target.host === this
             ? (e.target.assignedNodes()[0]?.assignedNodes?.() || [])
             : e.target.assignedNodes();
-        for (const ctrl of assigned || []) {
-            if (!ctrl || ctrl._appLayoutReadyBound)
+        this._readyHandlers ??= new Map();
+        const assignedSet = new Set(assigned || []);
+        for (const [ctrl, fn] of [...this._readyHandlers.entries()]) {
+            if (assignedSet.has(ctrl))
                 continue;
-            ctrl._appLayoutReadyBound = true;
-            ctrl.addEventListener?.('item-ready', () => this._refreshTabsItems());
+            ctrl.removeEventListener?.('item-ready', fn);
+            this._readyHandlers.delete(ctrl);
+        }
+        for (const ctrl of assigned || []) {
+            if (!ctrl || this._readyHandlers.has(ctrl))
+                continue;
+            const fn = () => this._refreshTabsItems();
+            this._readyHandlers.set(ctrl, fn);
+            ctrl.addEventListener?.('item-ready', fn);
         }
         this.controls = this._sorted_controls(assigned);
         if (this.controls.length) {

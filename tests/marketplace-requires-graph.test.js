@@ -184,6 +184,45 @@ describe('Маркетплейс: граф requires при покупке', () =
         assert.equal(fs.existsSync(path.join(modulesRootDir, 'RootMissing')), false, 'корень с пропажей не установлен');
     });
 
+    it('6. Права зависимостей проверяются до установки, fail-closed без плана, уже установленная зависимость не переустанавливается', async () => {
+        // dep-free уже установлен в modulesRootDir тестом 2 — новый корень с ним не переустанавливает зависимость.
+        const root2 = await publishPlugin('RootWithFree2', { price: 120, requires: ['depfree'], label: 'Второй корень с базой' });
+        const res2 = await buyAndInstallModule({
+            moduleId: root2.moduleId,
+            hubUrl,
+            rootDir: buyerRoot,
+            modulesRootDir,
+            trustedPublicKey: hub.getKeys().publicKey,
+        });
+        assert.equal(res2.ok, true);
+        assert.equal(res2.installedDependencies.some(d => d.moduleId === 'depfree'), false, 'уже установленная бесплатная зависимость не переустанавливается');
+
+        // Нет прав корня на зависимость (kind=plugin) — отказ до установки/списания.
+        const root3 = await publishPlugin('RootPerm', { price: 130, requires: ['depfree'], label: 'Корень с правами' });
+        const before = hub.getWalletBalance('ACC-BUYER');
+        await assert.rejects(() => buyAndInstallModule({
+            moduleId: root3.moduleId,
+            hubUrl,
+            rootDir: buyerRoot,
+            modulesRootDir,
+            trustedPublicKey: hub.getKeys().publicKey,
+            enforcePermissions: true,
+            projectBoss: true,
+        }), /Недостаточно прав для установки зависимости «depfree»/);
+        assert.equal(hub.getWalletBalance('ACC-BUYER'), before, 'кошелёк не списан при отказе прав');
+        assert.equal(fs.existsSync(path.join(modulesRootDir, 'RootPerm')), false, 'корень не установлен');
+
+        // Каталог не содержит корень → план недоступен → fail-closed до покупки.
+        await assert.rejects(() => buyAndInstallModule({
+            moduleId: 'ghost-not-in-catalog',
+            hubUrl,
+            rootDir: buyerRoot,
+            modulesRootDir,
+            trustedPublicKey: hub.getKeys().publicKey,
+        }), /Не удалось проверить зависимости товара/);
+        assert.equal(hub.getWalletBalance('ACC-BUYER'), before, 'кошелёк не списан без плана');
+    });
+
     it('5. План зависимостей planModuleRequires обогащает элементы каталога видом и провайдером', async () => {
         const dep = await publishPlugin('PlanDep', { price: 100, label: 'План база' });
         hub.updateModuleListing({ moduleId: dep.moduleId, price: 0, isAdmin: true });

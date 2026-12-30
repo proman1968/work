@@ -1546,7 +1546,10 @@ export async function planModuleRequires({ hubUrl = '', rootDir = process.cwd(),
     const priceById = {};
     for (const [id, it] of byId) {
         requiresById[id] = normalizeRequiresList(it.requires);
-        priceById[id] = Math.max(0, Number(it.price) || 0);
+        const rawPrice = Number(it?.price);
+        if (!Number.isFinite(rawPrice))
+            throw new Error(`Каталог Маркетплейса не содержит корректной цены для «${id}»`);
+        priceById[id] = Math.max(0, rawPrice);
     }
     const graph = resolveRequiresGraph({ rootId, requiresById, priceById });
     if (graph.cycles.length) {
@@ -1897,6 +1900,31 @@ export async function requestWalletWithdrawal({ hubUrl = '', rootDir = process.c
  * сохранить подписанную Ed25519 лицензию в `#system/license-plugin-<id>.lic.json`
  * и установить пакет в корневой каталог модулей.
  */
+/** Уже установлена ли локальная копия зависимости (папка с метапапкой class.js). */
+function isModuleInstalledLocally({ rootDir = process.cwd(), modulesRootDir = '', dep = {}, projectPath = '', provider = '' } = {}) {
+    const kind = normalizeItemKind(dep.kind || 'plugin');
+    const folder = String(dep.folderName || dep.moduleId || '').trim();
+    if (!folder)
+        return false;
+    let dir = '';
+    if (kind === 'plugin' && modulesRootDir) {
+        dir = path.join(modulesRootDir, folder);
+    }
+    else {
+        const target = resolveInstallTarget(kind, { folderName: folder, provider: dep.provider || provider }, { projectPath, provider: dep.provider || provider });
+        const rel = String(target.relativePath || '').replace(/^\/+/, '');
+        if (!rel)
+            return false;
+        dir = path.join(rootDir, ...rel.split('/'));
+    }
+    try {
+        return fs.readdirSync(dir).some(n => n[0] === '$' && fs.existsSync(path.join(dir, n, 'class.js')));
+    }
+    catch {
+        return false;
+    }
+}
+
 export async function buyAndInstallModule({
     moduleId,
     hubUrl = '',
@@ -1924,35 +1952,53 @@ export async function buyAndInstallModule({
     const installedDependencies = [];
     // Граф requires: циклы, отсутствующие и платные зависимости проверяются ДО покупки корня;
     // бесплатные зависимости ставятся автоматически в топологическом порядке.
+    // Fail-closed: без плана из каталога покупка не начинается; пост-покупной рекурсии нет.
     if (!_visited) {
         const plan = await planModuleRequires({ hubUrl: base, rootDir, moduleId });
-        if (plan) {
-            const paidDeps = plan.items.filter(i => !i.isRoot && !i.free);
-            if (paidDeps.length) {
-                const list = paidDeps.map(i => `${i.moduleId} (${i.price} ₽)`).join(', ');
-                const err = new Error(`Для установки требуются платные зависимости: ${list} — итого ${plan.checkoutTotal} ₽; оформите их покупку отдельно`);
-                err.code = 'REQUIRES_PAID';
-                err.checkoutItems = plan.checkoutItems;
-                err.checkoutTotal = plan.checkoutTotal;
-                throw err;
-            }
+        if (!plan)
+            throw new Error('Не удалось проверить зависимости товара: каталог Маркетплейса недоступен');
+        const paidDeps = plan.items.filter(i => !i.isRoot && !i.free);
+        if (paidDeps.length) {
+            const list = paidDeps.map(i => `${i.moduleId} (${i.price} ₽)`).join(', ');
+            const err = new Error(`Для установки требуются платные зависимости: ${list} — итого ${plan.checkoutTotal} ₽; оформите их покупку отдельно`);
+            err.code = 'REQUIRES_PAID';
+            err.checkoutItems = plan.checkoutItems;
+            err.checkoutTotal = plan.checkoutTotal;
+            throw err;
+        }
+        const checkPermissions = enforcePermissions || rootBoss || projectBoss || roleOwner;
+        if (checkPermissions) {
+            // Права всех зависимостей проверяются до любой установки (hasHandlers дополнительно — при установке самой зависимости).
             for (const dep of plan.items) {
-                if (dep.isRoot || !dep.free || visited.has(dep.moduleId))
+                if (dep.isRoot)
                     continue;
-                const depRes = await buyAndInstallModule({
-                    moduleId: dep.moduleId,
-                    hubUrl,
-                    rootDir,
-                    modulesRootDir,
-                    trustedPublicKey,
-                    freeOnly: true,
-                    _visited: visited,
-                    kind: dep.kind || '',
-                    provider: dep.provider || provider,
-                    downloadWeights,
-                });
-                installedDependencies.push({ moduleId: dep.moduleId, relPath: depRes.relPath, version: depRes.version, kind: depRes.kind, dependency: true });
+                if (!canInstallKind(dep.kind || 'plugin', { rootBoss, projectBoss, roleOwner, hasHandlers: false }))
+                    throw new Error(`Недостаточно прав для установки зависимости «${dep.moduleId}» вида "${dep.kind || 'plugin'}"`);
             }
+        }
+        for (const dep of plan.items) {
+            if (dep.isRoot || !dep.free || visited.has(dep.moduleId))
+                continue;
+            if (isModuleInstalledLocally({ rootDir, modulesRootDir, dep, projectPath, provider }))
+                continue;
+            const depRes = await buyAndInstallModule({
+                moduleId: dep.moduleId,
+                hubUrl,
+                rootDir,
+                modulesRootDir,
+                trustedPublicKey,
+                freeOnly: true,
+                _visited: visited,
+                kind: dep.kind || '',
+                provider: dep.provider || provider,
+                rootBoss,
+                projectBoss,
+                roleOwner,
+                enforcePermissions,
+                projectPath,
+                downloadWeights,
+            });
+            installedDependencies.push({ moduleId: dep.moduleId, relPath: depRes.relPath, version: depRes.version, kind: depRes.kind, dependency: true });
         }
     }
     const endpoint = freeOnly ? '/api/marketplace/install' : '/api/marketplace/buy';
@@ -1973,10 +2019,6 @@ export async function buyAndInstallModule({
         });
     }
 
-    const rawRequires = Array.isArray(res?.module?.requires)
-        ? res.module.requires
-        : (Array.isArray(res?.module?.marketplace?.requires) ? res.module.marketplace.requires : []);
-
     let bundleBase64 = res.bundleBase64 || '';
     let meta = res.module || {};
     if (!bundleBase64) {
@@ -1995,28 +2037,6 @@ export async function buyAndInstallModule({
     if (enforcePermissions || rootBoss || projectBoss || roleOwner) {
         if (!canInstallKind(effectiveKind, safetyContext))
             throw new Error(`Недостаточно прав для установки товара вида "${effectiveKind}"`);
-    }
-
-    for (const rawDep of rawRequires) {
-        const depId = slugifyModuleId(rawDep);
-        if (!depId || visited.has(depId))
-            continue;
-        const depRes = await buyAndInstallModule({
-            moduleId: depId,
-            hubUrl,
-            rootDir,
-            modulesRootDir,
-            trustedPublicKey,
-            freeOnly,
-            _visited: visited,
-            rootBoss,
-            projectBoss,
-            roleOwner,
-            enforcePermissions,
-            downloadWeights,
-            projectPath,
-        });
-        installedDependencies.push({ moduleId: depId, relPath: depRes.relPath, version: depRes.version, kind: depRes.kind });
     }
 
     const safeCategory = String(meta.category || 'Маркетплейс').trim().replace(/[\\/]+/g, ' ');
