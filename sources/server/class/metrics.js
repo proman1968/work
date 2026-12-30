@@ -10,7 +10,7 @@ import v8 from 'node:v8';
 import { $class } from '../class.js';
 import { rootSystemPath } from '../../host/system-dir.js';
 import { heapGuardConfig, writeHeapSnapshot, pruneHeapSnapshots } from '../../host/heap-guard.js';
-import { heapSummary } from '../../host/heap-summary.js';
+import { heapSummary, compactHeapSummary, HEAP_SUMMARY_LAST } from '../../host/heap-summary.js';
 import {
     metricsRing, metricsCounters, metricsIntervalMs, metricsStatus, readMetricsTail, rootMetricsLogPath, METRICS_RING_MAX,
 } from '../../host/metrics.js';
@@ -117,5 +117,26 @@ export const serverMetricsMethods = {
         const top = Math.max(5, Math.min(100, Number(params?.top) || 25));
         const summary = await heapSummary({ top });
         return { ok: true, ...summary };
+    },
+
+    /**
+     * Последняя сохранённая сводка heap (BOSS): читает `.data/heap-summary-last.json` и отдаёт
+     * компактную версию (топ-15, имена ≤80) — переживает таймауты клиента и лимит вывода MCP.
+     */
+    async heap_summary_last(params = {}) {
+        const uid = $class.resolveUid(params);
+        if (!uid)
+            throw new Error('Доступ запрещён');
+        const roles = await this.roles(params).catch(() => []);
+        if (!roles.includes('BOSS'))
+            throw new Error('Доступ запрещён');
+        const file = path.join(process.cwd(), '.data', HEAP_SUMMARY_LAST);
+        if (!fs.existsSync(file))
+            return { ok: false, error: 'сводка ещё не снималась (нет .data/heap-summary-last.json)' };
+        let raw;
+        try { raw = JSON.parse(fs.readFileSync(file, 'utf8')); }
+        catch (e) { return { ok: false, error: 'не читается: ' + String(e?.message || e).slice(0, 120) }; }
+        const top = Math.max(5, Math.min(30, Number(params?.top) || 15));
+        return { ok: true, ...compactHeapSummary(raw, { top }) };
     },
 };

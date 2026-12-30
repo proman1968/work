@@ -12,6 +12,26 @@ import { setHeapSnapshotBusy } from './heap-guard.js';
 
 const MB = 1048576;
 export const HEAP_SUMMARY_LAST = 'heap-summary-last.json';
+
+/**
+ * Компактная версия сводки для файла/ответа (влезает в лимит MCP 24 КБ): топ-15 по размеру и
+ * количеству, имена обрезаны до 80 символов (в именах бывают целые исходники class.js).
+ */
+export function compactHeapSummary(sum, { top = 15, nameMax = 80 } = {}) {
+    if (!sum || typeof sum !== 'object')
+        return null;
+    const trim = (e) => ({ type: e.type, name: String(e.name ?? '').slice(0, nameMax), count: e.count, sizeMb: e.sizeMb });
+    return {
+        savedAt: sum.savedAt || null,
+        uptimeSec: sum.uptimeSec ?? null,
+        ms: sum.ms ?? null,
+        totalNodes: sum.totalNodes,
+        totalSizeMb: sum.totalSizeMb,
+        types: Array.isArray(sum.types) ? sum.types.slice(0, 12) : [],
+        topBySize: Array.isArray(sum.topBySize) ? sum.topBySize.slice(0, top).map(trim) : [],
+        topByCount: Array.isArray(sum.topByCount) ? sum.topByCount.slice(0, top).map(trim) : [],
+    };
+}
 const NAME_LOOKUP = '"nodes":[';
 const STRINGS_LOOKUP = '"strings":[';
 
@@ -218,7 +238,8 @@ export async function heapSummary({ top = 25, stream, dir = path.join(process.cw
         if (persist) {
             try {
                 fs.mkdirSync(dir, { recursive: true });
-                fs.writeFileSync(path.join(dir, HEAP_SUMMARY_LAST), JSON.stringify(out), 'utf8');
+                const file = path.join(dir, HEAP_SUMMARY_LAST);
+                fs.writeFileSync(file, JSON.stringify(compactHeapSummary(out), null, 1), 'utf8');
             }
             catch { /* сохранение — не повод ронять сводку */ }
         }

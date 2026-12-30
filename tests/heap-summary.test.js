@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { summarizeHeapStream, heapSummary } from '../sources/host/heap-summary.js';
+import { summarizeHeapStream, heapSummary, compactHeapSummary } from '../sources/host/heap-summary.js';
 import { $server } from '../sources/server/server.js';
 import { sanitizeRestartEnv } from '../sources/server/server.js';
 import { serverMetricsMethods } from '../sources/server/class/metrics.js';
@@ -127,16 +127,36 @@ describe('heap_summary: агрегаты по heap без файла', () => {
         }
     });
 
-    it('шлюз: heap_summary/autostart_* — только BOSS; методы объявлены на $server', async () => {
+    it('compactHeapSummary: топ-15, имена обрезаны (влезает в лимит MCP), структура сохранена', () => {
+        const big = {
+            savedAt: 'x', uptimeSec: 10, ms: 5, totalNodes: 100, totalSizeMb: 1,
+            types: Array.from({ length: 20 }, (_, i) => ({ type: 't' + i, count: 1, sizeMb: 1 })),
+            topBySize: Array.from({ length: 20 }, (_, i) => ({ type: 'object', name: 'A'.repeat(500), count: i, sizeMb: i })),
+            topByCount: Array.from({ length: 20 }, (_, i) => ({ type: 'array', name: 'B'.repeat(500), count: i, sizeMb: i })),
+        };
+        const c = compactHeapSummary(big);
+        assert.equal(c.types.length, 12);
+        assert.equal(c.topBySize.length, 15);
+        assert.equal(c.topByCount.length, 15);
+        assert.equal(c.topBySize[0].name.length, 80, 'имя обрезано до 80');
+        assert.equal(c.totalNodes, 100);
+        assert.ok(JSON.stringify(c, null, 1).length < 24000, 'компактная сводка влезает в лимит MCP');
+        assert.equal(compactHeapSummary(null), null);
+    });
+
+    it('шлюз: heap_summary/heap_summary_last/autostart_* — только BOSS; методы объявлены на $server', async () => {
         const { MEMBERS, LEVEL } = await import('../sources/server/access/gateway.js');
         assert.equal(MEMBERS.heap_summary, LEVEL.BOSS);
+        assert.equal(MEMBERS.heap_summary_last, LEVEL.BOSS);
         assert.equal(MEMBERS.autostart_install, LEVEL.BOSS);
         assert.equal(MEMBERS.autostart_status, LEVEL.BOSS, 'status делает синхронные OS-запросы — только BOSS');
         assert.ok($server.prototype.heap_summary);
         assert.ok($server.prototype.autostart_status);
         assert.ok($server.prototype.autostart_install);
         const ctx = { roles: async () => [], constructor: { ACCESS_LEVEL: { READ: 'read' } }, assertAccess: async () => {} };
+        assert.ok($server.prototype.heap_summary_last);
         await assert.rejects(() => serverMetricsMethods.heap_summary.call(ctx, {}), /Доступ запрещён/);
+        await assert.rejects(() => serverMetricsMethods.heap_summary_last.call(ctx, {}), /Доступ запрещён/);
         await assert.rejects(() => serverAutostartMethods.autostart_install.call(ctx, { type: 'run' }), /Доступ запрещён/);
         await assert.rejects(() => serverAutostartMethods.autostart_status.call(ctx, {}), /Доступ запрещён/);
     });

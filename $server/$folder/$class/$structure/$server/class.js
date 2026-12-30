@@ -16,6 +16,7 @@ export default {
         supervisor_status: 'read',
         heap_snapshot: 'admin',
         heap_summary: 'admin',
+        heap_summary_last: 'admin',
         autostart_status: 'admin',
         autostart_install: 'admin',
     },
@@ -66,6 +67,12 @@ export default {
         const path = await import('node:path');
         const { serverMetricsMethods } = await import(pathToFileURL(path.resolve('sources/server/class/metrics.js')).href);
         return serverMetricsMethods.heap_summary.call(this, params);
+    },
+    async heap_summary_last(params = {}) {
+        const { pathToFileURL } = await import('node:url');
+        const path = await import('node:path');
+        const { serverMetricsMethods } = await import(pathToFileURL(path.resolve('sources/server/class/metrics.js')).href);
+        return serverMetricsMethods.heap_summary_last.call(this, params);
     },
     async autostart_status(params = {}) {
         const { pathToFileURL } = await import('node:url');
