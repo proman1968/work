@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-    buildLaunchdPlist, doctorPlan, isAutostartConfigured, maybeFirstRunAutostart, normalizeAutostartType,
+    buildLaunchdPlist, buildWindowsRunValue, doctorPlan, isAutostartConfigured, maybeFirstRunAutostart, normalizeAutostartType,
 } from '../scripts/autostart.mjs';
 
 let tmp;
@@ -48,7 +48,8 @@ describe('автозапуск при первом запуске: кроссп�
         assert.ok(winUser.checks.find(c => c.name === 'node').ok);
 
         const winNoSch = doctorPlan({ platform: 'win32', nodeVersion: '22.16.0', has: () => false });
-        assert.equal(winNoSch.supported, false, 'без schtasks автозапуск недоступен');
+        assert.equal(winNoSch.supported, true, 'Windows всегда поддержан: без schtasks — HKCU Run');
+        assert.equal(winNoSch.defaultType, 'run', 'без schtasks — HKCU Run без админа');
 
         const oldNode = doctorPlan({ platform: 'win32', nodeVersion: '20.11.0', has: (c) => c === 'schtasks' });
         const node = oldNode.checks.find(c => c.name === 'node');
@@ -106,12 +107,18 @@ describe('автозапуск при первом запуске: кроссп�
         assert.equal(normalizeAutostartType('', 'win32'), '');
         assert.equal(normalizeAutostartType('ONLOGON', 'win32'), 'onlogon');
         assert.equal(normalizeAutostartType('service', 'win32'), 'service');
+        assert.equal(normalizeAutostartType('run', 'win32'), 'run', 'HKCU Run — безадминный fallback');
         assert.equal(normalizeAutostartType('cron', 'linux'), 'cron');
         assert.equal(normalizeAutostartType('systemd-user', 'linux'), 'systemd-user');
         assert.equal(normalizeAutostartType('launchd', 'darwin'), 'launchd');
         assert.equal(normalizeAutostartType('none', 'darwin'), 'none');
         assert.throws(() => normalizeAutostartType('cron', 'win32'), /Неизвестный вид автозапуска/);
         assert.throws(() => normalizeAutostartType('service', 'linux'), /Неизвестный вид автозапуска/);
+    });
+
+    it('buildWindowsRunValue: команда HKCU Run — watchdog --boot с абсолютными путями и root', () => {
+        const v = buildWindowsRunValue('C:\\Program Files\\nodejs\\node.exe', 'C:\\WORK\\scripts\\watchdog.mjs', 'C:\\WORK');
+        assert.equal(v, '"C:\\Program Files\\nodejs\\node.exe" "C:\\WORK\\scripts\\watchdog.mjs" --boot "--root=C:\\WORK"');
     });
 
     it('package.json: engines.node >= 22 зафиксирован', () => {

@@ -70,7 +70,7 @@ export function normalizeAutostartType(type, platform = process.platform) {
     const t = String(type || '').trim().toLowerCase();
     if (!t)
         return '';
-    const allowed = platform === 'win32' ? ['service', 'onstart', 'onlogon', 'none']
+    const allowed = platform === 'win32' ? ['service', 'onstart', 'onlogon', 'run', 'none']
         : platform === 'linux' ? ['systemd-user', 'systemd-system', 'cron', 'none']
             : platform === 'darwin' ? ['launchd', 'cron', 'none']
                 : ['none'];
@@ -124,8 +124,8 @@ export function buildCronLine({ nodePath, watchdogPath, workRoot, updateInterval
 // Чистые функции ниже тестируются на любой ОС; Windows-исполнение guarded по платформе.
 // ---------------------------------------------------------------------------
 
-/** Допустимые виды автозапуска Windows. */
-export const AUTOSTART_TYPES = ['service', 'onstart', 'onlogon', 'none'];
+/** Допустимые виды автозапуска Windows (`run` — HKCU Run без прав администратора, fallback ONLOGON). */
+export const AUTOSTART_TYPES = ['service', 'onstart', 'onlogon', 'run', 'none'];
 
 /** Сериализация `bin/node.json`. */
 export function buildNodeJson({ mode = 'private', channel = '26', version = '', path: relPath = '', sha256 = '' } = {}) {
@@ -147,7 +147,7 @@ export function buildAutostartJson({ type, serviceName = WIN_TASK_NAME, taskName
 
 /**
  * Валидация выбора вида автозапуска: service требует обёртку и админа; onstart — админа;
- * onlogon/none доступны без прав. Возвращает `{ ok, reason? }`.
+ * onlogon/run/none доступны без прав (run — HKCU Run, fallback ONLOGON). Возвращает `{ ok, reason? }`.
  */
 export function planAutostartInstall({ type, hasAdmin = false, hasWrapper = false } = {}) {
     if (!AUTOSTART_TYPES.includes(type))
@@ -229,6 +229,29 @@ function runCmd(cmd, args, opts = {}) {
 
 function buildWindowsTaskCommand(nodePath, watchdogPath, workRoot) {
     return `"${nodePath}" "${watchdogPath}" --boot "--root=${workRoot}"`;
+}
+
+/** Команда для HKCU\...\Run — тот же watchdog --boot, без прав администратора. */
+export function buildWindowsRunValue(nodePath, watchdogPath, workRoot) {
+    return `"${nodePath}" "${watchdogPath}" --boot "--root=${workRoot}"`;
+}
+
+const WIN_RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+
+/**
+ * Автозапуск при входе через HKCU\...\Run: работает без прав администратора (schtasks ONLOGON
+ * без повышения может получить «Отказано в доступе»). Fallback для ONLOGON.
+ */
+function installWindowsRun(workRoot) {
+    const value = buildWindowsRunValue(nodePathForRegistration(workRoot), watchdogPathOf(workRoot), workRoot);
+    const res = runCmd('reg', ['add', WIN_RUN_KEY, '/v', WIN_TASK_NAME, '/t', 'REG_SZ', '/d', value, '/f']);
+    if (res.status !== 0) {
+        const errText = (res.stderr || res.stdout || '').trim() || `exit ${res.status}`;
+        throw new Error(`Не удалось добавить автозапуск в HKCU\\...\\Run: ${errText}`);
+    }
+    writeAutostartConfig(workRoot, 'run');
+    console.log(`[autostart] Windows: автозапуск при входе добавлен в HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run (${WIN_TASK_NAME}) — без прав администратора.`);
+    return { ok: true, platform: 'win32', scope: 'user', trigger: 'run' };
 }
 
 function configureWindowsTaskOptions() {
@@ -353,8 +376,17 @@ function installWindows(workRoot, { type, wrapperVersion } = {}) {
                 result = installWinSwService(workRoot);
             else if (type === 'onstart')
                 result = installWindowsTask(workRoot, 'ONSTART');
-            else if (type === 'onlogon')
-                result = installWindowsTask(workRoot, 'ONLOGON');
+            else if (type === 'onlogon') {
+                try {
+                    result = installWindowsTask(workRoot, 'ONLOGON');
+                }
+                catch (err) {
+                    console.warn(`[autostart] Задача ONLOGON не создана (${err?.message || err}). Пробую HKCU\\...\\Run (без прав администратора).`);
+                    result = installWindowsRun(workRoot);
+                }
+            }
+            else if (type === 'run')
+                result = installWindowsRun(workRoot);
             else { // none
                 removeWindowsRegistration(workRoot);
                 result = { ok: true, platform: 'win32', scope: 'none', trigger: 'none' };
@@ -367,7 +399,7 @@ function installWindows(workRoot, { type, wrapperVersion } = {}) {
         }
     }
 
-    // Legacy (без явного вида): ONSTART, при отсутствии прав — ONLOGON.
+    // Legacy (без явного вида): ONSTART, при отсутствии прав — ONLOGON, при отказе schtasks — HKCU Run.
     try {
         const result = installWindowsTask(workRoot, 'ONSTART');
         console.log(`[autostart] Windows: задача "${WIN_TASK_NAME}" установлена на старт ОС (SYSTEM, ONSTART).`);
@@ -375,11 +407,17 @@ function installWindows(workRoot, { type, wrapperVersion } = {}) {
         return result;
     }
     catch {
-        const result = installWindowsTask(workRoot, 'ONLOGON');
-        console.log(`[autostart] Windows: нет прав администратора для ONSTART — установлена задача "${WIN_TASK_NAME}" при входе пользователя (ONLOGON).`);
-        console.log('[autostart] Для запуска до входа пользователя выполните скрипт от имени администратора.');
-        writeAutostartConfig(workRoot, 'onlogon');
-        return result;
+        try {
+            const result = installWindowsTask(workRoot, 'ONLOGON');
+            console.log(`[autostart] Windows: нет прав администратора для ONSTART — установлена задача "${WIN_TASK_NAME}" при входе пользователя (ONLOGON).`);
+            console.log('[autostart] Для запуска до входа пользователя выполните скрипт от имени администратора.');
+            writeAutostartConfig(workRoot, 'onlogon');
+            return result;
+        }
+        catch (err) {
+            console.warn(`[autostart] Задача ONLOGON не создана (${err?.message || err}).`);
+            return installWindowsRun(workRoot);
+        }
     }
 }
 
@@ -397,6 +435,9 @@ function removeWindowsRegistration(workRoot) {
     }
     const res = runCmd('schtasks', ['/Delete', '/TN', WIN_TASK_NAME, '/F']);
     if (res.status === 0)
+        removed = true;
+    const reg = runCmd('reg', ['delete', WIN_RUN_KEY, '/v', WIN_TASK_NAME, '/f']);
+    if (reg.status === 0)
         removed = true;
     return removed;
 }
@@ -426,7 +467,12 @@ function statusWindows(workRoot = resolveWorkRoot()) {
             console.log('  ' + l.trim());
         return { installed: true, platform: 'win32', type: cfg?.type || 'task' };
     }
-    console.log(`[autostart] Windows: автозапуск не настроен (задача "${WIN_TASK_NAME}" отсутствует).`);
+    const reg = runCmd('reg', ['query', WIN_RUN_KEY, '/v', WIN_TASK_NAME]);
+    if (reg.status === 0) {
+        console.log(`[autostart] Windows: автозапуск настроен через HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run (${WIN_TASK_NAME}).`);
+        return { installed: true, platform: 'win32', type: 'run' };
+    }
+    console.log(`[autostart] Windows: автозапуск не настроен (задача "${WIN_TASK_NAME}" и запись Run отсутствуют).`);
     return { installed: false, platform: 'win32' };
 }
 
@@ -454,6 +500,11 @@ function reregisterWindows(workRoot) {
         if (reinstall.status !== 0)
             throw new Error(`WinSW install (reregister): ${(reinstall.stderr || reinstall.stdout || '').trim() || reinstall.status}`);
         runCmd(wrapper, ['start']);
+        return { ok: true, type };
+    }
+    if (type === 'run') {
+        // HKCU Run переписываем на актуальный node (сменить рантайм у записи реестра больше нечем).
+        installWindowsRun(workRoot);
         return { ok: true, type };
     }
     if (type === 'onstart' || type === 'onlogon') {
@@ -881,7 +932,10 @@ export function isAutostartConfigured(workRoot = resolveWorkRoot()) {
         const marker = `# odant-work-autostart:${workRoot}`;
         if (process.platform === 'win32') {
             const r = runCmd('schtasks', ['/Query', '/TN', WIN_TASK_NAME, '/FO', 'LIST', '/V']);
-            return r.status === 0 && String(r.stdout || '').toLowerCase().includes(String(workRoot).toLowerCase());
+            if (r.status === 0 && String(r.stdout || '').toLowerCase().includes(String(workRoot).toLowerCase()))
+                return true;
+            const reg = runCmd('reg', ['query', WIN_RUN_KEY, '/v', WIN_TASK_NAME]);
+            return reg.status === 0 && String(reg.stdout || '').toLowerCase().includes(String(workRoot).toLowerCase());
         }
         if (process.platform === 'linux') {
             if (fs.existsSync(`/etc/systemd/system/${LINUX_UNIT_NAME}`) || fs.existsSync(path.join(os.homedir(), '.config', 'systemd', 'user', LINUX_UNIT_NAME)))
@@ -922,15 +976,12 @@ export function doctorPlan({
     let label = '';
     if (platform === 'win32') {
         const hasSch = has('schtasks');
-        checks.push({ name: 'schtasks', ok: hasSch, detail: hasSch ? 'Планировщик заданий доступен' : 'schtasks не найден', hint: hasSch ? '' : 'Автозапуск недоступен — запускайте вручную' });
-        if (isAdmin && hasWrapper) {
-            defaultType = 'onlogon';
-            label = 'задача ONLOGON (при входе; служба WinSW доступна флагом --autostart-type=service)';
-        }
-        else if (hasSch) {
-            defaultType = 'onlogon';
-            label = 'задача Планировщика ONLOGON (при входе пользователя, без прав администратора)';
-        }
+        checks.push({ name: 'schtasks', ok: hasSch, detail: hasSch ? 'Планировщик заданий доступен' : 'schtasks не найден — автозапуск через HKCU Run', hint: '' });
+        checks.push({ name: 'run', ok: true, detail: 'HKCU\\...\\Run доступен без прав администратора (fallback ONLOGON)' });
+        defaultType = hasSch ? 'onlogon' : 'run';
+        label = hasSch
+            ? `задача Планировщика ONLOGON (при входе пользователя, без прав администратора; при отказе — HKCU Run${isAdmin && hasWrapper ? '; служба WinSW — флагом --autostart-type=service' : ''})`
+            : 'автозапуск HKCU Run (при входе пользователя)';
         if (isAdmin)
             checks.push({ name: 'admin', ok: true, detail: 'Права администратора есть (доступны service/onstart)' });
         if (hasWrapper)

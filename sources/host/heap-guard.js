@@ -17,6 +17,12 @@ export const HEAP_GUARD_EXIT_CODE = 75;
 const DEFAULT_COOLDOWN_MS = 10 * 60_000;
 const HEAP_SNAPSHOT_RE = /^heap-.*\.heapsnapshot$/;
 const GUARD_STATE_NAME = 'heap-guard.json';
+const BUSY_NAME = 'heap-snapshot.busy';
+
+/** Путь busy-маркера снимка: пока он есть (и pid жив) — watchdog не считает паузу health-check сбоем. */
+export function heapSnapshotBusyPath(dir = path.join(process.cwd(), '.data')) {
+    return path.join(dir, BUSY_NAME);
+}
 
 let _lastGuardAt = 0;
 let _busy = false;
@@ -43,12 +49,21 @@ export function heapPercentOf(sample) {
 /** Снять heap-снимок в каталог (по умолчанию `.data/`). Синхронно, кратко блокирует event loop. */
 export function writeHeapSnapshot(dir = path.join(process.cwd(), '.data'), now = Date.now()) {
     fs.mkdirSync(dir, { recursive: true });
-    const file = path.join(dir, `heap-${new Date(now).toISOString().replace(/[:.]/g, '-')}.heapsnapshot`);
-    v8.writeHeapSnapshot(file);
-    let sizeMb = null;
-    try { sizeMb = Math.round(fs.statSync(file).size / 1048576); }
-    catch { sizeMb = null; }
-    return { file, name: path.basename(file), sizeMb };
+    // busy-маркер: снимок синхронно блокирует event loop (десятки секунд на ГБ heap) —
+    // watchdog не должен принять эту паузу за зависание и убить процесс посреди снимка.
+    const busy = heapSnapshotBusyPath(dir);
+    try { fs.writeFileSync(busy, String(process.pid), 'utf8'); } catch { /* ignore */ }
+    try {
+        const file = path.join(dir, `heap-${new Date(now).toISOString().replace(/[:.]/g, '-')}.heapsnapshot`);
+        v8.writeHeapSnapshot(file);
+        let sizeMb = null;
+        try { sizeMb = Math.round(fs.statSync(file).size / 1048576); }
+        catch { sizeMb = null; }
+        return { file, name: path.basename(file), sizeMb };
+    }
+    finally {
+        try { fs.rmSync(busy, { force: true }); } catch { /* ignore */ }
+    }
 }
 
 /** Оставить последние `keep` снимков heap-*, остальные удалить (диск не растёт бесконечно). */

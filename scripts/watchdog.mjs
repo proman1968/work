@@ -144,6 +144,32 @@ export function classifyExit({ exitCode, exitSignal = null, stopped = false, res
     return 'restart';
 }
 
+/**
+ * Идёт ли сейчас снятие heap-снимка (.data/heap-snapshot.busy с pid процесса): в это время
+ * event loop намеренно заблокирован, health-check паузу не штрафует. Устаревший маркер мёртвого pid убирается.
+ */
+export function isHeapSnapshotBusy(workRoot = resolveWorkRoot(), { expectedPid = 0, maxAgeMs = 10 * 60_000 } = {}) {
+    try {
+        const f = path.join(workRoot, '.data', 'heap-snapshot.busy');
+        if (!fs.existsSync(f))
+            return false;
+        const st = fs.statSync(f);
+        const pid = Number(String(fs.readFileSync(f, 'utf8')).trim());
+        const invalid = !Number.isInteger(pid) || pid <= 0 || (expectedPid && pid !== expectedPid);
+        const stale = invalid
+            || (Date.now() - st.mtimeMs > maxAgeMs)
+            || !isPidAlive(pid);
+        if (stale) {
+            try { fs.rmSync(f, { force: true }); } catch { /* ignore */ }
+            return false;
+        }
+        return true;
+    }
+    catch {
+        return false;
+    }
+}
+
 export function isPidAlive(pid) {
     const n = Number(pid);
     if (!Number.isInteger(n) || n <= 0)
@@ -434,12 +460,21 @@ export async function runSupervisor({ workRoot = resolveWorkRoot(), boot = false
                                 return;
                             if (Date.now() - startedAt < hc.graceMs)
                                 return;
+                            if (isHeapSnapshotBusy(workRoot, { expectedPid: child.pid })) {
+                                healthKills = 0;
+                                return;
+                            }
                             checking = true;
                             let ok = false;
                             try { ok = await checkHttpReady(hcPort, '127.0.0.1', hc.timeoutMs); }
                             finally { checking = false; }
                             if (exited || stopping || fs.existsSync(p.stoppedMarker))
                                 return;
+                            // Снимок мог начаться, пока шёл таймаут проверки — пауза не сбой.
+                            if (isHeapSnapshotBusy(workRoot, { expectedPid: child.pid })) {
+                                healthKills = 0;
+                                return;
+                            }
                             if (ok) {
                                 healthKills = 0;
                                 return;

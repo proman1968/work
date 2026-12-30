@@ -5,8 +5,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
-    RESTART_EXIT_CODE, classifyExit, resolveHealthCheckConfig, buildChildNodeArgs, checkHttpReady,
+    RESTART_EXIT_CODE, classifyExit, resolveHealthCheckConfig, buildChildNodeArgs, checkHttpReady, isHeapSnapshotBusy,
 } from '../scripts/watchdog.mjs';
 
 describe('watchdog: health-check и классификация выхода', () => {
@@ -48,6 +51,32 @@ describe('watchdog: health-check и классификация выхода', ()
         assert.deepEqual(buildChildNodeArgs({ WORK_INSPECT: '1', WORK_INSPECT_PORT: '9230' }), ['--inspect=127.0.0.1:9230']);
         assert.deepEqual(buildChildNodeArgs({ WORK_HEAP_MB: '8192' }), ['--max-old-space-size=8192']);
         assert.deepEqual(buildChildNodeArgs({ WORK_HEAP_MB: '10' }), [], 'слишком малый лимит игнорируется');
+    });
+
+    it('isHeapSnapshotBusy: живой pid текущего сервера — пауза снимка; мёртвый/битый/старый маркер — убирается', () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'work-busy-'));
+        const dir = path.join(root, '.data');
+        fs.mkdirSync(dir, { recursive: true });
+        const marker = path.join(dir, 'heap-snapshot.busy');
+        try {
+            assert.equal(isHeapSnapshotBusy(root), false, 'нет маркера — не занято');
+            fs.writeFileSync(marker, String(process.pid), 'utf8');
+            assert.equal(isHeapSnapshotBusy(root, { expectedPid: process.pid }), true, 'идёт снимок текущего процесса');
+            assert.equal(isHeapSnapshotBusy(root, { expectedPid: process.pid + 1 }), false, 'чужой pid — не наш снимок');
+            assert.equal(fs.existsSync(marker), false, 'чужой/устаревший маркер удалён');
+            fs.writeFileSync(marker, 'not-a-pid', 'utf8');
+            assert.equal(isHeapSnapshotBusy(root), false, 'битый pid — не занято');
+            fs.writeFileSync(marker, '999999', 'utf8');
+            assert.equal(isHeapSnapshotBusy(root), false, 'мёртвый pid — не занято');
+            assert.equal(fs.existsSync(marker), false, 'мёртвый маркер убран');
+            fs.writeFileSync(marker, String(process.pid), 'utf8');
+            const old = new Date(Date.now() - 20 * 60_000);
+            fs.utimesSync(marker, old, old);
+            assert.equal(isHeapSnapshotBusy(root, { expectedPid: process.pid }), false, 'маркер старше TTL — устарел');
+        }
+        finally {
+            try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* ignore */ }
+        }
     });
 
     it('checkHttpReady: живой сервер → true, закрытый порт → false', async () => {

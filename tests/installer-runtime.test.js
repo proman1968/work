@@ -111,7 +111,8 @@ describe('инсталлятор: рантайм node.json и виды авто�
     });
 
     it('planAutostartInstall: ограничения прав и обёртки', () => {
-        assert.deepEqual(AUTOSTART_TYPES, ['service', 'onstart', 'onlogon', 'none']);
+        assert.deepEqual(AUTOSTART_TYPES, ['service', 'onstart', 'onlogon', 'run', 'none']);
+        assert.equal(planAutostartInstall({ type: 'run', hasAdmin: false }).ok, true, 'HKCU Run доступен без администратора');
         assert.equal(planAutostartInstall({ type: 'service', hasAdmin: true, hasWrapper: true }).ok, true);
         assert.equal(planAutostartInstall({ type: 'service', hasAdmin: true, hasWrapper: false }).ok, false);
         assert.equal(planAutostartInstall({ type: 'service', hasAdmin: false, hasWrapper: true }).ok, false);
