@@ -254,6 +254,7 @@ export default {
             slug: p.slug,
             status: p.status,
             operatorOverride: p.operatorOverride,
+            operatorBlocked: p.operatorBlocked,
             quarantineDays: p.quarantineDays,
         });
     },

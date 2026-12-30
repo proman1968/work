@@ -494,6 +494,7 @@ export function createTunnelHub({
                 nodeFingerprint: String(b.nodeFingerprint || ''),
                 status: String(b.status || 'active'),
                 operatorOverride: Boolean(b.operatorOverride),
+                operatorBlocked: Boolean(b.operatorBlocked),
                 licenseExpiresAt: b.licenseExpiresAt ? Number(b.licenseExpiresAt) : null,
                 quarantineUntil: b.quarantineUntil ? Number(b.quarantineUntil) : null,
                 agentVersion: String(b.agentVersion || ''),
@@ -527,6 +528,7 @@ export function createTunnelHub({
             nodeFingerprint: String(rec.nodeFingerprint || existing?.nodeFingerprint || ''),
             status: String(rec.status || existing?.status || 'active'),
             operatorOverride: Boolean(rec.operatorOverride ?? existing?.operatorOverride),
+            operatorBlocked: Boolean(rec.operatorBlocked ?? existing?.operatorBlocked),
             licenseExpiresAt: rec.licenseExpiresAt !== undefined ? rec.licenseExpiresAt : (existing?.licenseExpiresAt ?? null),
             quarantineUntil: rec.quarantineUntil !== undefined ? rec.quarantineUntil : (existing?.quarantineUntil ?? null),
             agentVersion: String(rec.agentVersion || existing?.agentVersion || ''),
@@ -596,6 +598,7 @@ export function createTunnelHub({
             nodeFingerprint: row.nodeFingerprint,
             status: row.status,
             operatorOverride: Boolean(row.operatorOverride),
+            operatorBlocked: Boolean(row.operatorBlocked),
             licenseExpiresAt: row.licenseExpiresAt || null,
             quarantineUntil: row.quarantineUntil || null,
             agentVersion: row.agentVersion || '',
@@ -724,8 +727,20 @@ export function createTunnelHub({
             throw Object.assign(new Error(`Поддомен «${slug}» уже занят другим сервером`), { statusCode: 409, code: 'SLUG_TAKEN' });
         }
         if (existing && existing.status === 'suspended') {
-            throw Object.assign(new Error(`Туннель «${slug}» заблокирован оператором`), { statusCode: 403, code: 'TUNNEL_SUSPENDED' });
+            // Rename/переподтверждение ДОПУСТИМО только для собственной прежней записи сервера;
+            // переход на чужую (или иного сервера того же владельца) suspended-запись запрещён,
+            // чтобы не разрушить прежнюю запись сервера. Операторская блокировка запрещает всегда.
+            const ownPrev = Boolean(prevByServer && prevByServer.slug === existing.slug);
+            if (existing.operatorBlocked || !ownPrev) {
+                throw Object.assign(new Error(`Туннель «${slug}» заблокирован оператором`), { statusCode: 403, code: 'TUNNEL_SUSPENDED' });
+            }
         }
+        if (prevByServer && prevByServer.status === 'suspended' && prevByServer.operatorBlocked) {
+            throw Object.assign(new Error(`Туннель «${prevByServer.slug}» заблокирован оператором`), { statusCode: 403, code: 'TUNNEL_SUSPENDED' });
+        }
+        // Собственная suspended (без операторской блокировки) переименовывается/переподтверждается с сохранением
+        // статуса; реактивацию выполняет licensing через setTunnelStatus по подписке.
+        const keepSuspended = Boolean((existing && existing.status === 'suspended') || (prevByServer && prevByServer.status === 'suspended'));
 
         // Прежний поддомен этого сервера освобождается при любой смене имени, включая
         // перенос имени, уже закреплённого за другим сервером того же владельца:
@@ -745,7 +760,7 @@ export function createTunnelHub({
                 label: label || existing.label,
                 nodePublicKey: nodePublicKey || existing.nodePublicKey,
                 nodeFingerprint: nodeFingerprint || existing.nodeFingerprint,
-                status: 'active',
+                status: keepSuspended ? 'suspended' : 'active',
                 quarantineUntil: null,
                 licenseExpiresAt: licenseExpiresAt ?? existing.licenseExpiresAt,
             }, now);
@@ -759,7 +774,7 @@ export function createTunnelHub({
             owner: ownerUid || ownerAccountId,
             nodePublicKey,
             nodeFingerprint,
-            status: 'active',
+            status: keepSuspended ? 'suspended' : 'active',
             operatorOverride: false,
             licenseExpiresAt,
             quarantineUntil: null,
@@ -799,7 +814,7 @@ export function createTunnelHub({
 
         const currentByServer = loadCatalogRows().find(r => r.serverId === serverId) || null;
         if (currentByServer && currentByServer.status === 'suspended') {
-            throw Object.assign(new Error(`Туннель «${currentByServer.slug}» приостановлен оператором`), { statusCode: 403, code: 'TUNNEL_SUSPENDED' });
+            throw Object.assign(new Error(`Туннель «${currentByServer.slug}» приостановлен (подписка или оператор)`), { statusCode: 403, code: 'TUNNEL_SUSPENDED' });
         }
 
         const hasOperatorOverride = Boolean(currentByServer && currentByServer.operatorOverride && isOwnedBy(currentByServer, ownerAccountId, ownerUid));
@@ -838,6 +853,8 @@ export function createTunnelHub({
             label,
             nodePublicKey,
             nodeFingerprint,
+            // Срок как backstop-очистка осиротевших записей (sweep: active→grace→quarantine→30d); suspended и
+            // записи без срока sweep не трогает — истечение подписки ведёт licensing через suspended.
             licenseExpiresAt: licEval.expiresAt,
             now,
         });
@@ -918,7 +935,7 @@ export function createTunnelHub({
         return { ok: true, slug: clean, kicked: kick.ok, revocation: kick.revocation };
     }
 
-    async function setTunnelStatus({ slug, status, operatorOverride = undefined, quarantineDays = 30, now = Date.now() } = {}) {
+    async function setTunnelStatus({ slug, status, operatorOverride = undefined, operatorBlocked = undefined, quarantineDays = 30, now = Date.now() } = {}) {
         const clean = normalizeSlug(slug);
         const row = findRowBySlug(clean);
         if (!row)
@@ -928,6 +945,11 @@ export function createTunnelHub({
         if (!allowed.includes(nextStatus))
             throw Object.assign(new Error(`Недопустимый статус: ${nextStatus}`), { statusCode: 400 });
         const nextOverride = operatorOverride !== undefined ? Boolean(operatorOverride) : row.operatorOverride;
+        // Явный признак операторской блокировки: операторский «Блок» ставит true, «Вкл»/active снимает;
+        // licensing (без параметра) сохраняет текущее значение и не перебивает операторскую блокировку.
+        const nextBlocked = operatorBlocked !== undefined
+            ? Boolean(operatorBlocked)
+            : (nextStatus === 'active' ? false : Boolean(row.operatorBlocked));
         const qUntil = nextStatus === 'quarantine'
             ? now + Math.max(1, Number(quarantineDays) || 30) * 24 * 60 * 60 * 1000
             : null;
@@ -935,6 +957,7 @@ export function createTunnelHub({
             ...row,
             status: nextStatus,
             operatorOverride: nextOverride,
+            operatorBlocked: nextBlocked,
             quarantineUntil: qUntil,
         }, now);
         let kick = { attempted: false, ok: false, revocation: { mechanism: 'jwt_expiry', maxDelaySec: readConfig().jwtTtlSec } };
@@ -964,6 +987,7 @@ export function createTunnelHub({
             label: String(label || existing?.label || check.slug),
             status: 'active',
             operatorOverride: true,
+            operatorBlocked: false,
             quarantineUntil: null,
         }, now);
         return { ok: true, tunnel: saved };

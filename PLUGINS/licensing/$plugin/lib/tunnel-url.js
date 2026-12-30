@@ -137,8 +137,10 @@ export async function ensureServerTunnelUrl({ tunnelHub, store, license, summary
 
     const desired = active ? 'active' : 'suspended';
     const currentStatus = String(row?.status || '');
-    // Операторскую блокировку (запись suspended при ранее применённом нами active) не перебиваем.
-    const operatorBlocked = currentStatus === 'suspended' && prevApplied === 'active' && desired === 'active';
+    // Операторскую блокировку не перебиваем: явный признак записи (operatorBlocked) либо, для legacy-записей
+    // без признака, память о ранее применённом нами active.
+    const operatorBlocked = Boolean(row?.operatorBlocked)
+        || (currentStatus === 'suspended' && prevApplied === 'active' && desired === 'active');
     if (slug && !operatorBlocked && currentStatus !== desired) {
         try {
             await tunnelHub.setTunnelStatus({ slug, status: desired });

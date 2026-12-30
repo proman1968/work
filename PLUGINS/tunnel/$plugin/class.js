@@ -10,6 +10,7 @@
  * Идемпотентный метод `tunnel_start` готов к вызову будущей системной подсистемой автозапуска.
  */
 const _managers = new Map();
+const _reconcileTimers = new Map();
 
 async function loadManagerLib(modItem) {
     const [path, { pathToFileURL }] = await Promise.all([import('node:path'), import('node:url')]);
@@ -170,6 +171,7 @@ export default {
     ACCESS: {
         tunnel_start: 'admin',
         tunnel_stop: 'admin',
+        tunnel_reconcile: 'admin',
         tunnel_status: 'read',
         get_ice_servers: 'read',
         diagnose: 'read',
@@ -178,6 +180,7 @@ export default {
     EFFECTS: {
         tunnel_start: 'outbound',
         tunnel_stop: 'write',
+        tunnel_reconcile: 'write',
         tunnel_status: 'read',
         get_ice_servers: 'read',
         diagnose: 'read',
@@ -205,6 +208,13 @@ export default {
             },
         });
         _managers.set(systemDir, mgr);
+        // Системная подсистема автозапуска: периодический reconcile + первый прогон при инициализации (boot).
+        if (!_reconcileTimers.has(systemDir)) {
+            const timer = setInterval(() => { this.tunnel_reconcile().catch(() => {}); }, 60_000);
+            timer.unref?.();
+            _reconcileTimers.set(systemDir, timer);
+            this.tunnel_reconcile().catch(() => {});
+        }
         return mgr;
     },
 
@@ -259,6 +269,7 @@ export default {
             syncPublicUrl: this.DATA?.syncPublicUrl !== false,
             localOrigin: ctx.localOrigin,
         });
+        mgr.setManualIntent('start');
         return this.tunnel_status(params, st, ctx.licCheck);
     },
 
@@ -266,7 +277,50 @@ export default {
         await this._assertRootRealBoss(params);
         const mgr = await this._getManager();
         const st = await mgr.stop();
+        mgr.setManualIntent('stop');
         return this.tunnel_status(params, st);
+    },
+
+    /**
+     * Системная подсистема автозапуска/автостопа по подписке (без ручной кнопки).
+     * Идемпотентна; вызывается при boot, периодически и после синка лицензий.
+     * Не требует сессии BOSS (системный вызов); ручные tunnel_start/tunnel_stop задают manualOverride.
+     */
+    async tunnel_reconcile(params = {}) {
+        const mgr = await this._getManager();
+        const lib = await loadManagerLib(this);
+        const ctx = await this._collectLaunchContext();
+        const st = mgr.getStatus();
+        const action = lib.decideTunnelAutoAction({
+            disabled: this.DATA?.disabled === true,
+            licValid: Boolean(ctx.licCheck?.valid),
+            manualIntent: mgr.getManualIntent(),
+            state: st.state,
+        });
+        if (action === 'stop') {
+            if (st.state !== 'stopped')
+                await mgr.stop();
+            return this.tunnel_status(params, mgr.getStatus(), ctx.licCheck);
+        }
+        if (action === 'start') {
+            try {
+                await mgr.start({
+                    hubUrl: ctx.hubUrl,
+                    ownerToken: ctx.ownerToken,
+                    serverId: ctx.serverId,
+                    nodeKeys: ctx.nodeKeys,
+                    moduleLicense: ctx.moduleLicense,
+                    // Согласованность slug: прежний slug сессии (зарезервированный licensing) либо желаемый;
+                    // пусто → хаб переиспользует запись сервера (reserved), а не генерирует второй slug.
+                    requestedSlug: String(st.slug || this.DATA?.slug || ''),
+                    label: String(globalThis.WORK?.DATA?.label || 'WORK'),
+                    syncPublicUrl: this.DATA?.syncPublicUrl !== false,
+                    localOrigin: ctx.localOrigin,
+                });
+            }
+            catch { /* автозапуск не роняет сервер: ошибка видна в статусе и диагностике */ }
+        }
+        return this.tunnel_status(params, mgr.getStatus(), ctx.licCheck);
     },
 
     async tunnel_status(_params = {}, preloadedStatus = null, preloadedLic = null) {
@@ -312,6 +366,11 @@ export default {
             const mgr = _managers.get(systemDir);
             if (mgr)
                 await mgr.stop();
+            const timer = _reconcileTimers.get(systemDir);
+            if (timer) {
+                clearInterval(timer);
+                _reconcileTimers.delete(systemDir);
+            }
         }
         catch { /* ignore */ }
     },
@@ -356,6 +415,15 @@ export default {
                         args: {},
                         safe: false,
                     },
+                });
+            }
+            if (ctx.licCheck?.valid && mgr.getManualIntent() === 'stop') {
+                findings.push({
+                    code: 'tunnel_manual_stopped',
+                    kind: 'idea',
+                    severity: 'normal',
+                    path: nodePath,
+                    message: 'Туннель остановлен вручную владельцем — автозапуск подавлен до явного запуска (tunnel_start).',
                 });
             }
         }

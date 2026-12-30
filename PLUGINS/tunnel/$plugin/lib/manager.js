@@ -22,6 +22,21 @@ export const TUNNEL_SESSION_PROTOCOL = 'WORK-TUNNEL-SESSION-v1';
 /** Коды отказа хаба, означающие окончательный отзыв доступа (агент останавливается). */
 const REVOCATION_CODES = new Set(['LICENSE_REQUIRED', 'TUNNEL_SUSPENDED', 'SLUG_IN_QUARANTINE', 'INVALID_NODE_SIGNATURE']);
 
+/**
+ * Идемпотентное решение системной подсистемы автозапуска/автостопа (без побочных эффектов).
+ *  - 'stop': плагин выключен, лицензии нет/истекла за пределами grace, или BOSS явно остановил (manualOverride='stop');
+ *  - 'start': лицензия действительна (включая grace), BOSS не останавливал, агент не запущен;
+ *  - 'none': агент уже работает/подключается — ничего не делать.
+ * licValid должен учитывать grace (checkModuleLicenseSync.valid), чтобы не останавливать агент в буфере.
+ */
+export function decideTunnelAutoAction({ disabled = false, licValid = false, manualIntent = null, state = 'stopped' } = {}) {
+    if (disabled || !licValid || manualIntent === 'stop')
+        return 'stop';
+    if (state === 'running' || state === 'starting')
+        return 'none';
+    return 'start';
+}
+
 export function resolvePlatformKey(plat = process.platform, arch = process.arch) {
     const p = String(plat || '').toLowerCase();
     const a = String(arch || '').toLowerCase();
@@ -140,6 +155,18 @@ export function createTunnelAgentManager({
         fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
         fs.renameSync(tmp, stateFile);
         return next;
+    }
+
+    /** Персистентное намерение BOSS: 'stop' подавляет автозапуск до явного tunnel_start; 'start'/null разрешают. */
+    function getManualIntent() {
+        const v = String(readPersistedState().manualOverride || '').trim();
+        return (v === 'stop' || v === 'start') ? v : null;
+    }
+
+    function setManualIntent(intent) {
+        const v = (intent === 'stop' || intent === 'start') ? intent : null;
+        writePersistedState({ manualOverride: v });
+        return v;
     }
 
     function notify(ok, err = '') {
@@ -541,6 +568,8 @@ export function createTunnelAgentManager({
         stop,
         getStatus,
         getIceServers,
+        getManualIntent,
+        setManualIntent,
         ensureBinary,
         binaryPathFor,
         agentConfigFile,

@@ -252,7 +252,7 @@ export default {
             if (!api?.fetch) return;
             this.busy = true;
             try {
-                await api.fetch('tunnel_hub_set_status', {}, JSON.stringify({ slug: t.slug, status }));
+                await api.fetch('tunnel_hub_set_status', {}, JSON.stringify({ slug: t.slug, status, operatorBlocked: status === 'suspended' }));
                 this.setNotice(`Статус поддомена «${t.slug}» изменён на ${status}.`);
                 await this.loadAll();
             }
