@@ -299,7 +299,7 @@ ODA({is: 'app-layout-drawer',
     get $saveKey() {
         return this.align;
     },
-    get items() {
+    _itemsSnapshot() {
         return this.controls?.map((el, i) => {
             const item = {};
             item.label = el.getAttribute?.('label') || el.label || '';
@@ -307,6 +307,15 @@ ODA({is: 'app-layout-drawer',
             item.title = el.getAttribute?.('title') || el.title || item.label || '';
             return item;
         }) || []
+    },
+    get items() {
+        return this._itemsSnapshot();
+    },
+    /** Перечитать подписи вкладок после асинхронной загрузки деревьев (label/icon становятся известны позже первого рендера). */
+    _refreshTabsItems() {
+        const tabs = this.$?.('app-tabs');
+        if (tabs)
+            tabs.items = this._itemsSnapshot();
     },
     controls: {
         set() {
@@ -351,6 +360,12 @@ ODA({is: 'app-layout-drawer',
         const assigned = e.target.host === this
             ? (e.target.assignedNodes()[0]?.assignedNodes?.() || [])
             : e.target.assignedNodes();
+        for (const ctrl of assigned || []) {
+            if (!ctrl || ctrl._appLayoutReadyBound)
+                continue;
+            ctrl._appLayoutReadyBound = true;
+            ctrl.addEventListener?.('item-ready', () => this._refreshTabsItems());
+        }
         this.controls = this._sorted_controls(assigned);
         if (this.controls.length) {
             const idx = this._restoreActiveTab();

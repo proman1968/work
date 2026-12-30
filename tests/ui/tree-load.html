@@ -1646,7 +1646,15 @@ await test('Проводник: порядок вкладок [контекст,
         await waitVerFor(() => {
             const items = exInst.left_drawer?.$('app-tabs')?.items || [];
             return items.length === 6 && items[0]?.label === 'WORK' && items[5]?.label === 'ИИ';
-        }, 'вкладки рейки отрендерены в порядке WORK,Проекты,Пользователи,Сеть,Модули,ИИ');
+        }, () => {
+            const drawer = exInst.left_drawer;
+            const items = drawer?.$?.('app-tabs')?.items || [];
+            const controls = (drawer?.controls || []).map(c => `${c.localName}:${c.label || c.getAttribute?.('label') || ''}`);
+            const av = exInst.available;
+            const drawerItems = drawer?.items || [];
+            const firstTree = drawer?.controls?.[0];
+            return `вкладки рейки отрендерены в порядке WORK,Проекты,Пользователи,Сеть,Модули,ИИ (items=${items.map(i => i.label).join(',')}; drawerItems=${drawerItems.map(i => i.label).join(',')}; controls=${controls.join(',')}; firstTreeLabel=${firstTree?.label}; hasAvailGetter=${Boolean(Object.getOwnPropertyDescriptor(expComp, 'available'))})`;
+        });
         const railTabs = exInst.left_drawer.$('app-tabs');
         eq(railTabs.items.map(i => i.label).join(','), 'WORK,Проекты,Пользователи,Сеть,Модули,ИИ', 'точный порядок вкладок на рейке');
         eq(railTabs.items[2].title, 'Пользователи', 'длинное название передано в title кнопки');

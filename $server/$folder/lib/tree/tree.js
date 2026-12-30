@@ -382,6 +382,7 @@ export default {
                 if (this.hideRoots > 0 || this.hideTops > 0 || this.pinRoot)
                     n.expanded = true;
                 this.items = [n];
+                this._notifyItemReady();
                 if (this._pendingRevealPath) {
                     const p = this._pendingRevealPath;
                     this._pendingRevealPath = '';
@@ -393,6 +394,10 @@ export default {
                 this.items = [];
             }
         }
+    },
+    /** Сигнал внешним обёрткам (например, левой рейке app-layout): узел дерева загружен, label/icon актуальны. */
+    _notifyItemReady() {
+        this.dispatchEvent?.(new CustomEvent('item-ready', { bubbles: true, composed: true }));
     },
     async onShow() {
         const n = this._deferredItem;
@@ -406,6 +411,7 @@ export default {
         if (this.hideRoots > 0 || this.hideTops > 0)
             n.expanded = true;
         this.items = [n];
+        this._notifyItemReady();
         if (this._pendingRevealPath) {
             const p = this._pendingRevealPath;
             this._pendingRevealPath = '';

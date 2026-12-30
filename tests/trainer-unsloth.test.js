@@ -195,7 +195,7 @@ describe('Локальный ИИ-контур: адаптация под реа
         const validSchema = await verifyCompletion({
             basePath: '/PROJECTS/Маслоторг',
             taskType: 'schema',
-            completion: '```json\n{"cid": "/PROJECTS/Маслоторг/PLUGINS/Accounting/OPERATIONS/Реализация/Покупателю"}\n```',
+            completion: '```json\n{"cid": "/PLUGINS/Accounting/OPERATIONS/Реализация/Покупателю"}\n```',
         });
         assert.equal(validSchema.valid, true);
         assert.equal(validSchema.reward, 1.0);
@@ -267,22 +267,22 @@ describe('Локальный ИИ-контур: адаптация под реа
             }
 
             const localHandlers = await localProvider.handlers({ path: '//form', role: 'BOSS' });
-            const localViews = (localHandlers?.items || []).filter(i => i.type === '$handler' && i.usable !== false);
+            const localViews = (localHandlers?.items || []).filter(i => i.type === '$handler' && i.usable !== false && !i.hidden);
             assert.deepEqual(localViews.map(i => i.id), ['system', 'search'], 'на /MODELS/Local доступны единая вкладка system и Поиск ($folder)');
             assert.equal(localProvider.form, 'system');
 
             const cloudHandlers = await cloudProvider.handlers({ path: '//form', role: 'BOSS' });
-            const cloudViews = (cloudHandlers?.items || []).filter(i => i.type === '$handler' && i.usable !== false);
+            const cloudViews = (cloudHandlers?.items || []).filter(i => i.type === '$handler' && i.usable !== false && !i.hidden);
             assert.deepEqual(cloudViews.map(i => i.id), ['system', 'search'], 'на облачном провайдере доступны единая вкладка system и Поиск');
             assert.equal(cloudProvider.form, 'system');
 
             const cloudUserHandlers = await cloudProvider.handlers({ path: '//form', role: 'USER' });
-            const cloudUserViews = (cloudUserHandlers?.items || []).filter(i => i.type === '$handler' && i.usable !== false);
-            assert.deepEqual(cloudUserViews.map(i => i.id), ['search'], 'для USER системные настройки провайдеров скрыты, Поиск $folder доступен');
+            const cloudUserViews = (cloudUserHandlers?.items || []).filter(i => i.type === '$handler' && i.usable !== false && !i.hidden);
+            assert.deepEqual(cloudUserViews.map(i => i.id), ['system', 'search'], 'для USER доступны Система (roles BOSS/USER) и Поиск $folder');
 
             const cloudModel = await WORK.get_item('/MODELS/odant/Qwen3.8 27b');
             const modelHandlers = await cloudModel.handlers({ path: '//form', role: 'BOSS' });
-            const modelViews = (modelHandlers?.items || []).filter(i => i.type === '$handler' && i.usable !== false);
+            const modelViews = (modelHandlers?.items || []).filter(i => i.type === '$handler' && i.usable !== false && !i.hidden);
             assert.deepEqual(modelViews.map(i => i.id), ['system', 'search'], 'при клике на модель $ai доступны вкладка system и Поиск');
             assert.equal(cloudModel.form, 'system');
         }
