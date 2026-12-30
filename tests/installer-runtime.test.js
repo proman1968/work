@@ -344,6 +344,14 @@ describe('bootstrap.ps1: статические ловушки PowerShell 5.1', 
         assert.match(text, /schtasks\.exe \/Delete \/TN ODANT-WORK \/F/, 'задача снимается Планировщиком');
     });
 
+    it('повтор с тем же видом автозапуска и существующей регистрацией: переустановка пропускается', () => {
+        const text = buf.toString('utf8');
+        assert.match(text, /skipAutostart/, 'условие пропуска переустановки autostart');
+        assert.match(text, /переустановка пропускается/, 'лог о пропуске');
+        assert.match(text, /prevNodeMode/, 'смена источника Node отменяет пропуск для службы');
+        assert.match(text, /metaDir/, 'конфиг ищется в метапапке $…/#system');
+    });
+
     it('в строках нет $var: без фигурных скобок (InvalidVariableReferenceWithDrive)', () => {
         // PS трактует "$what:" как drive-qualified переменную и роняет ВЕСЬ скрипт на этапе парсинга.
         const strings = buf.toString('utf8').match(/"(?:[^"`]|`.)*"/g) || [];

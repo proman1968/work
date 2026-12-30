@@ -258,6 +258,11 @@ Uninstall: `watchdog.mjs --stop` → `autostart.mjs remove` → удаление
     <data>\<meta>$…\#system (rootSystemDir ищет $-метапапку) — ветка не срабатывала.
     Теперь ориентир — факт регистрации: sc.exe query ODANT-WORK → stop+uninstall обёрткой
     (fallback sc.exe delete); schtasks /Query → /Delete /F.
+15. Повтор с НЕизменным видом автозапуска и существующей регистрацией — переустановка
+    autostart пропускается (лог «автозапуск без изменений…», шаг сразу 100%): служба/задача
+    уже настроена, сервер перезапускается шагом «первый старт». Для службы пропуск также
+    требует совпадения источника Node (node.json mode): XML ссылается на рантайм. Конфиг
+    ищется в <data>\<meta>$…\#system и запасно в <data>\#system.
 
 > Реализация Inno/PowerShell/WinSW/schtasks на Linux не исполняется — проверка инсталлятора на Windows обязательна.
 > Компиляция проверяется кроссплатформенно: `docker run --rm -i -v "$PWD:/work" amake/innosetup work.iss`.

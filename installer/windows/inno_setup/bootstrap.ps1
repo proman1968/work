@@ -308,40 +308,79 @@ THE SOFTWARE.
     Set-StepProgress 'npm' 1
 
     # --- 5. Автозапуск (все виды имплементированы в scripts/autostart.mjs) ---
-    # Снять прежнюю регистрацию ДО install: опубликованный npm-пакет может не уметь repeat
-    # (WinSW 2.x без команды refresh) — ставим начисто, независимо от версии пакета.
-    # Ориентир — факт регистрации в SCM/Планировщике, а не конфиг: autostart.json лежит в
-    # <data>\<meta>$…\#system (rootSystemDir) и в legacy-установках может отсутствовать.
-    $prevWrapper = Join-Path $bin 'ODANT-WORK.exe'
-    $prevEAP = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try {
-        & sc.exe query ODANT-WORK 2>&1 | Out-Null
-        if ($LASTEXITCODE -eq 0) {
-            & $prevWrapper stop 2>&1 | ForEach-Object { Append-Activity "pre-uninstall: $_"; Write-Host "pre-uninstall: $_" }
-            & $prevWrapper uninstall 2>&1 | ForEach-Object { Append-Activity "pre-uninstall: $_"; Write-Host "pre-uninstall: $_" }
-            & sc.exe query ODANT-WORK 2>&1 | Out-Null
-            if ($LASTEXITCODE -eq 0) {
-                & sc.exe delete ODANT-WORK 2>&1 | ForEach-Object { Append-Activity "pre-uninstall: $_"; Write-Host "pre-uninstall: $_" }
-            }
-        }
-        & schtasks.exe /Query /TN ODANT-WORK 2>&1 | Out-Null
-        if ($LASTEXITCODE -eq 0) {
-            & schtasks.exe /Delete /TN ODANT-WORK /F 2>&1 | ForEach-Object { Append-Activity "pre-uninstall: $_"; Write-Host "pre-uninstall: $_" }
+    # Повтор с тем же видом и существующей регистрацией — переустановку autostart пропускаем
+    # (служба/задача уже настроена; сервер перезапустится шагом «первый старт»).
+    # Конфиг ищем в <data>\<meta>$…\#system (rootSystemDir) и запасно в <data>\#system.
+    $cfgCandidates = @()
+    $metaDir = Get-ChildItem -Path $data -Directory -Force -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name.StartsWith('$') -and $_.Name -ne '$folder' -and $_.Name -ne '$file' } |
+        Select-Object -First 1
+    if ($metaDir) { $cfgCandidates += Join-Path $metaDir.FullName '#system\autostart.json' }
+    $cfgCandidates += Join-Path $data '#system\autostart.json'
+    $prevType = ''
+    foreach ($c in $cfgCandidates) {
+        if (Test-Path $c) {
+            try { $prevType = (Get-Content -Raw -Path $c | ConvertFrom-Json).type } catch {}
+            if ($prevType) { break }
         }
     }
-    finally { $ErrorActionPreference = $prevEAP }
-    Set-StepProgress 'autostart' 0
-    $autostart = Join-Path $data 'scripts\autostart.mjs'
-    $asArgs = @('install', "--type=$AutostartType", "--root=$data")
-    if ($wrapperVersion) { $asArgs += "--wrapper-version=$wrapperVersion" }
-    # Вывод autostart.mjs — в живой лог (иначе при повторе не видно, какой субшаг WinSW упал).
-    $prevEAP = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try { & $nodeExe $autostart @asArgs 2>&1 | ForEach-Object { Append-Activity "$_"; Write-Host "$_" } }
-    finally { $ErrorActionPreference = $prevEAP }
-    if ($LASTEXITCODE -ne 0) { Fail "настройка автозапуска завершилась с кодом $LASTEXITCODE (подробности в логе выше)" }
-    Set-StepProgress 'autostart' 1
+    $regExists = $true
+    if ($AutostartType -eq 'service') {
+        & sc.exe query ODANT-WORK 2>&1 | Out-Null
+        $regExists = ($LASTEXITCODE -eq 0)
+    }
+    elseif ($AutostartType -ne 'none') {
+        & schtasks.exe /Query /TN ODANT-WORK 2>&1 | Out-Null
+        $regExists = ($LASTEXITCODE -eq 0)
+    }
+    $skipAutostart = ($prevType -eq $AutostartType) -and $regExists
+    if ($AutostartType -eq 'service') {
+        # XML службы ссылается на рантайм: при смене источника Node переустанавливаем.
+        $nodeModeNow = if ($NodeSource -eq 'private') { 'private' } else { 'system' }
+        $prevNodeMode = ''
+        $njPath = Join-Path $bin 'node.json'
+        if (Test-Path $njPath) { try { $prevNodeMode = (Get-Content -Raw -Path $njPath | ConvertFrom-Json).mode } catch {} }
+        $skipAutostart = $skipAutostart -and ($prevNodeMode -eq $nodeModeNow)
+    }
+    if ($skipAutostart) {
+        Log "автозапуск без изменений ($AutostartType) — переустановка пропускается"
+        Set-StepProgress 'autostart' 1
+    }
+    else {
+        # Снять прежнюю регистрацию ДО install: опубликованный npm-пакет может не уметь repeat
+        # (WinSW 2.x без команды refresh) — ставим начисто, независимо от версии пакета.
+        # Ориентир — факт регистрации в SCM/Планировщике, а не конфиг.
+        $prevWrapper = Join-Path $bin 'ODANT-WORK.exe'
+        $prevEAP = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            & sc.exe query ODANT-WORK 2>&1 | Out-Null
+            if ($LASTEXITCODE -eq 0) {
+                & $prevWrapper stop 2>&1 | ForEach-Object { Append-Activity "pre-uninstall: $_"; Write-Host "pre-uninstall: $_" }
+                & $prevWrapper uninstall 2>&1 | ForEach-Object { Append-Activity "pre-uninstall: $_"; Write-Host "pre-uninstall: $_" }
+                & sc.exe query ODANT-WORK 2>&1 | Out-Null
+                if ($LASTEXITCODE -eq 0) {
+                    & sc.exe delete ODANT-WORK 2>&1 | ForEach-Object { Append-Activity "pre-uninstall: $_"; Write-Host "pre-uninstall: $_" }
+                }
+            }
+            & schtasks.exe /Query /TN ODANT-WORK 2>&1 | Out-Null
+            if ($LASTEXITCODE -eq 0) {
+                & schtasks.exe /Delete /TN ODANT-WORK /F 2>&1 | ForEach-Object { Append-Activity "pre-uninstall: $_"; Write-Host "pre-uninstall: $_" }
+            }
+        }
+        finally { $ErrorActionPreference = $prevEAP }
+        Set-StepProgress 'autostart' 0
+        $autostart = Join-Path $data 'scripts\autostart.mjs'
+        $asArgs = @('install', "--type=$AutostartType", "--root=$data")
+        if ($wrapperVersion) { $asArgs += "--wrapper-version=$wrapperVersion" }
+        # Вывод autostart.mjs — в живой лог (иначе при повторе не видно, какой субшаг WinSW упал).
+        $prevEAP = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try { & $nodeExe $autostart @asArgs 2>&1 | ForEach-Object { Append-Activity "$_"; Write-Host "$_" } }
+        finally { $ErrorActionPreference = $prevEAP }
+        if ($LASTEXITCODE -ne 0) { Fail "настройка автозапуска завершилась с кодом $LASTEXITCODE (подробности в логе выше)" }
+        Set-StepProgress 'autostart' 1
+    }
 
     # --- 6. Первый старт ---
     Set-StepProgress 'start' 0
