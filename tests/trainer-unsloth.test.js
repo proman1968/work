@@ -268,12 +268,12 @@ describe('Локальный ИИ-контур: адаптация под реа
 
             const localHandlers = await localProvider.handlers({ path: '//form', role: 'BOSS' });
             const localViews = (localHandlers?.items || []).filter(i => i.type === '$handler' && i.usable !== false);
-            assert.deepEqual(localViews.map(i => i.id), ['search', 'system'], 'на /MODELS/Local доступны Поиск ($folder) и единая вкладка system');
+            assert.deepEqual(localViews.map(i => i.id), ['system', 'search'], 'на /MODELS/Local доступны единая вкладка system и Поиск ($folder)');
             assert.equal(localProvider.form, 'system');
 
             const cloudHandlers = await cloudProvider.handlers({ path: '//form', role: 'BOSS' });
             const cloudViews = (cloudHandlers?.items || []).filter(i => i.type === '$handler' && i.usable !== false);
-            assert.deepEqual(cloudViews.map(i => i.id), ['search', 'system'], 'на облачном провайдере доступны Поиск и единая вкладка system');
+            assert.deepEqual(cloudViews.map(i => i.id), ['system', 'search'], 'на облачном провайдере доступны единая вкладка system и Поиск');
             assert.equal(cloudProvider.form, 'system');
 
             const cloudUserHandlers = await cloudProvider.handlers({ path: '//form', role: 'USER' });
@@ -283,7 +283,7 @@ describe('Локальный ИИ-контур: адаптация под реа
             const cloudModel = await WORK.get_item('/MODELS/odant/Qwen3.8 27b');
             const modelHandlers = await cloudModel.handlers({ path: '//form', role: 'BOSS' });
             const modelViews = (modelHandlers?.items || []).filter(i => i.type === '$handler' && i.usable !== false);
-            assert.deepEqual(modelViews.map(i => i.id), ['search', 'system'], 'при клике на модель $ai доступны Поиск и вкладка system');
+            assert.deepEqual(modelViews.map(i => i.id), ['system', 'search'], 'при клике на модель $ai доступны вкладка system и Поиск');
             assert.equal(cloudModel.form, 'system');
         }
         finally {

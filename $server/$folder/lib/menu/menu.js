@@ -61,15 +61,13 @@ export default {
             <oda-icon icon="spinners:3-dots-bounce" icon-size="16"></oda-icon>
             <span>Загрузка…</span>
         </div>
-        <item-tree ~if="showHandlers" handler-menu hide-files @resize :hide-tops :hide-roots :prefetch-deep="0" expander-order="1" :expand-depth="expandDepth" :$item="handlersRoot"></item-tree>
+        <item-tree ~if="showHandlers" handler-menu hide-files @resize :hide-tops :hide-roots :prefetch-deep="0" expander-order="1" :$item="handlersRoot"></item-tree>
     `,
     get $context(){
         return this.$item
     },
     hideRoots: 1,
     hideTops: 1,
-    /** Авто-раскрытие только трёх уровней: «Формы»/страницы, их прямые дочерние группы и следующий уровень; глубже — вручную. */
-    expandDepth: 2,
     path: '',
     customTools: null,
     mode: {
@@ -143,7 +141,7 @@ export default {
      * Скрывает текстовые категории methods/pages (их строки не показываем), поднимая их
      * содержимое в один список: между блоками категорий остаётся только внешний разделитель.
      * В блоке pages `explorer` всегда первый, «Формы» — всегда последними.
-     * Верхние пункты и их прямые дочерние группы раскрыты (видны 3 уровня), следующий уровень свёрнут.
+     * Полное автораскрытие: все группы и вложенные группы раскрыты; вручную свёрнутое живёт до закрытия меню.
      */
     _normalizeMenuRoot(root) {
         if (!root || !Array.isArray(root.items))
@@ -176,20 +174,15 @@ export default {
             flat.push(...kids);
             hadBlock = true;
         }
-        for (const node of flat) {
+        const expandBranch = (node) => {
             if (!node || !Array.isArray(node.items) || !node.items.length)
-                continue;
+                return;
             node.expanded = true;
-            for (const child of node.items) {
-                if (!child || !Array.isArray(child.items) || !child.items.length)
-                    continue;
-                child.expanded = true;
-                for (const grand of child.items) {
-                    if (grand && Array.isArray(grand.items) && grand.items.length)
-                        grand.expanded = false;
-                }
-            }
-        }
+            for (const child of node.items)
+                expandBranch(child);
+        };
+        for (const node of flat)
+            expandBranch(node);
         root.items = flat;
         return root;
     },

@@ -488,7 +488,7 @@ test('6. Товар-модель с весами: публикация + пот�
         assert.equal(push.ok, true);
         assert.equal(push.module.kind, 'model');
         assert.equal(push.module.version, '2', 'публикация поднимает версию класса 1 → 2');
-        assert.equal(push.module.price, 0, 'MIT-товар бесплатный');
+        assert.equal(push.module.price, 100, 'free-тариф неофициального автора приводится к минимуму 100 ₽');
         assert.equal(push.module.provider, 'Local', 'provider сквозной: карточка → хаб → каталог (V3)');
 
         // Веса реально загружены на хаб (потоковый приёмник), а не только объявлены.
@@ -496,6 +496,8 @@ test('6. Товар-модель с весами: публикация + пот�
         assert.equal(wf.size, weightBytes.length);
         assert.equal(crypto.createHash('sha256').update(fs.readFileSync(wf.filePath)).digest('hex'), weightSha);
 
+        // Бесплатная раздача — только у официальных товаров: админ хаба открывает товар бесплатно.
+        hub.updateModuleListing({ moduleId: push.module.moduleId, price: 0, isAdmin: true });
         // Покупатель ставит одним кликом (бесплатно): распаковка + докачка весов.
         const installed = await buyAndInstallModule({ moduleId: push.module.moduleId, hubUrl, rootDir: buyerRoot, trustedPublicKey: hubKeys.publicKey });
         assert.equal(installed.ok, true);
@@ -548,6 +550,7 @@ test('7. Модерация: версия товара — целое число
         assert.equal(push.ok, true);
         assert.equal(push.module.status, 'pending');
         hub.moderateModule({ moduleId: push.module.moduleId, approve: true, version: push.module.version });
+        hub.updateModuleListing({ moduleId: push.module.moduleId, price: 0, isAdmin: true });
         const installed = await buyAndInstallModule({ moduleId: push.module.moduleId, hubUrl, rootDir: buyerRoot, trustedPublicKey: hubKeys.publicKey });
         assert.equal(installed.ok, true);
         assert.ok(fs.existsSync(path.join(buyerRoot, 'MODELS', 'Local', 'ModTTS', '$ai', '#weights', 'model.pt')));

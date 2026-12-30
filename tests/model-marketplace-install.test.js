@@ -133,7 +133,10 @@ describe('Модель из Маркетплейса: marketplace_catalog(kind)/
         assert.equal(pub.module.kind, 'model');
         assert.equal(pub.module.provider, 'Local');
         assert.equal(pub.module.status, 'active', 'без модерации товар сразу активен');
+        assert.equal(pub.module.price, 100, 'авторский free-тариф приводится к минимуму 100 ₽');
         const moduleId = pub.module.moduleId;
+        // Бесплатная раздача — только у официальных товаров: админ хаба открывает товар бесплатно для проверки установки.
+        hub.updateModuleListing({ moduleId, price: 0, isAdmin: true });
 
         // Плагин 1C тоже публикуем — фильтр kind=model не должен показывать его в разделе моделей.
         const onec = await globalThis.WORK.get_item('/PLUGINS/1C');

@@ -1,8 +1,9 @@
 /**
- * Публикация класса — стандартное действие босса «Публиковать» слоя `$class` (без плагина «Продавец»
- * и без кастомного диалога): предпросмотр `publish_preview` → карточка подтверждения → метод `publish`.
+ * Публикация класса — действие босса «Публиковать» и единая форма плагина «Продавец» (ветка
+ * `$folder/$class/handlers/.../actions/publish`, без активного «Продавца» действия нет):
+ * предпросмотр `publish_preview` → форма подготовки → метод `publish`.
  *
- * Проверяется: действие и методы доступны любому собственному классу (плагин, модель, проектный плагин),
+ * Проверяется: действие (из ветки «Продавца») и серверные методы доступны любому собственному классу (плагин, модель, проектный плагин),
  * allowUse = собственный класс (не купленный, не publishable:false, свой ключ, непродаваемый тип скрыт),
  * предпросмотр ничего не меняет и не отправляет; публикация сама поднимает целую версию на 1, пишет её и
  * подпись происхождения (`origin`) в class.js, упаковывает без секретов, отправляет на хаб (pending → модерация);
@@ -79,7 +80,7 @@ describe('Публикация класса: стандартное действ
         // Локальный плагин-хаб сюда не копируем: в этом тесте хаб — отдельный сервер (HTTP), иначе
         // экран «Мои публикации» искал бы локальный хаб в этом дереве и не нашёл бы товаров автора.
         copyRepo('PLUGINS/1C');
-        // «Продавец» активен — его экран «Мои публикации» остаётся; публикация от него больше не зависит.
+        // «Продавец» активен — его ветка поставляет действие/форму «Публиковать» всем $class и экран «Мои публикации».
         {
             const sellerCls = path.join(tmp, 'PLUGINS/Seller/$plugin/class.js');
             fs.writeFileSync(sellerCls, fs.readFileSync(sellerCls, 'utf-8').replace(/\bdisabled:\s*true,/, 'disabled: false,'), 'utf-8');
@@ -144,7 +145,7 @@ describe('Публикация класса: стандартное действ
         const userPlugin = await globalThis.WORK.get_item('/USERS/UP');
         assert.ok(onec && model && projPlugin && userPlugin, 'узлы загружены');
 
-        // Стандартное действие приходит слоем $class (не из «Продавца»), у плагина и у модели.
+        // Действие и единая форма публикации поставляются веткой активного плагина «Продавец» всем $class.
         for (const node of [onec, model, projPlugin]) {
             const actions = await node.handlers({ path: '//form/system/actions', role: 'BOSS' });
             const publish = (actions?.items || []).find(x => x.id === 'publish');
@@ -152,7 +153,7 @@ describe('Публикация класса: стандартное действ
             assert.equal(publish.label, 'Публиковать');
             assert.equal(publish.category, 'Маркетплейс');
             assert.equal(publish.order, 60);
-            assert.equal(publish.pluginPath, undefined, 'действие не зависит от плагина «Продавец»');
+            assert.equal(publish.pluginPath, '/PLUGINS/Seller', 'действие приходит из ветки плагина «Продавец»');
             assert.equal(typeof node.publish, 'function', `метод publish есть у ${node.path}`);
             assert.equal(typeof node.publish_preview, 'function', `метод publish_preview есть у ${node.path}`);
             const menuPublish = collectNodes(await node.handlers({ path: '', role: 'BOSS' })).find(n => n.id === 'publish');
@@ -163,8 +164,8 @@ describe('Публикация класса: стандартное действ
         const userActions = await userPlugin.handlers({ path: '//form/system/actions', role: 'BOSS' });
         assert.equal((userActions?.items || []).some(x => x.id === 'publish'), false, 'в /USERS действия «Публиковать» нет');
 
-        // allowUse: декларативные признаки + свой ключ.
-        const publishPath = path.join(tmp, '$server/$folder/$class/handlers/pages/form/system/actions/publish/$handler/class.js');
+        // allowUse: декларативные признаки + свой ключ (действие из ветки «Продавца»).
+        const publishPath = path.join(tmp, 'PLUGINS/Seller/$plugin/$folder/$class/handlers/pages/form/system/actions/publish/$handler/class.js');
         const publishDef = (await import(pathToFileURL(publishPath).href)).default;
         assert.equal(await publishDef.allowUse({ DATA: { publishable: false } }), false, 'publishable:false скрывает «Публиковать»');
         assert.equal(await publishDef.allowUse({ DATA: { marketplace: { source: 'purchased' } } }), false, 'купленный класс не публикуется');
@@ -205,6 +206,14 @@ describe('Публикация класса: стандартное действ
         assert.equal(preview.kind, 'plugin');
         assert.equal(preview.moduleId, '1c');
         assert.equal(preview.version, '1', 'класс version 0 → следующая версия 1');
+        // Единая форма: Описание/Категория/Цена из payload применяются в предпросмотре; 0 ₽ неофициального → 100 ₽.
+        const overridden = await onec.publish_preview({ ...asAdmin, post: JSON.stringify({ summary: 'Новое описание', category: 'Коннекторы', price: 250 }) });
+        assert.equal(overridden.summary, 'Новое описание');
+        assert.equal(overridden.category, 'Коннекторы');
+        assert.equal(overridden.price, 250, 'цена из формы применена');
+        const clamped = await onec.publish_preview({ ...asAdmin, post: JSON.stringify({ price: 0 }) });
+        assert.equal(clamped.price, 100, 'price 0 неофициального приводится к минимуму 100 ₽');
+        assert.equal(fs.readFileSync(clsFile, 'utf-8'), before, 'предпросмотр с формой не меняет class.js');
         assert.ok(preview.files >= 1);
         assert.match(String(preview.archiveFilename), /1C-v1/);
         assert.equal(fs.readFileSync(clsFile, 'utf-8'), before, 'предпросмотр не меняет class.js');
@@ -228,6 +237,10 @@ describe('Публикация класса: стандартное действ
         assert.equal(mp.weights[0].size, 2048);
         assert.match(mp.weights[0].sha256, /^[0-9a-f]{64}$/);
         assert.equal(mp.weights[0].streaming, false, 'маленький файл уходит inline');
+        // Цена из формы применяется и при существующем блоке pricing класса (free неофициального → разовая от 100 ₽).
+        const mpOver = await model.publish_preview({ ...asAdmin, post: JSON.stringify({ price: 250 }) });
+        assert.equal(mpOver.price, 250, 'цена из единой формы применена поверх блока pricing');
+        assert.equal(mpOver.pricing.model, 'one_time', 'неофициальный free приводится к разовой покупке');
 
         // Проектный плагин: цель — библиотека сервера, версия 0 → 0 (оригинала ещё нет).
         const projPlugin = await globalThis.WORK.get_item('/PROJ/MyP');
@@ -287,7 +300,7 @@ describe('Публикация класса: стандартное действ
         assert.ok(hub.getPendingModerationQueue().some(q => q.moduleId === '1c' && q.version === '2'));
 
         // После публикации origin валиден и класс остаётся собственным для allowUse.
-        const publishDef = (await import(pathToFileURL(path.join(tmp, '$server/$folder/$class/handlers/pages/form/system/actions/publish/$handler/class.js')).href)).default;
+        const publishDef = (await import(pathToFileURL(path.join(tmp, 'PLUGINS/Seller/$plugin/$folder/$class/handlers/pages/form/system/actions/publish/$handler/class.js')).href)).default;
         const freshObj = await (await import(pathToFileURL(path.join(tmp, 'sources/modules/marketplace/index.js')).href)).readClassObject(clsFile);
         assert.equal(await publishDef.allowUse({
             DATA: freshObj, type: '$plugin', real_dir: path.join(tmp, 'PLUGINS/1C'), path: '/PLUGINS/1C',
@@ -327,7 +340,7 @@ describe('Публикация класса: стандартное действ
         assert.equal(res.module.kind, 'model');
         assert.equal(res.module.provider, 'Local');
         assert.equal(res.module.version, '1', 'версия модели 0 → 1');
-        assert.equal(res.module.price, 0, 'бесплатная модель — 0 ₽');
+        assert.equal(res.module.price, 100, 'авторская free-модель — минимум 100 ₽ (free только у официальных)');
         const wf = hub.resolveWeightFile({ moduleId: res.module.moduleId, requesterAccountId: 'ACC-AUTHOR', filePath: '$ai/#weights/model.pt', version: '1' });
         assert.equal(wf.size, 2048, 'вес модели получен хабом (inline ≤ 8 МБ)');
 

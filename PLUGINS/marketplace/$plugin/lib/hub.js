@@ -893,8 +893,6 @@ export function createMarketplaceHub({
             const parsedPrice = Math.round(Number(price));
             if (!Number.isFinite(parsedPrice) || parsedPrice < 0)
                 finalPrice = DEFAULT_MODULE_PRICE;
-            else if (parsedPrice === 0)
-                finalPrice = 0;
             else if (!official && parsedPrice < MIN_AUTHOR_MODULE_PRICE)
                 finalPrice = DEFAULT_MODULE_PRICE;
             else

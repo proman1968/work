@@ -89,6 +89,23 @@ export function registerPricingStrategy(name, handler) {
 export function listPricingStrategies() {
     return [...new Set([...PRICING_STRATEGIES, ...CUSTOM_PRICING_STRATEGIES.keys()])];
 }
+/** Переопределения товара из единой формы публикации (Описание, Категория, Цена): payload в params.post/body/data. */
+export function parsePublicationOverrides(params = {}) {
+    let post = params?.post ?? params?.body ?? params?.data;
+    if (typeof post === 'string' && post.trim()) {
+        try { post = JSON.parse(post); } catch { post = null; }
+    }
+    const src = (post && typeof post === 'object' && !Array.isArray(post)) ? post : {};
+    const out = {};
+    if (src.summary !== undefined)
+        out.summary = String(src.summary ?? '');
+    if (src.category !== undefined)
+        out.category = String(src.category ?? '');
+    if (src.price !== undefined && src.price !== null && src.price !== '' && Number.isFinite(Number(src.price)))
+        out.price = Number(src.price);
+    return out;
+}
+
 export const DEFAULT_MODULE_PRICE = 100;
 export const MIN_AUTHOR_MODULE_PRICE = 100;
 export const DEFAULT_COMMISSION_RATE = 0.30;
@@ -115,9 +132,13 @@ function clampCommissionRate(rate) {
  */
 export function normalizePricingPolicy(raw = {}, { allowFree = false } = {}) {
     const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
-    const official = allowFree || src.official === true;
+    // Официальность — только из доверенного серверного контекста (allowFree), не из входящего объекта тарифа.
+    const official = allowFree === true;
     const requestedModel = String(src.model || '').trim().toLowerCase();
-    const model = listPricingStrategies().includes(requestedModel) ? requestedModel : 'subscription';
+    let model = listPricingStrategies().includes(requestedModel) ? requestedModel : 'subscription';
+    // Бесплатный тариф (free) — только у официальных товаров ODANT; авторский free становится разовой покупкой от 100 ₽.
+    if (model === 'free' && !official)
+        model = 'one_time';
     const period = src.period === 'year' ? 'year' : 'month';
     const allowedUnits = ['per_server', 'per_project', 'per_seat', 'per_request', 'per_token'];
     const unit = allowedUnits.includes(src.unit) ? src.unit : 'per_project';
@@ -127,7 +148,7 @@ export function normalizePricingPolicy(raw = {}, { allowFree = false } = {}) {
     if (!Number.isFinite(price))
         price = model === 'free' ? 0 : DEFAULT_MODULE_PRICE;
     price = Math.max(0, Math.round(price));
-    if (!official && model !== 'free' && price < MIN_AUTHOR_MODULE_PRICE)
+    if (!official && price < MIN_AUTHOR_MODULE_PRICE)
         price = DEFAULT_MODULE_PRICE;
     if (official && price < 0)
         price = 0;
@@ -1553,18 +1574,23 @@ async function prepareModulePublication({ moduleDir, relPath = '', hubUrl = '', 
     }
     const versionStr = String(version);
 
-    const allowFree = Boolean(clsObj?.marketplace?.official === true || overrides.official === true);
-    const hasPricingBlock = Boolean(
-        overrides.pricing
-        || clsObj?.pricing
-        || clsObj?.marketplace?.pricing
-    );
-    const rawPricing = overrides.pricing
-        || clsObj?.pricing
-        || clsObj?.marketplace?.pricing
-        || (overrides.price !== undefined
-            ? { price: overrides.price }
-            : (clsObj?.marketplace?.price !== undefined ? { price: clsObj.marketplace.price } : {}));
+    const allowFree = clsObj?.marketplace?.official === true;
+    const basePricing = clsObj?.pricing || clsObj?.marketplace?.pricing;
+    // Блок pricing уходит на хаб, только если он реально задан (в классе или формой); разовая цена формы без блока — плоская.
+    const hasPricingBlock = Boolean(overrides.pricing || basePricing);
+    let rawPricing;
+    if (overrides.pricing)
+        rawPricing = overrides.pricing;
+    else if (overrides.price !== undefined) {
+        // Явная цена из единой формы применяется и к классам с существующим блоком pricing («Прайс»).
+        rawPricing = (basePricing && typeof basePricing === 'object' && !Array.isArray(basePricing))
+            ? { ...basePricing, price: overrides.price }
+            : { price: overrides.price };
+    }
+    else if (basePricing)
+        rawPricing = basePricing;
+    else
+        rawPricing = clsObj?.marketplace?.price !== undefined ? { price: clsObj.marketplace.price } : {};
     const pricing = normalizePricingPolicy(rawPricing, { allowFree });
     const rawRequires = Array.isArray(overrides.requires)
         ? overrides.requires
@@ -1604,10 +1630,8 @@ async function prepareModulePublication({ moduleDir, relPath = '', hubUrl = '', 
         })
         : null;
 
-    const explicitPrice = overrides.price !== undefined
-        ? overrides.price
-        : (clsObj.marketplace?.price !== undefined ? clsObj.marketplace.price : undefined);
-    const price = explicitPrice !== undefined ? Number(explicitPrice) : pricing.price;
+    // Единая цена: манифест, payload и подпись используют нормализованный pricing.price.
+    const price = pricing.price;
     const packed = packModuleZip(moduleDir, {
         moduleId: mp.moduleId,
         kind,
@@ -1736,7 +1760,13 @@ export async function pushModuleToMarketplace({
     overrides = {},
 } = {}) {
     const prep = await prepareModulePublication({ moduleDir, relPath, hubUrl, rootDir, overrides });
-    // Версия +1 и подпись происхождения (одноразовая доподпись старого своего класса) фиксируются в class.js.
+    const published = await hubJsonRequest(prep.base, '/api/marketplace/publish', {
+        method: 'POST',
+        rootDir,
+        body: prep.payload,
+    });
+    // Версия +1 и подпись происхождения фиксируются в class.js только после успешной отправки:
+    // при ошибке сети/отказе хаба версия не «сгорает».
     writePublicationToClassFile({
         clsFile: prep.clsFile,
         clsObj: prep.clsObj,
@@ -1744,11 +1774,6 @@ export async function pushModuleToMarketplace({
         classId: path.basename(moduleDir),
         type: prep.metaDir,
         rootDir,
-    });
-    const published = await hubJsonRequest(prep.base, '/api/marketplace/publish', {
-        method: 'POST',
-        rootDir,
-        body: prep.payload,
     });
 
     // Веса > 8 МБ не помещаются inline в publish — загружаем их потоково после публикации.

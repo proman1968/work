@@ -1,9 +1,18 @@
 import { fetchUserTaskFeed, TASK_FEED_EVENTS } from '/$server/$folder/lib/task-feed/task-feed.js';
+import { openInExplorerTab } from '/$server/$folder/lib/open-tab.js';
 
-const DEFAULT_WORKSPACE_GROUP = { key: 'other', label: 'Прочее', color: '#64748b', icon: 'icons:dashboard', order: 90 };
+const DEFAULT_WORKSPACE_GROUP = { key: 'other', label: 'Прочее', icon: 'icons:dashboard', order: 90 };
 /** Группа задач в нижней рейке: первая среди групп, вкладки — точки с активными/закреплёнными задачами. */
-const TASKS_GROUP = { key: 'tasks', label: 'Задачи', color: 'var(--accent-color)', icon: 'carbon:task', order: 5 };
+const TASKS_GROUP = { key: 'tasks', label: 'Задачи', icon: 'carbon:task', order: 5 };
 const TASKS_ACCENT_COLOR = 'var(--warning-color)';
+const PINNED_TASKS_STACK_KEY = 'pinned-tasks';
+const PINNED_TASKS_GROUP_KEY = '__pinned__';
+/** Единый генератор палитры групп — в oda-tabs (HSV-сектора по ключу/порядку группы). */
+const workspaceTint = (key, order) => {
+    const fn = globalThis.ODA?.workspaceGroupTint;
+    return typeof fn === 'function' ? fn(key, order) : '';
+};
+const TASK_ACTIVE_STATUSES = new Set(['running', 'waiting', 'needs_review']);
 
 if (typeof ODA === 'function' && typeof customElements !== 'undefined' && !customElements.get('work-tabs-popover')) {
     ODA({
@@ -113,10 +122,10 @@ if (typeof ODA === 'function' && typeof customElements !== 'undefined' && !custo
                             <div class="tab-popover-path" ~if="$for.item.parentPath">{{$for.item.parentPath}}</div>
                             <div class="tab-popover-status" ~if="$for.item.statusText">{{$for.item.statusText}}</div>
                         </div>
-                        <button type="button" class="tab-popover-pin" :title="$for.item.pinTitle || 'Закрепить'" @tap.stop="pinItem($for.item, $event)">
+                        <button type="button" class="tab-popover-pin" ~if="!$for.item.hideActions" :title="$for.item.pinTitle || 'Закрепить'" @tap.stop="pinItem($for.item, $event)">
                             <oda-icon :icon="$for.item.pinned ? 'carbon:pin-filled' : 'carbon:pin'" :icon-size="15"></oda-icon>
                         </button>
-                        <button type="button" class="tab-popover-close" :disabled="!!$for.item.closeDisabled" :title="$for.item.closeDisabled ? 'Сначала открепите вкладку' : 'Закрыть'" @tap.stop="closeItem($for.item, $event)">
+                        <button type="button" class="tab-popover-close" ~if="!$for.item.hideActions" :disabled="!!$for.item.closeDisabled" :title="$for.item.closeDisabled ? 'Сначала открепите вкладку' : 'Закрыть'" @tap.stop="closeItem($for.item, $event)">
                             <oda-icon icon="icons:close" :icon-size="15"></oda-icon>
                         </button>
                     </div>
@@ -267,7 +276,60 @@ export default {
         if (this.mobile || this.visibleMode !== 'main' || this.pluginOverlayActive)
             return false;
         const hasBookmarks = Array.isArray(this.bookmarks) && this.bookmarks.length > 0;
-        return hasBookmarks || this._taskTabItems(this.focusedPage || '').length > 0;
+        return hasBookmarks || this._taskTabItems(this.focusedPage || '').length > 0 || this._pinnedTaskItems().length > 0;
+    },
+    /** Активные закреплённые задачи со всех доступных пользователю точек (лента user_active_tasks). */
+    _pinnedTaskItems() {
+        const out = [];
+        const groups = Array.isArray(this._taskFeedData?.groups) ? this._taskFeedData.groups : [];
+        for (const g of groups) {
+            const pointPath = String(g?.pointPath || '').trim();
+            const label = String(g?.label || pointPath || 'Точка');
+            for (const t of Array.isArray(g?.tasks) ? g.tasks : []) {
+                if (!t?.pinned)
+                    continue;
+                if (!TASK_ACTIVE_STATUSES.has(String(t.status || '').toLowerCase()))
+                    continue;
+                out.push({
+                    path: String(t.path || ''),
+                    title: String(t.title || 'Задача'),
+                    status: String(t.status || ''),
+                    updatedAt: Number(t.updatedAt) || 0,
+                    pointPath,
+                    pointLabel: label,
+                    pointIcon: g?.icon || 'carbon:task',
+                    pinned: true,
+                });
+            }
+        }
+        return out.filter(t => t.path);
+    },
+    /** Подгруппа «Задачи» внутри первой группы закреплённых: активные закреплённые задачи всех точек. */
+    _pinnedTasksStackItem() {
+        const tasks = this._pinnedTaskItems();
+        if (!tasks.length)
+            return null;
+        return {
+            kind: 'stack',
+            pinned: true,
+            pinnedTasksStack: true,
+            closable: false,
+            items: tasks,
+            count: tasks.length,
+            label: TASKS_GROUP.label,
+            title: `${TASKS_GROUP.label} — закреплённые активные задачи (${tasks.length})`,
+            icon: TASKS_GROUP.icon,
+            group: PINNED_TASKS_GROUP_KEY,
+            groupLabel: 'Закреплённые',
+            groupColor: workspaceTint(PINNED_TASKS_GROUP_KEY),
+            groupIcon: 'carbon:pin-filled',
+            stackKey: PINNED_TASKS_STACK_KEY,
+            stackLabel: TASKS_GROUP.label,
+            stackIcon: TASKS_GROUP.icon,
+            active: false,
+            dirty: false,
+            minWidth: '88px',
+        };
     },
     get bookmarkTabItems() {
         const list = Array.isArray(this.bookmarks) ? this.bookmarks : [];
@@ -314,7 +376,14 @@ export default {
                 continue;
             }
             const activeItem = group.items.find(it => it.active) || null;
-            const shown = activeItem || group.items[group.items.length - 1];
+            const stackHead = group.items[0];
+            const stackLabel = stackHead.stackLabel || stackHead.groupLabel || 'Вкладки';
+            const stackIcon = stackHead.stackIcon || stackHead.groupIcon || stackHead.icon || '';
+            // Ни одна вкладка подгруппы не активна — показываем название и иконку подгруппы,
+            // а не последнюю «застрявшую» вкладку.
+            const shown = activeItem || stackHead;
+            const label = activeItem ? activeItem.label : stackLabel;
+            const icon = activeItem ? (activeItem.icon || stackIcon) : (stackIcon || shown.icon || '');
             out.push({
                 ...shown,
                 kind: 'stack',
@@ -324,14 +393,18 @@ export default {
                 count: group.items.length,
                 group: group.group,
                 stackKey: group.key,
-                stackLabel: shown.stackLabel || shown.groupLabel || 'Вкладки',
-                stackIcon: shown.stackIcon || shown.icon || shown.groupIcon || '',
-                label: shown.label,
-                title: `${shown.label || shown.short || ''} — ${group.items.length} вкладок`.trim(),
+                stackLabel,
+                stackIcon,
+                label,
+                icon,
+                title: `${label} — ${group.items.length} вкладок`.trim(),
                 active: Boolean(activeItem),
                 dirty: group.items.some(it => it.dirty),
             });
         }
+        const pinnedTaskStack = this._pinnedTasksStackItem();
+        if (pinnedTaskStack)
+            out.push(pinnedTaskStack);
         const all = [...out, ...this._taskTabItems(activeUrl)];
         const orderOf = (it) => it?.pinned ? -1000 : (Number.isFinite(Number(it?.groupOrder)) ? Number(it.groupOrder) : DEFAULT_WORKSPACE_GROUP.order);
         all.sort((a, b) => orderOf(a) - orderOf(b));
@@ -376,7 +449,7 @@ export default {
             active: Boolean(activeUrl && url === activeUrl),
             group: TASKS_GROUP.key,
             groupLabel: TASKS_GROUP.label,
-            groupColor: TASKS_GROUP.color,
+            groupColor: workspaceTint(TASKS_GROUP.key, TASKS_GROUP.order),
             groupIcon: TASKS_GROUP.icon,
             groupOrder: TASKS_GROUP.order,
             stackKey: `tasks:${pointPath}`,
@@ -419,7 +492,7 @@ export default {
                 count: '!',
                 group: TASKS_GROUP.key,
                 groupLabel: TASKS_GROUP.label,
-                groupColor: TASKS_GROUP.color,
+                groupColor: workspaceTint(TASKS_GROUP.key, TASKS_GROUP.order),
                 groupIcon: TASKS_GROUP.icon,
                 groupOrder: TASKS_GROUP.order,
                 stackKey: 'tasks:__error__',
@@ -508,15 +581,16 @@ export default {
         if (!value)
             return null;
         if (typeof value === 'string')
-            return { key: value, label: value, color: '', icon: '', order: DEFAULT_WORKSPACE_GROUP.order };
+            return { key: value, label: value, color: workspaceTint(value, DEFAULT_WORKSPACE_GROUP.order), icon: '', order: DEFAULT_WORKSPACE_GROUP.order };
         if (typeof value === 'object' && value.key) {
             const order = Number(value.order);
+            const normOrder = Number.isFinite(order) ? order : DEFAULT_WORKSPACE_GROUP.order;
             return {
                 key: String(value.key),
                 label: String(value.label || value.key),
-                color: String(value.color || ''),
+                color: workspaceTint(String(value.key), normOrder),
                 icon: String(value.icon || ''),
-                order: Number.isFinite(order) ? order : DEFAULT_WORKSPACE_GROUP.order,
+                order: normOrder,
             };
         }
         return null;
@@ -530,15 +604,16 @@ export default {
     _bookmarkGroupMeta(b = {}) {
         if (b?.group && typeof b.group === 'string') {
             const order = Number(b.groupOrder);
+            const normOrder = Number.isFinite(order) ? order : DEFAULT_WORKSPACE_GROUP.order;
             return {
                 key: b.group,
                 label: String(b.groupLabel || b.group),
-                color: String(b.groupColor || DEFAULT_WORKSPACE_GROUP.color),
+                color: workspaceTint(b.group, normOrder),
                 icon: String(b.groupIcon || ''),
-                order: Number.isFinite(order) ? order : DEFAULT_WORKSPACE_GROUP.order,
+                order: normOrder,
             };
         }
-        return { ...DEFAULT_WORKSPACE_GROUP };
+        return { ...DEFAULT_WORKSPACE_GROUP, color: workspaceTint(DEFAULT_WORKSPACE_GROUP.key, DEFAULT_WORKSPACE_GROUP.order) };
     },
     _parentPathOfShort(short) {
         let s = String(short || '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
@@ -1303,8 +1378,8 @@ export default {
                     const meta = this._bookmarkGroupMeta(b);
                     if (!b.groupLabel)
                         b.groupLabel = itemMeta?.label || meta.label;
-                    if (!b.groupColor)
-                        b.groupColor = itemMeta?.color || meta.color;
+                    // Цвет группы — всегда из единого HSV-генератора (старые сохранённые hex не держим).
+                    b.groupColor = itemMeta?.color || meta.color;
                     if (!b.groupIcon)
                         b.groupIcon = itemMeta?.icon || meta.icon;
                     if (b.groupOrder === undefined || b.groupOrder === null || b.groupOrder === '')
@@ -1649,8 +1724,45 @@ export default {
             color: meta.color || b.groupColor || '',
         };
     },
+    _taskStatusLabel(status) {
+        if (status === 'running') return 'Выполняется';
+        if (status === 'waiting') return 'Ждёт ответа';
+        if (status === 'needs_review') return 'Нужна проверка';
+        return 'Активна';
+    },
+    async _openTaskPath(path) {
+        const clean = String(path || '').trim();
+        if (!clean || typeof globalThis.WORK?.get_item !== 'function')
+            return null;
+        try {
+            const raw = await globalThis.WORK.get_item(clean);
+            const item = Array.isArray(raw) ? (raw.at(-1) || null) : raw;
+            if (!item) {
+                globalThis.ODA?.showMessage?.('Задача не найдена: ' + clean);
+                return null;
+            }
+            return await openInExplorerTab(item);
+        }
+        catch { return null; }
+    },
     _buildTabsPopover(view, payload = {}) {
         const activeUrl = (this.visibleMode === 'main' && this.focusedPage) ? this.focusedPage : '';
+        if (view === 'pinned-tasks') {
+            const rows = this._pinnedTaskItems().map(t => ({
+                taskPath: t.path,
+                icon: t.pointIcon || 'carbon:task',
+                fullName: t.title,
+                label: t.title,
+                title: t.title,
+                parentPath: t.pointLabel,
+                statusText: this._taskStatusLabel(t.status),
+                pinned: true,
+                active: false,
+                dirty: false,
+                hideActions: true,
+            }));
+            return { rows, label: `${TASKS_GROUP.label} (${rows.length})`, icon: TASKS_GROUP.icon, keepOpen: rows.length > 0 };
+        }
         if (view === 'all') {
             const ordered = this._orderedBookmarks();
             const pinned = ordered.filter(b => b?.pinned);
@@ -1700,17 +1812,21 @@ export default {
             return;
         const comp = ODA.createComponent('work-tabs-popover', { items: initial.rows });
         comp.pickAction = (it) => {
+            if (it?.taskPath)
+                return this._openTaskPath(it.taskPath);
             const bm = this._findBookmark(it?.url);
             if (bm)
                 this.activateBookmark(bm);
         };
         comp.pinAction = (it) => {
+            if (it?.taskPath)
+                return false;
             const bm = this._findBookmark(it?.url);
             if (bm)
                 return this.togglePinned(bm);
         };
         comp.closeAction = (it) => {
-            if (it?.pinned || it?.closeDisabled)
+            if (it?.taskPath || it?.pinned || it?.closeDisabled)
                 return false;
             const bm = this._findBookmark(it?.url);
             if (!bm)
@@ -1719,7 +1835,7 @@ export default {
         };
         comp.closeAllAction = () => {
             const targets = (comp.items || [])
-                .filter(it => it && !it.pinned)
+                .filter(it => it && !it.pinned && !it.taskPath)
                 .map(it => this._findBookmark(it.url))
                 .filter(Boolean);
             return this._closeBookmarksSubset(targets);
@@ -1745,6 +1861,8 @@ export default {
     _openStackPopover(stack, anchor = null) {
         if (!stack || stack.kind !== 'stack')
             return;
+        if (stack.pinnedTasksStack)
+            return this._openTabsPopover('pinned-tasks', {}, anchor || this.$('#bookmarksBar'));
         const groupKey = String(stack.group || this._bookmarkGroupMeta(stack).key || '');
         const stackKey = String(stack.stackKey || this._bookmarkStackMeta(stack).key || '');
         return this._openTabsPopover('stack', { groupKey, stackKey, label: stack.stackLabel, icon: stack.stackIcon }, anchor || this.$('#bookmarksBar'));

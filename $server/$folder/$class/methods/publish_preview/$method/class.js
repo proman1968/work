@@ -39,6 +39,6 @@ export default {
                 targetId: item.id,
             });
         }
-        return mp.previewModulePublication({ moduleDir: host.realDir, relPath: info.relPath, rootDir, overrides: { kind: info.kind } });
+        return mp.previewModulePublication({ moduleDir: host.realDir, relPath: info.relPath, rootDir, overrides: { ...mp.parsePublicationOverrides(params), kind: info.kind } });
     },
 };

@@ -53,7 +53,7 @@ export default {
             return res;
         }
 
-        const published = await mp.pushModuleToMarketplace({ moduleDir: host.realDir, relPath: info.relPath, rootDir, overrides: { kind: info.kind } });
+        const published = await mp.pushModuleToMarketplace({ moduleDir: host.realDir, relPath: info.relPath, rootDir, overrides: { ...mp.parsePublicationOverrides(params), kind: info.kind } });
         try {
             item.reset?.();
             item.DATA = await item.import();

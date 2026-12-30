@@ -155,20 +155,22 @@ test('3. work-market: единый .zip, kind, премодерация стор
             relPath: 'FreeHelper',
             hubUrl,
             rootDir: indieRoot,
-            overrides: { price: 0, version: '1', kind: 'plugin' },
+            // Авторский free-тариф приводится к минимуму 100 ₽; бесплатно — только у официальных товаров (ниже админ открывает цену 0).
+            overrides: { pricing: { model: 'free' }, version: '1', kind: 'plugin' },
         });
         assert.equal(pushed.ok, true);
         assert.equal(pushed.module.status, 'pending', 'Сторонняя публикация должна попадать в премодерацию');
-        assert.equal(pushed.module.price, 0);
+        assert.equal(pushed.module.price, 100, 'авторский free-тариф приводится к минимуму 100 ₽');
         assert.equal(pushed.module.kind, 'plugin');
 
         // Пока в премодерации — на публичной витрине не виден
         const catBefore = hub.listCatalog({});
         assert.equal(catBefore.items.length, 0);
 
-        // Админ одобряет публикацию
+        // Админ одобряет публикацию и открывает товар бесплатно (официальная раздача).
         const modRes = hub.moderateModule({ moduleId: pushed.module.moduleId, approve: true, note: 'OK' });
         assert.equal(modRes.module.status, 'active');
+        hub.updateModuleListing({ moduleId: pushed.module.moduleId, price: 0, isAdmin: true });
 
         // 3.3. Клиент без токена owk1 (анонимный instanceId) устанавливает бесплатный плагин в один клик
         const clientPluginsDir = path.join(clientRoot, 'PLUGINS');

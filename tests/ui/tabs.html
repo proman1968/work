@@ -48,7 +48,7 @@ await test('oda-tabs: капсульная геометрия без рамок 
 
     const inactiveStyle = getComputedStyle(tabEls[1]);
     eq(inactiveStyle.borderTopWidth, '0px', 'нет обводки у неактивной вкладки');
-    eq(inactiveStyle.borderRadius, '9px', 'скруглённая капсула со всех сторон');
+    eq(inactiveStyle.borderRadius, '4px', 'скруглённые углы вкладки 4px со всех сторон');
 
     const activeRect = tabEls[5].getBoundingClientRect();
     const inactiveRect = tabEls[1].getBoundingClientRect();
@@ -65,10 +65,12 @@ await test('oda-tabs: капсульная геометрия без рамок 
     await tick(60);
     assert(moreEvent?.detail?.count >= 1, 'клик по «Ещё N» шлёт more-tap с числом скрытых вкладок');
 
-    // Крестик absolute поверх вкладки, но место под него всегда зарезервировано в .tab-tail
+    // Крестик — пилюля в .tab-tail (в потоке, как метка количества подгруппы)
     const closeBtn = tabEls[1].$('.close-btn');
     assert(closeBtn, 'у закрываемой вкладки есть крестик');
-    eq(getComputedStyle(closeBtn).position, 'absolute', '.close-btn позиционирован абсолютно');
+    eq(getComputedStyle(closeBtn).position, 'static', '.close-btn в потоке, а не absolute');
+    eq(getComputedStyle(closeBtn).borderRadius, '4px', 'крестик — пилюля 4px как метка количества');
+    eq(getComputedStyle(closeBtn).height, '16px', 'высота крестика совпадает с меткой количества');
     assert(parseFloat(getComputedStyle(tabEls[1].$('.tab-tail')).width) >= 18, 'место под крестик резервируется в хвосте вкладки');
     assert(parseFloat(getComputedStyle(closeBtn).opacity) > 0.8, 'крестик неактивной вкладки виден сразу, а не только при наведении/выборе');
     eq(getComputedStyle(closeBtn).pointerEvents, 'auto', 'крестик всегда кликабелен');
@@ -291,23 +293,23 @@ await test('oda-tabs: группы по иконкам на цветной пл�
     eq(chips[0].$('.group-icon')?.icon, 'carbon:pin-filled', 'у fixed-группы иконка закрепления');
     assert((chips[0].$('.group-pill')?.getAttribute('title') || '').includes('Закреплённые'), 'подсказка fixed-группы');
     eq(Boolean(chips[0].$('.group-cross')), false, 'у fixed-группы нет массового закрытия');
-    eq(Boolean(chips[0].$('.group-count')), false, 'у открытой fixed-группы счётчик не показан');
+    eq(chips[0].$('.group-count')?.textContent.trim(), '1', 'у открытой fixed-группы показана метка количества');
+    eq(Boolean(chips[0].$('.group-close-inline')), false, 'у fixed-группы нет крестика-ховера');
     assert(!chips[0].nextElementSibling?.$('.group-close'), 'после fixed-группы нет крестика закрытия');
     const pinnedTab = tabs.$$('oda-tabs-tab').find(t => t.getAttribute('kind') === 'tab' && (t.$('.tab-label')?.textContent || '').includes('Закреплённая'));
     assert(pinnedTab, 'закреплённая вкладка внутри fixed-группы');
     eq(pinnedTab.getAttribute('group-pos'), 'only', 'единственная закреплённая — group-pos=only');
     assert(pinnedTab.hasAttribute('group-end'), 'последняя вкладка fixed-группы закрывает плашку справа');
-    assert(String(pinnedTab.style.getPropertyValue('--tab-tint')).toLowerCase().includes('f59e0b'), 'fixed-группа окрашена цветом закрепления');
+    const pinnedTint = String(ODA.workspaceGroupTint('__pinned__')).toLowerCase();
+    assert(String(pinnedTab.style.getPropertyValue('--tab-tint')).toLowerCase().includes(pinnedTint.replace('#', '')), 'fixed-группа окрашена своим HSV-сектором');
 
     eq(chips[1].$('.group-icon')?.icon, 'odant:structure', 'иконка группы Структура вместо названия');
     eq(Boolean(chips[1].$('.group-label')), false, 'текстовой подписи группы в плашке нет');
     eq(Boolean(chips[2].$('.group-icon')), true, 'у свёрнутой группы Файлы есть иконка');
     eq(chips[2].$('.group-icon')?.icon, 'carbon:document-multiple', 'иконка группы Файлы из workspaceGroup.icon');
     eq(chips[2].$('.group-count')?.textContent.trim(), '4', 'свёрнутая группа показывает количество (3 вкладки стека + 1)');
-    eq(Boolean(chips[2].$('.group-cross')), false, 'у свёрнутой группы нет крестика внутри плашки — закрытие только в конце раскрытой группы');
-    chips[2].$('.group-pill').dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
-    eq(chips[2].$('.group-count')?.textContent.trim(), '4', 'при ховере количество у свёрнутой группы остаётся видимым');
-    eq(Boolean(chips[2].$('.group-cross')), false, 'при ховере крестик внутри плашки не появляется');
+    eq(Boolean(chips[2].$('.group-close-inline')), true, 'у закрываемой группы есть крестик-пилюля (на ховере вместо количества)');
+    assert(chips[2].$('.group-pill').classList.contains('closable'), 'плашка закрываемой группы помечена closable (CSS-ховер количество → ×)');
     eq(Boolean(chips[2].$('.group-label')), false, 'у свёрнутой группы тоже иконка вместо названия');
     const structTab = tabs.$$('oda-tabs-tab').find(t => t.getAttribute('kind') === 'tab' && (t.$('.tab-label')?.textContent || '').includes('Проект 1'));
     assert(!!structTab, 'вкладка внутри группы');
@@ -316,12 +318,15 @@ await test('oda-tabs: группы по иконкам на цветной пл�
     eq(Boolean(structTab.$('.group-line')), false, 'линии «направления вверх» у вкладок группы нет');
     eq(getComputedStyle(structTab).borderTopWidth, '0px', 'сверху активная вкладка группы открыта');
     eq(getComputedStyle(structTab).borderBottomWidth, '0px', 'активная вкладка группы без нижней обводки');
-    eq(getComputedStyle(structTab.$('.panel')).borderRadius, '0px', 'у вкладки группы нет скруглений — прямоугольный сегмент');
+    eq(getComputedStyle(structTab.$('.panel')).borderRadius, '4px', 'у вкладки группы скруглённые углы 4px');
     assert(getComputedStyle(chips[2].$('.group-pill')).borderRadius !== '0px', 'у свёрнутой группы скругления сохраняются');
     assert(getComputedStyle(structTab.$('.panel')).backgroundColor !== 'rgba(0, 0, 0, 0)', 'активная вкладка группы контрастная (светлый фон темы)');
     const closeCap = tabs.$$('oda-tabs-tab').find(t => t.getAttribute('kind') === 'group-close');
     assert(!!closeCap, 'у открытой группы в конце крестик закрытия всей группы');
     eq(closeCap.entry?.group, 'structure', 'крестик в конце плашки относится к своей группе');
+    eq(getComputedStyle(closeCap.$('.group-close')).borderRadius, '4px', 'крестик группы — та же пилюля 4px, что и метка количества');
+    eq(getComputedStyle(closeCap.$('.group-close')).height, '16px', 'высота крестика группы как у .group-count');
+    eq(getComputedStyle(chips[2].$('.group-count')).borderRadius, '4px', 'метка количества — пилюля 4px');
 
     // Аккордеон + крестик закрытия группы
     let closedGroup = '';
@@ -338,12 +343,14 @@ await test('oda-tabs: группы по иконкам на цветной пл�
     eq(chips[1].entry?.collapsed, true, 'Структура свёрнута');
     eq(chips[2].entry?.collapsed, false, 'Файлы развёрнуты');
     eq(chips[1].$('.group-count')?.textContent.trim(), '2', 'свёрнутая Структура показывает количество');
-    eq(Boolean(chips[2].$('.group-count')), false, 'у открытой группы счётчик не показан');
+    eq(chips[2].$('.group-count')?.textContent.trim(), '4', 'у открытой группы метка количества тоже показана');
     const fileTab = tabs.$$('oda-tabs-tab').find(t => t.getAttribute('kind') === 'tab' && (t.$('.tab-label')?.textContent || '').includes('Файл 1'));
     assert(!!fileTab, 'вкладка Файл 1 внутри открытой группы');
-    eq(getComputedStyle(fileTab.$('.panel')).borderRadius, '0px', 'у вкладок группы нет скруглений');
+    eq(getComputedStyle(fileTab.$('.panel')).borderRadius, '4px', 'у вкладок группы скруглённые углы 4px');
     const fileBg = (getComputedStyle(fileTab).backgroundColor.match(/[\d.]+/g) || []).map(Number);
-    assert(fileBg.length >= 3 && fileBg[0] > 180 && fileBg[1] > 80 && fileBg[1] < 160 && fileBg[2] < 60, `неактивная вкладка окрашена сплошным цветом группы (${getComputedStyle(fileTab).backgroundColor})`);
+    const filesHex = String(ODA.workspaceGroupTint('files')).toLowerCase().replace('#', '');
+    const filesRgb = [0, 2, 4].map(i => parseInt(filesHex.slice(i, i + 2), 16));
+    assert(fileBg.length >= 3 && fileBg.slice(0, 3).every((v, i) => Math.abs(v - filesRgb[i]) <= 3), `неактивная вкладка окрашена HSV-сектором группы files (${getComputedStyle(fileTab).backgroundColor} vs ${filesHex})`);
 
     // Fixed-группа сворачивается вручную, но аккордеон её не сворачивает
     chips[0].$('.group-pill').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));

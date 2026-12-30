@@ -71,11 +71,16 @@ await test('нижние вкладки: группы workspaceGroup, стеки
     assert(projStack, '2+ проектов собираются в стек');
     eq(projStack.count, 2, 'счётчик стека проектов');
     eq(projStack.stackLabel, 'Проекты', 'подпись стека проектов');
+    eq(projStack.label, 'Проекты', 'ни одна вкладка стека не активна — показано название подгруппы, а не последняя вкладка');
+    eq(projStack.icon, 'carbon:rocket', 'у неактивного стека иконка подгруппы');
+    eq(projStack.active, false, 'неактивный стек не подсвечен');
     eq(projStack.group, 'structure', 'стек относится к группе Структура');
     const dataStack = items.find(it => it.kind === 'stack' && it.stackKey === 'data:/PROJECTS/Org/Accounting');
     assert(dataStack, 'счета одного корневого класса собираются в стек');
     eq(dataStack.count, 2, 'счётчик стека данных');
     eq(dataStack.stackLabel, 'Журнал проводок', 'подпись стека — корневой класс данных');
+    eq(dataStack.label, 'Журнал проводок', 'неактивный стек данных показывает название подгруппы');
+    eq(dataStack.icon, 'lineawesome:journal-whills-solid', 'иконка подгруппы данных в заголовке стека');
     eq(dataStack.group, 'data', 'стек данных в группе Данные');
     eq(items.find(it => it.stackKey === 'file:png').kind, 'tab', 'одиночный .png остаётся вкладкой');
     eq(items.find(it => it.stackKey === 'file:jpg').kind, 'tab', 'одиночный .jpg остаётся вкладкой, а не склеивается с .png');
@@ -88,6 +93,33 @@ await test('нижние вкладки: группы workspaceGroup, стеки
     const fallbackGroup = Object.getOwnPropertyDescriptor(explorerProto, '_groupForItem').value.call(exp, {});
     eq(fallbackGroup.key, 'other', 'неизвестный тип — группа по умолчанию');
     eq(fallbackGroup.order, 90, 'группа Прочее — последняя');
+
+    // Подгруппа «Задачи» внутри первой группы закреплённых: только активные закреплённые задачи всех точек
+    const prevFeed = exp._taskFeedData;
+    exp._taskFeedData = {
+        groups: [
+            { pointPath: '/P', label: 'Проект', icon: 'carbon:rocket', tasks: [
+                { path: '/P/task/a', title: 'Активная закреплённая', status: 'running', updatedAt: 1, pinned: true },
+                { path: '/P/task/b', title: 'Завершённая закреплённая', status: 'done', updatedAt: 2, pinned: true },
+            ] },
+            { pointPath: '/Q', label: 'Роль', icon: 'odant:structure', tasks: [
+                { path: '/Q/task/c', title: 'Ждёт ответа', status: 'waiting', updatedAt: 3, pinned: true },
+                { path: '/Q/task/d', title: 'Не закреплена', status: 'needs_review', updatedAt: 4, pinned: false },
+            ] },
+        ],
+    };
+    const withTasks = exp.bookmarkTabItems;
+    const tasksStack = withTasks.find(it => it.pinnedTasksStack);
+    assert(tasksStack, 'в закреплённой группе есть подгруппа задач');
+    eq(tasksStack.kind, 'stack', 'подгруппа задач — стек');
+    eq(tasksStack.pinned, true, 'подгруппа задач внутри первой группы закреплённых');
+    eq(tasksStack.count, 2, 'только активные закреплённые задачи (running/waiting)');
+    eq(tasksStack.label, 'Задачи', 'название подгруппы');
+    eq(tasksStack.icon, 'carbon:task', 'иконка подгруппы задач');
+    eq(tasksStack.items.map(t => t.path).join(','), '/P/task/a,/Q/task/c', 'задачи собраны со всех доступных точек');
+    eq(withTasks[0].short, '/pin.png', 'закреплённые вкладки идут перед подгруппой задач');
+    assert(withTasks.indexOf(tasksStack) < withTasks.findIndex(it => it.kind === 'stack' && it.stackKey === 'type:$project'), 'подгруппа задач внутри закреплённых, до обычных групп');
+    exp._taskFeedData = prevFeed;
 });
 
 await test('нижние вкладки: закрепление, закрытие группы/всех и соседняя активная', async () => {
@@ -426,7 +458,7 @@ await test('нижние вкладки: группы Chrome-стиля, сте�
         assert(!!pinnedTab.$('.panel'), 'закреплённая вкладка отрисована');
         assert(!!pinnedTab.$('.pin-mark'), 'у закреплённой вкладки есть иголка');
         eq(!!pinnedTab.$('.close-btn'), false, 'у закреплённой вкладки нет крестика');
-        assert(String(pinnedTab.style.getPropertyValue('--tab-tint')).toLowerCase().includes('f59e0b'), 'цвет fixed-группы передан закреплённой вкладке');
+        assert(String(pinnedTab.style.getPropertyValue('--tab-tint')).toLowerCase().includes(String(ODA.workspaceGroupTint('__pinned__')).toLowerCase().replace('#', '')), 'цвет fixed-группы (HSV-сектор) передан закреплённой вкладке');
         eq(tabs[2].getAttribute('kind'), 'divider', 'между fixed-группой и остальными группами есть разделитель');
         assert(!!tabs[2].$('.divider'), 'разделитель групп отрисован');
 
@@ -436,7 +468,7 @@ await test('нижние вкладки: группы Chrome-стиля, сте�
         const fixedChip = chipOf(bar, '__pinned__');
         assert(fixedChip && fixedChip.hasAttribute('fixed-group') && fixedChip.hasAttribute('first-group'), 'fixed-группа всегда первая');
         eq(fixedChip.$('.group-icon')?.icon, 'carbon:pin-filled', 'иконка fixed-группы — закрепление');
-        assert(String(fixedChip.style.getPropertyValue('--tab-tint')).toLowerCase().includes('f59e0b'), 'плашка fixed-группы окрашена');
+        assert(String(fixedChip.style.getPropertyValue('--tab-tint')).toLowerCase().includes(String(ODA.workspaceGroupTint('__pinned__')).toLowerCase().replace('#', '')), 'плашка fixed-группы окрашена своим HSV-сектором');
         eq(chipOf(bar, 'structure').$('.group-icon')?.icon, 'odant:structure', 'иконка группы Структура');
         eq(chipOf(bar, 'data').$('.group-icon')?.icon, 'carbon:data-table', 'иконка группы Данные');
         eq(chipOf(bar, 'files').$('.group-icon')?.icon, 'carbon:document-multiple', 'иконка группы Файлы');
@@ -458,13 +490,16 @@ await test('нижние вкладки: группы Chrome-стиля, сте�
         const roleTab = groupMember(bar, 'Роль 1');
         assert(roleTab, 'одиночная роль внутри группы Структура');
         eq(roleTab.getAttribute('group-pos'), 'end', 'последний элемент группы — group-pos=end');
-        assert(String(roleTab.style.getPropertyValue('--tab-tint')).toLowerCase().includes('2563eb'), 'вкладка группы получает цвет группы');
-        // Плашки со скруглениями без «направления вверх»; у открытой группы крестик в конце плашки
+        const structTint = String(ODA.workspaceGroupTint('structure')).toLowerCase();
+        assert(String(roleTab.style.getPropertyValue('--tab-tint')).toLowerCase().includes(structTint.replace('#', '')), 'вкладка группы получает HSV-сектор группы');
+        // Плашки со скруглениями 4px; у открытой группы крестик в конце плашки
         eq(!!projStack.$('.group-line'), false, 'линии «направления вверх» нет');
         eq(getComputedStyle(projStack).borderBottomWidth, '0px', 'активная вкладка группы без нижней обводки');
-        eq(getComputedStyle(projStack.$('.panel')).borderRadius, '0px', 'вкладка группы — прямоугольный сегмент без скруглений');
+        eq(getComputedStyle(projStack.$('.panel')).borderRadius, '4px', 'вкладка группы скруглена на 4px');
         const roleBg = (getComputedStyle(roleTab).backgroundColor.match(/[\d.]+/g) || []).map(Number);
-        assert(roleBg.length >= 3 && roleBg[0] < 90 && roleBg[1] < 140 && roleBg[2] > 190, `неактивная вкладка группы окрашена сплошным цветом группы (${getComputedStyle(roleTab).backgroundColor})`);
+        const stHex = structTint.replace('#', '');
+        const stRgb = [0, 2, 4].map(i => parseInt(stHex.slice(i, i + 2), 16));
+        assert(roleBg.length >= 3 && roleBg.slice(0, 3).every((v, i) => Math.abs(v - stRgb[i]) <= 3), `неактивная вкладка группы окрашена сплошным цветом группы (${getComputedStyle(roleTab).backgroundColor} vs ${structTint})`);
         assert(getComputedStyle(chipOf(bar, 'structure').$('.group-pill')).borderRadius !== '0px', 'у плашки группы скругления сохраняются');
         const structClose = groupTabs(bar, 'group-close').find(t => t.entry?.group === 'structure');
         assert(!!structClose, 'у открытой Структуры крестик в конце плашки');
@@ -472,7 +507,7 @@ await test('нижние вкладки: группы Chrome-стиля, сте�
         // Аккордеон: раскрытие Данных сворачивает Структуру; счета собраны в стек
         await ensureGroupOpen(bar, 'data');
         eq(chipOf(bar, 'structure')?.entry?.collapsed, true, 'раскрытие Данных свернуло Структуру');
-        const dataStack = groupMember(bar, '60 Расчёты с поставщиками');
+        const dataStack = groupMember(bar, 'Журнал проводок');
         assert(dataStack && dataStack.getAttribute('kind') === 'stack', 'счета REGISTER собраны в стек по корневому классу данных');
         eq(dataStack.$('.tab-badge')?.textContent.trim(), '2', 'стек данных показывает счётчик [N]');
         const dataClose = groupTabs(bar, 'group-close').find(t => t.entry?.group === 'data');
@@ -481,7 +516,7 @@ await test('нижние вкладки: группы Chrome-стиля, сте�
         // Раскрытие Файлов сворачивает Данные; стеки и одиночные вкладки
         await ensureGroupOpen(bar, 'files');
         eq(chipOf(bar, 'data')?.entry?.collapsed, true, 'раскрытие Файлов свернуло Данные');
-        const mdStack = groupMember(bar, 'Документ 2');
+        const mdStack = groupMember(bar, 'Файлы .md');
         assert(mdStack && mdStack.getAttribute('kind') === 'stack', 'два .md собраны в стек по расширению');
         eq(mdStack.$('.tab-badge')?.textContent.trim(), '2', 'счётчик стека .md');
         const filesClose = groupTabs(bar, 'group-close').find(t => t.entry?.group === 'files');
@@ -562,7 +597,7 @@ await test('нижние вкладки: группы Chrome-стиля, сте�
         // Закрытие вкладки из поповера стека .md (остаётся 1) — вкладка убрана из pages
         await ensureGroupOpen(bar, 'files');
         tabs = bar.$$('oda-tabs-tab');
-        const mdStackNow = groupMember(bar, 'Документ 2') || groupMember(bar, 'Документ 1');
+        const mdStackNow = groupMember(bar, 'Файлы .md');
         assert(mdStackNow, 'стек .md существует');
         mdStackNow.$('.panel').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
         await waitFor(() => opened.length === 1, 'поповер стека .md открыт');
@@ -582,7 +617,7 @@ await test('нижние вкладки: группы Chrome-стиля, сте�
         ex.bookmarks = [...ex.bookmarks, { ...ex.bookmarks.find(b => b.short === '/PROJECTS/Org/img.png'), url: u('/PROJECTS/Org/img2.png'), short: '/PROJECTS/Org/img2.png', label: 'Фото PNG 2', title: 'Фото PNG 2' }];
         await ensureGroupOpen(bar, 'files');
         const pngStack = await waitFor(() => {
-            const el = groupMember(bar, 'Фото PNG');
+            const el = groupMember(bar, 'Файлы .png');
             return el && el.getAttribute('kind') === 'stack' ? el : null;
         }, 'стек .png появился');
         eq(pngStack.getAttribute('kind'), 'stack', '.png-вкладки собрались в стек по расширению');

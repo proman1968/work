@@ -1344,14 +1344,14 @@ describe('архитектура представлений формы (VIEW п�
                     .map(i => i.id);
             };
 
-            assert.deepEqual(await viewsOf(reg, 'BOSS'), ['search', 'system', 'journal', 'sheet'], 'Журнал проводок: у BOSS базовые виды первыми (Поиск, Система), затем отчёты');
+            assert.deepEqual(await viewsOf(reg, 'BOSS'), ['system', 'search', 'journal', 'sheet'], 'Журнал проводок: у BOSS базовые виды первыми (Система, Поиск), затем отчёты');
             assert.deepEqual(await viewsOf(reg, 'MEMBER'), ['search', 'journal', 'sheet'], 'Журнал проводок: у не-BOSS Поиск и рабочие виды без Системы');
 
-            assert.deepEqual(await viewsOf(acc, 'BOSS'), ['search', 'system', 'turnovers', 'analysis', 'postings'], 'Счёт: у BOSS базовые (Поиск, Система), затем Обороты, Анализ, Проводки');
+            assert.deepEqual(await viewsOf(acc, 'BOSS'), ['system', 'search', 'turnovers', 'analysis', 'postings'], 'Счёт: у BOSS базовые (Система, Поиск), затем Обороты, Анализ, Проводки');
             assert.deepEqual(await viewsOf(acc, 'MEMBER'), ['search', 'turnovers', 'analysis', 'postings'], 'Счёт: у не-BOSS Поиск, Обороты, Анализ, Проводки без Системы');
 
             const modNode = await WORK.get_item('/PLUGINS/Accounting');
-            assert.deepEqual(await viewsOf(modNode, 'BOSS'), ['search', 'system'], 'Модуль: у BOSS Поиск и Система (с Файлами внутри)');
+            assert.deepEqual(await viewsOf(modNode, 'BOSS'), ['system', 'search'], 'Модуль: у BOSS Система и Поиск (с Файлами внутри)');
             assert.deepEqual(await viewsOf(modNode, 'MEMBER'), ['search'], 'Модуль: у не-BOSS Поиск, системные настройки скрыты');
 
             const accBossRoot = await acc.handlers({ path: '//form', role: 'BOSS' });
@@ -1361,8 +1361,8 @@ describe('архитектура представлений формы (VIEW п�
                 .map(i => i.id);
             assert.deepEqual(serviceIds, ['turnovers', 'analysis', 'postings'], 'сервисные $handler счёта для подвала формы');
 
-            assert.deepEqual(await viewsOf(sales, 'BOSS'), ['chat', 'search', 'system', 'calendar', 'email'], 'Роль ($role): у BOSS 5 представлений формы $structure (базовые первыми)');
-            assert.deepEqual(await viewsOf(sales, 'USER'), ['chat', 'search', 'system', 'calendar', 'email'], 'Роль ($role): у назначенного USER доступны рабочие виды и Система (для управления ai/ и дочерними ролями)');
+            assert.deepEqual(await viewsOf(sales, 'BOSS'), ['chat', 'system', 'search', 'calendar', 'email'], 'Роль ($role): у BOSS 5 представлений формы $structure (базовые первыми: Чат, Система, Поиск)');
+            assert.deepEqual(await viewsOf(sales, 'USER'), ['chat', 'system', 'search', 'calendar', 'email'], 'Роль ($role): у назначенного USER доступны рабочие виды и Система (для управления ai/ и дочерними ролями)');
 
             const sysMeta = (await import('../$server/$folder/handlers/pages/form/system/$handler/class.js')).default;
             assert.equal(sysMeta.layout, 'sidebar', 'в представлении Система разделы расположены в левом боковом меню (layout: sidebar)');
