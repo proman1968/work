@@ -88,6 +88,61 @@ export function pathsOf(workRoot) {
     };
 }
 
+/**
+ * Параметры health-check живого процесса (ловим зависание event loop, а не только выход):
+ * по умолчанию включён — раз в минуту HTTP-пинг, 3 неудачи подряд → принудительный перезапуск;
+ * после старта процесса даётся пауза graceMs на загрузку. `WORK_HEALTHCHECK=0` — выключить.
+ */
+export function resolveHealthCheckConfig(env = process.env) {
+    const off = env.WORK_HEALTHCHECK === '0' || env.WORK_HEALTHCHECK === 'false';
+    const intervalMs = Math.max(5000, Number(env.WORK_HEALTHCHECK_MS) || 60_000);
+    const graceRaw = env.WORK_HEALTHCHECK_GRACE_MS;
+    const graceMs = graceRaw !== undefined && graceRaw !== '' && Number.isFinite(Number(graceRaw))
+        ? Math.max(0, Number(graceRaw))
+        : 60_000;
+    return {
+        enabled: !off,
+        intervalMs,
+        timeoutMs: Math.min(intervalMs, Math.max(500, Number(env.WORK_HEALTHCHECK_TIMEOUT_MS) || 5000)),
+        fails: Math.max(1, Math.min(20, Number(env.WORK_HEALTHCHECK_FAILS) || 3)),
+        graceMs,
+    };
+}
+
+/**
+ * Флаги node для дочернего процесса из окружения watchdog:
+ * `WORK_INSPECT=1` → `--inspect=127.0.0.1:<WORK_INSPECT_PORT||9229>` (NODE_OPTIONS watchdog вырезает),
+ * `WORK_HEAP_MB=8192` → `--max-old-space-size=8192`.
+ */
+export function buildChildNodeArgs(env = process.env) {
+    const args = [];
+    if (env.WORK_INSPECT === '1' || env.WORK_INSPECT === 'true') {
+        const port = Number(env.WORK_INSPECT_PORT) || 9229;
+        args.push(`--inspect=127.0.0.1:${port}`);
+    }
+    const heapMb = Number(env.WORK_HEAP_MB);
+    if (Number.isInteger(heapMb) && heapMb >= 512 && heapMb <= 65536)
+        args.push(`--max-old-space-size=${heapMb}`);
+    return args;
+}
+
+/**
+ * Решение супервизора после выхода ребёнка:
+ * 'stop' — штатная остановка (маркер work.stopped); 'restart-now' — запрошен перезапуск
+ * (restart-request.json или код 75); 'restart' — перезапуск с backoff (в т.ч. код 0 без маркера
+ * остановки: сервер не должен «исчезать» и лежать до ручного старта).
+ */
+export function classifyExit({ exitCode, exitSignal = null, stopped = false, restartRequest = false, restartReason = '' } = {}) {
+    if (stopped)
+        return 'stop';
+    // Перезапуск по охране heap — с backoff, как аварийный (антицикл при стойком превышении порога).
+    if (restartRequest && restartReason === 'heap_guard')
+        return 'restart';
+    if (restartRequest || exitCode === RESTART_EXIT_CODE)
+        return 'restart-now';
+    return 'restart';
+}
+
 export function isPidAlive(pid) {
     const n = Number(pid);
     if (!Number.isInteger(n) || n <= 0)
@@ -139,7 +194,7 @@ export function isPortOpen(port, host = '127.0.0.1', timeoutMs = 1000) {
     });
 }
 
-function checkHttpReady(port, host = '127.0.0.1', timeoutMs = 1500) {
+export function checkHttpReady(port, host = '127.0.0.1', timeoutMs = 1500) {
     return new Promise((resolve) => {
         const req = http.get({ host, port, path: '/favicon.ico', timeout: timeoutMs }, (res) => {
             res.resume();
@@ -349,22 +404,59 @@ export async function runSupervisor({ workRoot = resolveWorkRoot(), boot = false
 
             let exitCode = 0;
             let exitSignal = null;
+            const hc = resolveHealthCheckConfig(process.env);
+            const hcPort = resolveWorkPort(workRoot);
+            let healthTimer = null;
             try {
                 await new Promise((resolve) => {
-                    const child = childProcess.spawn(process.execPath, [entryScript], {
+                    const child = childProcess.spawn(process.execPath, [...buildChildNodeArgs(childEnv), entryScript], {
                         cwd: workRoot,
                         env: childEnv,
                         windowsHide: true,
                         stdio: ['ignore', logFd, logFd],
                     });
                     currentChild = child;
+                    let exited = false;
+                    let healthKills = 0;
+                    if (hc.enabled) {
+                        let checking = false;
+                        healthTimer = setInterval(async () => {
+                            if (checking || exited || healthKills > 0 || stopping || fs.existsSync(p.stoppedMarker))
+                                return;
+                            if (Date.now() - startedAt < hc.graceMs)
+                                return;
+                            checking = true;
+                            let ok = false;
+                            try { ok = await checkHttpReady(hcPort, '127.0.0.1', hc.timeoutMs); }
+                            finally { checking = false; }
+                            if (exited || stopping || fs.existsSync(p.stoppedMarker))
+                                return;
+                            if (ok) {
+                                healthKills = 0;
+                                return;
+                            }
+                            healthKills++;
+                            if (healthKills < hc.fails)
+                                return;
+                            healthKills = 0;
+                            appendLog(p.logFile, `[watchdog] health-check: сервер не ответил ${hc.fails} проверок подряд (порт ${hcPort}) — принудительный перезапуск`);
+                            try { child.kill('SIGTERM'); } catch { /* ignore */ }
+                            const hard = setTimeout(() => {
+                                try { if (!exited) child.kill('SIGKILL'); } catch { /* ignore */ }
+                            }, 5000);
+                            hard.unref?.();
+                        }, hc.intervalMs);
+                        healthTimer.unref?.();
+                    }
                     child.once('exit', (code, sig) => {
+                        exited = true;
                         exitCode = code ?? 1;
                         exitSignal = sig || null;
                         currentChild = null;
                         resolve();
                     });
                     child.once('error', (err) => {
+                        exited = true;
                         appendLog(p.logFile, `[watchdog] ошибка запуска child: ${err?.message || err}`);
                         exitCode = 1;
                         currentChild = null;
@@ -373,48 +465,56 @@ export async function runSupervisor({ workRoot = resolveWorkRoot(), boot = false
                 });
             }
             finally {
+                if (healthTimer)
+                    clearInterval(healthTimer);
                 try { fs.closeSync(logFd); } catch { /* ignore */ }
             }
 
-            if (stopping || fs.existsSync(p.stoppedMarker)) {
+            const hasRestartReq = fs.existsSync(p.restartRequest);
+            let req = null;
+            if (hasRestartReq) {
+                try { req = JSON.parse(fs.readFileSync(p.restartRequest, 'utf8')); }
+                catch { req = null; }
+            }
+            const decision = classifyExit({
+                exitCode,
+                exitSignal,
+                stopped: Boolean(stopping || fs.existsSync(p.stoppedMarker)),
+                restartRequest: hasRestartReq,
+                restartReason: req?.reason || '',
+            });
+            if (decision === 'stop') {
                 appendLog(p.logFile, '[watchdog] остановка подтверждена (work.stopped).');
                 break;
             }
 
-            // Штатный запрос перезапуска из UI (restart_normal / version_update_restart)
-            if (fs.existsSync(p.restartRequest)) {
-                try {
-                    const req = JSON.parse(fs.readFileSync(p.restartRequest, 'utf8'));
+            // Штатный запрос перезапуска из UI (restart_normal / version_update_restart) или код 75
+            if (decision === 'restart-now') {
+                if (hasRestartReq) {
                     if (req?.env && typeof req.env === 'object')
                         nextExtraEnv = req.env;
+                    try { fs.rmSync(p.restartRequest, { force: true }); } catch { /* ignore */ }
+                    appendLog(p.logFile, `[watchdog] штатный перезапуск (reason=${req?.reason || '-'}, code=${exitCode}, sig=${exitSignal || '-'})`);
                 }
-                catch { /* ignore */ }
+                else
+                    appendLog(p.logFile, `[watchdog] перезапуск по коду ${RESTART_EXIT_CODE}`);
+                attempt = 0;
+                await new Promise(r => setTimeout(r, 400));
+                continue;
+            }
+
+            // Сюда попадает и выход по охране heap (reason=heap_guard): запрос снимаем, перезапуск с backoff.
+            if (hasRestartReq) {
+                if (req?.env && typeof req.env === 'object')
+                    nextExtraEnv = req.env;
                 try { fs.rmSync(p.restartRequest, { force: true }); } catch { /* ignore */ }
-                attempt = 0;
-                appendLog(p.logFile, `[watchdog] штатный перезапуск (code=${exitCode}, sig=${exitSignal || '-'})`);
-                await new Promise(r => setTimeout(r, 400));
-                continue;
             }
-
-            if (exitCode === RESTART_EXIT_CODE) {
-                attempt = 0;
-                appendLog(p.logFile, `[watchdog] перезапуск по коду ${RESTART_EXIT_CODE}`);
-                await new Promise(r => setTimeout(r, 400));
-                continue;
-            }
-
-            // Если сервер вышел чисто с кодом 0 без restart-request (например, другой процесс перехватил порт или SIGTERM)
-            if (exitCode === 0 && !exitSignal) {
-                appendLog(p.logFile, '[watchdog] сервер завершился с кодом 0, watchdog останавливается.');
-                break;
-            }
-
             const livedMs = Date.now() - startedAt;
             if (livedMs >= HEALTHY_RUN_MS)
                 attempt = 0;
             const waitMs = backoffForAttempt(attempt);
             attempt++;
-            appendLog(p.logFile, `[watchdog] аварийное завершение (code=${exitCode}, sig=${exitSignal || '-'}, uptime=${Math.round(livedMs / 1000)}с). Перезапуск через ${Math.round(waitMs / 1000)}с...`);
+            appendLog(p.logFile, `[watchdog] аварийное завершение (reason=${req?.reason || '-'}, code=${exitCode}, sig=${exitSignal || '-'}, uptime=${Math.round(livedMs / 1000)}с). Перезапуск через ${Math.round(waitMs / 1000)}с...`);
             await new Promise(r => setTimeout(r, waitMs));
         }
     }

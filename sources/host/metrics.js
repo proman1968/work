@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import v8 from 'node:v8';
+import { checkHeapGuard } from './heap-guard.js';
 
 export const METRICS_INTERVAL_MS = 30_000;
 export const METRICS_RING_MAX = 240;
@@ -30,6 +31,23 @@ let _intervalMs = 0;
 let _filePath = '';
 let _maxBytes = METRICS_MAX_BYTES;
 let _lastCpu = null;
+let _startedAt = 0;
+let _disabledReason = '';
+
+/** Отметить, почему телеметрия не запущена (WORK_TEST / WORK_METRICS=0) — видно в metrics_snapshot. */
+export function markMetricsDisabled(reason) {
+    _disabledReason = String(reason || '');
+}
+
+/** Статус сбора телеметрии: запущен ли, с какого времени, причина отключения. */
+export function metricsStatus() {
+    return {
+        enabled: _intervalMs > 0,
+        intervalMs: _intervalMs,
+        startedAt: _startedAt || null,
+        disabledReason: _disabledReason || null,
+    };
+}
 
 /** Учесть событие фоновой активности (connect/close/terminate, события watch, тики и т.п.). */
 export function metricsInc(name, n = 1) {
@@ -79,6 +97,8 @@ export function resetMetricsForTests() {
     _filePath = '';
     _maxBytes = METRICS_MAX_BYTES;
     _lastCpu = null;
+    _startedAt = 0;
+    _disabledReason = '';
     _engineCache = null;
 }
 
@@ -297,19 +317,36 @@ export function readMetricsTail(filePath, lines = 100) {
 }
 
 const ENGINE_CACHE_MS = 5 * 60_000;
+export const ENGINE_TIMEOUT_MS = 3000;
 let _engineCache = null;
 
+/**
+ * Статус локального движка с таймаутом: зависший импорт/статус не должен останавливать запись
+ * снимков телеметрии (иначе при деградации теряется вся диагностика инцидента).
+ */
 async function collectEngineInfo(now = Date.now()) {
     if (_engineCache && now - _engineCache.at < ENGINE_CACHE_MS)
         return _engineCache.value;
     let value = null;
+    let timedOut = false;
+    let timer = null;
     try {
-        const m = await import('../modules/trainer/local-engine.js');
-        const st = m.getLocalEngineStatus?.({});
+        const timeout = new Promise(resolve => {
+            timer = setTimeout(() => { timedOut = true; resolve(null); }, ENGINE_TIMEOUT_MS);
+            timer.unref?.();
+        });
+        const m = await Promise.race([import('../modules/trainer/local-engine.js'), timeout]);
+        const st = m?.getLocalEngineStatus?.({});
         if (st)
             value = { mode: st.mode, running: st.running, workerAlive: st.workerAlive, idleTimeoutMin: st.idleTimeoutMin, lastActivityAt: st.lastActivityAt };
     }
     catch { /* движок недоступен */ }
+    finally {
+        if (timer)
+            clearTimeout(timer);
+    }
+    if (timedOut)
+        metricsInc('metricsEngineTimeouts');
     _engineCache = { at: now, value };
     return value;
 }
@@ -317,14 +354,16 @@ async function collectEngineInfo(now = Date.now()) {
 /** Снять снимок, дополнить статусом движка, положить в кольцо и дописать в файл. */
 export async function sampleMetrics(now = Date.now()) {
     const sample = takeMetricsSample(now);
-    const engine = await collectEngineInfo(now);
+    let engine = null;
+    try { engine = await collectEngineInfo(now); } catch { engine = null; }
     if (engine)
         sample.engine = engine;
     _ring.push(sample);
     if (_ring.length > METRICS_RING_MAX)
         _ring.splice(0, _ring.length - METRICS_RING_MAX);
-    if (_filePath)
-        appendMetricsLine(_filePath, JSON.stringify(sample), _maxBytes);
+    if (_filePath && !appendMetricsLine(_filePath, JSON.stringify(sample), _maxBytes))
+        metricsInc('metricsWriteFails');
+    try { checkHeapGuard(sample); } catch { /* охрана heap не должна ронять телеметрию */ }
     return sample;
 }
 
@@ -333,6 +372,8 @@ export function startMetrics({ intervalMs, filePath, maxBytes } = {}) {
     if (_timer)
         return _timer;
     _intervalMs = Math.max(1000, Number(intervalMs) || Number(process.env.WORK_METRICS_MS) || METRICS_INTERVAL_MS);
+    _startedAt = Date.now();
+    _disabledReason = '';
     _filePath = filePath || rootMetricsLogPath();
     _maxBytes = Number(maxBytes) || METRICS_MAX_BYTES;
     try {

@@ -12,7 +12,7 @@ import { $server } from '../sources/server/server.js';
 import {
     metricsInc, metricsTiming, metricsCounters, takeMetricsSample, collectWsStats, collectTreeStats,
     appendMetricsLine, readMetricsTail, sampleMetrics, metricsRing, startMetrics, stopMetrics,
-    resetMetricsForTests, METRICS_RING_MAX,
+    resetMetricsForTests, METRICS_RING_MAX, metricsStatus, markMetricsDisabled, ENGINE_TIMEOUT_MS,
 } from '../sources/host/metrics.js';
 import { serverMetricsMethods } from '../sources/server/class/metrics.js';
 
@@ -141,6 +141,8 @@ it('методы $server metrics_snapshot/metrics_log_tail: READ-уровень,
         const { MEMBERS, LEVEL } = await import('../sources/server/access/gateway.js');
         assert.equal(MEMBERS.metrics_snapshot, LEVEL.READ, 'метод шлюза — READ (снимки обезличены)');
         assert.equal(MEMBERS.metrics_log_tail, LEVEL.READ, 'метод шлюза — READ (хвост обезличен)');
+        assert.equal(MEMBERS.supervisor_status, LEVEL.READ, 'статус надзора — READ (без путей и секретов)');
+        assert.equal(MEMBERS.heap_snapshot, LEVEL.BOSS, 'heap-снимок процесса — только BOSS');
         resetMetricsForTests();
         startMetrics({ intervalMs: 1000, filePath: file, maxBytes: 10_000 });
         await new Promise(r => setTimeout(r, 150));
@@ -155,6 +157,9 @@ it('методы $server metrics_snapshot/metrics_log_tail: READ-уровень,
         assert.ok(Array.isArray(snap.samples) && snap.samples.length >= 1);
         assert.ok(snap.samples.length <= 5);
         assert.equal(snap.intervalMs, 1000);
+        assert.equal(snap.enabled, true, 'телеметрия запущена');
+        assert.equal(typeof snap.startedAt, 'number');
+        assert.equal(snap.disabledReason, null);
         assert.ok(snap.counters && snap.timings);
 
         const tail = await serverMetricsMethods.metrics_log_tail.call(ctx, { lines: 1 });
@@ -175,4 +180,51 @@ it('методы $server metrics_snapshot/metrics_log_tail: READ-уровень,
         resetMetricsForTests();
         try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
     }
+});
+
+it('статус телеметрии: причина отключения видна в metrics_snapshot; таймаут статуса движка конечен', async () => {
+    resetMetricsForTests();
+    markMetricsDisabled('WORK_METRICS=0');
+    const st = metricsStatus();
+    assert.equal(st.enabled, false);
+    assert.equal(st.disabledReason, 'WORK_METRICS=0');
+    const ctx = {
+        assertAccess: async () => {},
+        constructor: { ACCESS_LEVEL: { READ: 'read' } },
+    };
+    const snap = await serverMetricsMethods.metrics_snapshot.call(ctx, { limit: 1 });
+    assert.equal(snap.intervalMs, 0);
+    assert.equal(snap.enabled, false);
+    assert.equal(snap.disabledReason, 'WORK_METRICS=0', 'видно, почему телеметрия не стартовала');
+    assert.ok(ENGINE_TIMEOUT_MS > 0 && ENGINE_TIMEOUT_MS <= 5000, 'ожидание статуса движка ограничено');
+    resetMetricsForTests();
+});
+
+it('supervisor_status: READ-метод отдаёт надзор/автозапуск/диагностику без путей; heap_snapshot — только BOSS', async () => {
+    const levels = [];
+    const ctx = {
+        assertAccess: async (_p, level) => { levels.push(level); },
+        constructor: { ACCESS_LEVEL: { READ: 'read' } },
+        roles: async () => [],
+    };
+    const st = await serverMetricsMethods.supervisor_status.call(ctx, {});
+    assert.deepEqual(levels, ['read']);
+    assert.equal(typeof st.watchdog, 'boolean');
+    assert.equal(typeof st.pid, 'number');
+    assert.equal(typeof st.inspect, 'boolean');
+    assert.ok(st.metrics && typeof st.metrics.enabled === 'boolean');
+    assert.ok(!JSON.stringify(st).includes(':\\'), 'без абсолютных путей');
+
+    await assert.rejects(
+        () => serverMetricsMethods.heap_snapshot.call(ctx, {}),
+        /Доступ запрещён/,
+        'без сессии — отказ',
+    );
+    await assert.rejects(
+        () => serverMetricsMethods.heap_snapshot.call(ctx, { session: { principal: { id: 'u1' } } }),
+        /Доступ запрещён/,
+        'не-BOSS — отказ',
+    );
+    assert.ok($server.prototype.heap_snapshot, 'метод объявлен на прототипе $server');
+    assert.ok($server.prototype.supervisor_status, 'метод объявлен на прототипе $server');
 });

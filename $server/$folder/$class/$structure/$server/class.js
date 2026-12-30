@@ -13,6 +13,8 @@ export default {
         export_distro: 'read',
         metrics_snapshot: 'read',
         metrics_log_tail: 'read',
+        supervisor_status: 'read',
+        heap_snapshot: 'admin',
     },
     async computeTreeSubtitle(p = {}) {
         const path = await import('node:path');
@@ -43,5 +45,17 @@ export default {
         const path = await import('node:path');
         const { serverMetricsMethods } = await import(pathToFileURL(path.resolve('sources/server/class/metrics.js')).href);
         return serverMetricsMethods.metrics_log_tail.call(this, params);
+    },
+    async supervisor_status(params = {}) {
+        const { pathToFileURL } = await import('node:url');
+        const path = await import('node:path');
+        const { serverMetricsMethods } = await import(pathToFileURL(path.resolve('sources/server/class/metrics.js')).href);
+        return serverMetricsMethods.supervisor_status.call(this, params);
+    },
+    async heap_snapshot(params = {}) {
+        const { pathToFileURL } = await import('node:url');
+        const path = await import('node:path');
+        const { serverMetricsMethods } = await import(pathToFileURL(path.resolve('sources/server/class/metrics.js')).href);
+        return serverMetricsMethods.heap_snapshot.call(this, params);
     },
 }
