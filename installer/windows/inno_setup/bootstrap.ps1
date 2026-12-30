@@ -51,25 +51,32 @@ $script:Steps += @('app', 'npm', 'autostart', 'start')
 $script:ProgressPath = if ($TmpDir) { Join-Path $TmpDir 'progress.ini' } else { Join-Path $env:TEMP 'work-progress.ini' }
 $script:ActivityPath = if ($TmpDir) { Join-Path $TmpDir 'activity.log' } else { Join-Path $env:TEMP 'work-activity.log' }
 
-function Write-ProgressIni([int]$step, [string]$key, [int]$percent, [string]$status, [long]$recv, [long]$tot, [int]$code) {
-    $content = "step=$step`nkey=$key`ntotal=$($script:Steps.Count)`npercent=$percent`nstatus=$status`ndl_received=$recv`ndl_total=$tot`nexitCode=$code`n"
+function Write-ProgressIni([int]$step, [string]$key, [int]$percent, [string]$status, [long]$recv, [long]$tot, [int]$code, [string]$phase = 'run') {
+    $content = "step=$step`nkey=$key`ntotal=$($script:Steps.Count)`npercent=$percent`nstatus=$status`ndl_received=$recv`ndl_total=$tot`nexitCode=$code`nphase=$phase`n"
     $tmpFile = "$($script:ProgressPath).tmp"
     [IO.File]::WriteAllText($tmpFile, $content, (New-Object System.Text.UTF8Encoding $false))
     Move-Item -Force -Path $tmpFile -Destination $script:ProgressPath
 }
-function Set-StepProgress([string]$key, [double]$fraction, [long]$recv = 0, [long]$tot = 0) {
+function Set-StepProgress([string]$key, [double]$fraction, [long]$recv = 0, [long]$tot = 0, [string]$phase = 'run') {
     $idx = [array]::IndexOf($script:Steps, $key) + 1
     $percent = [math]::Round((($idx - 1) + $fraction) / $script:Steps.Count * 100)
-    Write-ProgressIni $idx $key $percent 'running' $recv $tot 0
+    Write-ProgressIni $idx $key $percent 'running' $recv $tot 0 $phase
+}
+# Фаза шага (connect/download/meta/verify/extract/npm): Inno показывает её подписью,
+# чтобы пользователь отличал скачивание от локальной обработки и не ждал «зависшую сеть».
+function Set-Phase([string]$key, [string]$phase, [double]$fraction) {
+    Set-StepProgress $key $fraction 0 0 $phase
 }
 # Скачивание с байтовым прогрессом (ContentLength), троттлинг записи прогресса ~300 мс.
 function Download-WithProgress([string]$url, [string]$dest, [string]$key) {
     Log "скачивание $url"
+    Set-Phase $key 'connect' 0
     $req = [System.Net.HttpWebRequest]::Create($url)
     $req.UserAgent = 'odant-work-setup'
     $req.Timeout = 180000
     $req.ReadWriteTimeout = 180000
     $resp = $req.GetResponse()
+    Set-Phase $key 'download' 0
     $tot = $resp.ContentLength
     $rs = $resp.GetResponseStream()
     $fs = [System.IO.File]::Create($dest)
@@ -83,13 +90,13 @@ function Download-WithProgress([string]$url, [string]$dest, [string]$key) {
             if ($sw.ElapsedMilliseconds -ge 300) {
                 $f = 0.0
                 if ($tot -gt 0) { $f = $recv / $tot }
-                Set-StepProgress $key $f $recv $tot
+                Set-StepProgress $key ($f * 0.7) $recv $tot 'download'
                 $sw.Restart()
             }
         }
     }
     finally { $fs.Close(); $rs.Close(); $resp.Close() }
-    Set-StepProgress $key 1 $tot $tot
+    Set-StepProgress $key 0.7 $tot $tot 'download'
 }
 
 # Сетевые операции с ретраями (транзиентные 5xx/таймауты шлюза), backoff 2/4/6 с.
@@ -133,6 +140,7 @@ try {
     $npmCli = $null
     $nodeVersion = ''
     if ($NodeSource -eq 'private') {
+        Set-Phase 'node' 'meta' 0
         $index = Invoke-WithRetry { Invoke-RestMethod -Uri "$DistBase/index.json" -UseBasicParsing } 'index.json Node'
         $prefix = "v$NodeChannel."
         $release = $index | Where-Object { $_.version.StartsWith($prefix) -and ($_.files -contains 'win-x64-zip') } |
@@ -143,6 +151,8 @@ try {
         $zipName = "node-$ver-win-x64.zip"
         $zipPath = Join-Path $tmp $zipName
         Invoke-WithRetry { Download-WithProgress "$DistBase/$ver/$zipName" $zipPath 'node' } 'Node ZIP'
+        Set-Phase 'node' 'verify' 0.75
+        Log "проверка SHA-256 $zipName"
         $sumsPath = Join-Path $tmp 'SHASUMS256.txt'
         Invoke-WithRetry { Invoke-WebRequest -Uri "$DistBase/$ver/SHASUMS256.txt" -OutFile $sumsPath -UseBasicParsing } 'SHASUMS256' | Out-Null
         $expected = $null
@@ -151,8 +161,13 @@ try {
         }
         if (-not $expected) { Fail "в SHASUMS256.txt нет суммы для $zipName" }
         if ((Get-Sha256 $zipPath) -ne $expected) { Fail "контрольная сумма $zipName не совпала" }
+        Set-Phase 'node' 'extract' 0.8
+        Log "распаковка $zipName"
         $xdir = Join-Path $tmp 'x'
-        Expand-Archive -Path $zipPath -DestinationPath $xdir -Force
+        if (Test-Path $xdir) { Remove-Item -Recurse -Force $xdir }
+        # Expand-Archive (PS 5.1) тратит на Node-zip десятки секунд/минуты без прогресса; .NET ZipFile — секунды.
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [System.IO.Compression.ZipFile]::ExtractToDirectory($zipPath, $xdir)
         $inner = Join-Path $xdir "node-$ver-win-x64"
         $target = Join-Path $bin "node\$verDir"
         if (Test-Path $target) { Remove-Item -Recurse -Force $target }
@@ -193,7 +208,7 @@ try {
 
     # --- 2. WinSW (только для службы), канал зафиксирован (2.x), сумма обязательна ---
     if ($AutostartType -eq 'service') {
-        Set-StepProgress 'winsw' 0
+        Set-Phase 'winsw' 'meta' 0
         $releases = Invoke-WithRetry { Invoke-RestMethod -Uri 'https://api.github.com/repos/winsw/winsw/releases?per_page=30' -UseBasicParsing -Headers @{ 'User-Agent' = 'odant-work-setup' } } 'WinSW releases'
         $rel = $releases | Where-Object { (-not $_.prerelease) -and $_.tag_name -match "^v$WinSWChannel\." } | Select-Object -First 1
         if (-not $rel) { Fail "нет стабильного релиза WinSW канала $WinSWChannel" }
@@ -201,6 +216,8 @@ try {
         if (-not $asset) { Fail 'в релизе WinSW нет ассета WinSW-x64.exe' }
         $wrapper = Join-Path $bin 'ODANT-WORK.exe'
         Invoke-WithRetry { Download-WithProgress $asset.browser_download_url $wrapper 'winsw' } 'WinSW'
+        Set-Phase 'winsw' 'verify' 0.8
+        Log 'проверка SHA-256 WinSW'
         if (-not ($asset.digest -and $asset.digest -match '^sha256:([0-9a-fA-F]{64})$')) { Fail 'для WinSW нет digest sha256 — установка непроверенного бинаря запрещена' }
         if ((Get-Sha256 $wrapper) -ne $Matches[1].ToLower()) { Fail 'контрольная сумма WinSW не совпала' }
         $wrapperVersion = $rel.tag_name.TrimStart('v')
@@ -232,23 +249,26 @@ THE SOFTWARE.
     }
 
     # --- 3. Приложение (текущий релиз из npm registry) ---
-    Set-StepProgress 'app' 0
+    Set-Phase 'app' 'meta' 0
     $meta = Invoke-WithRetry { Invoke-RestMethod -Uri "$Registry/$PackageName" -UseBasicParsing } 'npm registry'
     $latest = $meta.'dist-tags'.latest
     $dist = $meta.versions.$latest.dist
     $tgzPath = Join-Path $tmp "$PackageName-$latest.tgz"
     Invoke-WithRetry { Download-WithProgress $dist.tarball $tgzPath 'app' } 'приложение'
+    Set-Phase 'app' 'verify' 0.75
     if ($dist.shasum) {
         $actual = (Get-FileHash -Algorithm SHA1 -Path $tgzPath).Hash.ToLower()
         if ($actual -ne $dist.shasum.ToLower()) { Fail "shasum пакета $PackageName не совпал" }
     }
-    Log "приложение $PackageName@$latest"
+    Set-Phase 'app' 'extract' 0.85
+    Log "распаковка $PackageName@$latest"
     & tar.exe -xzf $tgzPath -C $data --strip-components=1
     if ($LASTEXITCODE -ne 0) { Fail "распаковка пакета приложения завершилась с кодом $LASTEXITCODE" }
     Set-StepProgress 'app' 1
 
     # --- 4. Зависимости ---
-    Set-StepProgress 'npm' 0
+    Set-Phase 'npm' 'npm' 0
+    Log 'установка зависимостей: npm i --omit=dev'
     # Приватный node не в глобальном PATH: добавляем его каталог в PATH процесса, чтобы
     # lifecycle-скрипты npm (например ssh2: cmd /c node install.js) находили node.
     $env:PATH = (Split-Path $nodeExe) + ';' + $env:PATH

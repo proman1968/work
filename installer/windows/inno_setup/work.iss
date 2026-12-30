@@ -243,6 +243,19 @@ begin
   else Result := 'Установка…';
 end;
 
+// Фаза шага из progress.ini: отличает скачивание от локальной обработки,
+// чтобы «заминка» не выглядела как зависшая сеть.
+function PhaseCaption(const Phase: String): String;
+begin
+  if Phase = 'connect' then Result := 'соединение с сервером'
+  else if Phase = 'download' then Result := 'скачивание'
+  else if Phase = 'meta' then Result := 'запрос метаданных'
+  else if Phase = 'verify' then Result := 'проверка контрольной суммы'
+  else if Phase = 'extract' then Result := 'распаковка'
+  else if Phase = 'npm' then Result := 'npm i'
+  else Result := '';
+end;
+
 procedure RefreshLogMemo;
 var
   T: String;
@@ -311,7 +324,7 @@ var
   Params, ModeStr, NodeSourceStr, AutostartStr, ScriptPath, LogPath, ProgressPath: String;
   ResultCode, Percent, FinalCode, NoProgress, Recv, Tot: Integer;
   A: AnsiString;
-  PText, Key, Status, Caption, LogTail: String;
+  PText, Key, Status, Caption, LogTail, Phase: String;
   Done: Boolean;
 begin
   if CurStep <> ssPostInstall then
@@ -384,10 +397,13 @@ begin
       Status := ProgValue(PText, 'status');
       WizardForm.ProgressGauge.Position := Percent;
       Caption := StepCaption(Key);
+      Phase := ProgValue(PText, 'phase');
+      if PhaseCaption(Phase) <> '' then
+        Caption := Caption + ' — ' + PhaseCaption(Phase);
       Recv := StrToIntDef(ProgValue(PText, 'dl_received'), 0);
       Tot := StrToIntDef(ProgValue(PText, 'dl_total'), 0);
-      if (Tot > 0) and (Recv < Tot) then
-        Caption := Caption + Format(' — загрузка %.1f / %.1f МБ (%d%%)', [Recv / 1048576.0, Tot / 1048576.0, Round(Recv * 100.0 / Tot)]);
+      if (Phase = 'download') and (Tot > 0) and (Recv < Tot) then
+        Caption := Caption + Format(' %.1f / %.1f МБ (%d%%)', [Recv / 1048576.0, Tot / 1048576.0, Round(Recv * 100.0 / Tot)]);
       WizardForm.StatusLabel.Caption := Caption;
 
       if (LogMemo <> nil) and LogMemo.Visible then

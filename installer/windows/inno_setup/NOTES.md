@@ -227,6 +227,12 @@ Uninstall: `watchdog.mjs --stop` → `autostart.mjs remove` → удаление
    Исправлено на `${what}:`; регрессия закрыта статическим тестом (BOM + `$var:` в строках).
    Запуск bootstrap обёрнут в `chcp 65001` — даже ранние ошибки (до установки OutputEncoding)
    пишутся в UTF-8 и читаемы в окне ошибки Inno.
+10. Прогон 2026-12-30 (UX): после быстрого скачивания UI «стоял» минуту с прежней подписью —
+    локальная обработка (SHA-256, Expand-Archive) не отличалась от сети. Введён `phase` в
+    progress.ini (connect/download/meta/verify/extract/npm) + подписи фаз в Inno;
+    Expand-Archive заменён на .NET ZipFile (секунды вместо минут); на границах фаз — строки
+    в activity.log. Регрессия закрыта статическим тестом. Счётчик ожидания «, N с» и пометки
+    «(локально…)» убраны по решению владельца: подписи фазы самодостаточны.
 
 > Реализация Inno/PowerShell/WinSW/schtasks на Linux не исполняется — проверка инсталлятора на Windows обязательна.
 > Компиляция проверяется кроссплатформенно: `docker run --rm -i -v "$PWD:/work" amake/innosetup work.iss`.

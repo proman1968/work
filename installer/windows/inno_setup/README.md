@@ -55,10 +55,15 @@ install_root/            # По умолчанию %SystemDrive%\ODANT-WORK; per
 ## Прогресс установки
 
 - `bootstrap.ps1` пишет `{tmp}\progress.ini` (плоский `key=value`, ASCII, атомарно temp+rename):
-  `step/key/total/percent/status/dl_received/dl_total/exitCode`. Русские подписи шагов хранит Inno
-  (индекс/ключ → Caption), поэтому кириллица в файле не нужна.
+  `step/key/total/percent/status/dl_received/dl_total/exitCode/phase`. Русские подписи шагов и фаз
+  хранит Inno (ключ → Caption), поэтому кириллица в файле не нужна.
+- Фазы шага (`connect/download/meta/verify/extract/npm`) показываются подписью: «соединение с
+  сервером», «скачивание», «запрос метаданных», «проверка контрольной суммы», «распаковка»,
+  «npm i» — пользователь отличает скачивание от локальной обработки.
 - Скачивание (Node/WinSW/приложение) — `HttpWebRequest` + чтение потока с учётом байтов
-  (`ContentLength`), троттлинг записи прогресса ~300 мс; в подписи шага виден объём «X.X / Y.Y МБ (Z%)».
+  (`ContentLength`), троттлинг записи прогресса ~300 мс; в подписи фазы скачивания виден объём
+  «X.X / Y.Y МБ (Z%)». Распаковка Node-zip — .NET `ZipFile.ExtractToDirectory` (секунды), а не
+  `Expand-Archive` PS 5.1 (минуты без прогресса).
 - Inno запускает bootstrap асинхронно (`ewNoWait`) и крутит цикл опроса с собственной прокачкой
   сообщений (`AppProcessMessage` через user32): живой `ProgressGauge`, подпись текущего шага,
   финал по `status/exitCode`; startup-таймаут ~30 с без файла прогресса; при ошибке — окно с хвостом лога.

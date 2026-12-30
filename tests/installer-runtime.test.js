@@ -295,6 +295,15 @@ describe('bootstrap.ps1: статические ловушки PowerShell 5.1', 
         assert.ok(buf[0] === 0xEF && buf[1] === 0xBB && buf[2] === 0xBF, 'bootstrap.ps1 должен начинаться с UTF-8 BOM');
     });
 
+    it('протокол прогресса несёт phase; распаковка Node через ZipFile, не Expand-Archive', () => {
+        const text = buf.toString('utf8');
+        const code = text.split('\n').filter((l) => !l.trim().startsWith('#')).join('\n');
+        assert.match(text, /phase=\$phase/, 'progress.ini должен нести фазу шага');
+        assert.match(text, /Set-Phase/, 'фазы выставляются на границах обработки');
+        assert.doesNotMatch(code, /Expand-Archive/, 'Expand-Archive PS 5.1 медленный — использовать .NET ZipFile');
+        assert.match(code, /ZipFile\]::ExtractToDirectory/, 'распаковка Node-zip через .NET ZipFile');
+    });
+
     it('в строках нет $var: без фигурных скобок (InvalidVariableReferenceWithDrive)', () => {
         // PS трактует "$what:" как drive-qualified переменную и роняет ВЕСЬ скрипт на этапе парсинга.
         const strings = buf.toString('utf8').match(/"(?:[^"`]|`.)*"/g) || [];
