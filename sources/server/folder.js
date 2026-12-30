@@ -13,6 +13,7 @@ import { sendWsRaw } from '../host/ws-send.js';
 import { metricsInc, metricsTiming } from '../host/metrics.js';
 import { assertNotMemory } from './memory-mark.js';
 import { markClassesDirty, classObjectCount } from '../data/api.js';
+import { MERGE } from '../host/babel-merge.js';
 import { isModuleType } from './class/module-status.js';
 import { roleMetaNameSync, readOwnAncestorSync, readMetaClassPropsSync, resetScaffoldCaches } from './class/scaffold.js';
 import { activePluginsStateFor, effectivePluginDisabled, isInsidePlugin, isPluginItem, isPluginLayersTarget, isProjectNode, isRoleNode, isServerNode, isUserNode, isUsersContainerNode, pluginFoldersForLevel, pluginLayersVersion, resetPluginLayersCache } from './class/plugin-layers.js';
@@ -127,8 +128,15 @@ export function resetMergeCaches(opts = {}) {
                 S.invalidateMergeCaches(files);
             else {
                 S.merges = {};
-                if (S.__merge_pairs__ instanceof Map)
-                    S.__merge_pairs__.clear();
+                if (S.__merge_pairs__ instanceof Map) {
+                    if (typeof S.clearMergeCache === 'function')
+                        S.clearMergeCache(S.__merge_pairs__);
+                    else {
+                        S.__merge_pairs__.clear();
+                        S.__merge_pairs__.__weights?.clear?.();
+                        S.__merge_pairs__.__weight = 0;
+                    }
+                }
             }
         }
     }
@@ -215,24 +223,54 @@ export class $folder extends $item{
 
     static __script_cache__ = new Map();
 
+    /**
+     * Скомпилировать исходник class.js.
+     * Быстрый путь — `new Function` (обычный `export default …` без статических import/export):
+     * результат GC-able, как только вытеснен из __script_cache__. `data:`-URL import оставлен
+     * только для кода со статическими import/export — Node кэширует такие ES-модули НАВСЕГДА
+     * и не выгружает: массовые уникальные скрипты давали неограниченный рост heap.
+     */
+    static _compileScriptSource(clean, sourceUrl) {
+        const safeSrc = sourceUrl ? String(sourceUrl).replace(/[\r\n]/g, '').replace(/^\/+/, '') : '';
+        // Быстрый путь определяем по AST (а не regex): в class.js бывают шаблоны/комментарии
+        // со строкой «export default», а также `export default{` без пробела.
+        if (!/\bimport\.meta\b/.test(clean)) {
+            try {
+                const ast = MERGE.parseScriptAst(clean);
+                const body = ast?.program?.body || [];
+                const hasNonDefaultEsm = body.some(n => n.type === 'ImportDeclaration' || n.type === 'ExportNamedDeclaration' || n.type === 'ExportAllDeclaration');
+                const defaults = body.filter(n => n.type === 'ExportDefaultDeclaration');
+                if (!hasNonDefaultEsm && defaults.length === 1) {
+                    const decl = defaults[0];
+                    const exprStart = decl.declaration?.start;
+                    if (typeof decl.start === 'number' && typeof exprStart === 'number' && exprStart >= decl.start) {
+                        const code = clean.slice(0, decl.start) + 'return ' + clean.slice(exprStart);
+                        const suffix = safeSrc ? `\n//# sourceURL=work://${safeSrc}` : '';
+                        // 'use strict' — как в ESM: top-level this === undefined, неявные глобалы запрещены.
+                        const fn = new Function(`'use strict';\nreturn (async () => {\n${code}\n})()${suffix}`);
+                        return Promise.resolve().then(() => fn());
+                    }
+                }
+            }
+            catch { /* не парсится как модуль — пробуем data:-URL как раньше */ }
+        }
+        let code = clean;
+        if (safeSrc)
+            code += `\n//# sourceURL=work://${safeSrc}`;
+        const b64 = Buffer.from(code, 'utf-8').toString('base64');
+        return import('data:text/javascript;base64,' + b64).then(module => module.default || module);
+    }
+
     static async importScript(script, sourceUrl = '') {
         globalThis.ODA ??= () => {};
         globalThis.customElements ??= { get: () => undefined, define: () => {} };
         const clean = this.stripAbsoluteImports(script);
         let protoPromise = this.__script_cache__.get(clean);
         if (!protoPromise) {
-            let code = clean;
-            if (sourceUrl) {
-                const safeUrl = String(sourceUrl).replace(/[\r\n]/g, '');
-                code += `\n//# sourceURL=work://${safeUrl.replace(/^\/+/, '')}`;
-            }
-            const b64 = Buffer.from(code, 'utf-8').toString('base64');
-            protoPromise = import('data:text/javascript;base64,' + b64)
-                .then(module => module.default || module)
-                .catch(err => {
-                    console.error(err, code);
-                    return null;
-                });
+            protoPromise = this._compileScriptSource(clean, sourceUrl).catch(err => {
+                console.error(err, clean);
+                return null;
+            });
             if (this.__script_cache__.size >= 512) {
                 const oldest = this.__script_cache__.keys().next().value;
                 if (oldest !== undefined)

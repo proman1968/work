@@ -810,9 +810,12 @@ export class $server extends $class {
     static __merge_prefix_cache__ = new Map();
     /** LRU-кэш попарных merge по хэшам содержимого (прямые вызовы mergeScripts). */
     static __merge_pairs__ = new Map();
-    static MERGE_FILE_AST_LIMIT = 2048;
-    static MERGE_PREFIX_LIMIT = 2048;
-    static MERGE_PAIR_LIMIT = 1024;
+    static MERGE_FILE_AST_LIMIT = 1024;
+    static MERGE_FILE_AST_WEIGHT = 8 * 1024 * 1024;
+    static MERGE_PREFIX_LIMIT = 512;
+    static MERGE_PREFIX_WEIGHT = 6 * 1024 * 1024;
+    static MERGE_PAIR_LIMIT = 512;
+    static MERGE_PAIR_WEIGHT = 8 * 1024 * 1024;
     static MERGE_CHAIN_LIMIT = 256;
 
     static _mergeLruGet(map, key) {
@@ -824,20 +827,62 @@ export class $server extends $class {
         return val;
     }
 
-    static _mergeLruSet(map, key, val, limit) {
+    /** Полный сброс весового LRU (включая служебные веса) — единая точка для .clear(). */
+    static clearMergeCache(map) {
+        if (!(map instanceof Map))
+            return;
+        map.clear();
+        map.__weights?.clear?.();
+        map.__weight = 0;
+    }
+
+    /**
+     * LRU с учётом веса записи (символов исходника): AST-кэши merge ограничиваем и числом
+     * записей, и суммарным весом — иначе 2048 полных Babel AST раздували heap на сотни МБ.
+     */
+    static _mergeLruSetW(map, key, val, limit, weight, maxWeight = 0) {
         if (!(map instanceof Map))
             return val;
-        if (map.has(key))
+        if (!(map.__weights instanceof Map)) {
+            map.__weights = new Map();
+            map.__weight = 0;
+        }
+        if (map.has(key)) {
+            map.__weight = Math.max(0, (map.__weight || 0) - (map.__weights.get(key) || 0));
+            map.__weights.delete(key);
             map.delete(key);
+        }
+        const w = Math.max(1, Math.round(Number(weight) || 1));
         map.set(key, val);
+        map.__weights.set(key, w);
+        map.__weight = (map.__weight || 0) + w;
         const max = Number(limit) || 0;
-        while (max > 0 && map.size > max) {
+        const cap = Number(maxWeight) || 0;
+        while (map.size > 1 && ((max > 0 && map.size > max) || (cap > 0 && map.__weight > cap))) {
             const oldest = map.keys().next().value;
-            if (oldest === undefined)
-                break;
+            map.__weight = Math.max(0, map.__weight - (map.__weights.get(oldest) || 0));
+            map.__weights.delete(oldest);
             map.delete(oldest);
         }
         return val;
+    }
+
+    /** Удалить запись из весового LRU с корректировкой суммы весов. */
+    static _mergeLruDelete(map, key) {
+        if (!(map instanceof Map) || !map.has(key))
+            return false;
+        if (map.__weights instanceof Map) {
+            map.__weight = Math.max(0, (map.__weight || 0) - (map.__weights.get(key) || 0));
+            map.__weights.delete(key);
+        }
+        map.delete(key);
+        return true;
+    }
+
+    static _mergeSigSize(sig) {
+        const parts = String(sig || '').split(':');
+        const n = Number(parts[parts.length - 1]);
+        return Number.isFinite(n) && n > 0 ? n : 1;
     }
 
     static _mergeFileSig(abs) {
@@ -901,15 +946,14 @@ export class $server extends $class {
             removed += this.__file_ast_cache__?.size || 0;
             removed += this.__merge_prefix_cache__?.size || 0;
             this.merges = {};
-            this.__merge_pairs__?.clear?.();
-            this.__file_ast_cache__?.clear?.();
-            this.__merge_prefix_cache__?.clear?.();
+            for (const m of [this.__merge_pairs__, this.__file_ast_cache__, this.__merge_prefix_cache__])
+                this.clearMergeCache(m);
             return removed;
         }
         if (this.__file_ast_cache__ instanceof Map) {
             for (const key of [...this.__file_ast_cache__.keys()]) {
                 if (this._mergeTargetHit(targets, key)) {
-                    this.__file_ast_cache__.delete(key);
+                    this._mergeLruDelete(this.__file_ast_cache__, key);
                     removed++;
                 }
             }
@@ -918,7 +962,7 @@ export class $server extends $class {
             for (const [key, rec] of [...this.__merge_prefix_cache__.entries()]) {
                 const paths = Array.isArray(rec?.paths) ? rec.paths : key.split(';').map(p => path.resolve(p));
                 if (paths.some(p => this._mergeTargetHit(targets, p))) {
-                    this.__merge_prefix_cache__.delete(key);
+                    this._mergeLruDelete(this.__merge_prefix_cache__, key);
                     removed++;
                 }
             }
@@ -1056,25 +1100,27 @@ export class $server extends $class {
                     const raw = await fsp.readFile(abs, 'utf-8');
                     const parsed = MERGE.parseScriptAst(raw);
                     fileRec = { sig: sigs[i], ast: parsed };
-                    this._mergeLruSet(this.__file_ast_cache__, abs, fileRec, this.MERGE_FILE_AST_LIMIT);
+                    this._mergeLruSetW(this.__file_ast_cache__, abs, fileRec, this.MERGE_FILE_AST_LIMIT, raw.length, this.MERGE_FILE_AST_WEIGHT);
                 }
                 ast = ast ? MERGE.mergeAsts(ast, fileRec.ast) : fileRec.ast;
                 if (i < absPaths.length - 1) {
                     const keyI = absPaths.slice(0, i + 1).join(';');
-                    this._mergeLruSet(this.__merge_prefix_cache__, keyI, {
+                    const wI = sigs.slice(0, i + 1).reduce((acc, s) => acc + this._mergeSigSize(s), 0);
+                    this._mergeLruSetW(this.__merge_prefix_cache__, keyI, {
                         paths: absPaths.slice(0, i + 1),
                         sigs: sigs.slice(0, i + 1),
                         ast,
-                    }, this.MERGE_PREFIX_LIMIT);
+                    }, this.MERGE_PREFIX_LIMIT, wI, this.MERGE_PREFIX_WEIGHT);
                 }
             }
             const code = MERGE.generateAst(ast);
-            this._mergeLruSet(this.__merge_prefix_cache__, absPaths.join(';'), {
+            const wAll = sigs.reduce((acc, s) => acc + this._mergeSigSize(s), 0);
+            this._mergeLruSetW(this.__merge_prefix_cache__, absPaths.join(';'), {
                 paths: [...absPaths],
                 sigs: [...sigs],
                 ast,
                 code,
-            }, this.MERGE_PREFIX_LIMIT);
+            }, this.MERGE_PREFIX_LIMIT, wAll, this.MERGE_PREFIX_WEIGHT);
             this._rememberChainMerge(chainKey, code);
             return code;
         }
@@ -1095,7 +1141,7 @@ export class $server extends $class {
         if (hit !== undefined)
             return hit;
         const result = MERGE.mergeScripts(code1, code2);
-        this._mergeLruSet(this.__merge_pairs__, key, result, this.MERGE_PAIR_LIMIT);
+        this._mergeLruSetW(this.__merge_pairs__, key, result, this.MERGE_PAIR_LIMIT, String(result).length, this.MERGE_PAIR_WEIGHT);
         return result;
     }
     static getSettings(item){

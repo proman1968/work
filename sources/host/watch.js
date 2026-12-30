@@ -86,8 +86,16 @@ export async function invalidateWorkCaches(workPath) {
             if (!rel || key.includes(rel) || norm.startsWith('/$server') || norm.startsWith('/PLUGINS') || norm.startsWith('/MODELS') || /class\.js$/i.test(norm))
                 delete srv.merges[key];
         }
-        if (srv.__merge_pairs__ instanceof Map)
-            srv.__merge_pairs__.clear();
+        if (srv.__merge_pairs__ instanceof Map) {
+            const cls = srv.constructor;
+            if (typeof cls?.clearMergeCache === 'function')
+                cls.clearMergeCache(srv.__merge_pairs__);
+            else {
+                srv.__merge_pairs__.clear();
+                srv.__merge_pairs__.__weights?.clear?.();
+                srv.__merge_pairs__.__weight = 0;
+            }
+        }
     }
     // Версия слоёв плагинов: внешние правки/удаления в /PLUGINS, $project, /USERS
     // должны инвалидировать `_tilde_layers` и кэш `~` без рестарта сервера.
@@ -152,8 +160,15 @@ export function flushPending(srv) {
         }
     }
     if (files.some(f => /class\.js$/i.test(f))) {
-        if (typeof classRef?.invalidateMergeCaches !== 'function' && srv.__merge_pairs__ instanceof Map)
-            srv.__merge_pairs__.clear();
+        if (typeof classRef?.invalidateMergeCaches !== 'function' && srv.__merge_pairs__ instanceof Map) {
+            if (typeof classRef?.clearMergeCache === 'function')
+                classRef.clearMergeCache(srv.__merge_pairs__);
+            else {
+                srv.__merge_pairs__.clear();
+                srv.__merge_pairs__.__weights?.clear?.();
+                srv.__merge_pairs__.__weight = 0;
+            }
+        }
         if (files.some(f => {
             const rel = path.relative(process.cwd(), f).replace(/\\/g, '/');
             return rel === ROOTS[0] || rel.startsWith(ROOTS[0] + '/');

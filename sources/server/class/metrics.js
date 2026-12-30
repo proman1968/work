@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import v8 from 'node:v8';
 import { $class } from '../class.js';
+import { FS } from '../index.js';
 import { rootSystemPath } from '../../host/system-dir.js';
 import { heapGuardConfig, writeHeapSnapshot, pruneHeapSnapshots } from '../../host/heap-guard.js';
 import { heapSummary, compactHeapSummary, HEAP_SUMMARY_LAST } from '../../host/heap-summary.js';
@@ -61,6 +62,22 @@ export const serverMetricsMethods = {
         catch { autostart = null; }
         const inspectArg = process.execArgv.find(a => String(a).startsWith('--inspect'));
         const heapArg = process.execArgv.find(a => String(a).startsWith('--max-old-space-size'));
+        // Размеры кэшей сборки слоёв — для диагностики роста памяти (AST/скрипты/цепи merge).
+        let caches = null;
+        try {
+            const cls = this.constructor;
+            caches = {
+                mergePrefix: cls?.__merge_prefix_cache__?.size ?? null,
+                mergePrefixWeight: cls?.__merge_prefix_cache__?.__weight ?? 0,
+                mergeFileAst: cls?.__file_ast_cache__?.size ?? null,
+                mergeFileAstWeight: cls?.__file_ast_cache__?.__weight ?? 0,
+                mergePairs: cls?.__merge_pairs__?.size ?? null,
+                mergePairsWeight: cls?.__merge_pairs__?.__weight ?? 0,
+                mergeChains: cls?.merges ? Object.keys(cls.merges).length : null,
+                scriptCache: FS?.$folder?.__script_cache__?.size ?? null,
+            };
+        }
+        catch { caches = null; }
         return {
             watchdog: process.env.WORK_WATCHDOG === '1',
             pid: process.pid,
@@ -70,6 +87,7 @@ export const serverMetricsMethods = {
             heapGuardPct: heapGuardConfig().pct || null,
             metrics: metricsStatus(),
             autostart,
+            caches,
         };
     },
 
