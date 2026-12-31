@@ -194,10 +194,10 @@ ODA({ is: 'microchat-panel',
         this.focus();
     },
     /** Реплика голосом (голосовой режим): та же отправка, но с пометкой — агент ответит абзацем для озвучки. */
-    async sendText(text, { voice = false, interrupt = false, spokenText } = {}) {
+    async sendText(text, { voice = false, interrupt = false, spokenText, dialog } = {}) {
         text = String(text ?? '').trim();
         if (text)
-            await this.dispatch(text, [], { voice, interrupt, spokenText });
+            await this.dispatch(text, [], { voice, interrupt, spokenText, dialog });
     },
     _takeAutoModePayload() {
         if (!this.data?.mode || this.data.mode === 'auto')
@@ -205,7 +205,7 @@ ODA({ is: 'microchat-panel',
         this.data.mode = 'auto';
         return { mode: 'auto' };
     },
-    async dispatch(text, attachments = [], { voice = false, interrupt = false, spokenText } = {}) {
+    async dispatch(text, attachments = [], { voice = false, interrupt = false, spokenText, dialog } = {}) {
         const shell = findShell(this);
         const bar = this.$('work-prompt-bar');
         const currentModel = String(bar?.model || this.data?.model || '');
@@ -225,6 +225,7 @@ ODA({ is: 'microchat-panel',
             ...(voice ? { voice: true } : {}),
             ...(interrupt ? { interrupt: true } : {}),
             ...(spokenText !== undefined ? { spokenText } : {}),
+            ...(dialog ? { dialog } : {}),
         });
         // 9.11: офлайн — реплика в очередь (localStorage), уйдёт при возврате сети
         if (navigator.onLine === false) {

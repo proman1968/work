@@ -1,8 +1,8 @@
 /**
  * P0-валидация опубликованных механизмов на РЕАЛЬНОМ дереве (harness self-heal-escalation):
  * прогрев предложений (draft→ready, meta.escalation), decideEscalation (accept/reject, права,
- * отозванный заместитель, урок), RSA gate на реальном проекте, событийный gate аудита.
- * LLM-раннер стабится (setEscalationRunner/setRsaRunner) — проверяется всё, что не требует модели.
+ * отозванный заместитель, урок), событийный gate и конфиг аудита на реальном проекте.
+ * LLM-раннер стабится (setEscalationRunner) — проверяется всё, что не требует модели.
  */
 import '../sources/reactor.js';
 import { describe, it, before, after, beforeEach } from 'node:test';
@@ -17,8 +17,7 @@ import { setAdminCheck } from '../sources/modules/agent/system.js';
 import {
     createOrAttachEscalation, decideEscalation, setEscalationRunner, idleEscalations, resetEscalationStateForTests,
 } from '../sources/modules/agent/escalations.js';
-import { runNodeRsaPulse, resolveRsaConfig, rsaGate, resetRsaStateForTests, setRsaRunner } from '../sources/modules/agent/rsa.js';
-import { runNodeAutonomousAudit, auditEventGate, nodeStateHash } from '../sources/modules/agent/node-rules.js';
+import { runNodeAutonomousAudit, auditEventGate, nodeStateHash, resolveAuditConfig } from '../sources/modules/agent/node-rules.js';
 import { closeBaseDb } from '../sources/data/db.js';
 import { indexDb, closeIndexDb } from '../sources/host/index-db.js';
 
@@ -32,7 +31,7 @@ function writeMk(p, data) {
     fs.writeFileSync(p, data, 'utf-8');
 }
 
-describe('P0: прогрев, решение босса, RSA и gate на реальном дереве', () => {
+describe('P0: прогрев, решение босса, аудит и gate на реальном дереве', () => {
     let tmp, root, prevCwd;
 
     before(async () => {
@@ -64,15 +63,12 @@ describe('P0: прогрев, решение босса, RSA и gate на реа
 
     beforeEach(async () => {
         setEscalationRunner(null);
-        setRsaRunner(null);
         await idleEscalations();
         await resetEscalationStateForTests();
-        await resetRsaStateForTests();
     });
 
     after(async () => {
         setEscalationRunner(null);
-        setRsaRunner(null);
         await idleEscalations();
         setAdminCheck(null);
         await closeBaseDb('/PROJECTS/Alpha').catch(() => {});
@@ -181,45 +177,34 @@ describe('P0: прогрев, решение босса, RSA и gate на реа
         });
     });
 
-    describe('RSA на реальном проекте', () => {
-        it('проект eligible, роль — нет', async () => {
+    describe('аудит на реальном проекте', () => {
+        it('конфиг аудита читается, ночной аудит сохраняет .task в контуре auditSafeOnly', async () => {
             const proj = await globalThis.WORK.get_item('/PROJECTS/Alpha');
             await proj.init;
-            const role = await globalThis.WORK.get_item('/PROJECTS/Alpha/Sales');
-            await role.init;
-            assert.equal((await resolveRsaConfig(proj)).eligible, true);
-            assert.equal((await resolveRsaConfig(role)).eligible, false);
-        });
-
-        it('первый пульс проекта запускает агента в контуре самоадаптации и сохраняет .task', async () => {
-            const proj = await globalThis.WORK.get_item('/PROJECTS/Alpha');
-            await proj.init;
+            const cfg = await resolveAuditConfig(proj);
+            assert.equal(typeof cfg.enabled, 'boolean');
             let captured = null;
-            const res = await runNodeRsaPulse(proj, {
+            const res = await runNodeAutonomousAudit(proj, {
                 force: true,
                 runner: async (o) => { captured = o; return { status: 'done', content: '[OK]', items: [] }; },
             });
             assert.equal(res.ok, true);
             assert.equal(captured.auditSafeOnly, true);
-            assert.deepEqual(captured.rsaSelfAdapt, { nodePath: '/PROJECTS/Alpha' });
             assert.equal(captured.session.scheduled, true);
             assert.equal(res.taskPath && res.taskPath.includes('.task'), true);
         });
 
-        it('тихий проект с неизменным состоянием — тихий выход и backoff', async () => {
+        it('приоритет слоёв: поля узла (в т.ч. старые proactivity.rsa) сильнее слоя proactivity.audit', async () => {
+            writeMk(path.join(root, 'PROJECTS/Alpha/$project/ai/config.js'), `export default { proactivity: { audit: { enabled: true, model: '/MODELS/layer', dayTokens: 999 } } };`);
             const proj = await globalThis.WORK.get_item('/PROJECTS/Alpha');
             await proj.init;
-            const now = Date.now();
-            const hash = await nodeStateHash(proj);
-            const d = await indexDb();
-            d.prepare('INSERT INTO agent_rsa_state(node_path, last_pulse, last_run, backoff_level, empty_streak, day_key, tokens_used, state_hash, last_status) VALUES(?,?,?,?,?,?,?,?,?)')
-                .run('/PROJECTS/Alpha', now - 3600_000, now - 3600_000, 0, 1, '', 0, hash, 'ok');
-            let calls = 0;
-            const res = await runNodeRsaPulse(proj, { now, runner: async () => { calls++; return { status: 'done', content: '[OK]' }; } });
-            assert.equal(res.skipped, true);
-            assert.equal(res.reason, 'quiet');
-            assert.equal(calls, 0);
-            assert.ok(res.backoffLevel >= 1);
+            proj.meta_folder?.reset?.();
+            proj.reset?.();
+            proj.DATA.proactivity = { ...(proj.DATA.proactivity || {}), rsa: { enabled: false, model: '/MODELS/node-old', dayTokens: 50 } };
+            const cfg = await resolveAuditConfig(proj);
+            assert.equal(cfg.enabled, false, 'рубильник узла сильнее слоя');
+            assert.equal(cfg.model, '/MODELS/node-old', 'модель узла сильнее слоя');
+            assert.equal(cfg.dayTokens, 50, 'бюджет узла сильнее слоя');
         });
     });
 

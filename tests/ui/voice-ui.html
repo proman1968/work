@@ -163,6 +163,53 @@ await test('персонаж: слушатели контроллера сним
     shell.remove();
 });
 
+await test('пикер голоса: в строках — имена голосов, выбор возвращает модель и голос', async () => {
+    await ODA.waitReg('work-voice-picker');
+    const models = [{
+        path: '/MODELS/Local/Silero-TTS-RU/$ai',
+        label: 'Silero TTS RU (MIT · русский голос, CPU)',
+        kind: 'silero',
+        lang: 'ru',
+        defaultVoice: 'ru_zhadyra',
+        voices: [
+            { voice: 'ru_zhadyra', label: 'Жадыра (русский голос)' },
+            { voice: 'ru_ekaterina', label: 'Екатерина (русский голос)' },
+            { voice: 'ru_dmitriy', label: 'Дмитрий (русский голос)' },
+        ],
+    }];
+    const wrap = document.createElement('div');
+    let picked = null;
+    wrap.close = res => { picked = res; };
+    const previews = [];
+    const el = ODA.createComponent('work-voice-picker', {
+        models,
+        currentModel: models[0].path,
+        currentVoice: 'ru_zhadyra',
+        currentInstructions: '',
+        onPreview: async opts => { previews.push(opts); },
+    });
+    wrap.appendChild(el);
+    document.body.appendChild(wrap);
+    try {
+        await waitFor(() => el.$$('.v-label').length === 3, 'строки голосов');
+        const labels = el.$$('.v-label').map(n => n.textContent.trim());
+        eq(labels.join('|'), 'Жадыра (русский голос)|Екатерина (русский голос)|Дмитрий (русский голос)', 'в строках — имена голосов, а не подпись модели');
+        const rows = el.$$('.v-row').filter(r => r.localName !== 'for-contents');
+        eq(rows.length, 3, 'три строки голосов');
+        eq(rows.filter(r => r.hasAttribute('active')).length, 1, 'подсвечен ровно один выбранный голос');
+        rows[1].click();
+        await waitFor(() => picked, 'клик по строке закрывает пикер');
+        eq(picked.ttsModel, models[0].path, 'выбранная модель');
+        eq(picked.ttsVoice, 'ru_ekaterina', 'выбранный голос');
+        const btn = rows[2].querySelector('.preview-btn');
+        btn.click();
+        await waitFor(() => previews.length === 1, 'кнопка прослушивания');
+        eq(previews[0].ttsModel, models[0].path, 'предпросмотр: модель');
+        eq(previews[0].ttsVoice, 'ru_dmitriy', 'предпросмотр: голос');
+    }
+    finally { wrap.remove(); }
+});
+
 await test('work-dot: рисует тело, форма живёт от громкости, лицо по состоянию, внешний вид из конфига', async () => {
     const dot = document.createElement('work-dot');
     dot.lively = true;
@@ -375,6 +422,26 @@ await test('модули формы задачи, чата и Консульта
     await ODA.waitReg('item-consultant');
     const cons = document.createElement('item-consultant');
     assert(typeof cons.toggleVoice === 'function' && typeof cons.sendVoiceText === 'function', 'живой диалог в Консультанте');
+});
+
+await test('Консультант: пустой чат показывает приветствие и кнопки быстрого старта по роли', async () => {
+    await ODA.waitReg('item-consultant');
+    const cons = document.createElement('item-consultant');
+    document.body.appendChild(cons);
+    const actions = () => cons.$$('.empty-action').filter(b => b.localName !== 'for-contents');
+    try {
+        await waitFor(() => cons.$('.cons-empty'), 'пустое состояние чата');
+        assert(cons.$('.cons-empty').textContent.includes('Консультант WORK'), 'приветствие в пустом чате');
+        cons.userScope = { isWorkBoss: true, isUnitBoss: true, hasAnyRole: true };
+        await waitFor(() => actions().length === 4, 'четыре кнопки для руководителя');
+        const bossLabels = actions().map(b => b.textContent.trim());
+        assert(bossLabels.includes('Что ты умеешь?'));
+        assert(bossLabels.includes('Посмотри ошибки системы'));
+        cons.userScope = { hasAnyRole: true };
+        await waitFor(() => actions().some(b => b.textContent.includes('Помоги с отчётом')), 'набор исполнителя');
+        assert(!actions().some(b => b.textContent.includes('Настрой учёт')), 'у исполнителя нет кнопки настройки учёта');
+    }
+    finally { cons.remove(); }
 });
 
 await test('work-prompt-bar: список моделей открывается вверх от кнопки модели и выбирает модель кликом', async () => {

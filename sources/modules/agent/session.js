@@ -35,6 +35,8 @@ import * as CHAT from '../../server/chat-threads.js';
 import * as REFS from '../../server/access/refs.js';
 import * as USER_SECRETS from './user-secrets.js';
 import * as USER_PERMISSIONS from './user-permissions.js';
+import { DIALOG_SYSTEM, dialogContext, classifyVoiceUtterance, BACKGROUND_ACK, backgroundAnnouncement } from './voice-dialog.js';
+import { costOf, recordUsage, budgetExceeded } from './cost.js';
 
 const RUNS = new Map();
 const MODES = ['auto', 'ask', 'plan'];
@@ -1051,6 +1053,218 @@ function start(s, session, file, licenseOpts = {}) {
     return s.running;
 }
 
+/** Быстрый диалоговый ответ без инструментов: один вызов модели с коротким контекстом (болталка). */
+function startVoiceDialog(s, session, file, licenseOpts = {}) {
+    const body = s.body;
+    s.movedAway = false;
+    s.controller = new AbortController();
+    s.startedAt = Date.now();
+    setStatus(s, session, 'running');
+    send(s, session, { type: 'chat.start' });
+    const host = makeHost(s, session);
+    const asst = { id: genId(), type: 'assistant', time: Date.now(), content: '', tools: [], voiceDialog: true };
+    body.items.push(asst);
+    s.running = (async () => {
+        let aborted = false;
+        let wasInterrupted = false;
+        let restart = false;
+        try {
+            if (shouldEnforceAgentLicense(licenseOpts))
+                assertAgentSystemLicensed({ license: licenseOpts.license, systemDir: licenseOpts.systemDir });
+            const place = file.$class || file.$owner || null;
+            body.role = body.role || taskRole(file);
+            const env = await createEnv({ place, contextPath: body.contextPath, session, host, tz: body.tz, location: body.location, role: body.role, voice: true });
+            const budget = session ? await budgetExceeded({ config: env.config, uid: session.uid }).catch(() => null) : null;
+            if (budget) {
+                const idx = body.items.indexOf(asst);
+                if (idx >= 0)
+                    body.items.splice(idx, 1);
+                body.items.push({ id: genId(), type: 'error', time: Date.now(), content: 'Бюджет остановил задачу: ' + budget.reason });
+                body.status = 'limit';
+                return;
+            }
+            const tryModel = async candidate => {
+                if (!candidate)
+                    return null;
+                try {
+                    const resolved = await env.llmFor(candidate);
+                    const it = resolved?.item;
+                    if (it && (it.DATA?.disabled === true || it.DATA?.enabled === false || (it.aiActive ?? it.DATA?.aiActive) === false))
+                        return null;
+                    return resolved;
+                }
+                catch { return null; }
+            };
+            let llm = await tryModel(body.model || await env.defaultModel().catch(() => ''));
+            if (!llm && typeof env.resolveLlm === 'function')
+                llm = await env.resolveLlm('').catch(() => null);
+            if (!llm)
+                throw new Error('ИИ-модель не подключена. Подключите модель в разделе «Модели».');
+            const messages = [{ role: 'system', content: DIALOG_SYSTEM }, ...dialogContext(body.items.filter(i => i.id !== asst.id))];
+            await save(s, session);
+            let acc = '';
+            let usage = null;
+            for await (const ch of llm.stream({
+                messages,
+                maxOutput: 260,
+                effort: 'off',
+                priority: 'interactive',
+                signal: s.controller?.signal,
+            })) {
+                if (s.controller?.signal?.aborted)
+                    break;
+                if (ch?.type === 'usage') {
+                    usage = {
+                        prompt: ch.prompt_tokens, completion: ch.completion_tokens, total: ch.total_tokens,
+                        ...(ch.cached_tokens ? { cached: ch.cached_tokens } : {}),
+                        ...(ch.cache_creation_tokens ? { cacheWrite: ch.cache_creation_tokens } : {}),
+                        ...(ch.ttftMs ? { ttftMs: ch.ttftMs } : {}),
+                        ...(ch.tokPerSec ? { tokPerSec: ch.tokPerSec } : {}),
+                        ...(ch.promptTokPerSec ? { promptTokPerSec: ch.promptTokPerSec } : {}),
+                        ...(ch.timings ? { timings: ch.timings } : {}),
+                    };
+                    continue;
+                }
+                let token = '';
+                if (typeof ch === 'string')
+                    token = ch;
+                else if (ch?.type === 'reasoning' || ch?.type === 'finish' || ch?.type === 'tool_calls')
+                    continue;
+                else if (typeof ch?.content === 'string')
+                    token = ch.content;
+                else if (typeof ch?.text === 'string')
+                    token = ch.text;
+                if (!token)
+                    continue;
+                acc += token;
+                host.emit({ type: 'delta', item: asst.id, field: 'content', token });
+            }
+            if (usage) {
+                const cost = costOf(usage, llm.pricing);
+                if (cost != null)
+                    usage.cost = cost;
+                asst.usage = usage;
+                await recordUsage({ uid: session?.uid, place: place?.path || '/', task: file?.path, model: llm.used || llm.name, usage, cost });
+            }
+            asst.durationMs = Math.max(1, Date.now() - asst.time);
+            if (!asst.interrupted)
+                asst.content = acc.trim() || 'Слушаю вас.';
+            body.status = s.controller?.signal?.aborted ? (asst.interrupted ? 'idle' : 'stopped') : 'idle';
+        }
+        catch (e) {
+            if (!s.controller?.signal?.aborted) {
+                if (!asst.content && !asst.interrupted) {
+                    const idx = body.items.indexOf(asst);
+                    if (idx >= 0)
+                        body.items.splice(idx, 1);
+                }
+                body.items.push({ id: genId(), type: 'error', time: Date.now(), content: String(e?.message || e) });
+                body.status = 'error';
+                const errMsg = String(e?.message || e || '');
+                if (e?.code === 'AI_MODEL_NOT_CONFIGURED' || isAuthErrorMessage(e) || isRateLimitError(e) || isTransientEngineError(e) || /не подключена|модель не найдена/i.test(errMsg))
+                    recordAiRuntimeError(body.model || '', errMsg);
+            }
+            else body.status = 'stopped';
+        }
+        finally {
+            wasInterrupted = !!s.interrupted;
+            s.interrupted = false;
+            aborted = !!s.controller?.signal?.aborted && !wasInterrupted;
+            if (wasInterrupted)
+                body.status = 'idle';
+            s.body = body;
+            s.controller = null;
+            s.running = null;
+            const rest = body.queue || [];
+            delete body.queue;
+            for (const u of rest) {
+                if (u.voice)
+                    body.voice = true;
+                body.items.push({ ...u, queued: undefined });
+            }
+            restart = rest.length > 0 && !aborted && body.status !== 'error';
+            await save(s, session).catch(err => log.debug('task.voiceDialog.save', err));
+            send(s, session, { type: 'task.state', status: body.status });
+            send(s, session, { type: 'chat.done' });
+        }
+        if (restart)
+            startVoiceDialog(s, session, file, licenseOpts);
+    })();
+}
+
+/** Поставить голосовое поручение в фоновую .task; итог озвучивается в исходном диалоге. */
+async function startVoiceBackgroundTask(s, session, file, text, params = {}) {
+    const body = s.body || {};
+    const place = file?.$class || file?.$owner || null;
+    if (!place || typeof place.save_file !== 'function' || body.waiting || body.status === 'needs_review')
+        return null;
+    const uid = String(session?.uid || session?.principal?.id || body.owner || '').toUpperCase();
+    if (!uid)
+        return null;
+    const now = Date.now();
+    const safeName = String(text || '').trim().slice(0, 80) || 'Задача';
+    const bgBody = {
+        type: 'task', version: 2, name: safeName, title: safeName, status: 'idle', created: now,
+        prompt: text,
+        items: [],
+        owner: uid,
+        source: 'voice-background',
+        ...(body.model ? { model: body.model } : {}),
+        ...(body.mode ? { mode: body.mode } : {}),
+        ...(body.role ? { role: body.role } : {}),
+        ...(body.contextPath ? { contextPath: body.contextPath } : {}),
+        ...(body.tz ? { tz: body.tz } : {}),
+        ...(body.location ? { location: body.location } : {}),
+    };
+    const savedLog = await place.save_file({
+        filename: `${now}.${uid}.task`,
+        post: JSON.stringify(bgBody, null, 2),
+        session,
+        skip_file_handler: true,
+    });
+    const path = savedLog?.logFullPath || savedLog?.path || '';
+    if (!path)
+        return null;
+    const bgFile = await getItem(path, { session });
+    if (!bgFile || Array.isArray(bgFile))
+        return null;
+    const bgState = stateOf(bgFile);
+    const started = await prompt(bgFile, { ...params, session, prompt: text, voice: false, dialog: undefined, task: undefined, interrupt: false, spokenText: undefined });
+    if (!started?.ok || started.busy || started.queued || !bgState.running) {
+        // Не оставляем молчаливый «осиротевший» файл: помечаем ошибкой запуска и падаем в штатный старт в диалоге.
+        try {
+            const bad = await getBody(bgFile);
+            if (!bad.status || bad.status === 'idle') {
+                bad.status = 'error';
+                bad.items.push({ id: genId(), type: 'error', time: Date.now(), content: 'Не удалось запустить фоновую задачу.' });
+                await save(bgState, session);
+            }
+        }
+        catch { /* ignore */ }
+        return null;
+    }
+    const bgRun = bgState.running;
+    void (async () => {
+        try {
+            await bgRun?.catch?.(() => {});
+            const bgFinal = await getBody(bgFile);
+            const announcement = backgroundAnnouncement(bgFinal);
+            const ds = stateOf(file);
+            if (ds.running)
+                await ds.running.catch(() => {});
+            const dlg = await getBody(file);
+            dlg.items.push({ id: genId(), type: 'assistant', time: Date.now(), content: announcement, durationMs: 1, forceVoice: true, voiceBackgroundResult: true, taskPath: path });
+            await save(ds, session);
+            send(ds, session, { type: 'task.state', status: dlg.status || 'idle' });
+            send(ds, session, { type: 'chat.done' });
+        }
+        catch (e) {
+            log.debug('voice.backgroundAnnounce', e);
+        }
+    })();
+    return bgFile;
+}
+
 /** Ожидание, пережившее рестарт: ответ применяется к ленте без живого waiter. */
 function applyOffline(body, reply, requestedCall = '') {
     const w = body.waiting;
@@ -1264,6 +1478,27 @@ export async function prompt(file, params = {}) {
         if (s.file?.path)
             send(s, session, { path: s.file.path });
         return { ok: true, manual: true };
+    }
+    // Голосовая болталка: беседа — быстрый ответ без инструментов; поручение — фоновая .task.
+    // Ответ на офлайн-ожидание (вопрос/подтверждение) продолжает задачу штатно, а не болталкой.
+    const dialogMode = String(params.dialog || '').toLowerCase();
+    if (voice && text && !wasOfflineWaiting && body.status !== 'needs_review' && ['auto', 'dialog', 'task'].includes(dialogMode)) {
+        const { text: cleanText, intent } = classifyVoiceUtterance(text, { dialogMode });
+        if (intent === 'task') {
+            const bg = await startVoiceBackgroundTask(s, session, file, cleanText || text, params).catch(e => { log.debug('voice.background', e); return null; });
+            if (bg) {
+                body.items.push({ id: genId(), type: 'assistant', time: Date.now(), content: BACKGROUND_ACK, durationMs: 1, voiceBackgroundAck: true });
+                body.status = 'idle';
+                await save(s, session);
+                send(s, session, { type: 'task.state', status: body.status });
+                send(s, session, { type: 'chat.done' });
+                return { ok: true, dialog: true, backgroundTask: bg.path };
+            }
+        }
+        else if (!attachments.length) {
+            startVoiceDialog(s, session, file, { enforceLicense: params.enforceLicense, license: params.license, systemDir: params.systemDir });
+            return { ok: true, dialog: true };
+        }
     }
     start(s, session, file, { enforceLicense: params.enforceLicense, license: params.license, systemDir: params.systemDir, resetRun: !wasOfflineWaiting });
     return { ok: true };

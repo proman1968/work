@@ -437,8 +437,10 @@ export function resetVoiceProbes() {
  * выжигать счётчик бесконечными запросами. Ведро на субъекта, окно 1 минута.
  */
 export const VOICE_RATE = Object.freeze({
-    speak: Number(process.env.WORK_VOICE_RATE_TTS) || 20,
-    transcribe: Number(process.env.WORK_VOICE_RATE_STT) || 20,
+    // Болталка говорит попредложенчески: длинный ответ — несколько запросов синтеза за минуту,
+    // прежний потолок 20/мин обрывал озвучку посреди реплики.
+    speak: Number(process.env.WORK_VOICE_RATE_TTS) || 60,
+    transcribe: Number(process.env.WORK_VOICE_RATE_STT) || 30,
 });
 const rateBuckets = new Map(); // kind:uid → { count, at }
 const RATE_WINDOW_MS = 60_000;

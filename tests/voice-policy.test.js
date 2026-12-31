@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import {
     speakable, sentencesOf, leadOf, streamLead, streamSentences, analyzeInterimSpeech,
     chunksOf, mergeChunks, attentionText, waitingKind, replyPlan, errorPlan, voiceCommand, MORE_SUFFIX,
+    parseVoiceTaskCommand,
 } from '../$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/voice-policy.js';
 
 describe('voice-policy: текст для озвучки', () => {
@@ -195,6 +196,22 @@ describe('voice-policy: когда говорить', () => {
         assert.equal(voiceCommand('стоп задачу'), 'stop-task');
         assert.equal(voiceCommand('останови сервер на ночь'), '');
         assert.equal(voiceCommand('разрешаю'), '');
+    });
+
+    it('«это задача …» — явная ручная команда: префикс вырезается, остаток уходит как поручение', () => {
+        assert.deepEqual(parseVoiceTaskCommand('Это задача, посчитай остатки'), { text: 'посчитай остатки', forceTask: true });
+        assert.deepEqual(parseVoiceTaskCommand('выполни задачу: создай отчёт'), { text: 'создай отчёт', forceTask: true });
+        assert.deepEqual(parseVoiceTaskCommand('это задача'), { text: '', forceTask: true });
+        assert.deepEqual(parseVoiceTaskCommand('задача: найди отчёт'), { text: 'найди отчёт', forceTask: true });
+        assert.deepEqual(parseVoiceTaskCommand('Задача выполнена?'), { text: 'Задача выполнена?', forceTask: false });
+        assert.deepEqual(parseVoiceTaskCommand('Задача на сегодня — много дел'), { text: 'Задача на сегодня — много дел', forceTask: false });
+        assert.deepEqual(parseVoiceTaskCommand('Привет, как дела?'), { text: 'Привет, как дела?', forceTask: false });
+    });
+
+    it('результат фоновой задачи озвучивается, даже если последняя реплика была набрана текстом', () => {
+        const item = a('Готово. Отчёт создан.', { forceVoice: true });
+        const plan = replyPlan({ item, items: [u(false), item] });
+        assert.equal(plan.text, 'Готово. Отчёт создан.');
     });
 
     it('streamSentences: озвучивает сразу с первого готового предложения, не дожидаясь конца 3 предложений', () => {

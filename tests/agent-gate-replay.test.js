@@ -2,7 +2,7 @@
  * Офлайн-реплей recall событийного gate + журнал изменений данных/классов в ядре + хэш состояния.
  * Покрывает: nodeStateHash (файлы любых расширений, глубина, WAL БД), change_journal (tx/recordChange,
  * kinds data/classes, journal:false), источник events.changes в collectNodeEventMarkers,
- * аудит/реплей recall (auditEventGate, replayAuditGate, replayAuditGates, rsaGate/replayRsaGate).
+ * аудит/реплей recall (auditEventGate, replayAuditGate, replayAuditGates).
  */
 import '../sources/reactor.js';
 import { describe, it, before, after, beforeEach } from 'node:test';
@@ -17,7 +17,6 @@ import {
     nodeStateHash, auditEventGate, collectNodeEventMarkers, collectNodeChangeMarkers,
     replayAuditGate, replayAuditGates,
 } from '../sources/modules/agent/node-rules.js';
-import { rsaGate, replayRsaGate, resetRsaStateForTests } from '../sources/modules/agent/rsa.js';
 
 describe('Событийный gate: журнал изменений и офлайн-реплей recall', () => {
     let tmp, prevCwd, prevWork;
@@ -52,11 +51,8 @@ describe('Событийный gate: журнал изменений и офла
 
     beforeEach(async () => {
         const d = await indexDb();
-        if (d) {
+        if (d)
             d.prepare('DELETE FROM agent_audit_state').run();
-            d.prepare('DELETE FROM agent_rsa_state').run();
-        }
-        try { await resetRsaStateForTests(); } catch { /* ignore */ }
     });
 
     function projectNode() {
@@ -164,9 +160,9 @@ describe('Событийный gate: журнал изменений и офла
         const node = projectNode();
         const since = Date.now() - 10;
         await fsp.writeFile(path.join(node.meta_folder.dir, 'fresh.txt'), 'x', 'utf-8');
-        // служебная .task (rsa/autonomous-audit) не считается эталонным изменением
+        // служебная .task (autonomous-audit) не считается эталонным изменением
         await fsp.mkdir(path.join(node.meta_folder.dir, 'task'), { recursive: true });
-        await fsp.writeFile(path.join(node.meta_folder.dir, 'task/1.uid.task'), JSON.stringify({ source: 'rsa', title: 'RSA' }), 'utf-8');
+        await fsp.writeFile(path.join(node.meta_folder.dir, 'task/1.uid.task'), JSON.stringify({ source: 'autonomous-audit', title: 'Аудит' }), 'utf-8');
         const truth = await collectNodeChangeMarkers(node, since);
         assert.ok(truth.paths.some(p => String(p).endsWith('fresh.txt')), 'свежий файл виден');
         assert.ok(!truth.paths.some(p => String(p).endsWith('.task')), 'собственный служебный .task не считается');
@@ -176,14 +172,14 @@ describe('Событийный gate: журнал изменений и офла
         assert.ok(truth2.paths.some(p => String(p).endsWith('2.uid.task')), 'рабочая .task — значимое изменение');
     });
 
-    it('replayRsaGate и аггрегация replayAuditGates возвращают сводку recall', async () => {
+    it('replayAuditGate и агрегация replayAuditGates возвращают сводку recall', async () => {
         const node = projectNode();
         const now = Date.now() + 60_000;
         const hash = await nodeStateHash(node);
-        const prev = { last_pulse: now, last_run: now, state_at: now, state_hash: hash };
-        const rsa = await replayRsaGate(node, prev, now);
-        assert.equal(rsa.skipped, true, 'RSA gate: тихий узел — тихий выход');
-        assert.equal(rsa.recall, 1);
+        const prev = { last_run: now, state_at: now, last_full_run: now - 3600_000, state_hash: hash };
+        const audit = await replayAuditGate(node, prev, { fullReviewDays: 7 }, now);
+        assert.equal(audit.skipped, true, 'тихий узел — тихий выход');
+        assert.equal(audit.recall, 1);
 
         const d = await indexDb();
         d.prepare('INSERT INTO agent_audit_state(node_path, last_run, last_status, last_task, last_summary, state_hash, state_at, last_full_run, last_events, last_digest_day) VALUES(?,?,?,?,?,?,?,?,?,?)')

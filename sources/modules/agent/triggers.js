@@ -25,6 +25,7 @@ import { evaluateExpr } from '../../data/expr.js';
 
 const MAX_PARALLEL = 2;
 const DEFAULT_PER_HOUR = 20;
+const SAVE_DEDUP_MS = 10 * 60_000; // один файл по одному правилу — одно событие на 10 минут (правки агента пачками не плодят уведомления)
 const queue = [];
 let active = 0;
 let pendingDispatch = 0;
@@ -62,13 +63,15 @@ function allowedRun(key, perHour) {
     return true;
 }
 
-function allowedCooldown(key, cooldownMs) {
+function cooldownBlocked(key, cooldownMs) {
     if (!(cooldownMs > 0))
-        return true;
-    const now = Date.now();
-    const prev = cooldowns.get(key) || 0;
-    if (now - prev < cooldownMs)
         return false;
+    const prev = cooldowns.get(key) || 0;
+    return Date.now() - prev < cooldownMs;
+}
+
+function markCooldown(key) {
+    const now = Date.now();
     cooldowns.set(key, now);
     if (cooldowns.size > 5000) {
         for (const [k, ts] of cooldowns) {
@@ -76,6 +79,14 @@ function allowedCooldown(key, cooldownMs) {
                 cooldowns.delete(k);
         }
     }
+}
+
+function allowedCooldown(key, cooldownMs) {
+    if (!(cooldownMs > 0))
+        return true;
+    if (cooldownBlocked(key, cooldownMs))
+        return false;
+    markCooldown(key);
     return true;
 }
 
@@ -357,11 +368,16 @@ export async function onSave(file, params = {}) {
         }
         let n = 0;
         for (const t of triggers) {
+            const ruleKey = (t.point.path || '/') + '|' + t.name;
+            const dedupKey = `save:${ruleKey}:${file.path}`;
+            if (cooldownBlocked(dedupKey, SAVE_DEDUP_MS))
+                continue;
             const perHour = Math.max(1, Math.min(500, Number(t.meta.maxPerHour) || DEFAULT_PER_HOUR));
-            if (!allowedRun((t.point.path || '/') + '|' + t.name, perHour))
+            if (!allowedRun(ruleKey, perHour))
                 continue;
             if (queue.length > 200)
                 break;
+            markCooldown(dedupKey);
             queue.push({ t, ctxData: { kind: 'save', file }, params });
             n++;
         }

@@ -311,7 +311,7 @@ export function replyPlan({ item, items, readAll = false, streamed = '' } = {}) 
         return null;
     const index = items.indexOf(item);
     const user = index >= 0 ? userBefore(items, index) : [...items].reverse().find(i => i.type === 'user');
-    if (!user?.voice && !readAll)
+    if (!user?.voice && !readAll && !item.forceVoice)
         return null;
     const finished = !!item.durationMs;
     const content = String(item.content || '') || String(streamed || '');
@@ -326,6 +326,18 @@ export function errorPlan(item) {
     if (!item || item.type !== 'error')
         return null;
     return { key: 'error:' + item.id, text: 'Не получилось. Подробности на экране.' };
+}
+
+/**
+ * Явная голосовая команда «это задача …» / «выполни задачу …» / «задача: …»: префикс вырезается, остаток — поручение.
+ * Контракт синхронизирован с серверным `sources/modules/agent/voice-dialog.js` (голое «задача» без разделителя — не команда).
+ */
+export function parseVoiceTaskCommand(raw) {
+    const text = String(raw ?? '').trim();
+    const m = /^(?:(?:это\s+задача|выполни\s+задачу)(?:\s*[,.:;!—–-]\s*|\s+|$)|задача\s*[:—–-]\s*)(.*)$/iu.exec(text);
+    if (m)
+        return { text: m[1].trim(), forceTask: true };
+    return { text, forceTask: false };
 }
 
 /** Распознанная фраза — команда голосового управления? 'stop-speech' | 'stop-task' | ''. */

@@ -14,7 +14,7 @@
  */
 import {
     chunksOf, mergeChunks, replyPlan, errorPlan, attentionText, waitingKind, voiceCommand, userBefore,
-    streamSentences, analyzeInterimSpeech,
+    streamSentences, analyzeInterimSpeech, parseVoiceTaskCommand,
 } from './voice-policy.js';
 import { toolMeta, toolTarget } from './util.js';
 
@@ -663,6 +663,7 @@ export class VoiceController extends EventTarget {
         this._awaitingReply = false;
         this._sawRunningSinceSubmit = false;
         this._submittedAt = 0;
+        this._taskMode = false;
         this.speaker = new Speaker({ fetchWav: null });
         this.speaker.addEventListener('start', () => { this._pauseBrowserStt(true); });
         this.speaker.addEventListener('playing', () => {
@@ -1184,9 +1185,10 @@ export class VoiceController extends EventTarget {
     }
 
     // --- фраза → задача ---
-    async submit(text) {
+    async submit(rawText) {
         clearTimeout(this._interimTimer);
         this.interimText = '';
+        let text = String(rawText ?? '');
         const cmd = voiceCommand(text);
         if (cmd === 'stop-speech') {
             this.stopSpeaking();
@@ -1207,6 +1209,22 @@ export class VoiceController extends EventTarget {
             this.speaker.say('Подтвердите на экране.');
             return;
         }
+        // явная команда «это задача …» или ранее сказанное «это задача» (следующая фраза — поручение)
+        let dialog = this._taskMode ? 'task' : 'auto';
+        this._taskMode = false;
+        const taskCmd = parseVoiceTaskCommand(text);
+        if (taskCmd.forceTask) {
+            dialog = 'task';
+            text = taskCmd.text;
+            if (!text) {
+                this._taskMode = true;
+                this.setState('listening');
+                this.speaker.say('Говорите задачу.');
+                return;
+            }
+        }
+        if (!text.trim())
+            return;
         const spokenText = this._pendingBargeSpoken || (this.speaker.busy ? this.speaker.spokenText : '');
         this._pendingBargeSpoken = '';
         this._bargeActive = false;
@@ -1219,11 +1237,11 @@ export class VoiceController extends EventTarget {
         this.setState('thinking');
         this.dispatchEvent(new CustomEvent('heard', { detail: text }));
         if (typeof this.shell?.sendVoiceText === 'function') {
-            await this.shell.sendVoiceText(text, { voice: true, interrupt: true, spokenText });
+            await this.shell.sendVoiceText(text, { voice: true, interrupt: true, spokenText, dialog });
             return;
         }
         const panel = this.shell.$?.('microchat-panel');
-        await panel?.sendText?.(text, { voice: true, interrupt: true, spokenText });
+        await panel?.sendText?.(text, { voice: true, interrupt: true, spokenText, dialog });
     }
 
     // --- события задачи → озвучка ---

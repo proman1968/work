@@ -1818,7 +1818,8 @@ ODA({
   async sendVoiceText(text, {
     voice = true,
     interrupt = true,
-    spokenText
+    spokenText,
+    dialog = 'auto'
   } = {}) {
     text = String(text ?? '').trim();
     if (!text) return;
@@ -1854,6 +1855,9 @@ ODA({
         } : {}),
         ...(spokenText !== undefined ? {
           spokenText
+        } : {}),
+        ...(dialog ? {
+          dialog
         } : {})
       });
       await this.taskItem.fetch('prompt', {}, payload);
@@ -1867,7 +1871,8 @@ ODA({
         files: [],
         reply: null
       },
-      voice: true
+      voice: true,
+      dialog
     });
   },
   awaitTask: false,
@@ -2148,6 +2153,7 @@ ODA({
     files,
     draft,
     voice = false,
+    dialog = '',
     clientNonce = '',
     promptTime = 0
   }) {
@@ -2233,6 +2239,9 @@ ODA({
         } : {}),
         ...(useVoice ? {
           voice: true
+        } : {}),
+        ...(useVoice && dialog ? {
+          dialog
         } : {})
       };
       if (this.model) body.model = this.model;
@@ -2249,6 +2258,9 @@ ODA({
         } : {}),
         ...(useVoice ? {
           voice: true
+        } : {}),
+        ...(useVoice && dialog ? {
+          dialog
         } : {})
       };
       if (globalThis.WORK?.uid) params.sender = globalThis.WORK.uid;
@@ -2320,7 +2332,8 @@ ODA({
           await createdTask.fetch?.('prompt', {}, JSON.stringify({
             prompt: text,
             attachments,
-            ...(isManualNoAi ? { manual: true } : {})
+            ...(isManualNoAi ? { manual: true } : {}),
+            ...(useVoice && dialog ? { dialog } : {})
           }))?.catch?.(() => {});
         }
       }

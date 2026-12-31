@@ -166,6 +166,33 @@ describe('Speaker: очередь', () => {
         assert.ok(!heard.includes('окончания'), 'хвост перебитого куска отрезан: ' + heard);
     });
 
+    it('VoiceController: голосовая реплика уходит с dialog:auto, команда «это задача …» — с dialog:task', async () => {
+        const { VoiceController } = await import('../$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/voice.js');
+        const sent = [];
+        const shell = {
+            status: 'idle',
+            data: { status: 'idle', items: [] },
+            streams: {},
+            $item: { short: '/USERS/test/1.task', async fetch() { return {}; } },
+            async sendVoiceText(text, opts) { sent.push({ text, opts }); },
+        };
+        const vc = new VoiceController(shell);
+        vc.state = 'listening';
+        await vc.submit('Как дела?');
+        assert.equal(sent[0].text, 'Как дела?');
+        assert.equal(sent[0].opts.dialog, 'auto', 'беседа идёт быстрым диалоговым контуром');
+        await vc.submit('это задача посчитай остатки');
+        assert.equal(sent[1].text, 'посчитай остатки', 'префикс ручной команды вырезан');
+        assert.equal(sent[1].opts.dialog, 'task', 'ручная команда — всегда поручение');
+        // Сказали «это задача» отдельной фразой — следующая фраза тоже поручение
+        await vc.submit('это задача');
+        assert.equal(vc._taskMode, true);
+        await vc.submit('найди отчёт за март');
+        assert.equal(sent[2].text, 'найди отчёт за март');
+        assert.equal(sent[2].opts.dialog, 'task');
+        assert.equal(vc._taskMode, false);
+    });
+
     it('VoiceController: взаимное перебивание (User Barge-In и AI Barge-In) + попредложенческий стрим', async () => {
         const { VoiceController } = await import('../$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/voice.js');
         const { toMessages } = await import('../sources/modules/agent/loop.js');
@@ -208,6 +235,11 @@ describe('Speaker: очередь', () => {
         assert.equal(sent[0].text, 'Нет, покажи только за третий квартал');
         assert.equal(sent[0].opts.interrupt, true);
         assert.equal(sent[0].opts.voice, true);
+        assert.equal(sent[0].opts.dialog, 'auto', 'болталка: сервер сам решит беседа или задача');
+        await vc.submit('это задача посчитай остатки');
+        assert.equal(sent.length, 2);
+        assert.equal(sent[1].text, 'посчитай остатки', 'префикс ручной команды вырезан');
+        assert.equal(sent[1].opts.dialog, 'task', 'ручная команда всегда задача');
 
         // 3. В контексте модели прерванный ответ помечается [прервано собеседником]
         const msgs = toMessages('sys', [

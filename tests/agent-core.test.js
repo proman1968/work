@@ -806,7 +806,7 @@ describe('голосовой режим: модели речи на сервер
             await voice.speak(place, { text: 'тест ' + i, uid: 'EU11111111111111' });
         await assert.rejects(
             () => voice.speak(place, { text: 'ещё', uid: 'EU11111111111111' }),
-            /слишком часто.*20\/мин/,
+            new RegExp(`слишком часто.*${voice.VOICE_RATE.speak}\\/мин`),
             'сверх лимита — не отказано');
         // другой субъект — своё ведро
         await voice.speak(place, { text: 'чужой', uid: 'EU22222222222222' });
@@ -1080,6 +1080,61 @@ describe('сессия .task', () => {
         body = await session.getBody(file);
         assert.equal(body.items.find(i => i.content === 'а теперь текстом').voice, undefined);
         assert.doesNotMatch(log[1].messages.at(-1).content, /# Голосовой режим/);
+    });
+
+    it('prompt({ voice, dialog:auto }): беседа идёт быстрым диалоговым контуром — один вызов модели без инструментов и тяжёлого промпта', async () => {
+        const file = await newTask('t-voice-dialog');
+        const log = [];
+        globalThis.__MOCK_STREAM__ = scripted([{ text: 'Привет! Чем помочь?' }], log).stream;
+        try {
+            const sess = { uid: CHILD_UID, principal: { kind: 'user', id: CHILD_UID }, send() {} };
+            const res = await session.prompt(file, { session: sess, prompt: 'Привет, как дела?', voice: true, dialog: 'auto' });
+            assert.equal(res.dialog, true, 'быстрый диалоговый ответ');
+            await session.idle(file);
+        }
+        finally { delete globalThis.__MOCK_STREAM__; }
+        const body = await session.getBody(file);
+        assert.equal(body.status, 'idle');
+        const asst = body.items.find(i => i.type === 'assistant');
+        assert.equal(asst.content, 'Привет! Чем помочь?');
+        assert.equal(asst.voiceDialog, true);
+        assert.ok(asst.durationMs > 0, 'ответ считается завершённым — UI его озвучит');
+        assert.equal(asst.usage?.total, 15, 'расход быстрого диалога учтён в usage');
+        assert.equal(log.length, 1, 'один вызов модели без цикла инструментов');
+        assert.ok(!log[0].tools || log[0].tools.length === 0, 'инструменты не передаются');
+        const promptText = (log[0].messages || []).map(m => String(m.content || '')).join('\n');
+        assert.match(promptText, /живом голосовом диалоге/);
+        assert.doesNotMatch(promptText, /СИСТЕМА-ДВИЖКА/, 'тяжёлый системный промпт агента не подключается');
+        assert.equal(body.items.find(i => i.type === 'user').voice, true, 'реплика человека помечена голосовой');
+    });
+
+    it('prompt({ voice, dialog:auto }): поручение уходит в фоновую .task, в диалоге — «Принял, делаю» и голосовой итог', async () => {
+        const file = await newTask('t-voice-bg');
+        globalThis.__MOCK_STREAM__ = scripted([{ text: 'Остатки на складе: 10 тонн.' }]).stream;
+        try {
+            const sess = { uid: CHILD_UID, principal: { kind: 'user', id: CHILD_UID }, send() {} };
+            const res = await session.prompt(file, { session: sess, prompt: 'Посчитай остатки на складе', voice: true, dialog: 'auto' });
+            assert.equal(res.dialog, true, 'диалог не блокируется задачей');
+            assert.ok(res.backgroundTask && res.backgroundTask !== file.path, 'создана фоновая .task');
+            const dialog = await session.getBody(file);
+            assert.equal(dialog.status, 'idle');
+            assert.ok(dialog.items.some(i => i.type === 'assistant' && i.content === 'Принял, делаю.'));
+            const bgFile = await WORK.get_item(res.backgroundTask);
+            assert.ok(bgFile, 'фоновая задача найдена');
+            const bgState = JSON.parse(fs.readFileSync(bgFile.dir, 'utf-8'));
+            assert.equal(bgState.source, 'voice-background');
+            let announced = null;
+            for (let k = 0; k < 250 && !announced; k++) {
+                await new Promise(r => setTimeout(r, 20));
+                const d = await session.getBody(file);
+                announced = d.items.find(i => i.type === 'assistant' && i.voiceBackgroundResult);
+            }
+            assert.ok(announced, 'итог фоновой задачи объявлен в диалоге');
+            assert.equal(announced.forceVoice, true, 'итог озвучивается даже после набранного текста');
+            assert.match(announced.content, /^Готово\./);
+            assert.match(announced.content, /10 тонн/);
+        }
+        finally { delete globalThis.__MOCK_STREAM__; }
     });
 
     it('ask_user: ожидание → ответ человека текстом → продолжение', async () => {

@@ -157,6 +157,54 @@ ODA({
                 min-height: 0;
                 padding: 10px;
             }
+            .cons-empty {
+                @apply --vertical;
+                align-items: center;
+                justify-content: center;
+                text-align: center;
+                gap: 10px;
+                padding: 18px 8px;
+                min-height: 100%;
+                box-sizing: border-box;
+            }
+            .cons-empty .empty-icon {
+                color: var(--accent-color);
+                opacity: 0.85;
+            }
+            .cons-empty .empty-title {
+                font-size: 15px;
+                font-weight: 600;
+                color: var(--content-color);
+            }
+            .cons-empty .empty-sub {
+                font-size: 12.5px;
+                line-height: 1.45;
+                color: var(--muted-color);
+                max-width: 280px;
+            }
+            .cons-empty .empty-actions {
+                @apply --horizontal;
+                flex-wrap: wrap;
+                justify-content: center;
+                gap: 8px;
+                margin-top: 4px;
+                max-width: 320px;
+            }
+            .cons-empty .empty-action {
+                padding: 6px 12px;
+                border-radius: 999px;
+                border: 1px solid var(--subtle-border);
+                background: var(--subtle-background);
+                color: var(--content-color);
+                font: inherit;
+                font-size: 12px;
+                cursor: pointer;
+            }
+            .cons-empty .empty-action:hover {
+                background: var(--accent-soft);
+                color: var(--accent-color);
+                border-color: transparent;
+            }
             .col {
                 @apply --vertical;
                 gap: 10px;
@@ -253,6 +301,14 @@ ODA({
 
         <div class="scroller" flex @scroll="onScroll">
             <div class="col">
+                <div class="cons-empty" ~if="uiReady && !hasMessages && !activity">
+                    <oda-icon class="empty-icon" icon="bootstrap:robot" :icon-size="34"></oda-icon>
+                    <div class="empty-title">Здравствуйте! Я Консультант WORK.</div>
+                    <div class="empty-sub">Спросите что угодно или выберите действие — писать можно текстом или голосом.</div>
+                    <div class="empty-actions">
+                        <button type="button" class="empty-action" ~for="emptySuggestions" @tap="askSuggestion($for.item)">{{$for.item.label}}</button>
+                    </div>
+                </div>
                 <microchat-feed ~if="uiReady && hasMessages" :items="feedItems"></microchat-feed>
 
                 <div class="working" ~if="activity">
@@ -382,6 +438,30 @@ ODA({
         if (this.status === 'waiting')
             return 'Ответьте Консультанту…';
         return this.hasMessages ? 'Уточнить у Консультанта…' : 'Задайте вопрос Консультанту…';
+    },
+    /** Кнопки быстрого старта пустого чата: по контексту места/роли, с универсальным набором по умолчанию. */
+    get emptySuggestions() {
+        const skills = { id: 'skills', label: 'Что ты умеешь?', prompt: 'Что ты умеешь и как с тобой работать? Ответь коротко.' };
+        const project = { id: 'project', label: 'Помоги с проектом', prompt: 'Помоги с проектом: что сейчас важнее всего и с чего начать?' };
+        const accounting = { id: 'accounting', label: 'Настрой учёт', prompt: 'Помоги настроить учёт: какие данные и операции завести в первую очередь?' };
+        const errors = { id: 'errors', label: 'Посмотри ошибки системы', prompt: 'Проверь систему: есть ли ошибки, аномалии или проблемы в задачах? Ответь коротко.' };
+        const report = { id: 'report', label: 'Помоги с отчётом', prompt: 'Помоги подготовить отчёт: какие данные посмотреть и что для этого нужно?' };
+        const tasks = { id: 'tasks', label: 'Мои задачи', prompt: 'Что у меня сейчас в работе и что требует внимания?' };
+        const personal = { id: 'personal', label: 'Личные дела', prompt: 'Помоги разобраться с моими личными делами: что сейчас важно?' };
+        const s = this.userScope;
+        let base;
+        if (s && (s.isWorkBoss || s.isUnitBoss))
+            base = [skills, project, accounting, errors];
+        else if (s && s.hasAnyRole)
+            base = [skills, tasks, personal, report];
+        else
+            base = [skills, project, accounting, errors];
+        // Открыта форма — первая кнопка спрашивает про неё (контекст места), остальные — по роли.
+        const ctxLabel = String(this._lastContext?.label || '').trim();
+        if (!ctxLabel)
+            return base;
+        const ctxItem = { id: 'context', label: 'Про «' + ctxLabel.slice(0, 22) + '»', prompt: 'Проконсультируй по открытой форме «' + ctxLabel + '»: назначение, данные и доступные действия.', contextPath: String(this._lastContext?.path || '') };
+        return [ctxItem, ...base].slice(0, 4);
     },
 
     attached() {
@@ -660,6 +740,7 @@ ODA({
         this.uiReady = true;
         if (typeof ctx === 'string')
             ctx = { prompt: ctx, title: ctx };
+        this._lastContext = ctx?.label ? { path: String(ctx.path || ''), label: String(ctx.label) } : this._lastContext;
         const prompt = String(ctx.prompt || '').trim()
             || `Проконсультируй по открытой форме. label: «${ctx.label || ctx.path || ''}»; тип: ${ctx.type || 'не указан'}; путь: ${ctx.path || '/'}. Объясни назначение, какие данные здесь представлены и какие действия доступны; если обнаружишь дефект настройки или аномалию — выполни безопасное авто-исправление (autoFix) или автоматически эскалируй ответственному при нехватке прав и сообщи результат.`;
         const title = String(ctx.title || ('Консультация: ' + (ctx.label || ctx.path || 'Форма'))).trim();
@@ -678,6 +759,24 @@ ODA({
         }
         const files = Array.isArray(ctx.files) ? ctx.files : [];
         return this._submitQuestion({ text: prompt, title, files, contextPath: ctx.path || '' });
+    },
+
+    /** Быстрый старт из пустого чата: сразу отправляет выбранный сценарий. */
+    async askSuggestion(item) {
+        const text = String(item?.prompt || '').trim();
+        if (!text || this.busy)
+            return null;
+        await ensureConsultantUI();
+        this.uiReady = true;
+        if (!this.aiChecked || !this.aiAvailable)
+            await this._hydrateModel();
+        if (this.aiBlocked) {
+            this.toast(this._unavailableMessage());
+            return null;
+        }
+        this.value = '';
+        this.files = [];
+        return this._submitQuestion({ text, title: item.label || '', contextPath: item.contextPath || '' });
     },
 
     async send() {
@@ -718,14 +817,14 @@ ODA({
         this.async(() => bar?.focusInput?.(), 50);
     },
 
-    async sendVoiceText(text, { voice = true, interrupt = true, spokenText } = {}) {
+    async sendVoiceText(text, { voice = true, interrupt = true, spokenText, dialog = 'auto' } = {}) {
         text = String(text ?? '').trim();
         if (!text)
             return null;
-        return this._submitQuestion({ text, voice, interrupt, spokenText });
+        return this._submitQuestion({ text, voice, interrupt, spokenText, dialog });
     },
 
-    async _submitQuestion({ text, title = '', files = [], contextPath = '', voice = false, interrupt = false, spokenText } = {}) {
+    async _submitQuestion({ text, title = '', files = [], contextPath = '', voice = false, interrupt = false, spokenText, dialog = '' } = {}) {
         if (this._sending && !this.taskItem)
             return null;
         this._sending = true;
@@ -770,6 +869,7 @@ ODA({
                     ...(voice ? { voice: true } : {}),
                     ...(interrupt ? { interrupt: true } : {}),
                     ...(spokenText !== undefined ? { spokenText } : {}),
+                    ...(voice && dialog ? { dialog } : {}),
                 });
                 const res = await this.taskItem.fetch('prompt', {}, payload);
                 if (res?.busy)
@@ -790,6 +890,7 @@ ODA({
                 source: 'consultant',
                 ...(location ? { location, ...(location.tz ? { tz: location.tz } : {}) } : {}),
                 ...(voice ? { voice: true } : {}),
+                ...(voice && dialog ? { dialog } : {}),
             };
             if (this.model)
                 body.model = this.model;
@@ -802,6 +903,7 @@ ODA({
                 prompt: text,
                 ...(location ? { location: JSON.stringify(location), ...(location.tz ? { tz: location.tz } : {}) } : {}),
                 ...(voice ? { voice: true } : {}),
+                ...(voice && dialog ? { dialog } : {}),
             };
             if (normFiles.length)
                 saveParams.skip_file_handler = true;
@@ -840,6 +942,7 @@ ODA({
                     attachments,
                     ...(location ? { location, ...(location.tz ? { tz: location.tz } : {}) } : {}),
                     ...(voice ? { voice: true } : {}),
+                    ...(voice && dialog ? { dialog } : {}),
                 }));
             }
             if (createdTask)

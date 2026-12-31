@@ -42,6 +42,7 @@ export default {
             location,
             ...(tz ? { tz } : {}),
             voice: params.voice ?? body.voice,
+            ...((params.dialog || body.dialog) ? { dialog: params.dialog || body.dialog } : {}),
         });
     },
 };

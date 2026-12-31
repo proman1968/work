@@ -13,6 +13,7 @@ import * as TRIG from '../sources/modules/agent/triggers.js';
 import { askAgent, MAX_AGENT_DEPTH } from '../sources/modules/agent/twin-bus.js';
 import { createEnv } from '../sources/modules/agent/index.js';
 import * as S from '../sources/modules/agent/scheduler.js';
+import { workTools } from '../sources/modules/agent/tools/work.js';
 
 const BOSS_UID = 'U_PRO_BOSS';
 const USER_UID = 'U_PRO_USER';
@@ -598,5 +599,34 @@ describe('Проактивность Агентов $structure, when-преди�
         mcpSales = await sales.agent_mcp_get(as(BOSS_UID));
         const erpDisabled = mcpSales.servers.find(s => s.id === 'erp');
         assert.ok(erpDisabled && erpDisabled.isOwn === false && erpDisabled.isOverride === true && erpDisabled.disabled === true);
+    });
+
+    it('save-триггер: дедуп по правилу+файлу 10 минут не плодит уведомления', async () => {
+        const reg = await WORK.get_item('/PROJECTS/OrgOne/MODULES/Reg');
+        const trigDir = path.join(tmpDir, 'PROJECTS/OrgOne/MODULES/Reg/$module/ai/triggers');
+        fs.mkdirSync(trigDir, { recursive: true });
+        fs.writeFileSync(path.join(trigDir, 'doc-dedup.md'), `---\nname: doc-dedup\non: save\next: md\nas: ${BOSS_UID}\nnotify: [${BOSS_UID}]\nmaxPerHour: 5\n---\nКратко перескажи документ.`, 'utf8');
+        reg.meta_folder?.reset();
+        TRIG.resetTriggerCache();
+        const writeTool = workTools.find(t => t.name === 'write');
+        const bossCtx = { session: { uid: BOSS_UID, principal: { kind: 'user', id: BOSS_UID } }, place: null, entry: {} };
+        let runs = 0;
+        TRIG.setTriggerRunner(async () => { runs++; return { status: 'done', content: 'готово' }; });
+        try {
+            await writeTool.run({ path: '/PROJECTS/OrgOne/MODULES/Reg/dedup.md', content: 'раз' }, bossCtx);
+            await TRIG.idleTriggers();
+            assert.equal(runs, 1, 'первое сохранение запускает правило');
+            await writeTool.run({ path: '/PROJECTS/OrgOne/MODULES/Reg/dedup.md', content: 'два' }, bossCtx);
+            await TRIG.idleTriggers();
+            assert.equal(runs, 1, 'повторное сохранение того же файла в окне дедупа — без нового запуска');
+            await writeTool.run({ path: '/PROJECTS/OrgOne/MODULES/Reg/other.md', content: 'у' }, bossCtx);
+            await TRIG.idleTriggers();
+            assert.equal(runs, 2, 'другой файл — новое событие');
+        }
+        finally {
+            TRIG.setTriggerRunner(null);
+            TRIG.resetTriggerCache();
+            fs.rmSync(trigDir, { recursive: true, force: true });
+        }
     });
 });
