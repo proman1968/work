@@ -25,7 +25,7 @@ describe('файлы: универсальный редактор и групп�
         assert.equal(jsInfo.editorMode, 'javascript', 'для .js включается подсветка javascript');
         assert.equal(jsInfo.workspaceGroup?.key, 'files', '.js попадает в группу Файлы');
         assert.equal(jsInfo.workspaceGroup?.label, 'Файлы', 'подпись группы Файлы из метаданных');
-        assert.equal(jsInfo.workspaceGroup?.icon, 'carbon:document-multiple', 'иконка группы Файлы из метаданных');
+        assert.equal(jsInfo.workspaceGroup?.icon, 'carbon:document-multiple-01', 'иконка группы Файлы из метаданных');
         assert.equal(jsInfo.workspaceGroup?.order, 50, 'группа Файлы идёт после Структуры, Данных, Плагинов и Моделей');
         assert.deepEqual(jsInfo.workspaceStack, { key: 'file:js', label: 'Файлы .js', icon: 'files-color:s-js' }, 'стек файла строго по расширению');
         assert.equal(jsInfo.opensInBottomTabs, true, 'файл открывается в нижней вкладке проводника');

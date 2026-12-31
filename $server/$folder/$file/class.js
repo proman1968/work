@@ -4,7 +4,7 @@ export default {
         form: 'file',
     },
     opensInBottomTabs: true,
-    workspaceGroup: { key: 'files', label: 'Файлы', icon: 'carbon:document-multiple', order: 50 },
+    workspaceGroup: { key: 'files', label: 'Файлы', icon: 'carbon:document-multiple-01', order: 50 },
     textExtensions: [
         'js', 'mjs', 'cjs', 'jsx', 'ts', 'tsx', 'mts', 'cts',
         'json', 'json5', 'txt', 'text', 'log',

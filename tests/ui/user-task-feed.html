@@ -128,7 +128,7 @@ await test('группа «Задачи» в нижней рейке: вклад
         eq(tasksItems[1].tabColor, '', 'без needs_review акцента нет');
         eq(tasksItems[0].groupOrder, 5, 'группа «Задачи» первая среди групп (order 5 < 10)');
         eq(tasksItems[0].icon, 'carbon:user-avatar', 'иконка вкладки — серверная иконка точки');
-        eq(items[0].group, 'tasks', 'вкладки задач идут первыми в списке вкладок (после закреплённых)');
+        eq(items.find(it => !it.pinned)?.group, 'tasks', 'вкладки задач идут первыми среди незакреплённых (после группы закрепов)');
         const taskUrl = tasksItems[0].url;
         assert(taskUrl.includes('/USERS/U1/~/handlers/pages/form/index.html?view=tasks&point=' + encodeURIComponent('/USERS/U1')), 'URL вкладки — форма tasks с точкой: ' + taskUrl);
 
@@ -140,10 +140,12 @@ await test('группа «Задачи» в нижней рейке: вклад
         const tabEls = bar.$$('oda-tabs-tab');
         const groupChips = tabEls.filter(t => t.getAttribute('kind') === 'group');
         assert(groupChips.length >= 2, 'плашки групп: Задачи и Структура');
-        eq(groupChips[0].entry?.group, 'tasks', 'группа «Задачи» первая');
+        eq(groupChips[0].entry?.group, '__pinned__', 'первая группа — закрепы (с подгруппой задач)');
+        const tasksChip = groupChips.find(c => c.entry?.group === 'tasks');
+        assert(tasksChip, 'группа «Задачи» присутствует');
         assert(groupChips[0].hasAttribute('first-group'), 'первая группа без разделителя перед ней');
         const kinds = tabEls.map(t => t.getAttribute('kind')).join(',');
-        assert(kinds.includes('group,tab,tab,divider,group'), 'вкладки задач внутри группы, затем divider: ' + kinds);
+        assert(kinds.includes('group,tab,tab,group'), 'вкладки задач внутри группы, затем следующая группа без перемычки: ' + kinds);
 
         // Клик по вкладке задачи открывает её URL, не создавая обычную закладку
         let loaded = null;

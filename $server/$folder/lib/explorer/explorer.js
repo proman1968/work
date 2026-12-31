@@ -189,17 +189,44 @@ export default {
             #bookmarksBar[hidden] {
                 display: none !important;
             }
+            /* Home — без подложки и скруглений, в одну линию с иконками левой панели. */
             #bottomBar oda-button#bottomHomeBtn {
-                border-radius: 9px !important;
-                min-width: 42px;
-                min-height: 42px;
-                transition: background-color var(--duration-fast) var(--easing), box-shadow var(--duration-fast) var(--easing);
+                border-radius: 0 !important;
+                min-width: 52px;
+                width: 52px;
+                min-height: 40px;
+                height: 40px;
+                padding: 0 !important;
+                background: transparent !important;
+                box-shadow: none !important;
+                color: var(--accent-back) !important;
+                fill: var(--accent-back) !important;
+                transition: opacity var(--duration-fast) var(--easing);
             }
-            #bottomBar oda-button#bottomHomeBtn:not([light]):hover {
-                background: color-mix(in oklch, var(--accent-back) 14%, transparent);
-            }
+            #bottomBar oda-button#bottomHomeBtn:hover,
             #bottomBar oda-button#bottomHomeBtn[light] {
-                box-shadow: 0 2px 6px var(--shadow-color);
+                background: transparent !important;
+                box-shadow: none !important;
+                opacity: 0.8;
+            }
+            #bottomBar oda-button#bottomCloseAllBtn {
+                border-radius: 0 !important;
+                min-width: 36px;
+                width: 36px;
+                min-height: 36px;
+                height: 36px;
+                padding: 0 !important;
+                margin-left: auto;
+                background: transparent !important;
+                box-shadow: none !important;
+                color: var(--accent-back) !important;
+                fill: var(--accent-back) !important;
+                transition: opacity var(--duration-fast) var(--easing);
+            }
+            #bottomBar oda-button#bottomCloseAllBtn:hover {
+                background: transparent !important;
+                box-shadow: none !important;
+                opacity: 0.75;
             }
             .plugin-overlays {
                 position: absolute;
@@ -226,10 +253,10 @@ export default {
         </div>
         <div id="bottomBar" slot="footer" accent-invert class="pe-no-print" horizontal-center
             :hidden="!hasBottomBar" ~show="hasBottomBar"
-            style="z-index: 2; gap: 4px; min-height: 46px; margin-top: 1px; box-sizing: border-box;">
-            <oda-button id="bottomHomeBtn" no-flex icon="icons:home" :icon-size="36" title="Главная"
-                :light="showHexagon" @tap="goHome($event)"
-                style="border-radius: 9px; min-width: 42px; min-height: 42px;"></oda-button>
+            style="z-index: 2; gap: 4px; min-height: 46px; padding: 2px 0; margin-top: 1px; border-radius: 0; box-sizing: border-box;">
+            <oda-button id="bottomHomeBtn" no-flex icon="icons:home" :icon-size="28" title="Главная"
+                style="width: 52px; min-width: 52px; height: 40px; min-height: 40px; padding: 0; background: transparent; border-radius: 0; box-shadow: none; color: var(--accent-back); fill: var(--accent-back);"
+                @tap="goHome($event)"></oda-button>
             <oda-tabs id="bookmarksBar" flex variant="rail" allow-close :allow-list="false"
                 close-all-label="Закрыть все незакреплённые"
                 :hidden="!hasBookmarks" ~show="hasBookmarks"
@@ -245,8 +272,12 @@ export default {
                 @tab-contextmenu="onTabContextMenu($event)"
                 @group-contextmenu="onGroupContextMenu($event)"
                 @group-close="onGroupClose($event)"
-                style="min-width: 0; padding-left: 0; padding-right: 4px;">
+                style="min-width: 0; padding-left: 0; padding-right: 0;">
             </oda-tabs>
+            <oda-button id="bottomCloseAllBtn" no-flex icon="icons:delete-sweep" :icon-size="22"
+                title="Закрыть все незакреплённые" ~if="hasClosableTabs"
+                style="width: 36px; min-width: 36px; height: 36px; min-height: 36px; padding: 0; margin-left: auto; background: transparent; border-radius: 0; box-shadow: none; color: var(--accent-back); fill: var(--accent-back);"
+                @tap="closeAllBookmarks($event)"></oda-button>
         </div>
     `,
     visibleMode: 'main',
@@ -344,6 +375,7 @@ export default {
                 pinned: Boolean(b?.pinned),
                 dirty: Boolean(b?.dirty),
                 active: Boolean(activeUrl && b?.url === activeUrl),
+                icon: b?.icon || this._defaultIconForItem(null, b?.short) || meta.icon || 'icons:dashboard',
                 group: meta.key,
                 groupLabel: meta.label,
                 groupColor: meta.color,
@@ -563,8 +595,13 @@ export default {
             return idx;
         return items.findIndex(it => it?.kind === 'stack' && (it.items || []).some(x => x?.url === url));
     },
-    goHome(e) {
+    async goHome(e) {
         e?.stopPropagation?.();
+        // Home схлопывает всё: закрывает все незакреплённые вкладки/формы и сворачивает группы.
+        try { await this.closeAllBookmarks?.(e); } catch { /* ignore */ }
+        const bar = this.$?.('#bookmarksBar');
+        if (bar)
+            bar.collapsedGroups = bar._groupKeys?.() || [];
         this.visibleMode = 'main';
         this.focusedPage = '';
         this._saveBookmarksState();

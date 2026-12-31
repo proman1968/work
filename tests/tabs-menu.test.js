@@ -114,7 +114,7 @@ describe('oda-tabs: группы, fixed-группа и аккордеон', () 
         const inst = mountGrouped([
             { label: 'Проект', icon: 'carbon:rocket', group: 'structure', groupLabel: 'Структура', groupColor: '#2563eb', groupIcon: 'odant:structure', groupOrder: 10 },
             { label: 'Проект 2', icon: 'carbon:rocket', group: 'structure', groupLabel: 'Структура', groupColor: '#2563eb', groupIcon: 'odant:structure', groupOrder: 10 },
-            { label: 'Закреплённая', icon: 'carbon:image', pinned: true, group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupIcon: 'carbon:document-multiple', groupOrder: 50 },
+            { label: 'Закреплённая', icon: 'carbon:image', pinned: true, group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupIcon: 'carbon:document-multiple-01', groupOrder: 50 },
         ], 0);
         inst._collapseOtherGroupsForIndex(0, { force: true });
         const entries = inst.displayEntries;
@@ -122,22 +122,21 @@ describe('oda-tabs: группы, fixed-группа и аккордеон', () 
         assert.equal(entries[0].group, '__pinned__');
         assert.equal(entries[0].fixed, true);
         assert.equal(entries[0].closable, false);
-        assert.equal(entries[0].icon, 'carbon:pin-filled');
+        assert.equal(entries[0].icon, '', 'у группы закрепов нет иконки');
         assert.equal(entries[0].firstGroup, true);
         assert.equal(entries[1].kind, 'tab');
         assert.equal(entries[1].tab.pinned, true);
         assert.equal(entries[1].inGroup, true);
         assert.equal(entries[1].fixed, true, 'вкладка fixed-группы помечена fixed (скруглённый внешний торец группы)');
         assert.equal(entries[1].groupEnd, true);
-        assert.equal(entries[2].kind, 'divider', 'между группами зазор и разделитель');
-        assert.equal(entries[3].kind, 'group');
-        assert.equal(entries[3].group, 'structure');
-        assert.equal(entries[3].icon, 'odant:structure');
-        assert.equal(entries[3].firstGroup, false);
+        assert.equal(entries[2].kind, 'group', 'после fixed-группы сразу следующая группа (без перемычки)');
+        assert.equal(entries[2].group, 'structure');
+        assert.equal(entries[2].icon, 'odant:structure');
+        assert.equal(entries[2].firstGroup, false);
         assert.equal(entries[entries.length - 1].kind, 'group-close');
     });
 
-    it('между одиночными группами и группами-плашками ставятся разделители', () => {
+    it('все группы — контейнеры, между группами ставятся разделители', () => {
         const inst = mountGrouped([
             { label: 'Проект', group: 'structure', groupLabel: 'Структура', groupColor: '#2563eb', groupOrder: 10 },
             { label: 'Файл', icon: 'icons:document', group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupOrder: 50 },
@@ -146,10 +145,10 @@ describe('oda-tabs: группы, fixed-группа и аккордеон', () 
         ], 0);
         inst._collapseOtherGroupsForIndex(0, { force: true });
         const kinds = inst.displayEntries.map(e => e.kind).join(',');
-        assert.equal(kinds, 'tab,divider,group,divider,tab', 'группы разделены divider, первая группа без divider');
+        assert.equal(kinds, 'group,tab,group-close,group,group,tab,group-close', 'группы без перемычек; одиночные группы тоже контейнеры');
     });
 
-    it('иконка группы при отсутствии metadata — иконка первой вкладки; свёрнутая показывает count', () => {
+    it('иконка группы при отсутствии metadata — иконка группы по умолчанию; свёрнутая показывает count', () => {
         const inst = mountGrouped([
             { label: 'Файл', icon: 'icons:document', group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupOrder: 50 },
             { label: 'Файл 2', icon: 'icons:document', group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupOrder: 50 },
@@ -158,13 +157,13 @@ describe('oda-tabs: группы, fixed-группа и аккордеон', () 
         inst._collapseOtherGroupsForIndex(2, { force: true });
         const entries = inst.displayEntries;
         const filesHeader = entries.find(e => e.kind === 'group' && e.group === 'files');
-        assert.equal(filesHeader.icon, 'icons:document', 'fallback — иконка первой вкладки группы');
+        assert.equal(filesHeader.icon, 'carbon:document-multiple-01', 'fallback — иконка группы Файлы по умолчанию (файл лежит в своей группе)');
         assert.equal(filesHeader.collapsed, true, 'неактивная группа свёрнута аккордеоном');
         assert.equal(filesHeader.count, 2);
         assert.equal(entries.some(e => e.kind === 'tab' && e.tab?.label === 'Файл'), false, 'вкладки свёрнутой группы скрыты');
     });
 
-    it('одиночная группа (count===1) не сворачивается в пилюлю при потере фокуса — остаётся вкладкой', () => {
+    it('одиночная группа (count===1) — контейнер группы с одной вкладкой, аккордеон её не сворачивает', () => {
         const inst = mountGrouped([
             { label: 'Файл', icon: 'icons:document', group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupOrder: 50 },
             { label: 'Проект', icon: 'carbon:rocket', group: 'structure', groupLabel: 'Структура', groupColor: '#2563eb', groupOrder: 10 },
@@ -174,13 +173,15 @@ describe('oda-tabs: группы, fixed-группа и аккордеон', () 
         inst._collapseOtherGroupsForIndex(1, { force: true });
         assert.equal(inst.collapsedGroups.includes('files'), false, 'одиночная группа Файлы не добавлена в свёрнутые');
         const entries = inst.displayEntries;
-        assert.equal(entries.some(e => e.kind === 'group' && e.group === 'files'), false, 'у одиночной группы нет плашки-пилюли');
-        assert.ok(entries.find(e => e.kind === 'tab' && e.tab?.label === 'Файл'), 'одиночная группа остаётся обычной вкладкой с названием');
-        // Даже если ключ одиночной группы попал в collapsedGroups (аккордеон), она всё равно остаётся вкладкой.
+        assert.ok(entries.some(e => e.kind === 'group' && e.group === 'files'), 'одиночная группа рисуется контейнером (плашкой группы)');
+        assert.ok(entries.find(e => e.kind === 'tab' && e.tab?.label === 'Файл'), 'вкладка лежит внутри контейнера своей группы');
+        assert.ok(entries.find(e => e.kind === 'group-close' && e.group === 'files'), 'у открытой одиночной группы есть контрол закрытия в конце');
+        // При явном сворачивании группа показывает только шапку со счётчиком.
         inst.collapsedGroups = ['files'];
         const entries2 = inst.displayEntries;
-        assert.ok(entries2.find(e => e.kind === 'tab' && e.tab?.label === 'Файл'), 'одиночная группа не сворачивается и при явном collapsed');
-        assert.equal(entries2.some(e => e.kind === 'group' && e.group === 'files'), false, 'плашки одиночной группы нет');
+        assert.ok(entries2.some(e => e.kind === 'group' && e.group === 'files'), 'свёрнутая одиночная группа — шапка контейнера');
+        assert.equal(entries2.some(e => e.kind === 'tab' && e.tab?.label === 'Файл'), false, 'вкладка свёрнутой группы скрыта');
+        assert.equal(entries2.some(e => e.kind === 'group-close' && e.group === 'files'), false, 'у свёрнутой группы нет крестика в конце');
     });
 
     it('раскрытие группы сворачивает остальные, fixed-группа не сворачивается; выбор вкладки закрепляет группу', () => {

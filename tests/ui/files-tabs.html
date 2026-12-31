@@ -12,6 +12,13 @@ async function test(name, fn) {
 }
 const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
 const eq = (a, b, msg) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
+const rgbOf = (el, prop = 'backgroundColor') => {
+    const cvs = document.createElement('canvas').getContext('2d');
+    cvs.fillStyle = '#000';
+    cvs.fillStyle = getComputedStyle(el)[prop] || '';
+    cvs.fillRect(0, 0, 1, 1);
+    return [...cvs.getImageData(0, 0, 1, 1).data];
+};
 const tick = (ms = 100) => new Promise(r => setTimeout(r, ms));
 const waitFor = async (fn, msg, tries = 100) => {
     for (let i = 0; i < tries; i++) {
@@ -310,7 +317,7 @@ await test('нижние вкладки: восстановление groupIcon 
     const itemsMap = CORE.$item.ITEMS;
     const hadKey = short in itemsMap;
     const prevVal = itemsMap[short];
-    itemsMap[short] = { DATA: { workspaceGroup: { key: 'files', label: 'Файлы', color: '#d97706', icon: 'carbon:document-multiple', order: 50 } } };
+    itemsMap[short] = { DATA: { workspaceGroup: { key: 'files', label: 'Файлы', color: '#d97706', icon: 'carbon:document-multiple-01', order: 50 } } };
     try {
         const exp = Object.create(explorerProto);
         exp.$item = { short: '/TESTS/groupicon' };
@@ -329,11 +336,11 @@ await test('нижние вкладки: восстановление groupIcon 
         exp2._verifyBookmarksAlive = async () => {};
         const restored = exp2._restoreBookmarksState();
         assert(restored, 'состояние восстановлено');
-        eq(exp2.bookmarks[0].groupIcon, 'carbon:document-multiple', 'groupIcon восстановлен из метаданных группы независимо от наличия groupLabel');
+        eq(exp2.bookmarks[0].groupIcon, 'carbon:document-multiple-01', 'groupIcon восстановлен из метаданных группы независимо от наличия groupLabel');
         eq(exp2.bookmarks[0].groupLabel, 'Файлы', 'groupLabel сохранён');
         // Проброс иконки в стек: когда у закладки нет своей иконки и stackIcon, fallback берёт groupIcon.
-        const stackMeta = explorerProto._bookmarkStackMeta.call(exp2, { group: 'files', groupLabel: 'Файлы', groupIcon: 'carbon:document-multiple' });
-        eq(stackMeta.icon, 'carbon:document-multiple', 'иконка группы проброшена в fallback стека (нет своей иконки)');
+        const stackMeta = explorerProto._bookmarkStackMeta.call(exp2, { group: 'files', groupLabel: 'Файлы', groupIcon: 'carbon:document-multiple-01' });
+        eq(stackMeta.icon, 'carbon:document-multiple-01', 'иконка группы проброшена в fallback стека (нет своей иконки)');
     }
     finally {
         localStorage.removeItem(key);
@@ -371,7 +378,7 @@ await test('нижние вкладки: группы Chrome-стиля, сте�
     const st = (key, label, icon) => ({ stackKey: key, stackLabel: label, stackIcon: icon });
     const structure = grp('structure', 'Структура', '#2563eb', 10, 'odant:structure');
     const data = grp('data', 'Данные', '#059669', 20, 'carbon:data-table');
-    const files = grp('files', 'Файлы', '#d97706', 50, 'carbon:document-multiple');
+    const files = grp('files', 'Файлы', '#d97706', 50, 'carbon:document-multiple-01');
     const proj = (n, label) => ({
         url: u('/PROJECTS/Org/' + n), short: '/PROJECTS/Org/' + n, label, title: label, icon: 'carbon:rocket',
         typeKey: '$project', ...st('type:$project', 'Проекты', 'carbon:rocket'), ...structure, pinned: false,
@@ -447,11 +454,14 @@ await test('нижние вкладки: группы Chrome-стиля, сте�
         eq(bar.localName, 'oda-tabs', 'используется штатный oda-tabs');
         eq(bar.getAttribute('variant'), 'rail', 'вариант rail');
         assert(!ex.$?.('.workspace-tab-inner') && !ex.querySelector?.('.workspace-tab-inner'), 'сырой HTML-разметки вкладок в explorer нет');
-        assert(!bar.$('.tab-action-btn'), 'отдельной кнопки «Закрыть все» нет');
+        assert(!bar.$('.tab-action-btn'), 'внутри oda-tabs отдельной кнопки «Закрыть все» нет');
+        assert(!!ex.$('#bottomCloseAllBtn'), 'справа в футере есть кнопка «Закрыть все»');
+        assert(!!ex.$('#bottomHomeBtn'), 'слева в футере есть кнопка Home');
+        eq(getComputedStyle(ex.$('#bottomHomeBtn')).backgroundImage, 'none', 'у Home нет подложки-плитки');
 
         let tabs = bar.$$('oda-tabs-tab');
-        eq(tabs.map(t => t.getAttribute('kind')).join(','), 'group,tab,divider,group,stack,tab,group-close,divider,group,divider,group', 'fixed-группа первая, группы разделены divider, активная Структура открыта, Данные и Файлы свёрнуты аккордеоном');
-        eq(tabs[4].getAttribute('aria-selected'), 'true', 'активен стек Проекты с выбранным Проектом 1');
+        eq(tabs.map(t => t.getAttribute('kind')).join(','), 'group,tab,group,stack,tab,group-close,group,group', 'fixed-группа первая, группы без перемычек, активная Структура открыта, Данные и Файлы свёрнуты аккордеоном');
+        eq(tabs[3].getAttribute('aria-selected'), 'true', 'активен стек Проекты с выбранным Проектом 1');
         const pinnedTab = tabs[1];
         eq(pinnedTab.getAttribute('kind'), 'tab', 'закреплённая вкладка отрисована');
         assert(pinnedTab.hasAttribute('in-group'), 'закреплённая вкладка внутри fixed-группы');
@@ -459,19 +469,21 @@ await test('нижние вкладки: группы Chrome-стиля, сте�
         assert(!!pinnedTab.$('.pin-mark'), 'у закреплённой вкладки есть иголка');
         eq(!!pinnedTab.$('.close-btn'), false, 'у закреплённой вкладки нет крестика');
         assert(String(pinnedTab.style.getPropertyValue('--tab-tint')).toLowerCase().includes(String(ODA.workspaceGroupTint('__pinned__')).toLowerCase().replace('#', '')), 'цвет fixed-группы (HSV-сектор) передан закреплённой вкладке');
-        eq(tabs[2].getAttribute('kind'), 'divider', 'между fixed-группой и остальными группами есть разделитель');
-        assert(!!tabs[2].$('.divider'), 'разделитель групп отрисован');
+        eq(tabs[2].getAttribute('kind'), 'group', 'после fixed-группы сразу следующая группа (без перемычки)');
 
         // Плашки групп: fixed-группа всегда первая, затем workspaceGroup по order; вместо названия — иконка
         let chips = groupTabs(bar, 'group');
         eq(chips.length, 4, 'четыре плашки: fixed + Структура, Данные, Файлы');
         const fixedChip = chipOf(bar, '__pinned__');
         assert(fixedChip && fixedChip.hasAttribute('fixed-group') && fixedChip.hasAttribute('first-group'), 'fixed-группа всегда первая');
-        eq(fixedChip.$('.group-icon')?.icon, 'carbon:pin-filled', 'иконка fixed-группы — закрепление');
+        eq(Boolean(fixedChip.$('.group-icon')), false, 'у группы закрепов нет иконки');
+        eq(getComputedStyle(fixedChip).display, 'none', 'шапка закрепов скрыта в раскрытом виде');
+        eq(getComputedStyle(pinnedTab).height, '34px', 'вкладка закрепов в рост группы');
+        eq(getComputedStyle(pinnedTab).backgroundColor, 'rgba(0, 0, 0, 0)', 'вкладка закрепов в тон футеру (без подложки)');
         assert(String(fixedChip.style.getPropertyValue('--tab-tint')).toLowerCase().includes(String(ODA.workspaceGroupTint('__pinned__')).toLowerCase().replace('#', '')), 'плашка fixed-группы окрашена своим HSV-сектором');
         eq(chipOf(bar, 'structure').$('.group-icon')?.icon, 'odant:structure', 'иконка группы Структура');
         eq(chipOf(bar, 'data').$('.group-icon')?.icon, 'carbon:data-table', 'иконка группы Данные');
-        eq(chipOf(bar, 'files').$('.group-icon')?.icon, 'carbon:document-multiple', 'иконка группы Файлы');
+        eq(chipOf(bar, 'files').$('.group-icon')?.icon, 'carbon:document-multiple-01', 'иконка группы Файлы');
         assert(!chips.some(c => c.$('.group-label')), 'текстовых подписей групп в плашках нет');
         eq(chipOf(bar, 'structure').entry?.count, 4, 'счётчик Структуры учитывает все вкладки, включая стеки');
         eq(chipOf(bar, 'data').entry?.count, 2, 'счётчик Данных');
@@ -495,11 +507,19 @@ await test('нижние вкладки: группы Chrome-стиля, сте�
         // Плашки со скруглениями 4px; у открытой группы крестик в конце плашки
         eq(!!projStack.$('.group-line'), false, 'линии «направления вверх» нет');
         eq(getComputedStyle(projStack).borderBottomWidth, '0px', 'активная вкладка группы без нижней обводки');
-        eq(getComputedStyle(projStack.$('.panel')).borderRadius, '4px', 'вкладка группы скруглена на 4px');
-        const roleBg = (getComputedStyle(roleTab).backgroundColor.match(/[\d.]+/g) || []).map(Number);
+        eq(getComputedStyle(projStack.$('.panel')).borderRadius, '8px', 'вкладка группы скруглена на 8px');
+        const roleBg = rgbOf(roleTab);
         const stHex = structTint.replace('#', '');
         const stRgb = [0, 2, 4].map(i => parseInt(stHex.slice(i, i + 2), 16));
-        assert(roleBg.length >= 3 && roleBg.slice(0, 3).every((v, i) => Math.abs(v - stRgb[i]) <= 3), `неактивная вкладка группы окрашена сплошным цветом группы (${getComputedStyle(roleTab).backgroundColor} vs ${structTint})`);
+        const stMixed = stRgb.map(v => Math.round(v * 0.8 + 255 * 0.2));
+        assert(roleBg.length >= 3 && roleBg.slice(0, 3).every((v, i) => Math.abs(v - stMixed[i]) <= 4), `неактивная вкладка в группе — тон группы, осветлённый на 20% (${getComputedStyle(roleTab).backgroundColor} vs ${stMixed.join(',')})`);
+        const structBlock = roleTab.closest('.tab-block');
+        assert(!!structBlock, 'вкладки группы лежат внутри общего контейнера .tab-block');
+        const structContainerBg = rgbOf(structBlock);
+        assert(structContainerBg.slice(0, 3).every((v, i) => Math.abs(v - stRgb[i]) <= 3), `контейнер группы Структура залит сплошным тоном группы (${getComputedStyle(structBlock).backgroundColor})`);
+        eq(getComputedStyle(structBlock).borderRadius, '8px', 'у контейнера группы радиус как у вкладок (8px)');
+        eq(getComputedStyle(structBlock).height, '34px', 'высота контейнера группы 34px');
+        eq(getComputedStyle(roleTab).height, '26px', 'вкладка внутри группы на 2px ниже контейнера (26px)');
         assert(getComputedStyle(chipOf(bar, 'structure').$('.group-pill')).borderRadius !== '0px', 'у плашки группы скругления сохраняются');
         const structClose = groupTabs(bar, 'group-close').find(t => t.entry?.group === 'structure');
         assert(!!structClose, 'у открытой Структуры крестик в конце плашки');

@@ -1,10 +1,34 @@
 const PINNED_GROUP_KEY = '__pinned__';
 const PINNED_GROUP_ICON = 'carbon:pin-filled';
-/** Стабильный порядок групп рабочего пространства: уникальный тон — сектор HSV по индексу группы. */
-const WORKSPACE_GROUP_SLOTS = [PINNED_GROUP_KEY, 'tasks', 'structure', 'data', 'plugins', 'models', 'files', 'other'];
+/** Иконки групп по умолчанию (если метаданные группы не пришли с узла). */
+const WORKSPACE_GROUP_ICONS = {
+    [PINNED_GROUP_KEY]: PINNED_GROUP_ICON,
+    tasks: 'carbon:task',
+    structure: 'odant:structure',
+    data: 'carbon:data-table',
+    files: 'carbon:document-multiple-01',
+    plugins: 'odant:module',
+    models: 'carbon:machine-learning-model',
+    other: 'icons:dashboard',
+};
+function workspaceGroupIcon(key, fallback = '') {
+    const k = String(key || '').trim();
+    return WORKSPACE_GROUP_ICONS[k] || fallback || 'icons:dashboard';
+}
+/** Спокойные тона групп рабочего пространства: закрепы — золотой, задачи — оранжевый, далее по кругу. */
+const WORKSPACE_GROUP_HUES = {
+    [PINNED_GROUP_KEY]: 45,
+    tasks: 20,
+    structure: 85,
+    data: 145,
+    files: 190,
+    plugins: 220,
+    models: 265,
+    other: 310,
+};
 const WORKSPACE_GROUP_TINT_SECTORS = 12;
-const WORKSPACE_GROUP_TINT_SATURATION = 0.62;
-const WORKSPACE_GROUP_TINT_VALUE = 0.78;
+const WORKSPACE_GROUP_TINT_SATURATION = 0.45;
+const WORKSPACE_GROUP_TINT_VALUE = 0.62;
 function hsvToHex(h, s, v) {
     const c = v * s;
     const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
@@ -24,17 +48,29 @@ function workspaceGroupHashSector(key, sectors) {
     for (const ch of String(key || '')) hash = ((hash * 31) + ch.codePointAt(0)) >>> 0;
     return hash % sectors;
 }
-/** Уникальный цвет группы: 12 равных секторов тона HSV; известные группы — по стабильному порядку, новые — по хешу ключа. */
-function workspaceGroupTint(key, order) {
+/** Тон группы: известные — по фиксированным спокойным тонам, новые — сектор по хешу ключа. */
+function workspaceGroupHue(key) {
     const k = String(key || '').trim() || '__default__';
-    let slot = WORKSPACE_GROUP_SLOTS.indexOf(k);
-    if (slot < 0)
-        slot = workspaceGroupHashSector(k, WORKSPACE_GROUP_TINT_SECTORS);
-    const hue = (slot % WORKSPACE_GROUP_TINT_SECTORS) * (360 / WORKSPACE_GROUP_TINT_SECTORS);
-    return hsvToHex(hue, WORKSPACE_GROUP_TINT_SATURATION, WORKSPACE_GROUP_TINT_VALUE);
+    if (Object.prototype.hasOwnProperty.call(WORKSPACE_GROUP_HUES, k))
+        return WORKSPACE_GROUP_HUES[k];
+    return workspaceGroupHashSector(k, WORKSPACE_GROUP_TINT_SECTORS) * (360 / WORKSPACE_GROUP_TINT_SECTORS);
 }
-if (typeof ODA !== 'undefined')
+/** Уникальный цвет группы (HSV-сектор). */
+function workspaceGroupTint(key, order) {
+    return hsvToHex(workspaceGroupHue(key), WORKSPACE_GROUP_TINT_SATURATION, WORKSPACE_GROUP_TINT_VALUE);
+}
+/** Контрастные чернила для цвета группы: тёмные на светлых тонах, белые на тёмных. */
+function workspaceGroupInk(key) {
+    const hex = workspaceGroupTint(key).replace('#', '');
+    const rgb = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+    const lin = rgb.map(v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+    const lum = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+    return lum > 0.36 ? '#1c1c2b' : '#ffffff';
+}
+if (typeof ODA !== 'undefined') {
     ODA.workspaceGroupTint = workspaceGroupTint;
+    ODA.workspaceGroupInk = workspaceGroupInk;
+}
 
 ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
     template: /*html*/`
@@ -64,7 +100,7 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
             }
             :host([variant="rail"]) {
                 @apply --accent-invert;
-                padding: 4px 8px;
+                padding: 4px 0;
                 min-height: 38px;
             }
             :host([variant="pills"]) {
@@ -79,7 +115,7 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
             }
             :host([variant="bar"][compact]),
             :host([variant="rail"][compact]) {
-                padding: 3px 6px;
+                padding: 3px 0;
                 min-height: 32px;
             }
             :host([variant="pills"][compact]) {
@@ -179,6 +215,36 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
                 opacity: 1;
                 background: color-mix(in oklch, var(--accent-back) 22%, transparent);
             }
+            /* Блоки вкладок: группа — единый цветной контейнер (radius 9px), внутри вкладки 26px с radius 4px. */
+            .tab-block {
+                display: flex;
+                align-items: center;
+                flex: 0 0 auto;
+                min-width: 0;
+            }
+            .tab-block[kind="single"],
+            .tab-block[kind="divider"] {
+                display: contents;
+            }
+            .tab-block[kind="group"] {
+                height: 34px;
+                padding: 2px;
+                gap: 2px;
+                margin-right: 6px;
+                border-radius: 8px;
+                background: var(--tab-tint, var(--muted-color));
+                color: var(--tint-ink, #fff);
+                box-shadow: 0 1px 2px var(--shadow-color);
+                box-sizing: border-box;
+            }
+            /* Группа закрепов — в цвет футера (без своей подложки и без «дыры» справа). */
+            .tab-block[kind="group"][fixed] {
+                background: transparent;
+                box-shadow: none;
+                padding: 0;
+                margin-right: 0;
+                color: var(--accent-back);
+            }
         </style>
         <slot name="left" class="no-flex horizontal-center" ~show="hasLeftSlot" @slotchange="_onSlotChange"></slot>
         <div class="tablist-wrap" role="tablist" aria-label="Вкладки" tabindex="0" @keydown="_onKeydown">
@@ -188,19 +254,26 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
                 :direction
                 @mousewheel.passive="_onMousewheel"
                 @dragover="_onDragover">
-                <oda-tabs-tab
-                    role="tab"
-                    ~for="displayEntries"
-                    :kind="$for.item.kind || 'tab'"
-                    :entry="$for.item"
-                    :item="$for.item.tab"
-                    :index="$for.item.index === undefined ? -1 : $for.item.index"
-                    :tint="$for.item.color || ''"
-                    :aria-selected="$for.item.kind === 'tab' && $for.item.index === focusedIndex ? 'true' : ($for.item.kind === 'stack' && $for.item.active ? 'true' : 'false')"
-                    :selected="$for.item.kind === 'tab' && $for.item.index === selectedIndex && selectedIndex !== focusedIndex"
-                    :draggable="allowDrag && $for.item.kind === 'tab' ? 'true' : 'false'"
-                    :style="($for.item.color ? '--tab-tint:' + $for.item.color + ';' : '') + ($for.item.tab?.minWidth ? 'min-width:' + $for.item.tab.minWidth + ';' : '')">
-                </oda-tabs-tab>
+                <div class="tab-block"
+                    ~for="displayBlocks"
+                    :kind="$for.item.kind"
+                    :group="$for.item.group || ''"
+                    :fixed="$for.item.fixed ? 'true' : null"
+                    :style="$for.item.kind === 'group' ? '--tab-tint:' + ($for.item.color || '') + ';--tint-ink:' + ($for.item.ink || '') + ';' : ''">
+                    <oda-tabs-tab
+                        role="tab"
+                        ~for="$for.item.entries"
+                        :kind="$for.$for.item.kind || 'tab'"
+                        :entry="$for.$for.item"
+                        :item="$for.$for.item.tab"
+                        :index="$for.$for.item.index === undefined ? -1 : $for.$for.item.index"
+                        :tint="$for.$for.item.color || ''"
+                        :aria-selected="$for.$for.item.kind === 'tab' && $for.$for.item.index === focusedIndex ? 'true' : ($for.$for.item.kind === 'stack' && $for.$for.item.active ? 'true' : 'false')"
+                        :selected="$for.$for.item.kind === 'tab' && $for.$for.item.index === selectedIndex && selectedIndex !== focusedIndex"
+                        :draggable="allowDrag && $for.$for.item.kind === 'tab' ? 'true' : 'false'"
+                        :style="($for.$for.item.color ? '--tab-tint:' + $for.$for.item.color + ';' : '') + ($for.$for.item.tab?.minWidth ? 'min-width:' + $for.$for.item.tab.minWidth + ';' : '')">
+                    </oda-tabs-tab>
+                </div>
             </div>
         </div>
         <div class="extra-buttons" ~if="buttons?.length">
@@ -313,7 +386,7 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
                 kind: 'group',
                 group: opts.key,
                 label: opts.label || opts.key,
-                icon: opts.icon || 'icons:dashboard',
+                icon: opts.icon === '' ? '' : workspaceGroupIcon(opts.key, opts.icon),
                 color: opts.color || workspaceGroupTint(opts.key),
                 count: opts.count,
                 collapsed: collapsed.has(opts.key),
@@ -333,7 +406,7 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
             pushHeader({
                 key: PINNED_GROUP_KEY,
                 label: 'Закреплённые',
-                icon: PINNED_GROUP_ICON,
+                icon: '',
                 color: pinnedTint,
                 count: total,
                 hasActive: pinned.some(isActiveEntry),
@@ -356,8 +429,6 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
 
         const hasGroups = rest.some(x => x.meta?.key);
         if (!hasGroups) {
-            if (pinned.length && rest.length)
-                out.push({ kind: 'divider' });
             for (const x of rest)
                 out.push(rowOf(x));
             return out;
@@ -376,24 +447,11 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
             g.items.push(x);
         }
         const groupList = [...groups.values()].sort((a, b) => (Number(a.order) - Number(b.order)) || String(a.label).localeCompare(String(b.label), 'ru'));
-        // Группы разделяются зазором и лёгким вертикальным разделителем (divider),
-        // чтобы соседние группы не слипались в одну плашку.
-        const pushGroupDivider = () => {
-            if (groupCount > 0)
-                out.push({ kind: 'divider' });
-        };
+        // Группы разделяются только зазором (перемычки-divider убраны).
         for (const g of groupList) {
             const members = g.items;
             const total = members.reduce((sum, x) => sum + weightOf(x.item), 0);
-            // Одиночная группа (ровно одна вкладка, не стек) не сворачивается в плашку-пилюлю
-            // при потере фокуса: рисуем её как обычную одиночную вкладку с названием.
-            if (total === 1 && members.length === 1 && members[0].item?.kind !== 'stack') {
-                pushGroupDivider();
-                out.push(rowOf(members[0]));
-                groupCount++;
-                continue;
-            }
-            pushGroupDivider();
+            // Группа всегда рисуется контейнером — даже с одной вкладкой (файл лежит в группе «Файлы»).
             const fallbackIcon = members.find(x => x.item?.icon)?.item?.icon || 'icons:dashboard';
             const hidden = collapsed.has(g.key);
             const hasActive = members.some(isActiveEntry);
@@ -406,7 +464,7 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
             pushHeader({
                 key: g.key,
                 label: g.label || g.key,
-                icon: g.icon || fallbackIcon,
+                icon: g.icon || WORKSPACE_GROUP_ICONS[g.key] || workspaceGroupIcon(g.key, fallbackIcon),
                 color: g.color || '',
                 count: total,
                 hasActive,
@@ -426,6 +484,38 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
                 out.push({ kind: 'group-close', group: g.key, label: g.label || g.key, color: g.color || '' });
         }
         return out;
+    },
+    /** Блоки рендера: группа = единый контейнер (шапка + вкладки + ×), одиночные вкладки/разделители — как есть. */
+    get displayBlocks() {
+        const entries = this.displayEntries || [];
+        const blocks = [];
+        let open = null;
+        for (const entry of entries) {
+            if (!entry)
+                continue;
+            if (entry.kind === 'group') {
+                const group = entry.group;
+                open = {
+                    kind: 'group',
+                    group,
+                    fixed: Boolean(entry.fixed),
+                    color: entry.color || workspaceGroupTint(group),
+                    ink: workspaceGroupInk(group),
+                    entries: [entry],
+                };
+                blocks.push(open);
+                continue;
+            }
+            if (open && entry.group === open.group && (entry.kind === 'tab' || entry.kind === 'stack' || entry.kind === 'group-close')) {
+                open.entries.push(entry);
+                if (entry.kind === 'group-close')
+                    open = null;
+                continue;
+            }
+            open = null;
+            blocks.push({ kind: entry.kind === 'divider' ? 'divider' : 'single', entries: [entry] });
+        }
+        return blocks;
     },
     _groupKeys() {
         const src = Array.isArray(this.items) ? this.items : [];
@@ -586,7 +676,7 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
             return;
         }
         const rect = sc.getBoundingClientRect();
-        const els = [...sc.children].filter(el => el?.localName === 'oda-tabs-tab'
+        const els = [...(sc.querySelectorAll?.('oda-tabs-tab') || [])].filter(el => el?.localName === 'oda-tabs-tab'
             && !['divider', 'group', 'group-close'].includes(el.getAttribute?.('kind'))
             && !['divider', 'group', 'group-close'].includes(el.kind));
         let hidden = 0;
@@ -865,7 +955,7 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
         const tr = 'translate' + (this.__is_vertical ? 'Y' : 'X');
         const dragCenter = pos - drag.pointer + (drag.item[this.offsetSize] / 2);
         let newIndex = drag.fromIndex;
-        const children = Array.from(scroller.children).filter(el => el.localName === 'oda-tabs-tab');
+        const children = Array.from(scroller.querySelectorAll('oda-tabs-tab'));
         for (const el of children) {
             if (el === drag.item) {
                 el.style.transform = `${tr}(${delta}px)`;
@@ -993,7 +1083,10 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
     _displayElementForTabIndex(index) {
         const entries = this.displayEntries;
         const pos = entries.findIndex(e => e.kind === 'tab' && e.index === index);
-        return pos >= 0 ? (this.__scroller?.children?.[pos] || null) : null;
+        if (pos < 0)
+            return null;
+        const els = this.__scroller ? [...(this.__scroller.querySelectorAll?.('oda-tabs-tab') || [])] : [];
+        return els[pos] || null;
     },
     get focusedTab() {
         return this._displayElementForTabIndex(this.focusedIndex);
@@ -1080,7 +1173,7 @@ ODA({
                 min-width: 34px;
                 max-width: 230px;
                 height: 30px;
-                border-radius: 4px;
+                border-radius: 8px;
                 position: relative;
                 overflow: hidden;
                 cursor: pointer;
@@ -1113,14 +1206,14 @@ ODA({
             }
             :host([compact]) {
                 height: 26px;
-                border-radius: 4px;
+                border-radius: 8px;
             }
             :host([variant="pills"]) {
                 flex: 0 0 auto;
                 min-width: max-content;
                 max-width: none;
                 height: 28px;
-                border-radius: 4px;
+                border-radius: 8px;
             }
             :host([variant="bar"]) {
                 color: var(--content-color);
@@ -1162,23 +1255,23 @@ ODA({
                 box-shadow: inset 3px 0 0 0 var(--tab-tint, transparent), 0 2px 6px var(--shadow-color);
                 font-weight: 700;
             }
-            /* Вкладки группы — цветные чипы со скруглёнными углами 4px на плашке группы. */
+            /* Вкладки внутри контейнера группы: на 2px ниже (26px), radius 8px, тон группы чуть светлее контейнера. */
             :host([variant="rail"][in-group]) {
                 position: relative;
-                height: 30px;
+                height: 26px;
                 opacity: 1;
-                background: var(--tab-tint, var(--muted-color));
+                background: color-mix(in srgb, var(--tab-tint, var(--muted-color)) 80%, #fff 20%);
                 box-shadow: none;
                 color: var(--tint-ink);
                 fill: var(--tint-ink);
-                border-radius: 4px;
-                margin-right: 2px;
+                border-radius: 8px;
+                margin-right: 0;
                 overflow: hidden;
             }
             :host([variant="rail"][in-group]) .panel {
                 height: 100%;
                 margin: 0;
-                border-radius: 4px;
+                border-radius: 8px;
                 background: transparent;
                 color: inherit;
                 fill: inherit;
@@ -1188,7 +1281,7 @@ ODA({
                             box-shadow var(--duration-fast) var(--easing);
             }
             :host([variant="rail"][in-group]:hover) {
-                background: color-mix(in srgb, var(--tab-tint, var(--muted-color)) 86%, #fff 14%);
+                background: color-mix(in srgb, var(--tab-tint, var(--muted-color)) 66%, #fff 34%);
                 box-shadow: none;
                 opacity: 1;
             }
@@ -1196,33 +1289,56 @@ ODA({
                 background: transparent;
             }
             :host([variant="rail"][in-group][aria-selected="true"]) {
-                background: var(--tab-tint, var(--muted-color));
-                color: var(--tint-ink);
-                fill: var(--tint-ink);
+                background: color-mix(in srgb, var(--tab-tint, var(--muted-color)) 12%, #fff 88%);
+                color: #1c1c2b;
+                fill: #1c1c2b;
                 border: none;
-                border-radius: 4px;
-                box-shadow: none;
+                border-radius: 8px;
+                box-shadow: 0 1px 2px color-mix(in srgb, #000 22%, transparent);
                 font-weight: 700;
                 overflow: hidden;
                 opacity: 1;
             }
             :host([variant="rail"][in-group][aria-selected="true"]) .panel {
-                background: var(--light-background);
-                color: var(--light-color);
-                fill: var(--light-color);
-                border-radius: 4px;
+                background: transparent;
+                color: #1c1c2b;
+                fill: #1c1c2b;
+                border-radius: 8px;
                 box-shadow: none;
                 font-weight: 700;
             }
-            :host([variant="rail"][in-group][group-end][fixed-group]) {
-                border-radius: 4px;
+            /* Вкладки закрепов — в рост группы и в тон футеру (без своей подложки). */
+            :host([variant="rail"][in-group][fixed-group]) {
+                height: 34px;
+                background: transparent;
+                color: var(--accent-back);
+                fill: var(--accent-back);
+                box-shadow: none;
+            }
+            :host([variant="rail"][in-group][fixed-group]) .panel {
+                color: inherit;
+                fill: inherit;
+            }
+            :host([variant="rail"][in-group][fixed-group][aria-selected="true"]) {
+                background: color-mix(in oklch, var(--accent-back) 12%, transparent);
+                color: var(--accent-back);
+                fill: var(--accent-back);
+            }
+            :host([variant="rail"][in-group][fixed-group][aria-selected="true"]) .panel {
+                background: transparent;
+                color: inherit;
+                fill: inherit;
+            }
+            /* Шапка закрепов без иконки; в раскрытом виде шапка не занимает места. */
+            :host([kind="group"][fixed-group]:not([collapsed])) {
+                display: none;
             }
             :host([kind="group"]) {
                 flex: 0 0 auto;
                 min-width: 28px;
                 max-width: none;
-                height: 30px;
-                border-radius: 4px;
+                height: 26px;
+                border-radius: 8px;
                 overflow: visible;
                 opacity: 1;
                 cursor: pointer;
@@ -1234,7 +1350,7 @@ ODA({
             }
             :host([kind="group"]:not([variant="rail"])) {
                 height: 26px;
-                border-radius: 4px;
+                border-radius: 999px;
                 background: transparent;
                 box-shadow: none;
             }
@@ -1244,18 +1360,20 @@ ODA({
                 box-shadow: none;
                 opacity: 1;
             }
-            /* Крестик закрытия группы — та же пилюля, что и метка количества вкладок подгруппы. */
+            /* Крестик закрытия группы — пилюля в чернилах контейнера группы (та же геометрия, что метка количества). */
             :host([kind="group-close"]) {
                 flex: 0 0 auto;
                 width: auto;
                 min-width: 0;
                 max-width: none;
-                height: 30px;
-                margin-right: 2px;
+                height: 26px;
+                margin-right: 0;
                 background: transparent;
                 box-shadow: none;
-                color: var(--accent-back);
-                fill: var(--accent-back);
+                color: var(--tint-ink, #fff);
+                fill: var(--tint-ink, #fff);
+                align-items: center;
+                justify-content: center;
                 opacity: 1;
                 cursor: pointer;
                 overflow: visible;
@@ -1291,7 +1409,7 @@ ODA({
                 gap: 4px;
                 height: 100%;
                 padding: 0 8px;
-                border-radius: 4px;
+                border-radius: 8px;
                 border: 1px solid color-mix(in srgb, var(--tab-tint, var(--muted-color)) 70%, #fff 30%);
                 background: var(--tab-tint, var(--muted-color));
                 color: var(--tint-ink);
@@ -1318,46 +1436,72 @@ ODA({
                 opacity: 1;
                 box-shadow: 0 0 0 1px color-mix(in oklch, var(--accent-back) 50%, transparent), 0 1px 3px var(--shadow-color);
             }
+            /* В рейке шапка группы живёт внутри общего цветного контейнера: собственной подложки нет. */
+            :host([variant="rail"][kind="group"]) .group-pill {
+                background: transparent;
+                border: none;
+                box-shadow: none;
+                padding: 0 6px;
+                opacity: 1;
+            }
+            :host([variant="rail"][kind="group"]) .group-pill.has-active {
+                box-shadow: none;
+            }
             .group-icon {
                 flex-shrink: 0;
                 pointer-events: none;
             }
-            /* Единая пилюля-метка: количество вкладок, бейдж стека, кнопки закрытия вкладки и группы. */
-            .group-count,
+            /* Круглые С подложкой — бейдж стека и × вкладки. */
             .tab-badge,
-            .close-btn,
-            .group-close,
-            .group-close-inline {
+            .close-btn {
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
                 min-width: 16px;
                 height: 16px;
-                padding: 0 5px;
-                border-radius: 4px;
+                padding: 0 4px;
+                border-radius: 999px;
                 font-size: 10px;
                 font-weight: 600;
                 line-height: 16px;
                 text-align: center;
                 box-sizing: border-box;
-                background: color-mix(in oklch, currentColor 18%, transparent);
+                background: color-mix(in oklch, currentColor 22%, transparent);
                 color: inherit;
                 box-shadow: none;
                 flex-shrink: 0;
             }
-            .group-close,
-            .group-close-inline,
             .close-btn {
+                width: 16px;
+                padding: 0;
                 cursor: pointer;
             }
-            .group-close-inline {
-                display: none;
-            }
-            .group-pill.closable:hover .group-count {
-                display: none;
-            }
-            .group-pill.closable:hover .group-close-inline {
+            /* Контролы группы — НЕ круглые, БЕЗ подложки: число закрытой группы в шапке / × в конце открытой. */
+            .group-count,
+            .group-close {
                 display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                min-width: 14px;
+                height: 16px;
+                padding: 0 2px;
+                border-radius: 4px;
+                font-size: 11px;
+                font-weight: 700;
+                line-height: 16px;
+                text-align: center;
+                box-sizing: border-box;
+                background: transparent;
+                color: inherit;
+                box-shadow: none;
+                flex-shrink: 0;
+            }
+            .group-close {
+                width: 16px;
+                cursor: pointer;
+            }
+            .group-close:hover {
+                opacity: 0.75;
             }
             .divider {
                 width: 100%;
@@ -1502,17 +1646,14 @@ ODA({
             }
         </style>
         <div class="group-pill" ~if="isGroup"
-            ~class="{ 'has-active': groupHasActive, collapsed: groupCollapsed, 'group-fixed': fixedGroup, closable: groupClosable }"
+            ~class="{ 'has-active': groupHasActive, collapsed: groupCollapsed, 'group-fixed': fixedGroup }"
             :title="tooltip" :aria-label="tooltip"
             @tap.stop="toggleGroupTap($event)">
-            <oda-icon class="group-icon" :icon="groupIcon" :icon-size="15"></oda-icon>
+            <oda-icon class="group-icon" ~if="!fixedGroup" :icon="groupIcon" :icon-size="15"></oda-icon>
             <span class="group-count" ~if="showGroupCount">{{badgeText}}</span>
-            <span class="group-close-inline" ~if="groupClosable" title="Закрыть группу" @tap.stop="closeGroupTap($event)" @pointerdown.stop>
-                <oda-icon icon="icons:close" :icon-size="12"></oda-icon>
-            </span>
         </div>
         <div class="group-close" ~if="isGroupClose" :title="groupCloseTitle" :aria-label="groupCloseTitle" @tap.stop="closeGroupTap($event)" @pointerdown.stop>
-            <oda-icon icon="icons:close" :icon-size="12"></oda-icon>
+            <oda-icon icon="icons:close" :icon-size="13"></oda-icon>
         </div>
         <div class="divider" ~if="isDivider"></div>
         <div class="panel" ~if="!isGroup && !isGroupClose && !isDivider" :title="tooltip" @tap="focus($event)">
@@ -1627,11 +1768,12 @@ ODA({
     get isGroupClose() {
         return this.entry?.kind === 'group-close';
     },
+
     get isPinned() {
         return Boolean(this.item?.pinned);
     },
     get showPin() {
-        return this.isPinned && !this.canClose && !this.isGroup && !this.isGroupClose && !this.isDivider;
+        return this.isPinned && !this.canClose && !this.isGroup && !this.isGroupClose && !this.isDivider && !this.isStack;
     },
     get groupHasActive() {
         return Boolean(this.entry?.hasActive);
@@ -1639,14 +1781,18 @@ ODA({
     get groupCollapsed() {
         return Boolean(this.entry?.collapsed);
     },
+    collapsed: {
+        $attr: true,
+        $type: Boolean,
+        get() {
+            return this.groupCollapsed;
+        }
+    },
     get groupIcon() {
         return this.entry?.icon || 'icons:dashboard';
     },
-    get groupClosable() {
-        return Boolean(this.isGroup && this.entry?.closable && !this.entry?.fixed);
-    },
     get showGroupCount() {
-        return this.isGroup && Number(this.entry?.count) > 0;
+        return this.isGroup && this.groupCollapsed && Number(this.entry?.count) > 0;
     },
     get groupCloseTitle() {
         return `Закрыть группу ${this.entry?.label || ''}`.trim();
@@ -1655,6 +1801,7 @@ ODA({
         return Boolean(this.resolvedIcon);
     },
     get resolvedIcon() {
+        // Если иконки у вкладки нет — не рисуем и не резервируем под неё место.
         return this.item?.icon || this.host?.defaultIcon || '';
     },
     get resolvedIconSize() {
@@ -1759,7 +1906,7 @@ ODA({
         dragend() {
             const scroller = this.host?.__scroller;
             if (scroller) {
-                for (const el of scroller.children) {
+                for (const el of scroller.querySelectorAll('oda-tabs-tab')) {
                     el.style.transform = '';
                 }
             }
@@ -1780,7 +1927,7 @@ ODA({
             const toIndex = drag.toIndex >= 0 ? drag.toIndex : this.index;
             const scroller = this.host?.__scroller;
             if (scroller) {
-                for (const el of scroller.children) {
+                for (const el of scroller.querySelectorAll('oda-tabs-tab')) {
                     el.style.transform = '';
                 }
             }
