@@ -1077,6 +1077,10 @@ export class $folder extends $item{
         // слот должен пересоздаться реальным узлом, иначе $folder-обёртки зацикливаются.
         if (existing && existing.constructor === this && !existing.inherit_source)
             return existing;
+        // Слот перезаписывается другим узлом (inherit-обёртка/иной конструктор) — старый освобождаем.
+        if (existing) {
+            try { Reactor.dispose(existing); } catch { /* ignore */ }
+        }
         return parent.__items__[id] = new this({id}, parent);
     }
     get type(){
@@ -3321,6 +3325,10 @@ export class $folder extends $item{
         return {};
     }
     reset(initiator, opts){
+        // Узел уже освобождён (Reactor.dispose в resetSubtree/build): не трогаем его геттеры
+        // повторно — иначе inherit-обёртка могла бы заново подписаться на живой источник.
+        if (this[R]?.__disposed)
+            return true;
         this[R].cache = {};
         // Сброшенный кэш слоя унаследованного узла должен очистить и донора (real_source).
         if (this.inherit_source) {
@@ -3388,6 +3396,10 @@ export class $folder extends $item{
             if (items && typeof items === 'object') {
                 for (const key of Object.keys(items)) {
                     const child = items[key];
+                    // dispose ДО walk: reset() внутри walk очищает кэш, а dispose должен успеть
+                    // снять узел с hosts значений кэша и deps источников (иначе старые узлы
+                    // навсегда удерживались предками и общими значениями — утечка на каждый сброс).
+                    try { Reactor.dispose(child); } catch { /* ignore */ }
                     walk(child);
                     delete items[key];
                 }

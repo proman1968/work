@@ -121,6 +121,50 @@ describe('Reactor', () => {
         assert.equal(v[R].sources?.size || 0, 0, 'cleanupDeps очищает sources');
     });
 
+    it('dispose: снимает уничтожаемого читателя из deps источников и hosts значений кэша', () => {
+        const box = Reactor.activate({ a: 1, b: 1 });
+        let lastObj = null;
+        const v = make({
+            get sum() { return box.a + box.b; },
+            get fresh() { return (lastObj = Reactor.activate({ k: Math.random() })); },
+        });
+        assert.equal(v.sum, 2);
+        void v.fresh;
+        assert.ok(box[R].deps.a.has(v), 'читатель зарегистрирован в deps источника');
+        assert.ok(box[R].deps.b.has(v));
+        assert.ok(lastObj[R].hosts.includes(v), 'читатель — host своего значения');
+        Reactor.dispose(v);
+        assert.ok(!box[R].deps.a?.has(v), 'dispose снял читателя с box.a');
+        assert.ok(!box[R].deps.b?.has(v), 'dispose снял читателя с box.b');
+        assert.ok(!lastObj[R].hosts.includes(v), 'dispose снял host с общего значения');
+        assert.deepEqual(v[R].cache, {}, 'кэш очищен');
+        assert.equal(v[R].sources, null);
+        // источник больше не тянет старого читателя (даже при новом изменении),
+        const v2 = make({ get sum() { return box.a + box.b; } });
+        box.a = 5;
+        assert.equal(v2.sum, 6);
+        assert.ok(!box[R].deps.a?.has(v), 'диспознутый узел не висит в deps после изменения источника');
+        // а если к нему всё же обратиться — он пересчитается и подпишется заново, как новый
+        assert.equal(v.sum, 6);
+        assert.ok(box[R].deps.a.has(v), 'после нового чтения подписка восстановлена');
+    });
+
+    it('dispose: снимает узел-ИСТОЧНИК из обратных индексов живых читателей; идемпотентен', () => {
+        const v = make({ x: 1, y: 2 });
+        const w = make({ get sum() { return v.x + v.y; }, get only() { return v.x; } });
+        assert.equal(w.sum, 3);
+        assert.equal(w.only, 1);
+        assert.ok(v[R].deps.x.has(w) && v[R].deps.y.has(w));
+        Reactor.dispose(v);
+        assert.equal(v[R].deps.x, undefined, 'deps источника очищены');
+        assert.ok(!w[R].sources?.has(v), 'живой читатель больше не держит источник в sources');
+        assert.ok(!w[R].srcLinks || [...w[R].srcLinks.values()].every(m => !m.has(v)), 'srcLinks без v');
+        assert.ok(!w[R].srcKeys?.has(v), 'srcKeys без v');
+        assert.equal(w[R].external?.has('sum') || false, false, 'внешние ключи читателя очищены');
+        Reactor.dispose(v); // повторно — без ошибок
+        assert.equal(w.sum, 3, 'кэш живого читателя сохранён');
+    });
+
     it('invalidate: геттер с внешним источником пересчитывается, зависимые — тоже', () => {
         let ext = 1;
         const g = make({ get val() { return ext; }, get plus() { return this.val + 1; } });

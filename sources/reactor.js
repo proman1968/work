@@ -530,6 +530,106 @@ export class Reactor extends EventTarget {
         actor.detached = true;
     }
 
+    /**
+     * Полное освобождение УНИЧТОЖАЕМОГО узла (resetSubtree удаляет его из __items__ и пересоздаёт):
+     * снять target из deps всех его источников (Map reader→Set в чужих акторах) и из hosts значений
+     * его кэша, очистить его собственные кэш/зависимости. Без этого старые узлы навсегда удерживались
+     * долгоживущими предками и общими значениями — линейный рост heap на каждый resetSubtree.
+     * Для живых узлов используйте reset()/cleanupDeps(), не dispose().
+     */
+    static dispose(target) {
+        const actor = target?.[R];
+        if (!actor)
+            return;
+        const raw = actor.target && actor.target !== target ? actor.target : target;
+        // 1. Снять raw-читателя из deps его источников (Map reader→Set в чужих акторах).
+        const dropFromSource = (source, key) => {
+            const sa = source?.[R];
+            const map = sa?.deps?.[key];
+            if (!map)
+                return;
+            map.delete(raw);
+            if (!map.size)
+                delete sa.deps[key];
+        };
+        if (actor.sources) {
+            for (const [source, keys] of actor.sources) {
+                for (const key of keys)
+                    dropFromSource(source, key);
+            }
+        }
+        // Страховка: связи из srcLinks, если индекс sources разошёлся.
+        if (actor.srcLinks) {
+            for (const [, bySource] of actor.srcLinks) {
+                for (const [source, keys] of bySource) {
+                    for (const key of keys)
+                        dropFromSource(source, key);
+                }
+            }
+        }
+        // 2. Снять raw как ИСТОЧНИК из обратных индексов живых читателей (у них в deps[ key ][raw]):
+        // иначе живой читатель продолжает удерживать удалённый узел.
+        if (actor.deps) {
+            for (const [key, map] of Object.entries(actor.deps)) {
+                if (!(map instanceof Map))
+                    continue;
+                for (const [reader, readerKeys] of map) {
+                    if (reader === raw)
+                        continue;
+                    const ra = reader?.[R];
+                    if (!ra)
+                        continue;
+                    for (const rk of (readerKeys instanceof Set ? [...readerKeys] : [])) {
+                        const bySource = ra.srcLinks?.get(rk);
+                        if (bySource) {
+                            const ks = bySource.get(raw);
+                            if (ks) {
+                                ks.delete(key);
+                                if (!ks.size)
+                                    bySource.delete(raw);
+                            }
+                            if (!bySource.size)
+                                ra.srcLinks.delete(rk);
+                        }
+                        const byKey = ra.srcKeys?.get(raw);
+                        const holders = byKey?.get(key);
+                        if (holders) {
+                            holders.delete(rk);
+                            if (!holders.size) {
+                                byKey.delete(key);
+                                ra.sources?.get(raw)?.delete(key);
+                            }
+                        }
+                        if (byKey && !byKey.size)
+                            ra.srcKeys.delete(raw);
+                        const srcSet = ra.sources?.get(raw);
+                        if (srcSet && !srcSet.size)
+                            ra.sources.delete(raw);
+                        if (!ra.srcLinks?.has(rk))
+                            ra.external?.delete(rk);
+                    }
+                }
+            }
+        }
+        // 3. Снять raw из hosts значений его кэша (до очистки cache) — включая shared-значения.
+        for (const value of Object.values(actor.cache || {})) {
+            const hosts = value?.[R]?.hosts;
+            if (!hosts || !hosts.length)
+                continue;
+            for (let i = hosts.length - 1; i >= 0; i--)
+                if (hosts[i] === raw || hosts[i] === target)
+                    hosts.splice(i, 1);
+        }
+        actor.cache = {};
+        actor.deps = {};
+        actor.sources = null;
+        actor.srcLinks?.clear();
+        actor.srcKeys?.clear();
+        actor.external?.clear();
+        actor.hosts = [];
+        actor.__disposed = true;
+    }
+
     /** Возврат в DOM: снова стать host у своих значений (их внутренние изменения будят элемент). */
     static reattach(target) {
         const actor = target?.[R];

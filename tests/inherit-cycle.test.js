@@ -153,6 +153,29 @@ describe('inherit_ancestor: защита от циклов', () => {
         }
     });
 
+    it('resetSubtree освобождает удалённые узлы: их не держат deps/hosts живых узлов (dispose)', async () => {
+        // Нормализуем состояние после предыдущих тестов (пересборка слота build()).
+        const mf0 = raw(globalThis.WORK.meta_folder);
+        mf0.resetSubtree();
+        await globalThis.WORK.children;
+        const mf = raw(globalThis.WORK.meta_folder);
+        const oldFile = raw(await globalThis.WORK.get_item('/$server/$folder/$file'));
+        assert.equal(raw(mf.__items__['$folder']?.__items__['$file']), oldFile, 'узел лежит в слоте __items__');
+        // вычисляем геттеры старого узла (создаёт подписки в его источниках, в т.ч. WORK.$folder)
+        try { await oldFile.children; } catch { /* ok */ }
+        try { await oldFile._methods; } catch { /* ok */ }
+        assert.ok(oldFile[S]?.sources?.has(raw(globalThis.WORK)), 'до сброса старый узел подписан на WORK');
+        mf.resetSubtree();
+        const holders = [['meta_folder', mf], ['WORK', raw(globalThis.WORK)]];
+        for (const [nm, h] of holders) {
+            const deps = h?.[S]?.deps || {};
+            for (const [k, m] of Object.entries(deps))
+                assert.ok(!(m instanceof Map && m.has(oldFile)), `удалённый узел остался в deps[${k}] (${nm})`);
+        }
+        assert.ok(!oldFile[S]?.cache || Object.keys(oldFile[S].cache).length === 0, 'кэш удалённого узла очищен');
+        assert.equal(oldFile[S]?.sources, null, 'обратные ссылки удалённого узла сняты');
+    });
+
     it('_methods прерывает цикл inherit_ancestor по seen-множеству', async () => {
         const host = raw(await globalThis.WORK.get_item('/$server/$folder/$class'));
         const a = { id: 'cycle-a', path: '/cycle-a', real_dir: '/cycle-a' };
